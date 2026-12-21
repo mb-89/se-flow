@@ -23,9 +23,11 @@ const recordOf = (body) => bless.parse({ body: bless.record({ tab: 'input', act:
 test('R5.a: a heading in a code fence, an HTML comment or the front matter is no heading', () => {
   const inside = (open, close) => names(`## A\n${open}\n## no\n${close}\n## B\n`);
   for (const [open, close] of [['```', '```'], ['~~~ md', '~~~'], ['````', '```\n## no\n````'], ['```', '~~~\n## no\n```'], ['  ```js', '````  '],
-    ['<!-- a draft', 'to here --\x3e'], ['<pre>', '</pre>']]) {
+    ['<!-- a draft', 'to here --\x3e'], ['<pre>', '</pre>'], ['<details>', '</details>\n'], ['<div class="x">text', '']]) {
     assert.deepStrictEqual(inside(open, close), ['A', 'B'], open);
   }
+  // After an empty line, Markdown goes on inside a block tag.
+  assert.deepStrictEqual(names('## A\n<details>\n\n## B\n\n</details>\n\n## C\u2028\n'), ['A', 'B', 'C']);
   // In a list item or a quote the fence ends with the item, so a heading at the margin is one.
   assert.deepStrictEqual(names('## A\n- ```\n  ## no\n  ```\n## B\n> ```\n> ## no\n## C\n1. x\n\n    ```\n## D\n'), ['A', 'B', 'C', 'D']);
   assert.deepStrictEqual(names('---\n## no: 1\n---\n## A\n```\n## no, the fence is never closed\n'), ['A']);
@@ -63,6 +65,12 @@ test('R4.b: the first commit of the build is the whole blessed design', () => {
   const first = acts.steps(card, 'pull', { role: 'agent', comments }).steps.find((s) => s.save === 'first');
   assert.ok(first.body.message.includes(DRAFT));
   assert.ok(first.body.message.includes('| D7 |'));
+});
+
+test('R5.a: the footer is found in time that grows with the body, not with its square', () => {
+  const started = Date.now();
+  assert.strictEqual(B.withoutFooter('a' + '\n'.repeat(60000) + 'x').length, 60002);
+  assert.ok(Date.now() - started < 1000);
 });
 
 test('R4.a: a Versions row lands in the table of the card, not in a draft in a fence', () => {
