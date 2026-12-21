@@ -87,7 +87,8 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    its own session (`send_later`), set again on each wake, so its cache stays warm. When no work waits it says so in
    one line and sleeps; it never ends itself and makes no scheduled task. It starts each worker session itself
    (`create_session`, with the repository as its source and the agent file `worker.md`); workers start no sessions.
-   The workers run in Accept edits mode, which is right for them: they start no sessions. `setup` checks the two agent
+   Every session runs in Auto mode, the workers too (the person, 21 Dec): the integrator starts each worker with
+   `permission_mode` auto; workers in Accept edits asked the person for tools outside the allow list. `setup` checks the two agent
    files and the repository's `.claude/settings.json`. Its steps:
    `node flow.html how integrator`; a worker's: `node flow.html how agent`. There is no integrator on the API side.
 2. **No relay** (the person, 21 Dec, 22:00). Why, as evidence (SE #2956, 21 Dec): only a session the person started in

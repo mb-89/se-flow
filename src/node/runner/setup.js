@@ -15,7 +15,8 @@ const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].con
 
 // What the repository's .claude/settings.json allows, so the integrator and its workers run without asking (SE #2954,
 // without create_trigger: no session makes a scheduled task). Held here once; setup checks the project's file against
-// it. The person starts the integrator in the app in Auto mode (SE #2956); the workers run in Accept edits mode.
+// it. Every session runs in Auto mode (the person, 21 Dec): the person starts the integrator in the app (SE #2956),
+// and the integrator starts each worker with permission_mode auto.
 const SESSION_ALLOW = [
   ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
   'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',

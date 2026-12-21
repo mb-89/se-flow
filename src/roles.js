@@ -32,7 +32,7 @@ const steps = {
     wait: () => '',
   },
   agent: {
-    started: () => 'the agent file .claude/agents/worker.md starts you, in Accept edits mode; start no session and make no scheduled task',
+    started: () => 'the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task',
     claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
@@ -51,7 +51,7 @@ const steps = {
     tell: () => 'in this session, and in the notice of the page (it reads the same comments); api.why says why',
     act: (v) => `subscribe_pr_activity for each pull request of a card: that is how GitHub's events reach you; a card sent back ${v.sent_back_limit} times is yours`,
     start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. `
-      + 'You start each worker session yourself: create_session on the model propose names, with source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
+      + 'You start each worker session yourself: create_session on the model propose names, with permission_mode auto (every session runs in Auto mode), source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
     check: (v) => `start_check_min is ${v.start_check_min}. A runner workflow: ${flow} start <card> --json waits, and answers started or why not (claim-lost, api-closed, sign-in-refused, released). `
       + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and a dead one's card goes back by its lease (released, not failed)`,
     idle: () => '',

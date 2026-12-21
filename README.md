@@ -75,7 +75,8 @@ nothing until you add `--write`.
      what is missing;
    - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
      `integrator`, Opus, effort high, Auto mode. Only a session you start there may start its workers unasked; one
-     that another session starts is asked before each start. The workers run in Accept edits mode.
+     that another session starts is asked before each start. Every session runs in Auto mode, the workers too:
+     the integrator starts them with it.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
