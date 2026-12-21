@@ -22,6 +22,7 @@
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
+const B = require('./body.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
@@ -70,7 +71,7 @@ function transition(state, act, role, to) {
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 // The card's id: `id:` of the front matter, else the title's first word, else its number.
 function idOf(card) {
-  const f = template.front(card.body).fields;
+  const f = B.front(card.body).fields;
   if (f.id != null && SAFE_ID.test(String(f.id))) return String(f.id);
   const w = String(card.title || '').split(' ')[0];
   return SAFE_ID.test(w) && /\d/.test(w) ? w : String(card.number);
@@ -111,12 +112,12 @@ const ACTS = {
     const plan = numbersOf(o.plan)[0] || null;
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
     mustHaveNoGaps(o.body, t.to, kind);
-    const title = o.title || (/^# (.+)$/m.exec(template.front(o.body).rest) || [])[1] || '';
+    const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
     // A milestone depends on the cards it names; a planned card is one a milestone depends on.
     if (kind === 'milestone') {
-      for (const b of numbersOf(template.front(o.body).fields.blocked_by)) {
+      for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
         steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
         steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: `{b${b}.id}` } });
       }

@@ -3,6 +3,8 @@
 // Shared: runs in node and in the browser. The engine decides; writers (card A3) and the runner (A4) apply.
 const def = require('./definition.js');
 const card = require('./card.js');
+const B = require('./body.js');
+const bless = require('./template/bless.js');
 
 // The transitions, one per source state ("from" may be a list).
 const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) => Object.assign({}, t, { from })));
@@ -11,7 +13,7 @@ const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) 
 // else the body: one with an Implementation chapter goes back to the build.
 function reworkPhase(c) {
   if (c.answer && c.answer.act === 'send-back') return c.answer.tab === 'output' ? 'build' : 'design';
-  return card.hasChapter(c.body, 'Implementation') ? 'build' : 'design';
+  return B.chapter(c.body, 'Implementation') ? 'build' : 'design';
 }
 
 // Whether a card is linked into a plan: a milestone or another card depends on it.
@@ -44,7 +46,7 @@ const guards = {
   'it was sent back': (c) => (c.answer && c.answer.act === 'send-back' ? null : 'the newest answer is no send back'),
   'bless fits body': (c) => {
     if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
-    return card.blessFits(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
+    return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
   },
   'output fits, checks pass': (c, ctx) => checked(ctx, 'fits', c, 'wait-output') || checked(ctx, 'checksPass', c, 'wait-output'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.

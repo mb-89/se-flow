@@ -16,6 +16,7 @@ const git = require('./git.js');
 const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
+const B = require('../../body.js');
 
 const PROC = def.procedures.runner;
 
@@ -28,9 +29,8 @@ const { trusted } = require('../../card.js');
 
 // The card's id for its branch: `id:` of its front matter, else its number.
 function idOf(card) {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(card.body || '');
-  const found = m && /^id:\s*(\S+)\s*$/m.exec(m[1]);
-  return found && SAFE_ID.test(found[1]) ? found[1] : String(card.number);
+  const id = String(B.front(card.body).fields.id || '');
+  return SAFE_ID.test(id) ? id : String(card.number);
 }
 
 // The comments the agent reads: only what the repository's owner, members and the runner wrote.
@@ -238,8 +238,8 @@ async function work(ctx, spawnImpl) {
 // change hands that in instead of a commit ("nothing needed changing" is a real outcome); the template's
 // placeholders <...> are no text.
 function checkedAndFound(body) {
-  const m = /^## Implementation[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(body || '');
-  return !!m && /\S/.test(m[1].replace(/<[^>\n]*>/g, ''));
+  const c = B.chapter(body, 'Implementation');
+  return !!c && /\S/.test(c.inner.replace(/<[^>\n]*>/g, ''));
 }
 
 async function handInCard(ctx) {

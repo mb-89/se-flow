@@ -8,12 +8,13 @@ const roles = require('../src/roles.js');
 const ref = require('../src/ref.js');
 const settings = require('../src/settings.js');
 const card = require('../src/card.js');
+const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
 const BODY = '---\nid: A1\n---\n\n## Overview\n\nO.\n\n## Design\n\nD.\n';
-const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(card.blessedPart(BODY, 'input')) })} --\x3e`;
+const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(BODY, 'input')) })} --\x3e`;
 
 function issue(repo, number, labels, sum, more) {
   return Object.assign({ number, repository_url: API + repo, state: 'open', title: `${repo}#${number}`, body: BODY, labels: ['se:package', ...labels].map((name) => ({ name })), author_association: 'OWNER', user: { login: 'mb-89' }, comments: 0, issue_dependencies_summary: Object.assign({ blocked_by: 0, blocking: 0 }, sum) }, more || {});

@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const sha256 = require('../../src/sha256.js');
-const card = require('../../src/card.js');
+const { blessedPart } = require('../../src/template/bless.js');
 
 const REPO = 'mb-89/SE';
 const body = (id, title, opts) => {
@@ -23,7 +23,7 @@ const issue = (number, title, labels, b, more) => Object.assign({
   comments: 0, author_association: 'OWNER', user: { login: 'mb-89' }, updated_at: '2026-12-20T10:00:00Z',
   issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0, blocking: 0, total_blocking: 0 },
 }, more || {});
-const bless = (b) => ({ body: `<!-- se:answer ${JSON.stringify({ v: 1, tab: 'input', act: 'bless', part_sha256: sha256(card.blessedPart(b, 'input')) })} --\x3e\n**Blessed**`, author_association: 'OWNER', user: { login: 'mb-89' } });
+const bless = (b) => ({ body: `<!-- se:answer ${JSON.stringify({ v: 1, tab: 'input', act: 'bless', part_sha256: sha256(blessedPart(b, 'input')) })} --\x3e\n**Blessed**`, author_association: 'OWNER', user: { login: 'mb-89' } });
 const sendBack = (tab) => ({ body: `<!-- se:answer ${JSON.stringify({ v: 1, tab, act: 'send-back', body_sha256: '0'.repeat(64) })} --\x3e\n**Sent back**`, author_association: 'OWNER', user: { login: 'mb-89' } });
 
 const b204 = body('RUN5.1', 'Lease by heartbeat', { design: true, min: 90 });

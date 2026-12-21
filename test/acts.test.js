@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const acts = require('../src/acts.js');
 const template = require('../src/template/index.js');
 const bless = require('../src/template/bless.js');
+const sha256 = require('../src/sha256.js');
 const act = require('../src/node/act.js');
 const { fake, issue, body: BODY } = require('./fixtures/acts/github.js');
 
@@ -317,12 +318,8 @@ test('R1.b: a dry run reads, refuses or passes, and writes nothing', async () =>
 
 // ---------- the records ----------
 
-test('R5.a: sha256 gives the standard digests', () => {
-  for (const s of ['', 'abc', 'äöü ✓', 'x'.repeat(1000)]) assert.strictEqual(bless.sha256(s), crypto.createHash('sha256').update(s).digest('hex'), JSON.stringify(s.slice(0, 9)));
-});
-
 test('R5.a: the part a bless covers has the hashes SE records for the same card', () => {
-  const cut = { input: bless.sha256(bless.blessedPart(BODY, 'input')).slice(0, 16), output: bless.sha256(bless.blessedPart(BODY, 'output')).slice(0, 16) };
+  const cut = { input: sha256(bless.blessedPart(BODY, 'input')).slice(0, 16), output: sha256(bless.blessedPart(BODY, 'output')).slice(0, 16) };
   assert.deepStrictEqual(cut, { input: '9fa16bfaa0e4dae7', output: '9591357892795737' });
 });
 

@@ -10,7 +10,7 @@ const crypto = require('crypto');
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake } = require('./fake-github.cjs');
-const CHECKS = require('../../src/template/checks.js');
+const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
 const { MAX_BYTES } = require('../../build.js');
 
@@ -1938,8 +1938,8 @@ test('T73 a red line not blessed, or a sent-back line, greys out Bless and names
   const k = marker(fake.issues.get(2).comments[0]);
   eq(k.act, 'bless', 'act'); eq(JSON.stringify(k.lines), '{"OP1":"bless"}', 'every line blessed');
   // The bless covers the design part only (21 Dec): its hash is the hash of that part, cut as the runner cuts it.
-  eq(k.part_sha256, sha256(CHECKS.blessedPart(green, 'input')), 'the part the bless covers');
-  eq(j.part_sha256, sha256(CHECKS.blessedPart(WI_BODY, 'output')), 'a send-back of the output names its part');
+  eq(k.part_sha256, sha256(blessedPart(green, 'input')), 'the part the bless covers');
+  eq(j.part_sha256, sha256(blessedPart(WI_BODY, 'output')), 'a send-back of the output names its part');
 });
 
 test('T74 an answer still points at its line after the agent edits the body (PS2.10)', async (b, fake) => {
