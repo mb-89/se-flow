@@ -564,7 +564,54 @@ test('R7.d: a dry sweep writes nothing on GitHub', async () => {
 });
 
 test('R7.d: the batch sweep without a key is refused with the remedy', () => {
-  assert.throws(() => require('../src/node/runner/anthropic.js').client({ key: '' }), /remedy: add it/);
+  assert.throws(() => require('../src/node/runner/anthropic.js').client({ env: {} }), /cannot sign in to the Claude API: there is neither ANTHROPIC_API_KEY nor the identity .*remedy:/);
+});
+
+test('R7.d: the batch signs in the way the run signs in: a key if there is one, else by the identity, exchanged once per token life', async () => {
+  const anthropic = require('../src/node/runner/anthropic.js');
+  const calls = [];
+  let clock = 0;
+  let file = 'jwt-1';
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
+    if (url.endsWith('/oauth/token')) {
+      if (init.body.includes('"jwt-used"')) return { ok: false, status: 400, text: async () => '{"error":"invalid_grant","error_description":"jti_reused"}' };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ access_token: `sk-ant-oat01-${calls.length}`, expires_in: 600 }) };
+    }
+    return { ok: true, status: 200, text: async () => '{"id":"msgbatch_1","processing_status":"ended"}' };
+  };
+  const env = { ANTHROPIC_FEDERATION_RULE_ID: 'fdrl_1', ANTHROPIC_ORGANIZATION_ID: 'org-1', ANTHROPIC_SERVICE_ACCOUNT_ID: 'svac_1', ANTHROPIC_WORKSPACE_ID: 'wrkspc_1', ANTHROPIC_IDENTITY_TOKEN_FILE: '/token' };
+  const c = anthropic.client({ env, fetchImpl, now: () => clock, readFile: () => file });
+  assert.strictEqual(c.way, 'identity');
+  await c.messages.batches.create({ requests: [] });
+  await c.messages.batches.retrieve('msgbatch_1');
+  assert.deepStrictEqual(calls[0].body, { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: 'jwt-1', federation_rule_id: 'fdrl_1', organization_id: 'org-1', service_account_id: 'svac_1', workspace_id: 'wrkspc_1' });
+  assert.deepStrictEqual(calls.map((x) => x.url.replace('https://api.anthropic.com/v1', '')), ['/oauth/token', '/messages/batches', '/messages/batches/msgbatch_1']);
+  assert.strictEqual(calls[1].headers.authorization, 'Bearer sk-ant-oat01-1');
+  assert.strictEqual(calls[2].headers.authorization, 'Bearer sk-ant-oat01-1', 'one exchange serves the job');
+  assert.strictEqual(calls[1].headers['x-api-key'], undefined);
+  clock = (600 - 100) * 1000;
+  file = 'jwt-2';
+  await c.messages.batches.retrieve('msgbatch_1');
+  assert.deepStrictEqual([calls[3].url.endsWith('/oauth/token'), calls[3].body.assertion, calls[4].headers.authorization], [true, 'jwt-2', 'Bearer sk-ant-oat01-4'], 'renewed two minutes early, with a fresh identity token');
+  file = 'jwt-used';
+  await assert.rejects(anthropic.client({ env, fetchImpl, readFile: () => file }).messages.create({}), /sign-in by the identity \(POST \/v1\/oauth\/token\) answers 400: .*jti_reused.*remedy:/);
+  const keyed = anthropic.client({ env: Object.assign({ ANTHROPIC_API_KEY: 'sk-ant-api' }, env), fetchImpl });
+  calls.length = 0;
+  await keyed.messages.create({});
+  assert.deepStrictEqual([keyed.way, calls.length, calls[0].headers['x-api-key']], ['key', 1, 'sk-ant-api']);
+  assert.strictEqual(anthropic.signInOf({ ANTHROPIC_FEDERATION_RULE_ID: 'x', ANTHROPIC_ORGANIZATION_ID: 'y' }), null, 'no identity token: no sign-in');
+});
+
+test('R7.d: with the identity alone, the cards that are not urgent go to the batch at half the price', () => {
+  const box = require('../src/node/runner/box.js');
+  const e = { card: { number: 5, title: 'T' }, phase: 'design', tiers: { urgent: 0 }, terms: { behind: 0 } };
+  const withIdentity = box.choose([e], { ...S, box_preference: 'api', batch: 'on', batch_key: 'yes' });
+  assert.deepStrictEqual([withIdentity[0].door, withIdentity[0].price], ['batch', 'half']);
+  const none = box.choose([e], { ...S, box_preference: 'api', batch: 'on', batch_key: 'no' });
+  assert.match(none[0].why, /neither the secret ANTHROPIC_API_KEY nor the identity/);
+  const text = workflows.runner();
+  assert.match(text, /if \[ -n "\$KEY" \] \|\| \{ \[ -n "\$RULE" \] && \[ -n "\$ORGANIZATION" \]; \}; then echo "key=yes"/);
 });
 
 // ---------- R9: the workflows and setup ----------
@@ -626,7 +673,7 @@ test('R9.d: setup checks the sign-in and the switch with a token, and makes the 
   const steps = await setup.walk({ root: project, repo: 'o/r', gh });
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
-  assert.match(signIn.says[0], /The batch sweep needs the key/);
+  assert.match(signIn.says[0], /^Signed in with GitHub's identity token\.$/);
   assert.strictEqual(steps.find((s) => s.id === 'switch').status, 'todo');
   assert.deepStrictEqual(made, []);
 });
