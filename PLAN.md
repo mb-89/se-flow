@@ -90,6 +90,11 @@ All Pages sites of `mb-89` share the origin `mb-89.github.io`, so any page there
 while they are all the person's own. Because the dev file runs each merge with that token at once, no merge to
 `main` skips the check, and the check runs the consumers' examples (below).
 
+Each repository links to its own issues: SE's link is `…/se-flow/dev/#repos=mb-89/SE`, OBS's is
+`…/se-flow/dev/#repos=mb-89/obs` (the person, 21 Dec). The person blesses each repository's cards from its own link;
+the integrators and workers follow blockers into other repositories by themselves. `setup` writes the repository's
+link into its README, so every repository gets the same schema without a hand edit.
+
 ## Versions
 
 - se-flow has one version, `package.json`'s, shown by `help` and the page. A release tags it `vX.Y.Z`.
