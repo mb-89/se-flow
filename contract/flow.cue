@@ -119,6 +119,28 @@ package flow
 	partial?: true
 }
 
+// `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
+#Propose: {
+	repo: string
+	cards: [...{
+		number: int
+		ref:    #Ref
+		repo:   string | null
+		title:  string
+		phase:  "design" | "build"
+		model: {tier: "haiku" | "sonnet" | "opus", id: string}
+		box:  "session" | "api"
+		door: "workflow" | "batch" | null
+		why:  string
+	}]
+	start: {
+		workflows: [...{workflow: string, inputs: {card: =~"^[0-9]+$"}}]
+		sweep:     {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
+		sessions: [...{card: int, ref: #Ref, model: string, why: string}]
+	}
+	unread?: [...#Ref]
+}
+
 // `moves <card> --json`
 #Moves: {
 	number: int

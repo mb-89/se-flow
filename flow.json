@@ -1183,6 +1183,13 @@
       "json": true
     },
     {
+      "cmd": "propose",
+      "who": "integrator",
+      "says": "What to start now: for each card a worker may pull, a session (it may need a person) or the API (its own run, or the batch), and the starts that follow.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "push <card> <file>",
       "who": "person, agent, runner",
       "says": "Checks the chapters of the target state; refused with every gap.",

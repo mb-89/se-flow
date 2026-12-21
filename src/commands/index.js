@@ -21,4 +21,5 @@ module.exports = [
   require('./setup.js'),
   require('./manifest.js'),
   require('./serve.js'),
+  require('./propose.js'),
 ];
