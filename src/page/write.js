@@ -1,38 +1,43 @@
-// The page's writes (SE cockpit D9): one function, write(plan). The comment is the record; the labels follow. Card
-// A3's src/acts.js (what to write for an act) makes the plans when it lands; this function carries them out.
+// The page's writes: one function, write(plan). What to write for an act comes from src/acts.js (card A3), the same
+// list node writes; this function carries it out with the page's own requests. The comment is the record and is
+// written once; the label steps follow (SE cockpit D9).
 //
-// plan: { rp: '/repos/owner/name', n: issue number, comment: text or null, remove: [labels], add: [labels],
-//         retry: true }
-// With retry, a label change that fails stays queued and retry() runs it again at the next poll; the comment is never
-// written twice. A failure after the comment throws an Error with recordWritten: true.
+// plan: { rp: '/repos/owner/name', issue: the issue as GitHub sent it, act: an act of src/acts.js ('bless',
+//         'send back', 'park'), opts: the act's options, retry: true }
+// With retry, label steps that fail stay queued, and retry() runs them again at the next poll. A failure after the
+// comment throws an Error with recordWritten: true. A refusal of acts.steps throws before anything is written.
 'use strict';
+const ACTS = require('../acts.js');
+
+const isRecord = (s) => !!s && s.method === 'POST' && /(^|\/)comments$/.test(s.path);
 
 function makeWriter(gh) {
   const pending = [];
-  async function labels(x) {
-    while (x.remove.length) {
-      try { await gh(x.rp + '/issues/' + x.n + '/labels/' + encodeURIComponent(x.remove[0]), { method: 'DELETE' }); }
-      catch (e) { if (e.status !== 404) throw e; }
-      x.remove.shift();
-    }
-    if (x.add.length) { await gh(x.rp + '/issues/' + x.n + '/labels', { method: 'POST', body: { labels: x.add } }); x.add = []; }
-  }
+  // acts' request: a path below repos/<owner>/<name>/, through the page's gh().
+  const requestFor = (rp) => async (method, path, body) => (await gh(rp + '/' + path, { method, body })).data;
   async function retry() {
     while (pending.length) {
-      await labels(pending[0]);
+      const x = pending[0];
+      while (x.steps.length) {
+        await ACTS.perform([x.steps[0]], requestFor(x.rp));
+        x.steps.shift();
+      }
       pending.shift();
     }
   }
   async function write(plan) {
-    const x = { rp: plan.rp, n: plan.n, remove: (plan.remove || []).slice(), add: (plan.add || []).slice() };
-    if (plan.comment != null) await gh(plan.rp + '/issues/' + plan.n + '/comments', { method: 'POST', body: { body: plan.comment } });
+    const r = ACTS.steps(ACTS.cardOf(plan.issue), plan.act, Object.assign({ role: 'person' }, plan.opts));
+    const record = isRecord(r.steps[0]) ? r.steps[0] : null;
+    const rest = record ? r.steps.slice(1) : r.steps;
+    if (record) await ACTS.perform([record], requestFor(plan.rp));
     try {
-      if (plan.retry === false) await labels(x);
-      else { pending.push(x); await retry(); }
+      if (plan.retry === false) await ACTS.perform(rest, requestFor(plan.rp));
+      else { pending.push({ rp: plan.rp, steps: rest.slice() }); await retry(); }
     } catch (e) {
-      if (plan.comment != null) e.recordWritten = true;
+      if (record) e.recordWritten = true;
       throw e;
     }
+    return r;
   }
   return { write, retry, pending };
 }

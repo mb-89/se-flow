@@ -26,8 +26,6 @@ function startCockpit() {
   // The number of MVPs at the top of "Waiting for you" (CP1.12; the person's setting, default 10, 0 for none).
   const DEFAULT_MVPS = 10;
   function mvpCount() { const v = load(KEY.mvps); const n = Math.floor(Number(v)); return v == null || v === '' || !(n >= 0) ? DEFAULT_MVPS : n; }
-  // Suggested on first use only; the person can give any repository.
-  const DEFAULT_REPO = 'mb-89/SE';
   function load(k) {
     try {
       const v = localStorage.getItem(k);
@@ -43,7 +41,9 @@ function startCockpit() {
     for (const line of String(text || '').split(/[\n,]+/)) { const r = line.trim(); if (r && !out.includes(r)) out.push(r); }
     return out;
   }
-  function repos() { return parseRepos(load(KEY.repos) || load(KEY.oldRepo)).filter((r) => REPO_RE.test(r)); }
+  // The repositories the page shows (PLAN.md "Hosting"): those the link names with #repos=owner/name,owner/name, else
+  // the stored list. A link's list is never stored: another link, or none, shows another list.
+  function repos() { return LINK_REPOS || parseRepos(load(KEY.repos) || load(KEY.oldRepo)).filter((r) => REPO_RE.test(r)); }
 
   const DEFAULT_API = 'https://api.github.com';
   // Each repository is asked every 10 s by default; with several, the asks are spread evenly over that time.
@@ -53,6 +53,11 @@ function startCockpit() {
                   output: { 'bless': LABEL['done'], 'bless-with-changes': LABEL['done'], 'send-back': LABEL['sent-back'] } };
 
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  // #repos=: the link's repositories, each checked as owner/name; null without one.
+  const LINK_LIST = hash.has('repos') ? parseRepos(hash.get('repos')) : null;
+  const LINK_REPOS = LINK_LIST && LINK_LIST.filter((r) => REPO_RE.test(r));
+  const LINK_BAD = LINK_LIST ? LINK_LIST.filter((r) => !REPO_RE.test(r)) : [];
+  const linkNote = () => (LINK_BAD.length ? 'The link names ' + LINK_BAD.join(', ') + ', which is no owner/name; it is left out. Fix the link: #repos=owner/name,owner/name.' : '');
   // The view to open: MVP, unless the address names another (#view=queues or #view=plan).
   const START_VIEW = ['mvp', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
   let api = DEFAULT_API;
@@ -1681,18 +1686,9 @@ function startCockpit() {
         putBack('The issue changed after you opened it. Nothing was written. Read the new version below, then answer again.');
         return;
       }
-      const hash = await sha256Hex(o.issue.body);
-      const rec = { v: 1, tab, act, body_sha256: hash };
-      // A work item's bless covers its tab's chapters, not the whole body (21 Dec).
-      if (wi) rec.part_sha256 = await sha256Hex(SEChecks.blessedPart(o.issue.body, tab));
-      if (lines) { rec.lines = lines; if (Object.keys(lineNotes).length) rec.notes = lineNotes; }
-      const line = '<!-- se:answer ' + JSON.stringify(rec) + ' --' + '>';
-      const part = wi ? (tab === 'output' ? 'implementation' : 'design') : (tab === 'output' ? 'design output' : 'design input');
-      const perLine = lines ? Object.keys(lines).map((id) => '- ' + id + ': ' + LINE_ACT[lines[id]] + (lineNotes[id] ? '. ' + lineNotes[id] : '')).join('\n') : '';
-      const body = line + '\n**' + HUMAN[tab][act] + '** (' + part + ')' + (text ? '\n\n' + text : '') + (perLine ? '\n\n' + perLine : '') + '\n';
-      const parked = baseLabels(issues.get(k) || o.issue).includes(PARKED);
+      // What to write comes from src/acts.js (card A3): the record comment, then the labels. write() carries it out.
       try {
-        await write({ rp, n, comment: body, remove: parked ? [waitLabel, PARKED] : [waitLabel], add: [AFTER[tab][act]] });
+        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: lines || undefined, notes: lineNotes || undefined } });
       } catch (e) { if (e.recordWritten) written = true; throw e; }
       written = true;
       lineState.delete(k);
@@ -1730,7 +1726,7 @@ function startCockpit() {
     const n = i.number;
     const rp = repoPath(i._repo);
     try {
-      await write({ rp, n, comment: null, remove: on ? [] : [PARKED], add: on ? [PARKED] : [], retry: false });
+      await write({ rp, issue: i, act: 'park', opts: { off: !on }, retry: false });
       ov.done = true;
       // The label changed the issue. The copy the person reads stays the base of an answer while its body is the same.
       const o = opened.get(k);
@@ -1913,7 +1909,10 @@ function startCockpit() {
   function showHelp(err, chapter) {
     showChapter(chapter || 'token');
     $('#help-err').textContent = err || '';
-    $('#f-repo').value = repos().join('\n') || DEFAULT_REPO;
+    $('#help-err').textContent = err || linkNote() || (LINK_REPOS && !LINK_REPOS.length ? 'The link names no repository as owner/name. Fix the link: #repos=owner/name,owner/name.' : '');
+    $('#f-repo').value = repos().join('\n');
+    // The link names the repositories: the field shows them and is not stored.
+    $('#f-repo').readOnly = !!LINK_REPOS;
     $('#f-token').value = '';
     if (!help.open) help.showModal();
   }
@@ -1924,14 +1923,15 @@ function startCockpit() {
     const bad = list.filter((r) => !REPO_RE.test(r));
     if (!list.length || bad.length) { $('#help-err').textContent = 'Give each repository as owner/name, one per line' + (bad.length ? ' (not: ' + bad.join(', ') + ')' : '') + '.'; return; }
     if (!tok && !load(KEY.token)) { $('#help-err').textContent = 'Paste the token.'; return; }
-    store(KEY.repos, list.join('\n'));
-    store(KEY.oldRepo, null);
+    if (!LINK_REPOS) { store(KEY.repos, list.join('\n')); store(KEY.oldRepo, null); }
     if (tok) store(KEY.token, tok);
     help.close();
     await start();
   });
   function showSettings() {
     $('#s-repo').value = repos().join('\n');
+    $('#s-repo').readOnly = !!LINK_REPOS;
+    $('#s-repo-link').hidden = !LINK_REPOS;
     $('#s-interval').value = String(Number(load(KEY.interval)) || DEFAULT_POLL_S);
     $('#s-workers').value = String(maxWorkers());
     $('#s-mvps').value = String(mvpCount());
@@ -1952,9 +1952,8 @@ function startCockpit() {
     const bad = list.filter((r) => !REPO_RE.test(r));
     if (bad.length) { $('#s-err').textContent = 'Give each repository as owner/name, one per line (not: ' + bad.join(', ') + ').'; return; }
     $('#s-err').textContent = '';
-    const changed = list.join('\n') !== repos().join('\n');
-    store(KEY.repos, list.join('\n'));
-    store(KEY.oldRepo, null);
+    const changed = !LINK_REPOS && list.join('\n') !== repos().join('\n');
+    if (!LINK_REPOS) { store(KEY.repos, list.join('\n')); store(KEY.oldRepo, null); }
     store(KEY.iter, $('#s-iter').value);
     store(KEY.interval, String(Math.max(2, Number($('#s-interval').value) || DEFAULT_POLL_S)));
     store(KEY.workers, String(Math.max(1, Math.floor(Number($('#s-workers').value)) || DEFAULT_WORKERS)));
@@ -2052,6 +2051,7 @@ function startCockpit() {
     }
     if (!load(KEY.token) || !repos().length) { showHelp(); return; }
     setBanner('');
+    if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
     try {
       // From the cache first, if it fits this page version, these repositories and this token.

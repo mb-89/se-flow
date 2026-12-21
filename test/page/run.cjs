@@ -12,6 +12,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake } = require('./fake-github.cjs');
 const CHECKS = require('../../src/template/checks.js');
 const VERSION = require('../../package.json').version;
+const { MAX_BYTES } = require('../../build.js');
 
 const PAGE = path.resolve(__dirname, '..', '..', 'flow.html');
 const PAGE_URL = 'file://' + PAGE;
@@ -94,24 +95,13 @@ function seedStates(fake) {
   fake.add({ number: 12, title: 'Not a package', labels: ['se:iter-2'] });
 }
 
-// se-flow: the page's own sources, the part a phone pays for that the cockpit was: src/page/ and the template.
-function pageBytes() {
-  const SRC = path.resolve(__dirname, '..', '..', 'src');
-  const files = fs.readdirSync(path.join(SRC, 'page')).map((f) => path.join(SRC, 'page', f))
-    .concat(['checks.js', 'work-item.js'].map((f) => path.join(SRC, 'template', f)));
-  return files.reduce((n, f) => n + fs.statSync(f).size, 0);
-}
 const tests = [];
 const test = (name, fn) => tests.push({ name: 'R5.d: ' + name, fn });
 
 test('T1 opens from disk, one file, no other host', async (b, fake) => {
   const html = fs.readFileSync(PAGE, 'utf8');
-  // The design input said 100 KB; the features the person added since need more (see CP1.md, part 8). The person
-  // raised the limit to 500 KB on 21 Dec.
-  // se-flow: SE's 500 KB was the cockpit page's limit. flow.html also carries the commands and the runner, so the
-  // limit holds for the page's own sources; the whole file gets 1 MB.
-  assert(pageBytes() < 500 * 1024, 'the page under 500 KB, is ' + pageBytes());
-  assert(html.length < 1024 * 1024, 'flow.html under 1 MB, is ' + html.length);
+  // se-flow: the limit is build.js's MAX_BYTES (the person's decision of 21 Dec 2026: 5 MB), for the whole file.
+  assert(Buffer.byteLength(html, 'utf8') <= MAX_BYTES, 'flow.html at most ' + MAX_BYTES + ' bytes, is ' + Buffer.byteLength(html, 'utf8'));
   assert(!/<(script|link|img|iframe)[^>]+(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'no external resource in the file');
   seedStates(fake);
   const { page, outside, errors } = await open(b, fake);
@@ -127,7 +117,8 @@ test('T2 first use shows the token help; menu reopens it; forget token', async (
   const text = await page.textContent('#help');
   for (const w of ['Fine-grained', 'Only select repositories', 'Issues', 'Read and write', 'Metadata', 'local storage', 'Forget token', 'Revoke'])
     assert(text.includes(w), 'help names ' + w);
-  eq(await page.inputValue('#f-repo'), 'mb-89/SE', 'this SE repository suggested');
+  // se-flow: the page names no repository of its own; the link or the person does (PLAN.md "Hosting").
+  eq(await page.inputValue('#f-repo'), '', 'no repository suggested');
   await page.fill('#f-repo', fake.owner + '/' + fake.repo);
   await page.fill('#f-token', TOKEN);
   await page.click('#f-save');
@@ -2394,12 +2385,11 @@ test('T90 dictation, a refused service (Edge with the policy off) shows the devi
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T92 the page carries the dictation script; the page stays under 500 KB (PG16)', async () => {
+test('T92 the page carries the dictation script; flow.html stays within build.js\'s MAX_BYTES (PG16)', async () => {
   // se-flow: SE's check that the copy equals se/internal/pages/frame/dictate.js stays in SE.
   const html = fs.readFileSync(PAGE, 'utf8');
   assert(html.includes('window.SEDictate'), 'the page has the dictation script');
-  assert(pageBytes() < 500 * 1024, 'the page is under 500 KB, is ' + pageBytes());
-  assert(fs.statSync(PAGE).size < 1024 * 1024, 'flow.html is under 1 MB');
+  assert(fs.statSync(PAGE).size <= MAX_BYTES, 'flow.html at most ' + MAX_BYTES + ' bytes (build.js), is ' + fs.statSync(PAGE).size);
 });
 test('T94 the list of a card\'s lines shows only yellow and red ones; the grey ones are behind their count, in List and on MVP (CP1.15, F56.c)', async (b, fake) => {
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
@@ -2565,6 +2555,44 @@ const blessed = (fake, n, est) => fake.add({ number: n, title: 'CC' + n + ' Bles
 const shownLines = (page, scope) => page.$$eval(scope + ' .bottom-line .section-body > .lines > details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 const greyLines = (page, scope) => page.$$eval(scope + ' .bottom-line details.grey-lines details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 
+// ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
+test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  const other = 'acme/other';
+  // The stored list names another repository; the link names the fake's.
+  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': other, 'se-flow.repo': null }, hash: '#api=' + fake.url + '&poll=60000&view=queues&repos=' + fake.owner + '/' + fake.repo + ',not-a-repo' });
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the link\'s repository is shown');
+  assert((await page.textContent('#banner')).includes('not-a-repo'), 'the entry that is no owner/name is named: ' + await page.textContent('#banner'));
+  assert(!fake.log.some((r) => r.path.startsWith('/repos/acme/other')), 'the stored repository is not asked');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'the stored list is unchanged');
+  // Settings show the link's list, read-only, and saving keeps the stored list.
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="settings"]');
+  eq(await page.inputValue('#s-repo'), 'acme/proj', 'the link\'s list');
+  eq(await page.$eval('#s-repo', (t) => t.readOnly), true, 'read-only');
+  eq(await page.isVisible('#s-repo-link'), true, 'says why');
+  await page.click('#s-save');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'still unchanged after Save');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T102 without #repos= the stored list shows; with neither, the page asks for one and suggests none', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  const { page } = await open(b, fake);
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the stored repository is shown');
+  // A token but no list and no link: the first-use form asks for the repositories, with an empty field.
+  const { page: p2 } = await open(b, fake, { storage: { 'se-flow.repo': '' } });
+  await p2.waitForSelector('#help[open]', { timeout: 5000 });
+  eq(await p2.inputValue('#f-repo'), '', 'no repository suggested');
+  eq(await p2.$eval('#f-repo', (t) => t.readOnly), false, 'the person types it');
+  await p2.fill('#f-repo', 'acme/proj');
+  await p2.click('#f-save');
+  await ready(p2);
+  eq(await p2.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj', 'stored without a link');
+});
+
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
 const FLOW = require('../../flow.json');
 const DAGRE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js';
@@ -2602,7 +2630,11 @@ test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every 
 });
 
 (async () => {
-  if (!chromium) { console.log('# skip: the page tests need Playwright (require(\'playwright\')); it is not installed'); return; }
+  if (!chromium) {
+    // CI sets FLOW_PAGE_TESTS=required: there a missing Playwright is a failure, not a skip.
+    if (process.env.FLOW_PAGE_TESTS === 'required') { console.log('FAIL the page tests need Playwright (require(\'playwright\')), and FLOW_PAGE_TESTS=required'); process.exit(1); }
+    console.log('# skip: the page tests need Playwright (require(\'playwright\')); it is not installed'); return;
+  }
   const filter = process.argv[2] || '';
   const browser = await chromium.launch();
   let fail = 0;

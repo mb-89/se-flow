@@ -11,4 +11,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The page's browser tests (test/page/run.cjs) need Playwright's Chromium. It is installed for CI only, outside
+      # the repository: se-flow itself has no dependencies.
+      - name: Install Playwright for the page tests
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
       - run: npm test
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          # Without Playwright the page tests fail here instead of skipping.
+          FLOW_PAGE_TESTS: required

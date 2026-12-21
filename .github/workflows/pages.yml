@@ -1,0 +1,89 @@
+# GitHub Pages hosts two files of se-flow, and only two (PLAN.md "Hosting"; the person, 21 Dec 2026):
+#   dev/index.html      the build of the newest commit of main whose check passed
+#   release/index.html  flow.html of the newest release whose commit passed the check
+# Each deploy builds the whole site from both, so neither deploy removes the other's file. Nothing is deployed
+# before the check passed on that commit.
+name: pages
+on:
+  # After the check of a push to main.
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  # A release runs on its tag, and the github-pages environment takes deploys from main only: so a release starts
+  # this workflow again on main, which builds the site with the new release in it.
+  release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
+  site:
+    # A check that failed, or one of a pull request, deploys nothing.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: The newest commit of main whose check passed
+        id: dev
+        run: |
+          sha=$(gh api "repos/$REPO/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          if [ -z "$sha" ]; then echo "no commit of main has passed the check; remedy: merge a change whose check passes" >&2; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.dev.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: dev/index.html
+        run: |
+          node build.js
+          mkdir -p _site/dev
+          cp flow.html _site/dev/index.html
+      - name: release/index.html
+        run: |
+          # The newest release that holds flow.html and whose commit passed the check. None yet: no release/.
+          for tag in $(gh api "repos/$REPO/releases?per_page=30" --jq '.[] | select(.draft | not) | select(.prerelease | not) | select(any(.assets[]; .name == "flow.html")) | .tag_name'); do
+            sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha)
+            ok=$(gh api "repos/$REPO/actions/workflows/check.yml/runs?head_sha=$sha&status=success&per_page=1" --jq .total_count)
+            if [ "$ok" -gt 0 ]; then
+              mkdir -p _site/release
+              gh release download "$tag" --repo "$REPO" --pattern flow.html --output _site/release/index.html
+              echo "release/: $tag ($sha)"
+              break
+            fi
+            echo "release $tag: its commit $sha has no passed check; skipped"
+          done
+      - name: Only the two files
+        run: |
+          find _site -type f | sort
+          test -z "$(find _site -type f ! -path _site/dev/index.html ! -path _site/release/index.html)"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
