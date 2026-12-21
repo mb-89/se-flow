@@ -112,21 +112,22 @@ test('R7: the work stage runs agent_setup first, and no agent runs when it fails
   assert.match(JSON.parse(fs.readFileSync(path.join(work, 'out', 'result.json'), 'utf8')).setup, /setup\.sh failed/);
 });
 
-test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hands its event to it; no setting is in a file', () => {
+test('R9.a: every workflow job takes flow.html from se-flow\'s dev file; the runner reads the project from its checkout', () => {
   assert.strictEqual(workflows.DEV_URL, 'https://mb-89.github.io/se-flow/dev/');
   const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate() };
   for (const [name, text] of Object.entries(texts)) {
+    const jobs = text.split(/\n  [a-z]+:\n    /).length - 1;
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
-    assert.strictEqual(fetches, name === 'runner' ? 2 : 1, `${name}: each job fetches the file`);
-    assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
-    assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
-    assert.doesNotMatch(text, /--stage /, `${name}: the steps are the tool's`);
-    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? 2 : 1, `${name}: one call per job`);
+    assert.ok(fetches >= 1 && fetches === (name === 'runner' ? 2 : 1), `${name}: each job fetches the file (${fetches}, jobs ${jobs})`);
+    assert.doesNotMatch(text, /path: runner/, `${name}: no checkout of the tool from the project`);
   }
   assert.match(texts.runner, /FLOW_PROJECT: tree/);
+  assert.match(texts.runner, /FLOW_AGENT_SETUP: \$\{\{ vars\.FLOW_AGENT_SETUP \}\}/);
+  // The gate's checkout holds the settings files and the trace.
+  assert.match(workflows.gate(runnerSettings.load({}, { trace: 'ch6/i2/trace65.json' })), /sparse-checkout: \|\n\s+se\.yaml\n\s+flow\.yaml\n\s+ch6\/i2\/trace65\.json\n/);
 });
 
-test('R9.d: setup --write writes the workflows, the same for every project, and names the old workflows without deleting them', async () => {
+test('R9.d: setup --write writes the workflows with the project\'s values, and names the old workflows without deleting them', async () => {
   const dir = seProject(['trace: t.json']);
   fs.writeFileSync(path.join(dir, 't.json'), '{"facets":{}}');
   fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
@@ -138,8 +139,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
     assert.ok(old.says.some((l) => l.includes(f) && l.includes('must go')), f);
     assert.ok(fs.existsSync(path.join(dir, '.github', 'workflows', f)), f + ' is not deleted');
   }
-  assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
-  assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
+  assert.match(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), /\n\s+t\.json\n/);
   assert.match(steps.find((s) => s.id === 'switch').says.join(' '), /runner_switch: on in the project's section/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);

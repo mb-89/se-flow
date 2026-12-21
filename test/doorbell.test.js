@@ -40,15 +40,16 @@ test('R7.a: the ring says what happened, as plain lines', () => {
     'se-flow doorbell for o/r\nevent: hand-in\ncard or pull request: #7\noutcome: escalated to opus\nwhy: no result\nlink: RUN');
 });
 
-test('R7.a: the doorbell rings from the events workflow; the agent never holds its token, and the ring no text from outside', () => {
-  const events = workflows.gate();
-  assert.match(events, /pull_request:\n {4}types: \[opened, reopened, closed, ready_for_review\]/);
-  assert.match(events, /pull_request_review:\n {4}types: \[submitted\]/);
-  assert.match(events, /run: node "\$FLOW" run --job events/);
-  assert.doesNotMatch(events, /github\.event\.(pull_request|issue|comment)\.(title|body)/, 'no text from outside in the file');
-  const agentEnv = require('../src/node/runner/agent.js').agentEnv;
-  const env = agentEnv({ FLOW_INTEGRATOR_FIRE_TOKEN: 't', GH_TOKEN: 'g', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'i', ACTIONS_ID_TOKEN_REQUEST_URL: 'u', ANTHROPIC_IDENTITY_TOKEN_FILE: '/f', PATH: '/bin' });
-  assert.deepStrictEqual(Object.keys(env).sort(), ['ANTHROPIC_IDENTITY_TOKEN_FILE', 'PATH']);
+test('R7.a: only the hand-in step and the doorbell workflow see the token; never the agent\'s step', () => {
+  const text = workflows.runner();
+  const at = text.indexOf('FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}');
+  assert.ok(at > text.indexOf('- name: Hand in'), 'in the hand-in step');
+  assert.strictEqual(text.split('secrets.FLOW_INTEGRATOR_FIRE_TOKEN').length, 2, 'once');
+  assert.match(text, /FLOW_INTEGRATOR_FIRE_URL: \$\{\{ vars\.FLOW_INTEGRATOR_FIRE_URL \}\}/);
+  const bell = workflows.doorbell();
+  assert.match(bell, /pull_request:\n {4}types: \[opened, reopened, closed, ready_for_review\]/);
+  assert.match(bell, /run --stage ring --repo "\$\{\{ github.repository \}\}" --ring-event "\$EVENT" --number "\$NUMBER"/);
+  assert.doesNotMatch(bell, /github\.event\.pull_request\.(title|body)/, 'no text from outside in the ring');
 });
 
 test('R7.a: run --stage ring without the secret says so and ends well', () => {
@@ -64,27 +65,4 @@ test('R6.a: how relay prints the relay\'s steps; the integrator and the runner n
   for (const re of [/on haiku/, /A running integrator <owner>\/<name> in the session list\? .* yes: go to 3; no: go to 4/, /Message it what happened, then end/, /Work waits in the repository\?/, /Start the integrator on opus, then end/, /End: nothing to do/]) assert.match(relay, re);
   assert.match(roles.text(roles.how('integrator', v)), /or the doorbell's relay/);
   assert.match(roles.text(roles.how('runner', v)), /ring the integrator's doorbell/);
-});
-
-test('R7.a: run --job events: a pull request rings, a bot\'s comment does not, an unknown event asks nothing', () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-ev-'));
-  const run = (name, payload) => {
-    const file = path.join(dir, name + '.json');
-    fs.writeFileSync(file, JSON.stringify(payload));
-    return spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'events'], {
-      encoding: 'utf8', cwd: dir,
-      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', VARS: JSON.stringify({ FLOW_INTEGRATOR_FIRE_URL: URL }), FLOW_INTEGRATOR_FIRE_TOKEN: '', GH_TOKEN: '' }),
-    });
-  };
-  const pr = run('pull_request', { action: 'closed', pull_request: { number: 9, merged: true } });
-  assert.strictEqual(pr.status, 0, pr.stderr);
-  assert.match(pr.stdout, /No ring: the secret FLOW_INTEGRATOR_FIRE_TOKEN is not set/, 'the URL came from VARS; the token is missing');
-  const bot = run('issue_comment', { action: 'created', issue: { number: 4, labels: [{ name: 'se:package' }] }, comment: { author_association: 'NONE', user: { login: 'github-actions[bot]' } } });
-  assert.match(bot.stdout, /not a person's on a card or a pull request: no ring/);
-  const other = run('release', {});
-  assert.match(other.stdout, /The event release asks nothing of the tool now/);
-  const bad = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'nope'], { encoding: 'utf8' });
-  assert.match(bad.stderr, /the job is "nope"; expected one of runner, after, sweep, events; remedy:/);
 });
