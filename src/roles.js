@@ -1,0 +1,123 @@
+// The roles (SPEC R6, R8.a): `how <role>` gives a role's steps, drawn from flow.json's procedures and transitions
+// (R1.d). Each procedure step flow.json names has one function in `steps` (R1.c): it adds the concrete command or
+// value to the step's label. Shared: runs in node and in the browser.
+const def = require('./definition.js');
+
+const flow = 'node flow.html';
+
+// Each step of each procedure: (settings) -> the detail that goes after the label, or ''.
+const steps = {
+  put: {
+    s: () => '',
+    template: () => `${flow} template <kind>`,
+    fill: () => `${flow} new <kind> <file>`,
+    fits: () => '',
+    refuse: () => 'fix every field it names, then fill again',
+    kind: () => '',
+    milestone: () => `an issue labelled ${def.github.milestone}; its dependencies are what it waits for`,
+    linked: () => 'a milestone or a card depends on it',
+    backlog: () => `label ${def.states.find((s) => s.id === 'backlog').labels[0]}; only a person plans it out`,
+    ready: () => `label ${def.github.card}, no state label`,
+  },
+  'loop-runner': {
+    s: () => '',
+    has_integrator: () => '',
+    start_integrator: (v) => `${flow} how integrator; it takes cards sent back ${v.sent_back_limit} times`,
+    free_slot: (v) => `max_workers is ${v.max_workers}`,
+    low_review: (v) => `${flow} pull --as person --json gives them as waiting; review_floor is ${v.review_floor}`,
+    deeper: (v) => `pull with --deeper: depth ${v.depth} + 1`,
+    pull: () => `${flow} pull --as agent --json`,
+    got_card: () => '',
+    start_worker: () => `give it the card number; it runs ${flow} how agent`,
+    wait: (v) => `the fallback start is ${v.fallback_start}`,
+  },
+  runner: {
+    hourly: (v) => `fallback_start is ${v.fallback_start}`,
+    chain: () => '',
+    by_hand: () => '',
+    one_waits: () => '',
+    dropped: () => '',
+    queued: () => '',
+    watchdog: (v) => `lease is ${v.lease}: a card still suspect from the last pass goes back to its queue`,
+    switch: () => '',
+    idle: () => '',
+    pull: () => `${flow} pull --as runner --all --json`,
+    any: () => '',
+    chain_ends: () => '',
+    box: (v) => `box_preference is ${v.box_preference}`,
+    leave: () => '',
+    urgent: (v) => `urgent, or price_urgent_behind (${v.price_urgent_behind}) open cards behind it`,
+    standard: () => '',
+    batched: (v) => `batch is ${v.batch}`,
+    hand_in: () => `${flow} push <card> <file>`,
+    next: (v) => `failed_in_a_row is ${v.failed_in_a_row}`,
+  },
+};
+
+// A procedure as numbered steps: each node once, in flow.json's order; a decision names where each answer goes.
+function walk(name, values) {
+  const p = def.procedures[name];
+  const index = new Map(p.nodes.map((n, i) => [n.id, i + 1]));
+  return p.nodes.map((n, i) => {
+    const step = steps[name] && steps[name][n.id];
+    if (!step) throw new Error(`flow.json names the step ${name}.${n.id} and src/roles.js has no function for it; remedy: add it to steps`);
+    const detail = step(values);
+    const out = p.edges.filter((e) => e[0] === n.id);
+    let go = '';
+    if (n.kind === 'decision') go = ' ' + out.map((e) => `${e[2]}: go to ${index.get(e[1])}`).join('; ') + '.';
+    else if (out.length === 1 && index.get(out[0][1]) !== i + 2) go = ` Then go to ${index.get(out[0][1])}.`;
+    else if (!out.length && n.kind !== 'end') go = ' Done.';
+    const head = `${n.label}${detail ? ` (${detail})` : ''}`;
+    return `${i + 1}. ${head}${n.label.endsWith('?') || /[.?]$/.test(head) ? '' : '.'}${go}`;
+  });
+}
+
+// The procedures a role follows: the one named like the role, and `put` for the roles that create cards.
+function proceduresOf(role) {
+  const out = [];
+  if (def.procedures[role]) out.push(role);
+  const creators = new Set(def.transitions.filter((t) => t.act === 'create').flatMap((t) => t.by));
+  if (creators.has(role) && !out.includes('put')) out.push('put');
+  return out;
+}
+
+// A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
+function how(role, values) {
+  if (!def.roles[role]) {
+    throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: ${flow} how <role>`);
+  }
+  const procedures = proceduresOf(role).map((name) => ({ name, steps: walk(name, values) }));
+  const queues = Object.entries(def.pull).filter(([, q]) => q.by.includes(role))
+    .map(([name, q]) => `${flow} pull --as ${role}${name === Object.keys(def.pull).find((n) => def.pull[n].by.includes(role)) ? '' : ' --queue ' + name}: ${q.takes || q.gives || name}`);
+  const moves = [];
+  const seen = new Set();
+  for (const t of def.transitions) {
+    if (!t.by.includes(role)) continue;
+    const from = [].concat(t.from).join(' or ');
+    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${t.git}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
+    if (!seen.has(line)) { seen.add(line); moves.push(line); }
+  }
+  // Where flow.json names the role in a step or a Git note (the integrator has no procedure of its own).
+  const word = role === 'agent' ? /\bworker/i : new RegExp('\\b' + role.replace('-', '[- ]'), 'i');
+  const named = [];
+  for (const [name, p] of Object.entries(def.procedures)) {
+    if (name === role) continue;
+    for (const n of p.nodes) if (word.test(n.label)) named.push(`${name}: ${n.label}`);
+  }
+  for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${t.git}`);
+  const marks = Object.entries(def.marks).filter(([, m]) => m.by.includes(role)).map(([id, m]) => `${id} (${m.label}): ${m.means}`);
+  return { role, means: def.roles[role], procedures, queues, moves, marks, named };
+}
+
+function text(h) {
+  const out = [`${h.role}: ${h.means}.`];
+  for (const p of h.procedures) out.push('', `Procedure ${p.name}:`, ...p.steps.map((s) => '  ' + s));
+  if (h.queues.length) out.push('', 'Pull:', ...h.queues.map((s) => '  ' + s));
+  if (h.moves.length) out.push('', 'Moves you may make:', ...h.moves.map((s) => '  ' + s));
+  if (h.marks.length) out.push('', 'Marks you may set:', ...h.marks.map((s) => '  ' + s));
+  if (h.named.length) out.push('', 'Where the flow names you:', ...h.named.map((s) => '  ' + s));
+  out.push('', `Ask more: ${flow} moves <card>, ${flow} why <card>, ${flow} settings.`);
+  return out.join('\n');
+}
+
+module.exports = { steps, walk, how, text, proceduresOf };

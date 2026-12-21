@@ -119,6 +119,9 @@ function mustHaveNoGaps(body, state, kind, comments) {
   }
 }
 
+// The labels of a new issue: a milestone's label, or the card label and the state's label (ready has none).
+const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] : [def.github.card, labelOf(to)]).filter(Boolean);
+
 // ---------- the acts ----------
 
 const ACTS = {
@@ -129,7 +132,7 @@ const ACTS = {
     mustHaveNoGaps(o.body, t.to, kind);
     const title = o.title || (/^# (.+)$/m.exec(template.front(o.body).rest) || [])[1] || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
-    const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: [labelOf(t.to)].filter(Boolean) }, save: 'new' }];
+    const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
     // A milestone depends on the cards it names; a planned card is one a milestone depends on.
     if (kind === 'milestone') {
       for (const b of numbersOf(template.front(o.body).fields.blocked_by)) {

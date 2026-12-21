@@ -10,7 +10,7 @@ const body = fs.readFileSync(path.join(__dirname, 'card.md'), 'utf8');
 function issue(number, labels, over = {}) {
   return Object.assign({
     id: 9000 + number, node_id: 'I_kw' + number, number, title: 'ER1.4 Error IDs for notes and the log', state: 'open',
-    labels: labels.map((name, i) => ({ id: 100 + i, name, color: 'ededed' })), body, user: { login: 'person' },
+    labels: ['se:package', ...labels].filter(Boolean).map((name, i) => ({ id: 100 + i, name, color: 'ededed' })), body, user: { login: 'person' },
     author_association: 'OWNER', created_at: '2026-12-20T10:00:00Z', updated_at: '2026-12-21T08:00:00Z',
   }, over);
 }
