@@ -868,6 +868,25 @@ test('T34 the versions list: open at the top, the person\'s actions merged in, n
   assert(await page.isVisible('[data-item="70"] .versions'), 'open');
 });
 
+test('T106 se-flow #27: each version row names its model: v2 · date · event · model — what changed; an old table without the column still reads', async (b, fake) => {
+  const withModel = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>Model</th><th>What changed</th></tr></thead><tbody>' +
+    '<tr><td>v1</td><td>2026-12-01</td><td>Initial version</td><td></td><td>Design input written.</td></tr>' +
+    '<tr><td>v2</td><td>2026-12-21</td><td>Build</td><td>sonnet</td><td>Built it.</td></tr></tbody></table>';
+  fake.add({ number: 71, title: 'AB8 Modelled', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X,
+    body_html: withModel + H(2, 'For the person') + '<ol><li>Summary line.</li></ol>' });
+  fake.add({ number: 70, title: 'AB7 Versioned', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X,
+    body_html: VERSIONS + H(2, 'For the person') + '<ol><li>Summary line.</li></ol>' });
+  const { page, errors } = await open(b, fake, { storage: NO_MVPS });
+  await ready(page);
+  const rowsOf = (n) => page.$$eval('[data-item="' + n + '"] .versions .version-row', (r) => r.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+  await openItem(page, 71);
+  eq(JSON.stringify(await rowsOf(71)), JSON.stringify(['v2 · 2026-12-21 · Build · sonnet — Built it.', 'v1 · 2026-12-01 · Initial version — Design input written.']), 'the model in the row');
+  eq(await page.textContent('[data-item="71"] .versions .version-model'), 'sonnet', 'the model is its own element');
+  await openItem(page, 70);
+  eq((await rowsOf(70))[0], 'v2 · 2026-12-03 · Changed after send-back — One tab now.', 'an old table reads as before');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T35 flow tags: BUFnn frees packages, DEPnn counts all that depend; two digits; read only where needed', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Root', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
   fake.add({ number: 2, title: 'AA2 Second', labels: ['se:package', 'se:iter-2'], blockedBy: [1] });

@@ -24,6 +24,7 @@
 const def = require('./definition.js');
 const template = require('./template/index.js');
 const bless = require('./template/bless.js');
+const versions = require('./template/versions.js');
 
 // ---------- the card and its labels: card A2 ----------
 
@@ -154,6 +155,11 @@ const ACTS = {
     const body = o.body == null ? card.body : o.body;
     mustHaveNoGaps(body, t.to, template.kindOf(card.body));
     const n = card.number;
+    // Every card update names its model (se-flow #27): a new Versions row with its model.
+    if (body !== card.body) {
+      const problems = versions.check(card.body, body);
+      if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
+    }
     const steps = [];
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
