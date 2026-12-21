@@ -16,4 +16,7 @@ module.exports = [
   require('./park.js'),
   require('./urgent.js'),
   require('./gate.js'),
+  require('./run.js'),
+  require('./sweep.js'),
+  require('./setup.js'),
 ];
