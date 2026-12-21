@@ -126,10 +126,10 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
 
 test('R6.a: the loop runner keeps integrators_per_repo integrators for each repository with work, and how says so', () => {
   const steps = roles.how('loop-runner', values).procedures[0].steps.join('\n');
-  assert.match(steps, /Enough integrators \(integrators_per_repo\) for each repository with open cards on the plan, the urgent path included\?/);
+  assert.match(steps, /Enough integrators \(integrators_per_repo\) for each repository with open cards on the plan, the urgent path included\? Found in the session list by their title/);
   assert.match(steps, /1 per repository/);
   assert.match(roles.walk('loop-runner', Object.assign({}, values, { integrators_per_repo: 3 })).join('\n'), /3 per repository/, 'a count of 1 is a value, not a shape');
-  assert.match(steps, /names them in "repos"/);
+  assert.match(steps, /names the repositories in "repos"/);
   assert.match(steps, /pull --as agent --repo <repository> --json, for each repository in "repos"/);
 });
 

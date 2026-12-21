@@ -38,7 +38,9 @@ function brief(c) {
 }
 
 function entry(x) {
-  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.card, x.move.to) }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
+  const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
+  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {

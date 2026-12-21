@@ -1,20 +1,17 @@
-// The model tiers of the agent run (SPEC R7; SE's RUN4). A card names its tier per phase in its front matter
+// The model follows the card, on every box (se-flow #27, point 1; SE's RUN4): the API runner runs it, and `pull --json`
+// names it for the loop runner's session workers. A card names its tier per phase in its front matter
 // (`design_model`, `implementation_model`); without one, the rule of tierOf picks it. A stop below the top tier
 // raises the card one tier by the label `<prefix>model-<tier>`, and the next run takes it again.
-const { TIERS } = require('./settings.js');
+// Shared: runs in node and in the browser.
+const card = require('./card.js');
+
+// The model tiers, weakest first.
+const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
 
 const ORDER = Object.keys(TIERS);
 
 // The value of one key of a body's front matter, in lower case, or "".
-function frontValue(body, key) {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(body || '');
-  if (!m) return '';
-  for (const line of m[1].split(/\r?\n/)) {
-    const i = line.indexOf(':');
-    if (i > 0 && line.slice(0, i).trim() === key) return line.slice(i + 1).trim().replace(/^["']|["']$/g, '').toLowerCase();
-  }
-  return '';
-}
+const frontValue = (body, key) => String(card.front(body)[key] || '').toLowerCase();
 
 // The prefix of the card's labels ("se:", "flow:"): the one its own labels use, so a project keeps its names.
 function prefixOf(card) {
@@ -44,10 +41,13 @@ function tierOf(card, phase) {
 
 const modelOf = (card, phase) => TIERS[tierOf(card, phase)];
 
+// The model a card starts its phase on: { tier, id }. The phase is a target state of pull (design, build).
+const modelFor = (c, phase) => ({ tier: tierOf(c, phase), id: modelOf(c, phase) });
+
 // The next tier above a model, or null at the top.
 function higher(model) {
   const i = Object.values(TIERS).indexOf(model);
   return i >= 0 && i < ORDER.length - 1 ? ORDER[i + 1] : null;
 }
 
-module.exports = { frontValue, tierOf, modelOf, higher, modelLabel, prefixOf, ORDER };
+module.exports = { TIERS, frontValue, tierOf, modelOf, modelFor, higher, modelLabel, prefixOf, ORDER };
