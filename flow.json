@@ -113,7 +113,7 @@
     }
   },
   "github": {
-    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is the claim label and a comment; the watchdog marks a claim suspect, and a claim still suspect at its next pass has ended.",
+    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is the claim label and a comment; the watchdog marks a claim suspect, and a claim still suspect at its next pass has ended. A comment by a trusted writer that starts with one of the stop words says a run stopped on the card: the runner leaves it to a session.",
     "card": "se:package",
     "milestone": "se:milestone",
     "claim": "se:runner",
@@ -125,6 +125,10 @@
     ],
     "bots": [
       "github-actions[bot]"
+    ],
+    "stopped": [
+      "Stopped by the runner",
+      "Stopped by the cloud runner"
     ]
   },
   "transitions": [

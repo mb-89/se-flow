@@ -29,9 +29,9 @@ test('R3.a: the reader goes page by page until a page is not full', async () => 
     return p.includes('se%3Apackage') ? pages[page] || [] : [];
   });
   assert.strictEqual(r.cards.length, 101);
-  assert.deepStrictEqual(asked, [
-    'repos/o/r/issues?state=open&labels=se%3Apackage&per_page=100&page=1', 'repos/o/r/issues?state=open&labels=se%3Apackage&per_page=100&page=2',
-    'repos/o/r/issues?state=open&labels=se%3Amilestone&per_page=100&page=1']);
+  assert.deepStrictEqual(asked.sort(), [
+    'repos/o/r/issues?state=open&labels=se%3Amilestone&per_page=100&page=1',
+    'repos/o/r/issues?state=open&labels=se%3Apackage&per_page=100&page=1', 'repos/o/r/issues?state=open&labels=se%3Apackage&per_page=100&page=2']);
 });
 
 test('R8.b: a request the fixture does not hold, and a bad repository name, are refused with the remedy', async () => {
@@ -50,4 +50,87 @@ test('the recorder keeps each answer under its request', async () => {
   await rec('GET', 'x');
   assert.deepStrictEqual(into.responses, { 'GET x': [1] });
   assert.ok(path.isAbsolute(__dirname));
+});
+
+// A repository of `n` cards, each blocked by the one before: GitHub's answers for the reader.
+function chain(n) {
+  const issues = Array.from({ length: n }, (_, i) => ({ number: i + 1, state: 'open', labels: [{ name: 'se:package' }], author_association: 'OWNER', comments: 0, issue_dependencies_summary: { blocked_by: i ? 1 : 0 } }));
+  const answers = { 'repos/o/r/issues?state=open&labels=se%3Apackage&per_page=100&page=1': issues, 'repos/o/r/issues?state=open&labels=se%3Amilestone&per_page=100&page=1': [] };
+  for (let i = 2; i <= n; i++) answers[`repos/o/r/issues/${i}/dependencies/blocked_by?per_page=100&page=1`] = [{ number: i - 1, state: 'open' }];
+  return answers;
+}
+
+// A transport like fetch over the answers, with a delay, ETags, and 304 for a matching If-None-Match.
+function transport(answers, delay) {
+  const seen = { inFlight: 0, most: 0, calls: 0 };
+  const fetch = async (url, init) => {
+    seen.calls += 1;
+    seen.inFlight += 1;
+    seen.most = Math.max(seen.most, seen.inFlight);
+    await new Promise((r) => setTimeout(r, delay));
+    seen.inFlight -= 1;
+    const p = url.replace('https://api.github.com/', '');
+    const body = JSON.stringify(answers[p]);
+    const etag = '"' + require('node:crypto').createHash('sha1').update(body).digest('hex') + '"';
+    const status = init.headers['If-None-Match'] === etag ? 304 : 200;
+    return { status, ok: status === 200, headers: { get: (h) => (h === 'etag' ? etag : null) }, text: async () => (status === 304 ? '' : body) };
+  };
+  return { fetch, seen };
+}
+
+test('R3.a: the reader asks for the blockers of many cards at once, not one by one', async () => {
+  const t = transport(chain(60), 20);
+  const t0 = Date.now();
+  const r = await github.read('o/r', github.restApi('x', { fetch: t.fetch }));
+  assert.strictEqual(r.plan.depth(60), 59);
+  assert.strictEqual(t.seen.calls, 61);
+  assert.strictEqual(t.seen.most, github.POOL);
+  assert.ok(Date.now() - t0 < 61 * 20 / 3, `took ${Date.now() - t0} ms`);
+});
+
+test('R3.a: the next read asks with the saved ETags, and what has not changed comes from the saved copy', async () => {
+  const answers = chain(5);
+  const store = {};
+  const cache = { get: (p) => store[p] || null, set: (p, etag, data) => { store[p] = { etag, data }; } };
+  const first = github.restApi('x', { fetch: transport(answers, 1).fetch, cache });
+  await github.read('o/r', first);
+  assert.deepStrictEqual([first.stats.requests, first.stats.notModified], [6, 0]);
+  answers['repos/o/r/issues/5/dependencies/blocked_by?per_page=100&page=1'] = [];
+  const again = github.restApi('x', { fetch: transport(answers, 1).fetch, cache });
+  const r = await github.read('o/r', again);
+  assert.deepStrictEqual([again.stats.requests, again.stats.notModified], [6, 5]);
+  assert.deepStrictEqual(r.plan.card(5).blockedBy, [], 'the changed answer is read in full');
+  assert.deepStrictEqual(r.plan.card(4).blockedBy, [3], 'the saved one is used');
+});
+
+test('R3.a: the saved copy is a file per repository; FLOW_CACHE=off keeps none', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const cache = require('../src/node/cache.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-cache-'));
+  const c = cache.open('o/r', { FLOW_CACHE: dir });
+  c.set('a', '"e"', [1]);
+  assert.strictEqual(c.save(), true);
+  assert.deepStrictEqual(cache.open('o/r', { FLOW_CACHE: dir }).get('a'), { etag: '"e"', data: [1] });
+  assert.strictEqual(cache.open('o/r', { FLOW_CACHE: 'off' }).save(), false);
+  assert.strictEqual(cache.folder({ XDG_CACHE_HOME: '/x' }), path.join('/x', 'se-flow'));
+});
+
+test('R3.a: pull reads the comments of the card it gives, and passes a card a run stopped on (SE pick)', async () => {
+  const pullCmd = require('../src/commands/pull.js');
+  const { mk, world } = require('./helpers.js');
+  const card = require('../src/card.js');
+  const a = mk(1, [], { body: '---\nsize: 1\n---\n' });
+  const b = mk(2, []);
+  a.commentCount = 1;
+  const w = world([a, b]);
+  const read = [];
+  const r = await pullCmd.settle({ role: 'runner', plan: w.plan, settings: w.settings }, async (c) => {
+    read.push(c.number);
+    Object.assign(c, card.fromComments([{ body: 'Stopped by the cloud runner: the budget was used up.', author_association: 'NONE', user: { login: 'github-actions[bot]' } }]));
+  });
+  assert.deepStrictEqual(read, [1]);
+  assert.strictEqual(r.next.card.number, 2);
+  const agent = await pullCmd.settle({ role: 'agent', plan: w.plan, settings: w.settings }, async () => assert.fail('no read'));
+  assert.strictEqual(agent.next.card.number, 1, 'a session takes a card a run stopped on');
 });

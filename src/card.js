@@ -3,7 +3,8 @@
 //
 // { number, title, body, labels, open, state, marks: { parked, urgent, withPerson }, blockedBy, blocking,
 //   milestone, updatedAt } and, beside the shape, what the engine and pull read from the issue:
-// kind ('card' | 'milestone'), trusted, claimed, suspect, size, answer, sentBack, comments.
+// kind ('card' | 'milestone' | 'issue'), trusted, claimed, suspect, size, commentCount, and from the comments once
+// read: comments, answer, sentBack, stopped (null while not read).
 const def = require('./definition.js');
 const sha256 = require('./sha256.js');
 
@@ -139,6 +140,16 @@ function blessFits(body, answer) {
   return !digest || [body || ''].concat(withoutEscalations(body || '')).some((b) => sha256(b) === digest);
 }
 
+// Whether a run stopped on the card: a trusted comment that starts with a stop word of flow.json (SE's stopped).
+function stoppedOf(comments) {
+  return (comments || []).some((c) => trusted(c) && gh.stopped.some((w) => (c.body || '').startsWith(w)));
+}
+
+// The fields that come from a card's comments.
+function fromComments(comments) {
+  return { comments, answer: answerOf(comments), sentBack: sentBacksOf(comments), stopped: stoppedOf(comments) };
+}
+
 // A card from a GitHub issue. `more.comments` (when read) and `more.blockedBy` (the open blockers' numbers).
 function fromIssue(issue, more) {
   more = more || {};
@@ -166,12 +177,11 @@ function fromIssue(issue, more) {
     claimed: has(gh.claim),
     suspect: has(gh.suspect),
     size: sizeOf(issue.body),
-    comments,
-    answer: comments ? answerOf(comments) : null,
-    sentBack: comments ? sentBacksOf(comments) : null,
+    commentCount: issue.comments || 0,
+    ...(comments ? fromComments(comments) : { comments: null, answer: null, sentBack: null, stopped: null }),
   };
 }
 
 module.exports = {
-  fromIssue, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
+  fromIssue, fromComments, stoppedOf, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
 };

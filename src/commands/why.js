@@ -10,7 +10,9 @@ module.exports = {
     const o = args.parse(argv, ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'deeper'], ['json', 'deeper']);
     const n = args.number(o._[0]);
     const { values } = project.load(o.dir);
-    const { plan } = await source.cardsFor(o);
+    const { plan, repo, api } = await source.cardsFor(o);
+    const c = plan.card(n);
+    if ((o.as || 'agent') === 'runner' && c && !c.comments && c.commentCount) await require('../node/github.js').comments(repo, api, c);
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
     const r = pull.why(n, { role: o.as || 'agent', queue: o.queue, plan, settings: values, deeper });
     if (o.json) console.log(JSON.stringify(r, null, 2));

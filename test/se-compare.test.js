@@ -1,0 +1,78 @@
+// se-flow's pull against SE's runner on SE's recorded cards (card #10): every card where the two differ has a reason,
+// and the reason is the spec's. The recording: 285 open cards of mb-89/SE, 21 Dec 2026 ~16:00 UTC, trimmed to the
+// fields the reader uses (test/fixtures/trim.js). SE's verdicts: test/fixtures/se_verdicts.py on the same file, with
+// SE's main of 21 Dec (tools/card_runner.py and its writer check).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const github = require('../src/node/github.js');
+const pull = require('../src/pull.js');
+const settings = require('../src/settings.js');
+
+const fixture = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))).toString('utf8'));
+const se = require('./fixtures/se-recorded-verdicts.json');
+const values = settings.resolve(null).values;
+
+async function load() {
+  const asked = [];
+  const api = github.fixtureApi(fixture);
+  const r = await github.read(fixture.repo, (m, p) => { asked.push(p); return api(m, p); });
+  return Object.assign(r, { asked });
+}
+
+test('R3.a: SE\'s 285 cards are read with one request per page of the listing, and blockers and comments only where needed', async () => {
+  const { asked, cards } = await load();
+  assert.strictEqual(cards.length, 285);
+  const kinds = {};
+  for (const p of asked) { const k = p.replace(/\d+/g, 'N'); kinds[k] = (kinds[k] || 0) + 1; }
+  assert.deepStrictEqual(Object.values(kinds).sort((a, b) => a - b), [1, 3, 18, 153], JSON.stringify(kinds));
+  // 4 pages of the two listings; the blockers of the 153 cards that count an open one; the comments of the 18 cards
+  // whose guards read them (input blessed, sent back). 175 requests, all at once but for the paging (POOL).
+});
+
+test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that run ahead within the depth', async () => {
+  const { plan } = await load();
+  const o = pull.order({ role: 'runner', plan, settings: values });
+  const reasons = {};
+  for (const x of o.order) {
+    const s = se[x.card.number];
+    if (s.take) continue;
+    // SE holds every card with an open blocker; the spec lets a design run ahead of them within the depth (R3.b,
+    // flow.json's sample "a design two steps out"), and a blocker that is output-blessed is done (flow.json's states).
+    assert.strictEqual(s.why, 'open blocker', `#${x.card.number}: SE ${s.why}`);
+    assert.strictEqual(x.move.to, 'design', `#${x.card.number}`);
+    assert.ok(plan.depth(x.card.number) <= values.depth, `#${x.card.number}`);
+    const key = plan.frontier(x.card.number) ? 'its blockers are done (output blessed)' : 'a design within the depth';
+    reasons[key] = (reasons[key] || 0) + 1;
+  }
+  assert.deepStrictEqual(reasons, { 'a design within the depth': 113, 'its blockers are done (output blessed)': 3 });
+  for (const [n, s] of Object.entries(se)) {
+    if (s.take) assert.ok(o.order.some((x) => x.card.number === Number(n)), `SE takes #${n}, se-flow does not`);
+  }
+});
+
+test('R3.b: the cards SE\'s runner skips for a stop or a park, the runner skips too', async () => {
+  const { plan } = await load();
+  const opts = { role: 'runner', plan, settings: values };
+  for (const [n, s] of Object.entries(se)) {
+    if (s.why === 'a run stopped on it') assert.match(pull.why(Number(n), opts).why, /a run stopped on it before/, '#' + n);
+    if (s.why === 'parked') assert.ok(pull.why(Number(n), opts).held, '#' + n);
+    if (s.why === 'with-person') assert.strictEqual(pull.why(Number(n), opts).held.id, 'box_may_take', '#' + n);
+  }
+});
+
+test('R3.d: the first card: SE\'s runner finds none, the runner takes #2447, a design one step out with 13 cards behind it', async () => {
+  const { plan } = await load();
+  assert.strictEqual(Object.values(se).filter((s) => s.take).length, 0);
+  const r = pull.pull({ role: 'runner', plan, settings: values });
+  assert.strictEqual(r.next.card.number, 2447);
+  assert.deepStrictEqual([plan.depth(2447), plan.behind(2447).length, plan.card(2447).blockedBy], [1, 13, [2446]]);
+  assert.strictEqual(plan.card(2446).state, 'wait-input');
+  // With SE's order as settings (designs only at the border, builds first), only 3 designs are left: their blockers
+  // are output blessed, which is done by flow.json's states and an open blocker for SE.
+  const seOrder = settings.resolve({ depth: 0, order: { work: { build: 100 } } }, 'SE').values;
+  const strict = pull.order({ role: 'runner', plan, settings: seOrder });
+  assert.deepStrictEqual(strict.order.map((x) => x.card.number).sort(), [2832, 2833, 2834]);
+});

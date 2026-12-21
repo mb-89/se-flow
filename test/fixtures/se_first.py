@@ -1,10 +1,10 @@
 # SE runner's first card on a fixture of se-flow: runs SE's tools/card_runner.py `pick` (box api, then cloud)
 # on the recorded answers, without the network and without its writer check. Reads only.
 # Run: python3 test/fixtures/se_first.py <SE checkout>/tools <fixture.json>
-import json, re, sys
+import gzip, json, re, sys
 sys.path.insert(0, sys.argv[1])
 import card_runner as r
-fx = json.load(open(sys.argv[2]))
+fx = json.load((gzip.open if sys.argv[2].endswith(".gz") else open)(sys.argv[2], "rt"))
 resp = fx["responses"]
 def api(method, path, body=None):
     key = f"{method} {path}"
