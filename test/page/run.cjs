@@ -187,7 +187,8 @@ test('T5 bless writes one comment with hash, then the labels; text required', as
   eq(fake.issues.get(4).comments.length, 0, 'nothing written for an empty send back');
   await comment(page, 4, 'Rename the button.');
   await page.click('[data-item="4"] button[data-act="bless"]');
-  await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 5000, 'label set');
+  // se-flow: the write (src/acts.js) adds the new label, then removes the old one: wait for both, not for the first.
+  await until(() => fake.issues.get(4).labels.includes('se:input-blessed') && !fake.issues.get(4).labels.includes('se:wait-input'), 5000, 'label set and wait label removed');
   const cs = fake.issues.get(4).comments;
   eq(cs.length, 1, 'one comment');
   const first = cs[0].body.split('\n')[0];
