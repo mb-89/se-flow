@@ -147,3 +147,19 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.strictEqual(file.status, 'todo');
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
+
+test('R9.d: setup names the relay and its doorbell: where to click, the setting and the secret; done when both are there', async () => {
+  const bare = seProject([]);
+  let relay = (await setup.walk({ root: bare, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
+  const said = relay.says.join(' ');
+  for (const w of ['claude.ai/code/routines', 'New task', 'node flow.html how relay', 'haiku', 'hourly', '"+", then "API"', 'Generate token', 'integrator_fire_url', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
+  const wired = seProject(['integrator_fire_url: https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire']);
+  const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [], secrets: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_TOKEN' }] };
+  relay = (await setup.walk({ root: wired, repo: 'o/r', gh })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'ok');
+  const noSecret = Object.assign({}, gh, { secrets: async () => [] });
+  relay = (await setup.walk({ root: wired, repo: 'o/r', gh: noSecret })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
+  assert.match(relay.says[0], /the secret FLOW_INTEGRATOR_FIRE_TOKEN is missing/);
+});

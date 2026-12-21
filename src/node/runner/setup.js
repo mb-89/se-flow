@@ -109,6 +109,24 @@ async function walk({ root, repo, gh, write = false }) {
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
+  // The relay (PLAN.md "How the work runs"): one scheduled task per repository on claude.ai. Its hourly timer is the
+  // fallback; its API trigger is the doorbell the runner's hand-in and the pull request events ring.
+  const relay = step('relay', 'The relay and its doorbell');
+  const url = values.integrator_fire_url;
+  const fireToken = names ? names.has('FLOW_INTEGRATOR_FIRE_TOKEN') : null;
+  const relayHow = [
+    `In claude.ai/code/routines, click "New task" (the Desktop app: "Scheduled", then "Cloud"). Name it relay ${repo || '<owner>/<name>'}; its prompt: the output of node flow.html how relay, with the repository named; the model: haiku; the Trigger: Schedule, hourly (a few minutes past the hour); the Repository: ${repo || 'this one'}; the Cloud environment: the one its sessions use. Click "Create".`,
+    'Open the task, "Edit", and in the Trigger row click "+", then "API". Copy the "Fire URL", click "Generate token" and copy the token at once: it is shown once.',
+    'Write the Fire URL as integrator_fire_url in the project\'s section (se.yaml components.flow, or flow.yaml); it is no secret. Store the token as the repository secret FLOW_INTEGRATOR_FIRE_TOKEN (Settings, Secrets and variables, Actions, "New repository secret").',
+    'Without them nothing rings: the hourly timer and the integrator\'s look every integrator_check_min catch up.',
+  ];
+  if (url && fireToken) relay.says.push(`integrator_fire_url is set and the secret FLOW_INTEGRATOR_FIRE_TOKEN is there: the runner's hand-in and the pull request events ring the relay.`);
+  else {
+    relay.status = url && fireToken === null ? 'unknown' : 'todo';
+    if (url) relay.says.push(fireToken === null ? 'integrator_fire_url is set; setup cannot read the secrets (a token with admin rights reads them): check FLOW_INTEGRATOR_FIRE_TOKEN by hand.' : 'integrator_fire_url is set, but the secret FLOW_INTEGRATOR_FIRE_TOKEN is missing.');
+    relay.says.push(...relayHow);
+  }
+
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
   prs.says.push('In the repository, open Settings, Actions, General. Under "Workflow permissions", tick "Allow GitHub Actions to create and approve pull requests". Without it a build is handed in without its pull request.');

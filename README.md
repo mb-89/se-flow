@@ -1,15 +1,87 @@
 # se-flow
 
-One tool that runs the work of a project kept as GitHub issues: people and agents put work in, pull it, push it
-back and review it. The tool is one HTML file: a page in the browser, and commands with `node flow.html`.
+se-flow runs the work of a project that keeps its work as GitHub issues. People and agents put work in, pull it,
+push it back and review it, all through one tool. The tool is one HTML file, `flow.html`: a page in the browser, and
+commands with `node flow.html <command>`. A project keeps no copy: its workflows take the newest file from
+<https://mb-89.github.io/se-flow/dev/> each time they run.
 
-- [SPEC.md](SPEC.md): stories, use cases, requirements, and the first milestone.
+Ask the tool, not this page, for any rule: `node flow.html help` lists the commands, `node flow.html how <role>` gives
+a role's steps (`person`, `agent`, `integrator`, `relay`, `runner`, `loop-runner`), and `node flow.html settings` gives
+every setting and where its value comes from.
+
+## The life of a card
+
+**1. Someone writes a card.** A person or an agent fills the template (`node flow.html template work-item`) and puts
+it in with `node flow.html new work-item <file>`. The tool checks it first and refuses it with every gap at once. A
+card is a GitHub issue with the label `se:package`; its state is one label (`se:design`, `se:wait-input`, ...), and
+`node flow.html moves <card>` says where it stands and what may happen next. A card written by hand on GitHub goes
+through the same checks: the workflow `flow-gate` undoes a write that fails them.
+
+**2. The doorbell and the integrator.** Each repository has one integrator: a cloud session titled
+`integrator <owner>/<name>` that merges, takes the hard cases and starts the work (`how integrator`). It is started by
+the relay, a scheduled task of the repository on claude.ai (`how relay`), which runs hourly and whenever something
+rings its doorbell. The runner's hand-in, the repository's pull request events and a person's comment on a card
+ring it (the workflow `flow-gate` hands each event to the tool).
+*Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
+request, and the integrator reads them when it looks (every `integrator_check_min` minutes, or when rung). The page in
+the browser cannot ring the doorbell (the fire endpoint answers no browser); the comment its bless writes rings
+through `flow-gate` instead. A scheduled task takes at most 30 rings an hour.
+
+**3. A worker in one of three boxes.** The integrator asks `node flow.html propose --json` what to start, and the tool
+proposes a box for each card:
+- **a session** (the subscription): a cloud session that claims the card, for a card that may need a person;
+- **its own run** (API credits): the workflow `flow-runner`, one card per run (`node flow.html run`);
+- **the batch** (API credits, half the price): the workflow `flow-sweep` sends several cards in one batch
+  (`node flow.html sweep`).
+
+A worker pulls with `node flow.html pull --as agent`, which names the card, the chapters to deliver and the model, and
+hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
+update adds a row to the card's `## Versions` table with the model that wrote it.
+*Today's limits:* a batch answers within 24 hours, and only cards that are not urgent go there (`batch`,
+`box_preference`, `price_urgent_behind` in `settings`).
+
+**4. The person reviews.** Designs and outputs wait for the person (`se:wait-input`, `se:wait-output`). The person
+opens the page, reads, and blesses, sends back with a reason, or parks, one or two taps each, on the phone too. The
+same acts work with node: `node flow.html bless <card>`, `send-back <card> --text <reason>`, `park <card>`. Only a
+person makes these moves; the comment the page writes is the record.
+
+**5. The loop.** A blessed design goes back to step 3 as a build, on the branch `work/<id>`; a pushed build opens a
+pull request, and after the person blesses the output the integrator merges it once CI passes. A card sent back goes
+back to its phase; after `sent_back_limit` send-backs the integrator takes it itself. `node flow.html why <card>`
+says what keeps a card from being pulled now.
+
+## Set up a project
+
+Run each step in the project's checkout. `node flow.html setup` checks every step and says what is left; it writes
+nothing until you add `--write`.
+
+1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` (any folder; it is not committed).
+2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`, and makes the labels. Commit the
+   workflows. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
+3. **The project's section:** the settings live in `se.yaml` under `components.flow`, or in a file `flow.yaml`.
+   `node flow.html settings` lists them all; write only those you change, for example `runner_switch: on`.
+4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
+   token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
+   to click for each. Without a sign-in every run is a dry run.
+5. **The relay and its doorbell:** on claude.ai/code/routines, a new scheduled task for the repository: the model
+   haiku, hourly, its prompt the output of `node flow.html how relay`. Add an API trigger to it: copy its Fire URL into
+   the setting `integrator_fire_url`, and store its token, shown once, as the repository secret
+   `FLOW_INTEGRATOR_FIRE_TOKEN`. `setup` names each click.
+6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
+   requests.
+7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
+   GitHub token with "Issues: Read and write" on the repository, and nothing more. It keeps the token in the browser.
+
+Then run `node flow.html setup` again: every step should say done or check by hand.
+
+## For the people who build se-flow
+
+- [SPEC.md](SPEC.md): stories, use cases, requirements.
 - [flow.json](flow.json): the flow definition. It is part of the spec, and the tool runs from it.
-- [PLAN.md](PLAN.md): the extraction from SE, the cards, versions, and contracts between repositories.
-- `flow.html#docs`: the diagrams, drawn by the page from the definition. Build `flow.html`, open it, and add `#docs` to the address.
+- [PLAN.md](PLAN.md): the order of the work, hosting, versions, and contracts between repositories.
+- `flow.html#docs`: the diagrams, drawn by the page from the definition.
 - [CLAUDE.md](CLAUDE.md): the rules for agents that work here.
-- [contract/](contract/): what flow.html guarantees (`flow.cue`), its examples, its consumers, and the release's step check.
+- [contract/](contract/): what flow.html guarantees (`flow.cue`), its examples and its consumers.
 
-Build and test: `npm test`. Then `node flow.html help`, or open `flow.html` in a browser.
-
-Status: the skeleton runs; the cards of PLAN.md are being built.
+Build and test: `npm test` builds `flow.html` and runs every test.
