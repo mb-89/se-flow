@@ -1,0 +1,29 @@
+{
+  "repo": "owner/project",
+  "why": "",
+  "cards": [
+    {
+      "number": 12, "title": "Count the words", "open": true, "state": "ready",
+      "labels": ["flow:ready"], "marks": { "parked": false, "urgent": false, "withPerson": false },
+      "blockedBy": [], "blocking": [14, 15], "milestone": "M1", "updatedAt": "2026-12-20T10:00:00Z",
+      "body": "---\nid: AB1.2\ntemplate: work-item\ndesign_trivial: false\nimplementation_trivial: true\n---\n\n## Overview\n\nOutcome: words are counted.\n"
+    },
+    {
+      "number": 13, "title": "The tool marked urgent", "open": true, "state": "input-blessed",
+      "labels": ["flow:input-blessed", "flow:urgent"], "marks": { "parked": false, "urgent": true, "withPerson": false },
+      "blockedBy": [], "blocking": [], "milestone": null, "updatedAt": "2026-12-20T11:00:00Z",
+      "body": "---\nid: AB1.3\ntemplate: work-item\nimplementation_trivial: false\n---\n\n## Overview\n\nOutcome: the tool.\n\n## Design\n\nBlessed.\n"
+    },
+    {
+      "number": 16, "title": "A small design", "open": true, "state": "ready",
+      "labels": ["flow:ready"], "marks": { "parked": false, "urgent": false, "withPerson": false },
+      "blockedBy": [], "blocking": [], "milestone": "M1", "updatedAt": "2026-12-20T12:00:00Z",
+      "body": "---\nid: AB1.6\ntemplate: work-item\ndesign_trivial: true\n---\n\n## Overview\n\nOutcome: small.\n"
+    }
+  ],
+  "entries": [
+    { "number": 13, "phase": "build", "tier": "urgent", "terms": { "behind": 0 }, "chapters": ["Implementation", "Field report"] },
+    { "number": 12, "phase": "design", "tier": "milestone", "terms": { "behind": 2 }, "chapters": ["Design"] },
+    { "number": 16, "phase": "design", "tier": "milestone", "terms": { "behind": 0 }, "chapters": ["Design"] }
+  ]
+}
