@@ -21,14 +21,15 @@ const answer = (tab, act) => '<!-- se:answer ' + JSON.stringify({ v: 1, tab, act
 const OLD_INTEGRATOR = 'Accepted by the integrator (DEC-U76): went to plan, no deviation.';
 const NEW_INTEGRATOR = 'Blessed by the integrator (DEC-U76): went to plan, no deviation.';
 
-test('R4.a: a label names a state of flow.json; SE\'s labels and old names map to the same state', () => {
+test('R4.a: a label names a state by flow.json\'s mapping; old names map to the same state', () => {
+  const FLOW = require('../flow.json');
+  for (const st of FLOW.states) for (const l of st.labels || []) assert.strictEqual(C.stateOfLabel(l), st.id, l);
   assert.strictEqual(C.stateOfLabel('se:wait-input'), 'wait-input');
-  assert.strictEqual(C.stateOfLabel('wait-output'), 'wait-output');
   assert.strictEqual(C.stateOfLabel('se:output-blessed'), 'done');
   assert.strictEqual(C.stateOfLabel('se:accepted'), 'done');
-  assert.strictEqual(C.stateOfLabel('se:parked'), null);
+  assert.strictEqual(C.stateOfLabel('se:parked'), null, 'a mark is no state');
+  assert.strictEqual(C.stateOfLabel('wait-output'), null, 'only the labels of the mapping name states');
   assert.deepStrictEqual(C.states(['se:accepted', 'se:output-blessed', 'se:package']), ['done'], 'both names are one state');
-  for (const id of C.STATE_IDS) assert.ok(require('../flow.json').states.some((s) => s.id === id), id);
 });
 
 test('R4.a: a card of src/card.js is checked by its state id and its open flag', () => {
