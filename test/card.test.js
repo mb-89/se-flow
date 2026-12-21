@@ -88,3 +88,16 @@ test('R9.a: the shared modules of card A2 require no node built-ins: they run in
     for (const m of src.matchAll(/require\(['"]([^'"]+)['"]\)/g)) assert.match(m[1], /^\.\.?\/(?!node\/)/, `${f} requires ${m[1]}`);
   }
 });
+
+test('R3.b: a stop counts only while nothing the person did comes after it (the person, 21 Dec)', () => {
+  const bot = (body, at) => ({ body, created_at: at, author_association: 'CONTRIBUTOR', user: { login: 'github-actions[bot]' } });
+  const person = (body, at) => ({ body, created_at: at, author_association: 'OWNER', user: { login: 'mb-89' } });
+  const stop = bot('Stopped by the cloud runner: the agent ended with an error', '2026-12-20T19:00:17Z');
+  assert.strictEqual(card.stopOf([stop]), '2026-12-20T19:00:17Z');
+  assert.strictEqual(card.stopOf([stop, bot('Heartbeat of the cloud runner: x', '2026-12-20T19:01:00Z')]), '2026-12-20T19:00:17Z', 'a bot\'s line lifts nothing');
+  assert.strictEqual(card.stopOf([stop, person('Back to the runner\'s queue', '2026-12-20T19:04:03Z')]), null);
+  assert.strictEqual(card.stopOf([stop, bot('Blessed by the integrator, for the person', '2026-12-21T10:00:00Z')]), null, 'an answer lifts it');
+  assert.strictEqual(card.stopOf([person('earlier', '2026-12-19T00:00:00Z'), stop]), '2026-12-20T19:00:17Z');
+  assert.strictEqual(card.stopOf([stop, Object.assign(person('a stranger', '2026-12-21T00:00:00Z'), { author_association: 'NONE', user: { login: 'x' } })]), '2026-12-20T19:00:17Z');
+  assert.deepStrictEqual([card.fromComments([stop]).stopped, card.fromComments([stop, person('ok', '2026-12-21T00:00:00Z')]).stopped], [true, false]);
+});

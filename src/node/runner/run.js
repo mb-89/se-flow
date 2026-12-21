@@ -196,6 +196,14 @@ async function work(ctx, spawnImpl) {
   return report.ended && !report.is_error ? 0 : 1;
 }
 
+// Whether the card's Implementation chapter has text: what the agent checked and found. A build that needed no
+// change hands that in instead of a commit ("nothing needed changing" is a real outcome); the template's
+// placeholders <...> are no text.
+function checkedAndFound(body) {
+  const m = /^## Implementation[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(body || '');
+  return !!m && /\S/.test(m[1].replace(/<[^>\n]*>/g, ''));
+}
+
 async function handIn(ctx) {
   const c = readJson(claimFile(ctx));
   if (!c) { ctx.say('No card was claimed: nothing to hand in.'); return 0; }
@@ -208,7 +216,7 @@ async function handIn(ctx) {
   let refusedPush = false;
   if (c.phase === 'build' && ctx.tree) {
     committed = git.git(['rev-parse', 'HEAD'], { cwd: ctx.tree }) !== c.start;
-    if (!committed) problems.unshift('the agent committed nothing');
+    if (!committed && !checkedAndFound(body)) problems.unshift('the agent committed nothing, and its card has no Implementation chapter that says what it checked and found');
     else if (!git.holdsBase(ctx.tree, c.baseCommit)) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
   }
   let { how, why } = verdict(result, problems, ctx.settings.runner_budget_usd);
@@ -223,12 +231,13 @@ async function handIn(ctx) {
     }
   }
   const report = read(path.join(out, 'report.md'), 6000) || String((result || {}).result || '').trim().slice(0, 6000) || 'The agent left no report.';
-  const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
+  const nothing = c.phase === 'build' && !committed && checkedAndFound(body);
+  const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
   const tail = `${where}${costLine(result, c.model)} Run: ${ctx.runUrl}`;
   if (how === 'done') {
     try {
-      const check = pushed && ctx.gh ? await startCheck(ctx, c.branch) : '';
-      await ctx.deps.push(ctx.repo, c.number, body, { phase: c.phase, base: c.base, branch: pushed ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
+      const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
+      await ctx.deps.push(ctx.repo, c.number, body, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
       outputsOf({ chain: 'true' });
       return 0;
@@ -298,4 +307,4 @@ async function pick(ctx) {
   return walk(ctx, ctx.start, ['standard', 'batched']);
 }
 
-module.exports = { steps, walk, pick, work, handIn, startOf, promptFor, commentsText, idOf, WORDS, STARTS };
+module.exports = { steps, walk, pick, work, handIn, checkedAndFound, startOf, promptFor, commentsText, idOf, WORDS, STARTS };

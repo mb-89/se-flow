@@ -200,11 +200,21 @@ async function read(repo, api) {
   return { repo, cards: all, plan: plan.build(all, { repo: home }), api, partial, unread: unread.sort() };
 }
 
-// Reads a card's comments where they are not read yet, and fills the fields that come from them.
+// Reads a card's comments where they are not read yet, and fills the fields that come from them. Where a run stopped
+// on the card, its label events too: a label a person changed after the stop lifts it (the person's rule, 21 Dec).
+// Only the card pull is about to give the runner costs these requests.
 async function comments(repo, api, c) {
-  if (c.comments) return c;
-  const list = c.commentCount ? await paged(api, `repos/${repo}/issues/${c.number}/comments`) : [];
-  return Object.assign(c, card.fromComments(list));
+  if (!c.comments) {
+    const list = c.commentCount ? await paged(api, `${issuePath(c.ref || R.make(repo, c.number))}/comments`) : [];
+    Object.assign(c, card.fromComments(list));
+  }
+  if (c.stopped && !c.stopChecked) {
+    c.stopChecked = true;
+    const events = await paged(api, `${issuePath(c.ref || R.make(repo, c.number))}/events`);
+    const byPerson = events.some((e) => ['labeled', 'unlabeled'].includes(e.event) && !def.github.bots.includes((e.actor || {}).login) && (c.stopAt === 'unknown' || e.created_at > c.stopAt));
+    if (byPerson) Object.assign(c, { stopped: false, stopAt: null });
+  }
+  return c;
 }
 
 module.exports = { token, restApi, fixtureApi, recording, read, comments, pool, POOL };

@@ -142,14 +142,24 @@ function blessFits(body, answer) {
   return !digest || [body || ''].concat(withoutEscalations(body || '')).some((b) => sha256(b) === digest);
 }
 
-// Whether a run stopped on the card: a trusted comment that starts with a stop word of flow.json (SE's stopped).
-function stoppedOf(comments) {
-  return (comments || []).some((c) => trusted(c) && gh.stopped.some((w) => (c.body || '').startsWith(w)));
+// When a run stopped on the card and nothing a person did came after (SE's stopped, with the person's rule of 21 Dec):
+// the time of the newest trusted comment that starts with a stop word of flow.json, or null. A later comment by a
+// trusted writer who is no bot (the person), or a later answer (a bless or send-back, the integrator's too), lifts
+// the stop. A later label change by a person lifts it too; the reader checks those (src/node/github.js).
+function stopOf(comments) {
+  const list = comments || [];
+  let at = -1;
+  list.forEach((c, i) => { if (trusted(c) && gh.stopped.some((w) => (c.body || '').startsWith(w))) at = i; });
+  if (at < 0) return null;
+  const lifted = list.slice(at + 1).some((c) => trusted(c) && (!gh.bots.includes((c.user || {}).login) || answerOf([c])));
+  return lifted ? null : list[at].created_at || 'unknown';
 }
+const stoppedOf = (comments) => stopOf(comments) != null;
 
 // The fields that come from a card's comments.
 function fromComments(comments) {
-  return { comments, answer: answerOf(comments), sentBack: sentBacksOf(comments), stopped: stoppedOf(comments) };
+  const stopAt = stopOf(comments);
+  return { comments, answer: answerOf(comments), sentBack: sentBacksOf(comments), stopped: stopAt != null, stopAt };
 }
 
 // Refs in order: the home repository's first (no repository, then by name), then by number.
@@ -189,10 +199,10 @@ function fromIssue(issue, more) {
     suspect: has(gh.suspect),
     size: sizeOf(issue.body),
     commentCount: issue.comments || 0,
-    ...(comments ? fromComments(comments) : { comments: null, answer: null, sentBack: null, stopped: null }),
+    ...(comments ? fromComments(comments) : { comments: null, answer: null, sentBack: null, stopped: null, stopAt: null }),
   };
 }
 
 module.exports = {
-  fromIssue, fromComments, sortRefs, stoppedOf, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
+  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
 };

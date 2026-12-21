@@ -19,6 +19,9 @@ which guidance you follow (\`guidance\`).
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge main into it first. Read the
      Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
      code, then the tests green.
+     When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
+     checked and what you found (the command and its result). It is your hand-in; without it a build with no commit
+     is a failed run.
    - Sent back: the newest answer in the comments names each line sent back, with its note. Redo that phase as if it
      had not been done: act on each line sent back, keep what the person blessed, keep every ID.
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`
