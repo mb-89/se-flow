@@ -23,6 +23,7 @@ test('R4.a: a Versions row names its model: the check refuses an update without 
   assert.match(versions.check('', noModel)[0], /no Model column/);
   const bad = versions.stamp(before, before, Object.assign({}, ROW, { model: '' }));
   assert.match(versions.check(before, bad)[0], /row v2 names no model/);
+  assert.deepStrictEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'person', ''].map(versions.modelWord), ['sonnet', 'opus', 'haiku', 'person', '']);
   for (const m of ['haiku', 'sonnet', 'opus', 'person', 'claude-sonnet-5-5']) assert.deepStrictEqual(versions.check(before, versions.stamp(before, before, Object.assign({}, ROW, { model: m }))), [], m);
 });
 

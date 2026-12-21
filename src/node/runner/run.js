@@ -16,7 +16,7 @@ const { verdict, costLine } = require('./verdict.js');
 const chain = require('./chain.js');
 const git = require('./git.js');
 const agent = require('./agent.js');
-const { TIERS, tierName } = require('./settings.js');
+const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
 const { WORKFLOWS } = require('./workflows.js');
 
@@ -145,8 +145,8 @@ const steps = {
 // The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
 // runner started it on.
 function modelOfRun(result, c) {
-  const said = tierName(result && result.model);
-  return versions.MODEL.test(String(said || '')) ? said : tierName(c.model);
+  const said = versions.modelWord(result && result.model);
+  return versions.MODEL.test(said) ? said : versions.modelWord(c.model);
 }
 
 // The cards that go in one batch go to the sweep, which claims them and waits for the batch (sweep.js).

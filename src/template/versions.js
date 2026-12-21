@@ -9,6 +9,9 @@ const HEAD = ['Version', 'Date', 'Event', 'Model', 'What changed'];
 const MODEL = /^(haiku|sonnet|opus|person|claude-[\w.-]+)$/;
 const ROW_FORM = `| v<n> | <YYYY-MM-DD> | <event> | <model> | <what changed> |`;
 
+// The word a row names for a model id: its tier (claude-sonnet-5-5 is sonnet), or the id itself.
+const modelWord = (model) => { const m = /^claude-(haiku|sonnet|opus)(-|$)/.exec(String(model || '')); return m ? m[1] : String(model || ''); };
+
 const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 const lineOf = (cells) => `| ${cells.join(' | ')} |`;
 const clean = (t) => String(t == null ? '' : t).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
@@ -102,4 +105,4 @@ function stamp(before, after, row) {
   return lines.join('\n');
 }
 
-module.exports = { HEAD, MODEL, parse, check, stamp, newest };
+module.exports = { HEAD, MODEL, parse, check, stamp, newest, modelWord };
