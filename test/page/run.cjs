@@ -30,8 +30,10 @@ const OUTPUT_BODY = INPUT_BODY + ['## Design output', '', '### For the person', 
 
 // A raw body that only carries its estimate; the tests give its rendered HTML.
 const BODY_X = '---\nestimate_min: 10\n---\nx';
-// A poll: the open list with its own ETag (CP1.3).
-const isListPoll = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.labels === 'se:package' && r.query.per_page === '100';
+// A poll: what changed since the last read, with its own ETag (SPEC R5.i).
+const isListPoll = (r) => r.method === 'GET' && r.path.endsWith('/issues') && !!r.query.since;
+// The whole list of open cards, for the dependency links.
+const isWholeList = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.labels === 'se:package' && r.query.per_page === '100';
 function sha256(s) { return crypto.createHash('sha256').update(s, 'utf8').digest('hex'); }
 function answer(tab, act, bodyText) {
   return '<!-- se:answer ' + JSON.stringify({ v: 1, tab, act, body_sha256: sha256(bodyText) }) + ' -->\n**Answer**';
@@ -62,7 +64,7 @@ async function open(browser, fake, o = {}) {
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
   // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
-  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
+  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto(PAGE_URL + hash);
   return { ctx, page, outside, errors };
 }
@@ -945,7 +947,7 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks green');
   const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
-  assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two open lists with If-None-Match, both 304');
+  assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two asks for changes with If-None-Match, both 304');
   // A changed issue: one since read; its comments are asked with their ETag.
   const n2 = fake.log.length;
   fake.change(5, (i) => { i.title = 'Blessed input, new title'; });
@@ -1042,13 +1044,15 @@ test('T39 a start reads in the order of the queues: connection, open items, deta
   fake.add({ number: 20, title: 'Building with estimate', labels: ['se:package', 'se:iter-2', 'se:build'], body: FM(30), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 5 * 60e3) }] });
   fake.add({ number: 22, title: 'Blessed with estimate', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: FM(10), comments: [{ body: answer('input', 'bless', FM(10)) }] });
   fake.add({ number: 21, title: 'Merged with estimate', state: 'closed', labels: ['se:package', 'se:iter-2'], body: FM(10), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 60 * 60e3) }, { event: 'labeled', label: 'se:wait-output', at: iso(Date.now() - 40 * 60e3) }] });
+  // A card without a comment needs no request for its comments: these two have one.
+  for (const n of [4, 7]) fake.issues.get(n).comments.push(fake.mkComment({ body: 'Handed in.' }));
   // Every detail answer takes 150 ms, so the requests that run at once form clear batches.
   fake.delayFn = (r) => (DETAIL.test(r.path) ? 150 : 0);
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   const log = fake.log;
   const at = (f) => log.findIndex(f);
-  const isList = (r) => r.path.endsWith('/issues') && r.query.per_page !== '1';
+  const isList = (r) => r.path.endsWith('/issues') && r.query.per_page !== '1' && !isListPoll(r);
   const firstList = at(isList);
   assert(at((r) => r.path === '/user') < firstList && at((r) => r.query.per_page === '1') < firstList, 'connection before the lists');
   eq(at((r) => isList(r) && r.query.state !== 'open'), -1, 'no list of closed items');
@@ -1336,20 +1340,20 @@ test('T47 writer check: check.cjs runs the page\'s own item checks on one issue;
   assert(pageBad.size > 0, 'some problems seen');
 });
 
-test('T48 the buffer holds startable work only; a new dependency link shows at the next poll, also after a reload', async (b, fake) => {
+test('T48 the buffer holds startable work only; a new dependency link shows with the next whole list, also after a reload', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Blocker', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(30) });
   fake.add({ number: 2, title: 'BB1 Blessed, blocked', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(10), blockedBy: [1], comments: [{ body: answer('input', 'bless', EST(10)) }] });
   fake.add({ number: 3, title: 'BB2 Sent back, blocked', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: EST(10), blockedBy: [1], comments: [{ body: answer('input', 'send-back', EST(10)) }] });
   fake.add({ number: 4, title: 'BB3 Blessed, free', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(10), comments: [{ body: answer('input', 'bless', EST(10)) }] });
   fake.add({ number: 5, title: 'BB4 Ready', body: EST(10) });
-  const { page } = await open(b, fake, { poll: 200 });
+  const { page } = await open(b, fake, { poll: 200, list: 300 });
   await ready(page);
   eq(JSON.stringify(await items(page, 'buffer')), '[4,5]', 'blocked items are not in the buffer');
   eq(await page.getAttribute('#footer', 'data-blocked'), '2', 'they count as blocked');
   // A new link: GitHub does not change the issue's update time.
   const u0 = fake.issues.get(5).updated_at;
   fake.issues.get(5).blockedBy = [1];
-  await until(async () => !(await items(page, 'buffer')).includes(5), 3000, 'the new link shows at the next poll');
+  await until(async () => !(await items(page, 'buffer')).includes(5), 3000, 'the new link shows with the next whole list');
   eq(fake.issues.get(5).updated_at, u0, 'no update time changed');
   eq(await page.getAttribute('#footer', 'data-blocked'), '3', 'blocked count follows');
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
@@ -1362,7 +1366,7 @@ test('T48 the buffer holds startable work only; a new dependency link shows at t
   // A link that goes away while the page is closed shows after a reload.
   await page.goto('about:blank');
   fake.issues.get(5).blockedBy = [];
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=60000&view=queues');
+  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=60000&list=300&view=queues');
   await until(async () => (await items(page, 'buffer')).includes(5), 5000, 'free again after the reload');
 });
 
@@ -1452,7 +1456,7 @@ test('T51 done is out of sight: no closed issue is read; no Done count', async (
   await ready(page);
   await until(async () => (await polls(page)) >= 3, 5000, 'polls');
   const lists = fake.log.filter((r) => r.path.endsWith('/issues') && r.method === 'GET');
-  assert(lists.every((r) => r.query.state === 'open' || r.query.per_page === '1'), 'only open lists (and the head probe): ' + lists.filter((r) => r.query.state !== 'open').map((r) => r.query.state + '/' + r.query.per_page).join(' '));
+  assert(lists.every((r) => r.query.state === 'open' || r.query.per_page === '1' || isListPoll(r)), 'only open lists (and the head probe, and what changed): ' + lists.filter((r) => r.query.state !== 'open').map((r) => r.query.state + '/' + r.query.per_page).join(' '));
   assert(!fake.log.some((r) => /\/issues\/(9|10)\//.test(r.path)), 'nothing read about accepted or closed items');
   assert(!/Done/.test(await page.textContent('#footer-text')), 'no Done count: ' + await page.textContent('#footer-text'));
   eq(await page.$('#plan-filters input[value="done"]'), null, 'no done filter in the plan');
@@ -1925,7 +1929,7 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T72c the questions to the person come first, then each choice the worker made; a design with neither says so (R5.e)', async (b, fake) => {
+test('T72c the questions to the person come first, then each choice the worker made; a design with neither says so (R5.j)', async (b, fake) => {
   const point = '| OP1 | Old error texts in the help stay. |';
   const asks = wiEdit(WI_BODY, '#2772 rewrites it. | #2772 |', '#2772 rewrites it. | |');
   const chosen = wiEdit(asks, '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point,
@@ -2122,7 +2126,7 @@ const LONG = (body) => body.replace('## Overview', '## Overview\n\n' + Array.fro
 test('T79 MVP is the first tab and the cockpit opens on it at every size: one card, the unparked ones by value, then the parked ones (CP1.16, F56.a)', async (b, fake) => {
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false"]', 'MVP is the first tab, and open');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'Queues is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
@@ -2250,6 +2254,8 @@ test('T85 MVP reads comments only for the card on screen and the next one, no de
   seedValues(fake);
   fake.add({ number: 30, title: 'ZZ30 Blocked', blocked_by: 20 });
   fake.add({ number: 31, title: 'Blessed input', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
+  // A card without a comment needs no request for them: each waiting card has one.
+  for (const i of fake.issues.values()) if (!i.comments.length) i.comments.push(fake.mkComment({ body: 'Handed in.' }));
   const { page } = await inSwipe(b, fake);
   await new Promise((r) => setTimeout(r, 500));
   const nums = (rs) => [...new Set(rs.map((r) => Number(r.path.split('/')[5])))].sort((x, y) => x - y);
@@ -2527,7 +2533,13 @@ const unconditional = (fake, n0) => fake.log.slice(n0).filter((r) => r.method ==
 const savedState = (page) => page.evaluate(() => new Promise((ok) => {
   const r = indexedDB.open('se-flow-state', 1);
   r.onerror = () => ok(null);
-  r.onsuccess = () => { const g = r.result.transaction('state').objectStore('state').get('snap'); g.onsuccess = () => { ok(g.result || null); r.result.close(); }; g.onerror = () => ok(null); };
+  // One record per card, beside the record of the page itself: here as one object, the cards in .issues.
+  r.onsuccess = () => {
+    const st = r.result.transaction('state').objectStore('state');
+    const snap = st.get('snap'), cards = st.getAll(IDBKeyRange.bound('card ', 'card!'));
+    cards.onsuccess = () => { ok(snap.result ? Object.assign(snap.result, { issues: cards.result.map((c) => c.issue) }) : null); r.result.close(); };
+    cards.onerror = () => ok(null);
+  };
 }));
 // A copy of the page whose script differs by one comment: another page version, in the same browser storage.
 function otherPage() {
@@ -2617,7 +2629,7 @@ test('T99 the saved state holds whole bodies in IndexedDB, and a restart draws t
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   const fresh = await queuesNow(page);
   const s = await savedState(page);
-  assert(s && s.shape === 2, 'IndexedDB holds the saved state');
+  assert(s && s.shape === 3, 'IndexedDB holds the saved state');
   eq(s.issues.find((i) => i.number === 1).body, WI_BODY, 'the body whole, as GitHub sent it');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.cache')), null, 'nothing in localStorage');
   const n0 = fake.log.length;
@@ -2638,6 +2650,293 @@ const blessed = (fake, n, est) => fake.add({ number: n, title: 'CC' + n + ' Bles
 // The lines shown in the list, and the grey ones behind their count.
 const shownLines = (page, scope) => page.$$eval(scope + ' .bottom-line .section-body > .lines > details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 const greyLines = (page, scope) => page.$$eval(scope + ' .bottom-line details.grey-lines details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
+
+// ---------- What a poll reads, and what it saves (SPEC R5.i) ----------
+test('R5.i: a changed card is the only card a poll reads; a card that closes or loses its label goes', async (b, fake) => {
+  fake.add({ number: 90, title: 'An issue that is no card', labels: [] });
+  for (let n = 1; n <= 60; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page } = await open(b, fake, { poll: 100 });
+  await ready(page);
+  eq(fake.log.filter(isWholeList).length, 0, 'the first read has every open card once: no second list for the polls');
+  const n0 = fake.log.length;
+  const sent = [];
+  fake.onList = (rec, list) => { if (fake.log.indexOf(rec) >= n0) sent.push(...list.map((i) => i.number)); };
+  fake.change(7, (i) => { i.title = 'AA1.7 New title'; });
+  await until(async () => (await page.textContent('[data-item="7"] .title')) === 'AA1.7 New title', 3000, 'the change shows');
+  await until(async () => fake.log.slice(-2).every((r) => isListPoll(r) && r.status === 304), 3000, 'free again');
+  eq(JSON.stringify([...new Set(sent)]), '[60,7]', 'only the changed card and the newest one before it came over the network');
+  assert(sent.length <= 3, 'three records, not 60: ' + sent.length);
+  fake.change(8, (i) => { i.labels = ['se:iter-2']; });
+  fake.change(9, (i) => { i.state = 'closed'; });
+  await until(async () => !(await page.$('[data-item="8"]')) && !(await page.$('[data-item="9"]')), 3000, 'both go');
+  eq(await count(page, 'buffer'), 58, 'the others stay');
+});
+
+test('R5.i: the saved state has one record per card, and a change writes that card only', async (b, fake) => {
+  for (let n = 1; n <= 5; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page, ctx } = await open(b, fake, { poll: 100 });
+  await ctx.addInitScript(() => { const put = IDBObjectStore.prototype.put; window.__puts = []; IDBObjectStore.prototype.put = function (v, k) { window.__puts.push(k); return put.call(this, v, k); }; });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await page.reload();
+  await ready(page);
+  fake.change(3, (i) => { i.title = 'AA1.3 New'; });
+  await until(async () => (await page.evaluate(() => window.__puts)).length > 0, 5000, 'saved again');
+  await new Promise((r) => setTimeout(r, 400));
+  eq(JSON.stringify([...new Set(await page.evaluate(() => window.__puts))].sort()), '["card acme/proj#3","snap"]', 'one card and the page\'s own record');
+  eq((await savedState(page)).issues.find((i) => i.number === 3).title, 'AA1.3 New', 'saved');
+});
+
+test('R5.i: a saved state with every card in one record is taken over with no read', async (b, fake) => {
+  seedCards(fake);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  const fresh = await queuesNow(page);
+  await page.evaluate((s) => new Promise((ok) => {
+    const r = indexedDB.open('se-flow-state', 1);
+    r.onsuccess = () => { const t = r.result.transaction('state', 'readwrite'), st = t.objectStore('state'); st.clear(); st.put(Object.assign(s, { shape: 2, ccache: [], deps: [] }), 'snap'); t.oncomplete = () => { r.result.close(); ok(); }; };
+  }), await savedState(page));
+  const n0 = fake.log.length;
+  await page.reload();
+  await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
+  eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the same queues');
+  eq(unconditional(fake, n0).filter((r) => r.path.endsWith('/issues')).length, 0, 'no list read again');
+});
+
+// ---------- Groups (SPEC R5.e to R5.h) ----------
+const CALM = WI_BODY.replace('| no | ! | OP1 is open. |', '| no | | OP1 is open. |');  // a design with no line to answer
+const ASKS = WI_BODY.replace('| #2772 |', '| |');                                       // OP1 and D4 wait for the person
+const gBody = (body, group) => body.replace('id: ER1.4\n', 'id: ER1.4\ngroup: ' + group + '\n');
+const WAITS = ['se:package', 'se:iter-2', 'se:wait-input'], BUILT = ['se:package', 'se:iter-2', 'se:wait-output'];
+function seedGroups(fake) {
+  fake.add({ number: 1, title: 'TPL1.1 Alpha', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  fake.add({ number: 2, title: 'TPL1.2 Beta', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  fake.add({ number: 3, title: 'TPL1.3 Gamma', labels: WAITS, body: gBody(ASKS, 'TPL1') });
+  fake.add({ number: 4, title: 'PG12.1 Delta', labels: BUILT, body: gBody(WI_BODY, 'PG12') });
+  fake.add({ number: 5, title: 'PG12.2 Epsilon', labels: WAITS, body: gBody(CALM, 'PG12') });
+  fake.add({ number: 8, title: 'ZZ1 First behind', body: EST(10), blockedBy: [2] });
+  fake.add({ number: 9, title: 'ZZ2 Second behind', body: EST(10), blockedBy: [2] });
+}
+async function inGroups(b, fake, o = {}) {
+  const r = await open(b, fake, Object.assign({ poll: 60000, view: 'groups' }, o));
+  await ready(r.page);
+  await r.page.waitForSelector('#g-cards .gc');
+  return r;
+}
+const gc = (n) => '#g-cards .gc[data-card="' + n + '"]';
+const gCards = (page) => page.$$eval('#g-cards .gc', (es) => es.map((e) => Number(e.dataset.card)));
+const writes = (fake) => fake.log.filter((r) => r.method !== 'GET');
+
+test('R5.e: Groups shows all waiting cards of one group on one screen; the group that unlocks most comes first', async (b, fake) => {
+  seedGroups(fake);
+  const { page, errors } = await inGroups(b, fake);
+  eq(JSON.stringify(await page.$$eval('#g-pick option', (os) => os.map((x) => x.textContent))), '["TPL1 · 3 cards · unlocks 2","PG12 · 2 cards"]', 'the groups');
+  eq(JSON.stringify(await gCards(page)), '[2,1,3]', 'the cards of the first group, the one that unlocks most on top');
+  await until(async () => (await page.textContent(gc(2) + ' .gc-waits')).includes('ZZ1 First behind; ZZ2 Second behind'), 3000, 'what waits on it, by name');
+  eq(fake.blockingReads, 1, 'only the card that others wait on was asked for them');
+  await page.click('#g-next');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', 'the next group');
+  await page.click('#g-next');
+  eq(JSON.stringify(await gCards(page)), '[2,1,3]', 'and round again');
+  eq(writes(fake).length, 0, 'looking writes nothing');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.f: a card shows its outcome, its plan or result, and its questions; one with none says so and names what to check first; the full text is one click away', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  const t1 = await page.textContent(gc(1));
+  assert(t1.includes('finds its cause by searching the ID') && t1.includes('The plan: 14 errors get IDs'), 'outcome and plan: ' + t1);
+  assert(t1.includes('No question for you. Check this first: Wrapped errors lose the ID') && t1.includes('(D3:'), 'what to check first, and where it stands');
+  const t3 = await page.textContent(gc(3));
+  assert(t3.includes('2 questions for you') && t3.includes('Old error texts in the help stay.') && t3.includes('Yes means: Leave the help as it is here'), 'the questions: ' + t3);
+  await page.click(gc(1) + ' [data-act="full"]');
+  await page.waitForSelector(gc(1) + ' .gc-full .ticket details.chapter', { timeout: 5000 });
+  eq(JSON.stringify(await page.$$eval(gc(1) + ' .gc-full details.chapter', (cs) => cs.map((c) => c.dataset.chapter))), '["Bottom line","Overview","Design","Implementation","Field report"]', 'the whole card, in its place');
+  // A line answered in the full text counts on the card.
+  await page.click(gc(3) + ' [data-act="full"]');
+  await page.click(gc(3) + ' .gc-full .ln[data-line="OP1"] > summary [data-act="bless"]');
+  await until(async () => (await page.getAttribute(gc(3) + ' li[data-line="OP1"] [data-line-act="bless"]', 'aria-pressed')) === 'true', 3000, 'the same answer');
+});
+
+test('R5.g: bless, bless with a note, send back, later and drop: one record per card, the same as the other views write', async (b, fake) => {
+  seedGroups(fake);
+  for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await inGroups(b, fake);
+  const body = (n) => fake.issues.get(n).body;
+  const has = (n, l) => fake.issues.get(n).labels.includes(l) && !fake.issues.get(n).labels.includes('se:wait-input');
+  // Bless.
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => has(1, 'se:input-blessed'), 5000, 'blessed');
+  const j = marker(fake.issues.get(1).comments[0]);
+  eq(j.act + ' ' + j.tab, 'bless input', 'the record');
+  eq(j.body_sha256, sha256(body(1)), 'the hash of the text');
+  eq(j.part_sha256, sha256(CHECKS.blessedPart(body(1), 'input')), 'the hash of the part');
+  // Bless with a note.
+  await page.fill(gc(2) + ' .answer-text', 'Name the tool too.');
+  eq(await page.textContent(gc(2) + ' [data-act="bless"]'), 'Bless with note', 'the button says what it does');
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await until(() => has(2, 'se:input-blessed'), 5000, 'blessed with the note');
+  eq(marker(fake.issues.get(2).comments[0]).act, 'bless-with-changes', 'the act');
+  assert(fake.issues.get(2).comments[0].body.includes('Name the tool too.'), 'the note');
+  // Send back: a reason first.
+  await page.click(gc(6) + ' [data-act="send-back"]');
+  assert((await page.textContent(gc(6) + ' .msg')).includes('Say in one sentence'), 'asks for the reason');
+  eq(fake.issues.get(6).comments.length, 0, 'nothing written');
+  await page.fill(gc(6) + ' .answer-text', 'Why do we need this?');
+  await page.click(gc(6) + ' [data-act="send-back"]');
+  await until(() => has(6, 'se:sent-back'), 5000, 'sent back');
+  assert(fake.issues.get(6).comments[0].body.includes('Why do we need this?'), 'the reason');
+  // Later: the park label, no comment.
+  await page.click(gc(3) + ' [data-act="later"]');
+  await until(() => fake.issues.get(3).labels.includes('se:parked'), 5000, 'parked');
+  eq(fake.issues.get(3).comments.length, 0, 'no record for a park');
+  // Drop: a second tap, then the record and the backlog.
+  await page.click(gc(7) + ' [data-act="drop"]');
+  eq(await page.textContent(gc(7) + ' [data-act="drop"]'), 'Drop it: tap again', 'asks once');
+  eq(writes(fake).filter((r) => r.path.includes('/issues/7/')).length, 0, 'nothing written yet');
+  await page.click(gc(7) + ' [data-act="drop"]');
+  await until(() => has(7, 'se:backlog'), 5000, 'in the backlog');
+  eq(marker(fake.issues.get(7).comments[0]).act, 'drop', 'the record of the drop');
+  await until(async () => (await page.textContent('#g-foot')).includes('TPL1 is done.'), 3000, 'the group is done');
+  assert((await page.textContent('#g-progress')).includes('5 answered today'), 'the progress: ' + await page.textContent('#g-progress'));
+  await page.click('#g-foot [data-group-act="next"]');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', 'the next group');
+  eq(await page.$(gc(4) + ' [data-act="drop"]'), null, 'a result has no drop');
+});
+
+test('R5.g: a bless waits for a yes to each question; a no sends the card back', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.click(gc(3) + ' [data-act="bless"]', { force: true });
+  assert((await page.textContent(gc(3) + ' .msg')).includes('OP1'), 'names the question: ' + await page.textContent(gc(3) + ' .msg'));
+  eq(writes(fake).length, 0, 'nothing written');
+  for (const id of ['OP1', 'D4']) await page.click(gc(3) + ' li[data-line="' + id + '"] [data-line-act="bless"]');
+  await page.click(gc(3) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(3).labels.includes('se:input-blessed'), 5000, 'blessed');
+  const l = marker(fake.issues.get(3).comments[0]).lines;
+  eq(l.OP1 + ' ' + l.D4, 'bless bless', 'each line is in the record');
+  await page.selectOption('#g-pick', { index: 1 });
+  await page.click(gc(4) + ' li[data-line="OP3"] [data-line-act="send-back"]');
+  eq(await page.getAttribute(gc(4) + ' [data-act="bless"]', 'aria-disabled'), 'true', 'a no keeps the bless back');
+  await page.click(gc(4) + ' [data-act="send-back"]');
+  await until(() => fake.issues.get(4).labels.includes('se:sent-back'), 5000, 'sent back');
+  eq(JSON.stringify(marker(fake.issues.get(4).comments[0]).lines), '{"OP3":"send-back"}', 'the line sent back is the reason');
+});
+
+test('R5.g: one act blesses the group: the cards the button names, one record each; a card taken out and one with a question stay', async (b, fake) => {
+  seedGroups(fake);
+  for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1').replace('14 errors', n + ' errors') });
+  const { page } = await inGroups(b, fake);
+  eq(await page.isDisabled(gc(3) + ' .gc-in input'), true, 'a card with a question is not in the act');
+  await page.uncheck(gc(6) + ' .gc-in input');
+  await page.fill(gc(7) + ' .answer-text', 'Shorter names.');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 3: TPL1.2, TPL1.1, TPL1.7', 'the button names the cards');
+  const why = await page.textContent('#g-foot .meta');
+  assert(why.includes('TPL1.3 waits for your answer') && why.includes('you took out TPL1.6'), 'and those it leaves: ' + why);
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(() => [1, 2, 7].every((n) => fake.issues.get(n).labels.includes('se:input-blessed') && !fake.issues.get(n).labels.includes('se:wait-input')), 8000, 'three blessed');
+  for (const n of [1, 2, 7]) {
+    eq(fake.issues.get(n).comments.length, 1, 'one record on #' + n);
+    eq(marker(fake.issues.get(n).comments[0]).body_sha256, sha256(fake.issues.get(n).body), 'its own hash on #' + n);
+  }
+  eq(marker(fake.issues.get(7).comments[0]).act, 'bless-with-changes', 'a note goes with its card');
+  for (const n of [3, 6]) { eq(fake.issues.get(n).comments.length, 0, 'nothing on #' + n); assert(fake.issues.get(n).labels.includes('se:wait-input'), '#' + n + ' still waits'); }
+  // One after the other: the writes of a card end before the next card's begin.
+  const order = writes(fake).map((r) => r.path.split('/')[5]);
+  eq(new Set(order).size, order.filter((n, k) => n !== order[k - 1]).length, 'no burst: ' + order.join(' '));
+});
+
+test('R5.g: a card that changed after it was read gets nothing written; its new text shows, out of the group', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.fill(gc(1) + ' .answer-text', 'Keep my words.');
+  fake.change(1, (i) => { i.body = i.body.replace('14 errors get', '15 errors get'); });
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .msg')).includes('Nothing was written'), 5000, 'it says so');
+  eq(fake.issues.get(1).comments.length, 0, 'no record');
+  assert((await page.textContent(gc(1))).includes('15 errors get'), 'the new text');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'Keep my words.', 'the note stays');
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'out of the group until the person puts it back');
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'the other card is blessed');
+  // Moved on by someone else: the same.
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .gc-over').catch(() => '')).startsWith('Moved on before your answer'), 3000, 'it says so in one line');
+  eq(fake.issues.get(1).comments.length, 0, 'no record');
+});
+
+test('R5.g: a write that fails puts the card back with the reason and the note', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.fill(gc(1) + ' .answer-text', 'My note.');
+  fake.failWrite = { status: 500, body: { message: 'boom' } };
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .msg')).includes('Not written: boom'), 5000, 'the reason');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'My note.', 'the note stays');
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'the second try');
+});
+
+test('R5.h: the keyboard answers a whole group, and typing a note answers nothing', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  const key = (k) => page.keyboard.press(k);
+  const on = () => page.evaluate(() => { const c = document.activeElement.closest('.gc'); return c && Number(c.dataset.card); });
+  await key('j');
+  eq(await on(), 2, 'the first card');
+  await key('j'); await key('k');
+  eq(await on(), 2, 'down and up');
+  await key('n');
+  await page.keyboard.type('blow');
+  eq(writes(fake).length, 0, 'letters in a note are letters');
+  await page.fill(gc(2) + ' .answer-text', '');
+  await key('Escape');
+  await key('b');
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'b blesses');
+  eq(await on(), 1, 'the next card has the focus');
+  await key('x');
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'x takes it out');
+  await key('x');
+  await key('j'); await key('y'); await key('y');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 2: TPL1.1, TPL1.3', 'y answers the questions');
+  await key('B');
+  await until(() => [1, 3].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 8000, 'Shift+B blesses the group');
+  await key(']');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', '] goes on');
+});
+
+test('R5.h: Groups on a phone: no sideways scroll, big buttons, dictation in the note', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx, errors } = await inGroups(b, fake, { viewport: PHONE, touch: true });
+  await ctx.addInitScript(fakeSpeech);
+  await page.reload();
+  await ready(page);
+  await phoneCheck(page, 'groups');
+  await page.click(gc(1) + ' [data-act="full"]');
+  await page.waitForSelector(gc(1) + ' .gc-full .ticket');
+  await phoneCheck(page, 'groups with a full text');
+  const small = await page.$$eval('#g-bar button, .gc > .buttons button, .gc-asks .buttons button, #g-foot button', (bs) => bs.filter((x) => x.getBoundingClientRect().height < 40).map((x) => x.textContent));
+  eq(JSON.stringify(small), '[]', 'every button is 40 px high');
+  const note = gc(1) + ' .answer-text';
+  await page.focus(note);
+  await dictateInto(page, note, 'keep the old chart');
+  eq(await page.inputValue(note), 'keep the old chart', 'the words land in the note');
+  eq(await page.textContent(gc(1) + ' [data-act="bless"]'), 'Bless with note', 'and count as the note');
+  eq(writes(fake).length, 0, 'dictation sends nothing');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.h: a reply to the person\'s note shows on the card; only the group on screen is read', async (b, fake) => {
+  seedGroups(fake);
+  const sent = { body: answer('input', 'send-back', 'x') };
+  for (const n of [1, 5]) fake.issues.get(n).comments.push(fake.mkComment(sent), fake.mkComment({ body: 'We need it for the release.', user: { login: 'worker-a', type: 'User' } }));
+  const { page } = await inGroups(b, fake);
+  await until(async () => (await page.textContent(gc(1) + ' .replies').catch(() => '')).includes('We need it for the release.'), 3000, 'the reply');
+  const asked = [...new Set(fake.log.filter((r) => /\/comments$/.test(r.path)).map((r) => r.path.split('/')[5]))];
+  eq(JSON.stringify(asked), '["1"]', 'the comments of the group on screen, where there are any');
+});
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
 test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {

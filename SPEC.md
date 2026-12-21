@@ -33,7 +33,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
-| UC5 | Review | person | See what waits, most valuable first; bless, send back or park; the integrator merges a blessed output |
+| UC5 | Review | person | See what waits, one card or one group at a time, most valuable first; bless, send back, park or drop; the integrator merges a blessed output |
 | UC6 | Run the loop | loop runner | Keep one integrator and the workers busy; keep something waiting for the person |
 | UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
 | UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
@@ -88,12 +88,30 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answered, and for the requirements in `serves`. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
-- a. Only a person blesses, sends back, parks, marks urgent, plans and backlogs. (UC5, UC2)
+- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the integrator merges the pull request once CI passes. (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
   GitHub again for cards that have not changed. (UC5, UC2)
-- e. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
+- e. The page shows all waiting cards of one group on one screen (`#view=groups`). A card's group is `group` of its
+  front matter, else its id before the first dot. The group that most open cards wait on comes first. Cards alone in
+  their group share a screen: by the letters of the group, then by their element, then the rest. A parked card is in
+  no group. (UC5)
+- f. Each card there shows a brief: its outcome in at most two sentences, the plan or the result, each line that a
+  bless waits for with what a yes does, and the cards that wait on it. A card with no such line says so, and names one
+  sentence to check first, with the row it comes from. The full text is one click away. (UC5)
+- g. For each card the person blesses, blesses with a note, sends back with a note, sets it aside for later (the park
+  mark) or drops it. A drop moves a design that waits into the backlog. One act blesses a group: exactly the cards its
+  button names. A card the person took out, or with a question not answered, stays. Each bless, send back and drop
+  is one record per card, with the hash of the text that was on the screen. A card whose text or state has changed
+  since then gets nothing written. (UC5)
+- h. All of it works on a phone and with the keyboard. A line says how many cards wait, how many the person answered
+  today in this browser, and how long the rest takes at the person's pace. With no pace yet, it says how long the rest
+  takes to read. (UC5)
+- i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
+  link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
+  blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
+- j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:

@@ -52,10 +52,12 @@ function blockersOf(i, all) {
   }
   return out;
 }
-function valueOf(all, done) {
+// The open cards that wait on each card, directly or through others: Map of key -> Set of keys. links: more blockers
+// per key than the front matter names (the links GitHub keeps), a Map of key -> [keys].
+function waitersOf(all, done, links) {
   const open = all.filter((i) => i.state === 'open' && !done(i));
-  const direct = new Map(open.map((i) => [i._key, blockersOf(i, all)]));
-  const value = new Map();
+  const direct = new Map(open.map((i) => [i._key, blockersOf(i, all).concat((links && links.get(i._key)) || [])]));
+  const waiters = new Map();
   for (const c of open) {
     // Everything c waits on, through the closure; a visited set ends cycles.
     const seen = new Set([c._key]);
@@ -64,12 +66,14 @@ function valueOf(all, done) {
       const k = stack.pop();
       if (seen.has(k)) continue;
       seen.add(k);
-      value.set(k, (value.get(k) || 0) + 1);
+      if (!waiters.has(k)) waiters.set(k, new Set());
+      waiters.get(k).add(c._key);
       for (const n of direct.get(k) || []) stack.push(n);
     }
   }
-  return value;
+  return waiters;
 }
+const valueOf = (all, done) => new Map([...waitersOf(all, done)].map(([k, s]) => [k, s.size]));
 // The MVP order: value, highest first; then the shorter estimate (none last); then the longer wait; then the plan.
 // ctx: { all: every issue the page holds, repos: the repositories in the order of the setting, done(issue) }.
 function mvpOrder(items, ctx) {
@@ -85,4 +89,4 @@ function reviewOrder(cards, ctx) {
   return C.swipeOrder(cards, ctx.parked || (() => false), (xs) => mvpOrder(xs, ctx));
 }
 
-module.exports = { packageId, natural, planCmp, blockersOf, valueOf, mvpOrder, reviewOrder };
+module.exports = { packageId, natural, planCmp, blockersOf, waitersOf, valueOf, mvpOrder, reviewOrder };

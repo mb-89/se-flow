@@ -38,7 +38,7 @@ function brief(c) {
 }
 
 // What a review asks the person first: the open questions with their options, then the choices the worker made in place
-// of one (SPEC R5.e). Nothing for another move, or a card of another template.
+// of one (SPEC R5.j). Nothing for another move, or a card of another template.
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};

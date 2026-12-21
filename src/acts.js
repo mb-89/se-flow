@@ -18,7 +18,7 @@
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
-//   plan        { role, milestone? } backlog { role }                             a person's
+//   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
@@ -225,7 +225,9 @@ const ACTS = {
     if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: '{self.id}' } });
     return { from: card.state, to: t.to, steps };
   },
+  // A design that waits for the person is dropped by an answer, with its record; a ready card just goes.
   backlog(card, o) {
+    if (bless.TAB[card.state]) return answer(card, 'drop', 'backlog', o);
     const t = transition(card.state, 'backlog', o.role);
     return { from: card.state, to: t.to, steps: relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]) };
   },

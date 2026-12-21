@@ -1,4 +1,4 @@
-// A check never pays for leaving something out (SPEC R4.d, R5.e): a question to the person passes, a choice is a row,
+// A check never pays for leaving something out (SPEC R4.d, R5.j): a question to the person passes, a choice is a row,
 // and a hand-in keeps the points of the one the check refused. The checks are the real ones; GitHub is recorded.
 'use strict';
 const test = require('node:test');
@@ -51,7 +51,7 @@ test('R4.d: a choice in place of a question is a row: what was chosen, the other
   assert.ok(p.some((x) => /choice CH1 names no other option/.test(x)) && p.some((x) => /choice CH1 has no why/.test(x)), p.join('\n'));
 });
 
-test('R5.e: the Bottom line puts the questions to the person first and shows each choice; Bless does not wait for a choice', () => {
+test('R5.j: the Bottom line puts the questions to the person first and shows each choice; Bless does not wait for a choice', () => {
   const b = C.bottomLine(C.workItem(design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK)), 'design');
   assert.deepStrictEqual(b.lines.map((l) => l.id + ':' + l.colour), ['OP1:r', 'D4:r', 'CH1:y']);
   assert.deepStrictEqual([b.questions.map((q) => q.id), b.choices.map((c) => c.id)], [['OP1'], ['CH1']]);
@@ -136,7 +136,7 @@ test('R4.d: the sweep asks for a point a later round dropped, and the card it pu
   for (const note of released) assert.strictEqual(kept.gaps(card, design(''), { comments: [owner(note)] }).length, 1, note);
 });
 
-test('R5.e: pull --as person names the questions first, then the choices', async () => {
+test('R5.j: pull --as person names the questions first, then the choices', async () => {
   const pull = require('../src/commands/pull.js');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-')), 'cards.json');
   const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-shaped.json'), 'utf8'));
