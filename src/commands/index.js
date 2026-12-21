@@ -2,4 +2,5 @@
 module.exports = [
   require('./help.js'),
   require('./flow.js'),
+  require('./check.js'),
 ];

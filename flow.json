@@ -939,6 +939,11 @@
       "says": "The settings and where each value comes from: the default or the project's own section."
     },
     {
+      "cmd": "check <file>",
+      "who": "person, agent, runner",
+      "says": "The page's own checks on a card, before anyone writes it; every problem at once."
+    },
+    {
       "cmd": "flow",
       "who": "everyone",
       "says": "This definition, as JSON."
