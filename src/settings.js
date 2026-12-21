@@ -21,7 +21,7 @@ const RUNNER = [
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
   { id: 'batch_wait_min', value: 330, does: 'Minutes a job waits for its batch; then it keeps the state file, and the next sweep goes on.' },
-  { id: 'batch_model', value: 'claude-opus-5-5', does: 'The model of the batch sweep.' },
+  { id: 'batch_model', value: require('./model.js').TIERS.opus, does: 'The model of the batch sweep.' },
   { id: 'batch_effort', value: 'medium', does: 'The effort of the batch sweep.' },
 ];
 
