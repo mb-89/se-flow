@@ -13,6 +13,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { strip } = require('./strip.js');
 
 const root = __dirname;
 const src = path.join(root, 'src');
@@ -30,7 +31,14 @@ function bundle() {
   const mods = files.map((f) => {
     const id = './' + path.relative(src, f).split(path.sep).join('/');
     let code = fs.readFileSync(f, 'utf8');
-    if (f.endsWith('.json')) code = 'module.exports = ' + code.trim() + ';';
+    // The file is small (SE's 500 KB for the page): JSON without its layout, code without comments and indentation.
+    if (f.endsWith('.json')) code = 'module.exports = ' + JSON.stringify(JSON.parse(code)) + ';';
+    else {
+      code = strip(code);
+      try { new Function('module', 'exports', 'require', code); } catch (e) {
+        throw new Error(`build: ${path.relative(root, f)} does not parse once stripped (${e.message}); remedy: fix strip.js, or write the code so it reads the same`);
+      }
+    }
     return [id.replace(/^\.\/\.\.\//, '../'), code];
   });
   mods.push(['./version.js', 'module.exports = ' + JSON.stringify({ name: pkg.name, version: pkg.version }) + ';']);
