@@ -58,7 +58,7 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
 test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the settings in them', () => {
   const r = flow('how', 'loop-runner');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Start integrator sessions where a repository has fewer/);
+  assert.match(r.stdout, /Start them where too few run: cloud sessions titled integrator <owner>\/<name>/);
   assert.match(r.stdout, /max_workers is 3/);
   assert.match(r.stdout, /review_floor is 3/);
   assert.match(r.stdout, /node flow.html pull --as agent --json/);

@@ -8,7 +8,7 @@ const def = require('../../definition.js');
 const { RUNNER: DECIDED, PROJECT } = require('../../settings.js');
 
 // The model tiers, weakest first (SE's RUN4).
-const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+const { TIERS } = require('../../model.js');
 // Dollars per million tokens of the default model, and the batch's share of the price (SE's card_batch.py).
 const PRICE = { input: 4.0, output: 20.0, cache_write: 5.0, cache_read: 0.2 };
 const BATCH_FACTOR = 0.5;

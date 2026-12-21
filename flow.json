@@ -4,7 +4,7 @@
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one session per project: merges and takes the hard cases",
+    "integrator": "one standby session per repository, in the cloud, titled integrator <owner>/<name>: merges, takes the hard cases, and ends itself when idle",
     "runner": "the runner workflow on GitHub Actions: it takes only cards of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -531,6 +531,12 @@
       "new": true
     },
     {
+      "id": "integrator_check_min",
+      "value": 45,
+      "does": "Minutes between two looks of a sleeping integrator when nothing wakes it: it reads the cards changed since its last look and the runner's last runs.",
+      "new": true
+    },
+    {
       "id": "lease",
       "value": "1 h",
       "does": "A claim nobody renews for this long ends; the card goes back to its queue."
@@ -679,13 +685,13 @@
         },
         {
           "id": "has_integrator",
-          "label": "Enough integrators (integrators_per_repo) for each repository with open cards on the plan, the urgent path included?",
+          "label": "Enough integrators (integrators_per_repo) for each repository with open cards on the plan, the urgent path included? Found in the session list by their title",
           "kind": "decision",
           "new": true
         },
         {
           "id": "start_integrator",
-          "label": "Start integrator sessions where a repository has fewer: they merge blessed outputs once CI passes, and take cards sent back twice",
+          "label": "Start them where too few run: cloud sessions titled integrator <owner>/<name>, tagged integrator",
           "new": true
         },
         {
@@ -716,7 +722,8 @@
         },
         {
           "id": "start_worker",
-          "label": "Start a worker session with the card and its chapters"
+          "label": "Start a worker session with the card, its chapters and the model pull names",
+          "new": true
         },
         {
           "id": "wait",
@@ -787,6 +794,121 @@
         [
           "wait",
           "free_slot"
+        ]
+      ]
+    },
+    "integrator": {
+      "nodes": [
+        {
+          "id": "started",
+          "label": "Started by the loop runner, the person, or the hourly scheduled task",
+          "kind": "end",
+          "new": true
+        },
+        {
+          "id": "hourly",
+          "label": "The hourly scheduled task: work waits in the repository, and no integrator runs?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "none",
+          "label": "Start nothing",
+          "new": true
+        },
+        {
+          "id": "title",
+          "label": "Title the session integrator <owner>/<name> and tag it integrator",
+          "new": true
+        },
+        {
+          "id": "twin",
+          "label": "More running sessions with the same title than integrators_per_repo?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "end_twin",
+          "label": "The newest one ends itself",
+          "new": true
+        },
+        {
+          "id": "look",
+          "label": "Look: the cards changed since the last look (one query, issues by update) and the runner's last runs",
+          "new": true
+        },
+        {
+          "id": "act",
+          "label": "Act: merge blessed outputs once CI passes, take cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "new": true
+        },
+        {
+          "id": "idle",
+          "label": "Nothing to do? No card waits for an agent, no worker runs, no pull request is open",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "end",
+          "label": "End itself; the hourly scheduled task starts a fresh one when work comes",
+          "new": true
+        },
+        {
+          "id": "sleep",
+          "label": "Sleep until a worker's message, an event of a subscribed pull request, or the next look after integrator_check_min; a runner claim moves the next look to shortly after its run should end",
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "started",
+          "title"
+        ],
+        [
+          "hourly",
+          "title",
+          "yes"
+        ],
+        [
+          "hourly",
+          "none",
+          "no"
+        ],
+        [
+          "title",
+          "twin"
+        ],
+        [
+          "twin",
+          "end_twin",
+          "yes"
+        ],
+        [
+          "twin",
+          "look",
+          "no"
+        ],
+        [
+          "look",
+          "act"
+        ],
+        [
+          "act",
+          "idle"
+        ],
+        [
+          "idle",
+          "end",
+          "yes"
+        ],
+        [
+          "idle",
+          "sleep",
+          "no"
+        ],
+        [
+          "sleep",
+          "look"
         ]
       ]
     },
