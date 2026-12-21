@@ -120,8 +120,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   filter or tier that keeps a card from being pulled; `settings` every value and where it comes from. `moves` and `why`
   read the card and the blockers it waits on; `why` reads the plan only for the place of a card that nothing holds. (UC8)
 - b. Every answer that refuses names what to do instead. (UC8)
-- c. An answer says when it could not read something it needs: no settings file, a trace, a card of another repository, or
-  GitHub's rate limit with the time it ends. It says so in the plain answer, in `--json` and in the page. (UC8)
+- c. The tool says when it could not read something it needs. A card of another repository: in the plain answer and in
+  `--json`. GitHub's rate limit: in the refusal, with the time it ends. No settings file: a command says so on standard
+  error. A trace: `check` refuses, and the page names the cause. (UC8)
 
 **R9 One file.** The tool shall be one HTML file:
 - a. The file is the page, the logic, the help, the settings, the roles and the setup. `node flow.html` runs it; a

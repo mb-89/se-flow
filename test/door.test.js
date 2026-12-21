@@ -50,12 +50,13 @@ test('R7.e: an answer that judges the content is no fault of the platform; a ref
   assert.deepStrictEqual(soon.waits, [30], 'the limit says that nothing was done');
 });
 
-test('R8.c: a refusal by the rate limit says so, with the time it ends, or that GitHub does not say', async () => {
+test('R8.c: a refusal by the rate limit says so, with the time it ends, or that GitHub does not say', async (t) => {
   const said = async (headers) => { let got; await over(answer(403, '{"message":"API rate limit exceeded for user ID 1."}', headers)).api('GET', 'x').catch((e) => { got = e.message; }); return got; };
-  const end = Math.floor(Date.now() / 1000) + 1500;
-  const clock = [0, 1, 2].map((s) => new Date((end + s) * 1000).toISOString().slice(11, 16)).join('|');
+  // The end is half a minute past 10:25: the clock it names is not before the end.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1, 10, 0, 30) });
+  const end = Date.UTC(2030, 0, 1, 10, 25, 30) / 1000;
   const known = await said({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(end) });
-  assert.match(known, new RegExp(`is over the rate limit until (${clock}) UTC, 2[56] min from now, and answers 403: API rate limit exceeded .*remedy: run it again then`));
+  assert.match(known, /is over the rate limit until 10:26 UTC, 26 min from now, and answers 403: API rate limit exceeded .*remedy: run it again then/);
   assert.match(await said({}), /over the rate limit, does not say until when, and answers 403: .*remedy: run it again later/);
   assert.doesNotMatch(await said({}), /token/, 'the token is good');
 });

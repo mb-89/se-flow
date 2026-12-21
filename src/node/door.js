@@ -43,9 +43,9 @@ function refused(who, r, text) {
   const limit = limited(r, text);
   const opens = limit && limit.s;
   const passing = opens != null || r.status === 408 || r.status >= 500;
-  const remedy = limit ? `run it again ${limit.known ? 'then' : 'later'} (all sessions of one user share the limit)` : passing ? 'run it again later'
+  const remedy = limit ? `run it again ${limit.known ? 'then' : 'later'}` : passing ? 'run it again later'
     : JUDGED.includes(r.status) ? 'fix what the answer names' : 'check the token\'s rights and the name or number';
-  const cause = !limit ? 'answers' : limit.known ? `is over the rate limit until ${new Date(Date.now() + limit.s * 1000).toISOString().slice(11, 16)} UTC, ${Math.ceil(limit.s / 60)} min from now, and answers`
+  const cause = !limit ? 'answers' : limit.known ? `is over the rate limit until ${new Date(Math.ceil((Date.now() + limit.s * 1000) / 60000) * 60000).toISOString().slice(11, 16)} UTC, ${Math.ceil(limit.s / 60)} min from now, and answers`
     : 'is over the rate limit, does not say until when, and answers';
   const e = new Error(`${who} ${cause} ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
   return Object.assign(e, { status: r.status, passing, opens, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });

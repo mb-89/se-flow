@@ -173,6 +173,33 @@ test('R3.a: the next read of the plan asks nothing of a card that did not change
   assert.deepStrictEqual((await read()).by[8], [7]);
 });
 
+test('R3.a: an exchange of blockers is seen also where an issue that is no card waits on the old one', async () => {
+  const issues = { 1: {}, 2: {}, 3: { by: [1] }, 9: { labels: [], by: [1] } };
+  const read = hub(issues);
+  assert.deepStrictEqual((await read()).by[3], [1]);
+  issues[3].by = [2];
+  assert.deepStrictEqual((await read()).by[3], [2]);
+});
+
+test('R3.a: what no count and no time shows is seen the next day: a saved answer without a request holds for one day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1, 12) });
+  const issues = { 1: {}, 2: {}, 3: { by: [1] }, 4: { by: [2] } };
+  const read = hub(issues);
+  await read();
+  Object.assign(issues[3], { by: [2] });
+  Object.assign(issues[4], { by: [1] });
+  t.mock.timers.setTime(Date.UTC(2030, 0, 2, 12));
+  const r = await read();
+  assert.deepStrictEqual([r.by[3], r.by[4]], [[2], [1]]);
+  assert.deepStrictEqual((await read()).asked, []);
+});
+
+test('R8.c: the channel of serve gives a refusal alone, and the note on the settings goes to standard error', () => {
+  const one = run(['serve'], { cwd: tree({}), input: '{"id":2,"cmd":"how","args":["boss"]}\n' });
+  assert.match(JSON.parse(one.stdout).error, /^flow: how: no role "boss"/);
+  assert.match(one.stderr, /^flow: no se\.yaml or flow\.yaml/);
+});
+
 test('R3.a: on the recorded plan of 286 cards, a second read with nothing changed asks 8 answers, not 176', async () => {
   const store = {};
   const cache = { get: (p) => store[p] || null, set: (p, etag, data, mark) => { store[p] = { etag, data, mark }; } };

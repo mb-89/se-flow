@@ -18,10 +18,11 @@ function find(dir, env = process.env) {
   return { from, top: look[look.length - 1], root: look.find((d) => has(d, ...NAMES)) || null };
 }
 
-// A note for the caller, once, on standard error: an answer on standard output may be JSON.
+// A note for the caller, once, on standard error: an answer on standard output may be JSON. It goes past the console,
+// which `serve` takes for the text of a refusal.
 const said = new Set();
 function say(text) {
-  if (!said.has(text)) console.error(text);
+  if (!said.has(text)) process.stderr.write(text + '\n');
   said.add(text);
 }
 

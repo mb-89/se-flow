@@ -95,8 +95,9 @@ const FOREIGN = 60;
 const openRefs = (list, home) => list.filter((b) => b.state === 'open').map((b) => R.make(R.repoOfIssue(b) || home, b.number));
 const issuePath = (r) => `repos/${R.repoOf(r)}/issues/${R.numberOf(r)}`;
 const linksOf = (i) => i.issue_dependencies_summary || {};
-// An unchanged issue: the same time of change and the same counts. No time: nobody can say, so the answer is asked.
-const markOf = (i, ...counts) => (i.updated_at ? [i.updated_at, ...counts].join(' ') : null);
+// An unchanged issue: the same time of change and the same counts. No time: nobody can say, so the answer is asked. Some
+// changes show in neither (an edited comment, two cards that exchange their blockers), so a mark holds for one day.
+const markOf = (i, ...counts) => (i.updated_at ? [new Date().toISOString().slice(0, 10), i.updated_at, ...counts].join(' ') : null);
 
 function named(repo) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw new Error(`the repository "${repo}" is no owner/name; expected like mb-89/SE; remedy: --repo <owner>/<name>`);
@@ -184,28 +185,26 @@ async function read(repo, api) {
 
   // The cards of other repositories that wait on ours: a card whose summary counts more open dependents than the
   // home cards that name it has one elsewhere (or an issue that is no card); only then are its dependents read.
-  const waitsOf = () => {
-    const out = new Map();
-    for (const c of cards) for (const b of c.blockedBy) out.set(b, (out.get(b) || 0) + 1);
-    return out;
-  };
-  let waits = waitsOf();
-  // One blocker exchanged for another changes no count of the card, but the old one counts fewer cards than name it:
-  // those that came from the saved copy are asked.
-  const left = new Set(issues.map((i) => [R.make(home, i.number), linksOf(i).blocking]).filter(([r, n]) => n < (waits.get(r) || 0)).map(([r]) => r));
-  const old = cards.filter((c) => (kept.get(c.ref) || {}).used && c.blockedBy.some((b) => left.has(b)));
-  if (old.length) {
-    await pool(old, POOL, async (c) => { c.blockedBy = card.sortRefs(await blockersOf(api, c.ref)); });
-    waits = waitsOf();
-  }
-  const todo = new Set();
+  // One blocker exchanged for another changes no count of the card. But then the old one counts fewer cards than name it,
+  // or the new one names a card that does not name it: such a card, where it came from the saved copy, is asked.
   const dependents = new Map();
-  const counted = issues.filter((i) => linksOf(i).blocking > (waits.get(R.make(home, i.number)) || 0));
-  await pool(counted, POOL, async (i) => {
-    const refs = openRefs(await paged(api, `${issuePath(R.make(home, i.number))}/dependencies/blocking`), home);
-    dependents.set(R.make(home, i.number), refs);
-    for (const r of refs) if (!known.has(r)) todo.add(r);
-  });
+  for (;;) {
+    const waits = new Map();
+    for (const c of cards) for (const b of c.blockedBy) waits.set(b, (waits.get(b) || 0) + 1);
+    const counts = issues.map((i) => [R.make(home, i.number), (linksOf(i).blocking || 0) - (waits.get(R.make(home, i.number)) || 0)]);
+    await pool(counts.filter(([r, n]) => n > 0 && !dependents.has(r)), POOL, async ([r]) => {
+      dependents.set(r, openRefs(await paged(api, `${issuePath(r)}/dependencies/blocking`), home));
+    });
+    const left = new Set(counts.filter(([, n]) => n < 0).map(([r]) => r));
+    const unnamed = new Set([...dependents].flatMap(([r, refs]) => refs.filter((w) => known.has(w) && !known.get(w).blockedBy.includes(r))));
+    const old = cards.filter((c) => (kept.get(c.ref) || {}).used && (unnamed.has(c.ref) || c.blockedBy.some((b) => left.has(b))));
+    if (!old.length) break;
+    await pool(old, POOL, async (c) => {
+      kept.delete(c.ref);
+      c.blockedBy = card.sortRefs(await blockersOf(api, c.ref));
+    });
+  }
+  const todo = new Set([...dependents.values()].flat().filter((r) => !known.has(r)));
   for (const c of cards) for (const b of c.blockedBy) if (!known.has(b) && R.repoOf(b) !== home) todo.add(b);
 
   // Each issue of another repository: the issue, its open blockers, and the open issues that wait on it.
