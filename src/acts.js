@@ -130,9 +130,8 @@ const ACTS = {
     const t = transition(card.state, 'pull', o.role, to);
     const n = card.number;
     const base = o.base || 'main';
-    const steps = relabel(n, [labelOf(t.to)], [labelOf(card.state)]);
-    const until = o.lease ? `; lease until ${o.lease}` : '';
-    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to})${until}.`));
+    // The git steps come first: one that fails leaves the card's labels as they were, with no dead claim.
+    const steps = [];
     if (t.to === 'build' && card.state === 'input-blessed') {
       // The guard "bless fits body": the newest bless covers the body as it stands.
       const r = bless.newest(o.comments);
@@ -140,13 +139,28 @@ const ACTS = {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
       }
-      // The branch work/<id> from main; its first commit carries the blessed text. Pure REST: the page can do it too.
+      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too. A branch from an
+      // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
-      steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base' });
-      steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head' });
-      steps.push({ method: 'POST', path: 'git/commits', body: { message: `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`, tree: '{head.tree.sha}', parents: ['{base.object.sha}'] }, save: 'first' });
-      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: '{first.sha}' } });
+      const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
+      const carries = (r) => Array.isArray(r.history) && r.history.some((c) => c && c.commit && String(c.commit.message).trim() === message.trim());
+      steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
+      // A new branch from the base.
+      const fresh = (r) => !!r.existing;
+      steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh });
+      steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head', unless: fresh });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{head.tree.sha}', parents: ['{base.object.sha}'] }, save: 'first', unless: fresh });
+      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: '{first.sha}' }, unless: fresh });
+      // The branch there already: its commits, then the blessed-design commit where none carries it.
+      steps.push({ method: 'GET', path: `commits?sha=${enc(branch)}&per_page=100`, save: 'history', unless: (r) => !r.existing });
+      const kept = (r) => !r.existing || carries(r);
+      steps.push({ method: 'GET', path: 'git/commits/{existing.object.sha}', save: 'tip', unless: kept });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{tip.tree.sha}', parents: ['{existing.object.sha}'] }, save: 'blessed', unless: kept });
+      steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: '{blessed.sha}' }, unless: kept });
     }
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
+    const until = o.lease ? `; lease until ${o.lease}` : '';
+    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to})${until}.`));
     return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
   },
 
