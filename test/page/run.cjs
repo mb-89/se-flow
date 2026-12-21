@@ -1,7 +1,7 @@
 // The page's tests (SPEC R5.d): SE's cockpit tests (tools/cockpit/test/run.cjs), on flow.html. Chromium headless,
 // the page opened from file://, against the fake GitHub API in fake-github.cjs. Where a case read a file of SE's
 // repository, it is left out or reads se-flow's file instead; each such change is marked "se-flow:".
-// Run: node test/page/run.cjs [name filter]; test/page.test.js runs it when Playwright is there.
+// Run: node test/page/run.cjs [name filter]; npm test runs it with the rest.
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -2187,7 +2187,8 @@ test('T84 the buttons and the arrow keys answer; a drag sideways, up or down wri
   await until(() => fake.issues.get(1).labels.includes('se:parked'), 5000, 'the button parks');
   await until(async () => (await swCard(page)) === 2, 3000, 'the next card');
   await page.keyboard.press('ArrowRight');
-  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'the key blesses');
+  // The bless is done when its last write is: the new label there and the wait label gone (src/acts.js removes last).
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed') && !fake.issues.get(2).labels.includes('se:wait-input'), 5000, 'the key blesses');
   // Only parked cards are left: the progress says so; up on a parked card moves it to the end and writes nothing.
   await until(async () => (await page.textContent('#sw-prog')).includes('now the parked ones'), 3000, 'the parked ones come');
   const top = await swCard(page);
@@ -2732,33 +2733,33 @@ test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-(async () => {
-  if (!chromium) {
-    // CI sets FLOW_PAGE_TESTS=required: there a missing Playwright is a failure, not a skip.
-    if (process.env.FLOW_PAGE_TESTS === 'required') { console.log('FAIL the page tests need Playwright (require(\'playwright\')), and FLOW_PAGE_TESTS=required'); process.exit(1); }
-    console.log('# skip: the page tests need Playwright (require(\'playwright\')); it is not installed'); return;
-  }
+// Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
+// One browser serves them all, one after the other; each test gets a fresh fake GitHub.
+const nodeTest = require('node:test');
+if (!chromium) {
+  // CI sets FLOW_PAGE_TESTS=required: there a missing Playwright is a failure, not a skip.
+  if (process.env.FLOW_PAGE_TESTS === 'required') nodeTest('R5.d: the page tests need Playwright', () => { throw new Error("require('playwright') failed, and FLOW_PAGE_TESTS=required; remedy: install Playwright's Chromium"); });
+  else nodeTest('R5.d: the page tests', { skip: "they need Playwright (require('playwright')); it is not installed" }, () => {});
+} else {
+  // node test/page/run.cjs <filter>: only the tests whose name holds the filter.
   const filter = process.argv[2] || '';
-  const browser = await chromium.launch();
-  let fail = 0;
+  let browser = null;
+  nodeTest.before(async () => { browser = await chromium.launch(); });
+  nodeTest.after(async () => { if (browser) await browser.close(); });
   for (const t of tests.filter((x) => x.name.includes(filter))) {
-    const fake = createFake({ owner: 'acme', repo: 'proj' });
-    // An issue without a body of its own carries an estimate, as every item must (DEC-U68).
-    const add = fake.add;
-    fake.add = (spec) => add(spec.body === undefined ? Object.assign({ body: '---\nestimate_min: 10\n---\n' }, spec) : spec);
-    await fake.start();
-    const ctxs0 = new Set(browser.contexts());
-    try {
-      await t.fn(browser, fake);
-      console.log('PASS ' + t.name);
-    } catch (e) {
-      fail += 1;
-      console.log('FAIL ' + t.name + '\n     ' + String(e.message || e).split('\n')[0] + (process.env.STACK ? '\n' + e.stack : ''));
-    }
-    for (const c of browser.contexts()) if (!ctxs0.has(c)) await c.close();
-    await fake.stop();
+    nodeTest(t.name, async () => {
+      const fake = createFake({ owner: 'acme', repo: 'proj' });
+      // An issue without a body of its own carries an estimate, as every item must (DEC-U68).
+      const add = fake.add;
+      fake.add = (spec) => add(spec.body === undefined ? Object.assign({ body: '---\nestimate_min: 10\n---\n' }, spec) : spec);
+      await fake.start();
+      const ctxs0 = new Set(browser.contexts());
+      try {
+        await t.fn(browser, fake);
+      } finally {
+        for (const c of browser.contexts()) if (!ctxs0.has(c)) await c.close();
+        await fake.stop();
+      }
+    });
   }
-  await browser.close();
-  console.log(fail ? fail + ' failed' : 'all passed');
-  process.exit(fail ? 1 : 0);
-})();
+}
