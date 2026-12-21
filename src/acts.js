@@ -27,10 +27,8 @@ const bless = require('./template/bless.js');
 
 // ---------- the card and its labels: card A2 ----------
 
-
 // The label of a state or a mark: flow.json's mapping, read only by src/card.js (card A2).
 const labelOf = (id) => require('./card.js').labelOf(id);
-
 
 // A card of an issue: card A2's src/card.js.
 const cardOf = (issue) => require('./card.js').fromIssue(issue);
