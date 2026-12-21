@@ -701,7 +701,7 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   assert.strictEqual(sessions.status, 'todo');
   assert.match(sessions.says.join(' '), /\.claude\/agents\/integrator\.md is missing: copy it from SE/);
   assert.match(sessions.says.join(' '), /\.claude\/settings\.json does not allow mcp__claude-code-remote__list_sessions, /);
-  assert.match(sessions.says.join(' '), /in Auto mode\. Only a session you start in the app may start its workers unasked/);
+  assert.match(sessions.says.join(' '), /in Auto mode \(in Accept edits every create_session asks\)/);
   // With the two agent files and the allow list, the step is done.
   fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');
@@ -710,6 +710,7 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   const done = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
   assert.strictEqual(done.status, 'ok', done.says.join(' '));
   assert.ok(!setup.SESSION_ALLOW.some((t) => /create_trigger/.test(t)), 'no session makes a scheduled task');
+  assert.ok(setup.SESSION_ALLOW.includes('Bash(node /tmp/flow.html:*)'), 'Auto mode keeps only narrow rules');
   assert.deepStrictEqual(made, []);
 });
 

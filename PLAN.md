@@ -91,12 +91,16 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    `permission_mode` auto; workers in Accept edits asked the person for tools outside the allow list. `setup` checks the two agent
    files and the repository's `.claude/settings.json`. Its steps:
    `node flow.html how integrator`; a worker's: `node flow.html how agent`. There is no integrator on the API side.
-2. **No relay** (the person, 21 Dec, 22:00). Why, as evidence (SE #2956, 21 Dec): only a session the person started in
-   the app may start sessions unasked; its Auto mode is signed by the person's device. A session that another session
-   started, even a direct child, is asked before each `create_session` (`server_policy_ask_only`), and in Auto mode the
-   classifier also stops its `node flow.html` step. An integrator that a relay, or any session, starts, or one in Accept
-   edits mode, cannot start its workers unattended. So the person starts the integrator in the app, on Opus, effort
-   high, in Auto mode, and it runs until the person closes it.
+2. **No relay** (the person, 21 Dec, 22:00): the person starts the integrator in the app, and it runs until the person
+   closes it. **Every session runs in Auto mode**, the workers too, never Accept edits or another mode (the person,
+   21 Dec, 21:35; SE #2957). Why, from the event logs (21:37): the cause of the questions was the mode, not the depth
+   of a session (tested, not the cause). In Accept edits, `create_session` always asks (`server_policy_ask_only`),
+   even in a child of a session the person started, and workers asked the person for tools outside the allow list.
+   In Auto mode a child session ran `create_session` without a question (21:33, and 14 Dec). Auto mode drops broad
+   interpreter rules such as `Bash(node:*)` and keeps narrow ones, and its classifier refused a child's
+   `node /tmp/flow.html ...`; so the allow list holds `Bash(node /tmp/flow.html:*)`, with and without the proxy prefix
+   (SE #2958), and a session runs each flow command alone in that form. Whether that lets a child run the tool is being
+   tested (21 Dec, a worker on SE#2759).
 3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
    (`node flow.html propose --json`), by the rules of `flow.json`:
    - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with

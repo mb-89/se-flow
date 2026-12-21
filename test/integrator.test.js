@@ -47,7 +47,7 @@ test('R6.a: how integrator gives the integrator its steps: started by the person
     /create_session on the model propose names, with permission_mode auto \(every session runs in Auto mode\), source_url https:\/\/github\.com\/mb-89\/SE/,
     /The start check: within start_check_min, each worker you started runs, or you know why not \(start_check_min is 3/,
     /node flow\.html start <card> --json waits/,
-    /Started by the person in the Claude app, with the integrator agent: .*\.claude\/agents\/integrator\.md starts you, on Opus, effort high, in Auto mode\. Only a session the person started in the app may start sessions unasked/,
+    /Started by the person in the Claude app, with the integrator agent: .*\.claude\/agents\/integrator\.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks/,
     /Nothing to do\? .* yes: go to 13; no: go to 14\./,
     /Say so in one line/,
     /Sleep until the wake, .*Never end yourself and make no scheduled task: the person closes you.*Then go to 5\./,
@@ -61,9 +61,10 @@ test('R6.a: how integrator gives the integrator its steps: started by the person
 test('R6.a: how agent gives the worker its steps, as the worker agent file starts it: claim, sign, work, hand in, report', () => {
   const t = roles.text(roles.how('agent', values, 'mb-89/SE'));
   for (const re of [
-    /Started by the integrator with the worker agent: one card, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you, in Auto mode; start no session and make no scheduled task\)/,
+    /Started by the integrator with the worker agent: one card, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you, in Auto mode; start no session and make no scheduled task\. /,
     /Claimed the card\? \(node flow\.html claim <n> --repo mb-89\/SE; a worker that loses its claim ends\) no: go to 3; yes: go to 4\./,
     /Message the integrator at once: claimed, and your model/,
+    /Run each flow command alone, as node \/tmp\/flow\.html <command> .*Auto mode allows only that narrow form/,
     /Message the integrator: the card, its state now, what you checked, what is open; then end/,
   ]) assert.match(t, re);
 });

@@ -32,7 +32,7 @@ const steps = {
     wait: () => '',
   },
   agent: {
-    started: () => 'the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task',
+    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. Run each flow command alone, as node /tmp/flow.html <command> (with the proxy prefix where the agent file names it), with no export, cd or && around it: Auto mode allows only that narrow form`,
     claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
@@ -41,7 +41,7 @@ const steps = {
     report: () => 'send_message to the integrator\'s session',
   },
   integrator: {
-    started: () => 'the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode. Only a session the person started in the app may start sessions unasked (SE #2956); one that another session started is asked before each create_session',
+    started: () => 'the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only)',
     title: () => 'nothing about the integrator is written to the repository; a session finds it in the session list by this title',
     twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
     end_twin: () => 'the older ones stay',
