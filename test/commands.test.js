@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
 const fixture = path.join(__dirname, 'fixtures', 'se-shaped.json');
-const flow = (...args) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '' }) });
+const flow = (...args) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', FLOW_FIXTURE: '' }) });
 const json = (...args) => {
   const r = flow(...args, '--json');
   assert.strictEqual(r.status, 0, r.stderr);
