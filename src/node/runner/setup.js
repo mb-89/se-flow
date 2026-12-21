@@ -109,14 +109,16 @@ async function walk({ root, repo, gh, write = false }) {
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
-  // The relay (PLAN.md "How the work runs"): one scheduled task per repository on claude.ai. Its hourly timer is the
-  // fallback; its API trigger is the doorbell the runner's hand-in and the pull request events ring.
+  // The relay (PLAN.md "How the work runs"; how relay): one persistent haiku session per repository, titled
+  // relay <owner>/<name>, with the repository as its source. A scheduled task of the same name, bound to that session,
+  // wakes it hourly; the task's API trigger is the doorbell the runner's hand-in and the repository's events ring.
   const relay = step('relay', 'The relay and its doorbell');
   const url = values.integrator_fire_url;
   const fireToken = names ? names.has('FLOW_INTEGRATOR_FIRE_TOKEN') : null;
   const relayHow = [
-    `In claude.ai/code/routines, click "New task" (the Desktop app: "Scheduled", then "Cloud"). Name it relay ${repo || '<owner>/<name>'}; its prompt: the output of node flow.html how relay, with the repository named; the model: haiku; the Trigger: Schedule, hourly (a few minutes past the hour); the Repository: ${repo || 'this one'}; the Cloud environment: the one its sessions use. Click "Create".`,
-    'Open the task, "Edit", and in the Trigger row click "+", then "API". Copy the "Fire URL", click "Generate token" and copy the token at once: it is shown once.',
+    `Start the relay: in claude.ai/code, a new cloud session with the repository ${repo || '<owner>/<name>'} as its source (without it the session cannot reach GitHub), the model haiku, titled relay ${repo || '<owner>/<name>'}, told to run node flow.html how relay.`,
+    `Bind a scheduled task of the same name to that session, hourly (a few minutes past the hour), so it wakes the relay: ask the relay session to create it for its own session. A task that starts a fresh session on each run cannot be the relay: such a session has no session tools and no GitHub access.`,
+    'Add the doorbell: in claude.ai/code/routines open the task, "Edit", and in the Trigger row click "+", then "API". Copy the "Fire URL", click "Generate token" and copy the token at once: it is shown once.',
     'Write the Fire URL as integrator_fire_url in the project\'s section (se.yaml components.flow, or flow.yaml); it is no secret. Store the token as the repository secret FLOW_INTEGRATOR_FIRE_TOKEN (Settings, Secrets and variables, Actions, "New repository secret").',
     'Without them nothing rings: the hourly timer and the integrator\'s look every integrator_check_min catch up.',
   ];

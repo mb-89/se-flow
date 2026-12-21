@@ -19,8 +19,8 @@ through the same checks: the workflow `flow-gate` undoes a write that fails them
 
 **2. The doorbell and the integrator.** Each repository has one integrator: a cloud session titled
 `integrator <owner>/<name>` that merges, takes the hard cases and starts the work (`how integrator`). It is started by
-the relay, a scheduled task of the repository on claude.ai (`how relay`), which runs hourly and whenever something
-rings its doorbell. The runner's hand-in, the repository's pull request events and a person's comment on a card
+the relay (`how relay`): one persistent haiku session per repository, titled `relay <owner>/<name>`, which a scheduled
+task of the same name wakes hourly and whenever something rings its doorbell, the task's API trigger. The runner's hand-in, the repository's pull request events and a person's comment on a card
 ring it (the workflow `flow-gate` hands each event to the tool).
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
 request, and the integrator reads them when it looks (every `integrator_check_min` minutes, or when rung). The page in
@@ -64,10 +64,13 @@ nothing until you add `--write`.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
    to click for each. Without a sign-in every run is a dry run.
-5. **The relay and its doorbell:** on claude.ai/code/routines, a new scheduled task for the repository: the model
-   haiku, hourly, its prompt the output of `node flow.html how relay`. Add an API trigger to it: copy its Fire URL into
-   the setting `integrator_fire_url`, and store its token, shown once, as the repository secret
-   `FLOW_INTEGRATOR_FIRE_TOKEN`. `setup` names each click.
+5. **The relay and its doorbell**, in this order (`setup` names each click):
+   - start the relay: a cloud session on claude.ai/code with the repository as its source (a session without it
+     cannot reach GitHub), the model haiku, titled `relay <owner>/<name>`, told to run `node flow.html how relay`;
+   - bind a scheduled task of the same name to that session, hourly, so it wakes the relay. A task that starts a
+     fresh session on each run cannot be the relay: such a session has no session tools and no GitHub access;
+   - add an API trigger to the task: its Fire URL goes into the setting `integrator_fire_url` (no secret), and its
+     token, shown once, into the repository secret `FLOW_INTEGRATOR_FIRE_TOKEN`.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained

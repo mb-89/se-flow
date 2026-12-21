@@ -153,7 +153,7 @@ test('R9.d: setup names the relay and its doorbell: where to click, the setting 
   let relay = (await setup.walk({ root: bare, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
   assert.strictEqual(relay.status, 'todo');
   const said = relay.says.join(' ');
-  for (const w of ['claude.ai/code/routines', 'New task', 'node flow.html how relay', 'haiku', 'hourly', '"+", then "API"', 'Generate token', 'integrator_fire_url', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
+  for (const w of ['claude.ai/code/routines', 'as its source', 'titled relay o/r', 'node flow.html how relay', 'haiku', 'hourly', 'Bind a scheduled task of the same name to that session', '"+", then "API"', 'Generate token', 'integrator_fire_url', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
   const wired = seProject(['integrator_fire_url: https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire']);
   const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [], secrets: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_TOKEN' }] };
   relay = (await setup.walk({ root: wired, repo: 'o/r', gh })).find((s) => s.id === 'relay');
