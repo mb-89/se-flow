@@ -3,9 +3,10 @@
 # One agent on API credits works one card per run, with no session. A run that hands a card in, stops on it or
 # dies starts the next run at once (the job `next`); the hourly start is only a fallback, and a run by hand works
 # too. At most one run goes and one waits. After failed_in_a_row failed runs in a row the chain stops until the
-# hourly start. The hourly run works a card only while the repository variable FLOW_RUNNER_SWITCH is `on`.
+# hourly start. The hourly run works a card only while runner_switch is `on` (the project's section, or FLOW_RUNNER_SWITCH).
 # Without a sign-in to the Claude API every run is a dry run: it says which card it would claim, and writes nothing.
-# The steps and the settings: `node flow.html help`, `node flow.html settings`.
+# The settings are in the project's section (se.yaml components.flow, or flow.yaml); a repository variable FLOW_<NAME>
+# overrides one. The steps and the settings: `node flow.html help`, `node flow.html settings`.
 name: flow-runner
 
 on:
@@ -36,7 +37,9 @@ permissions:
   id-token: write # GitHub's identity token, for the sign-in without a stored key
 
 env:
-  FLOW: flow.html
+  FLOW: .flow-tool/flow.html
+  # The project's checkout, where the settings and the trace are.
+  FLOW_PROJECT: tree
   FLOW_BOX_PREFERENCE: ${{ vars.FLOW_BOX_PREFERENCE }}
   FLOW_BATCH: ${{ vars.FLOW_BATCH }}
   FLOW_PRICE_URGENT_BEHIND: ${{ vars.FLOW_PRICE_URGENT_BEHIND }}
@@ -53,6 +56,8 @@ env:
   FLOW_BATCH_WAIT_MIN: ${{ vars.FLOW_BATCH_WAIT_MIN }}
   FLOW_BATCH_MODEL: ${{ vars.FLOW_BATCH_MODEL }}
   FLOW_BATCH_EFFORT: ${{ vars.FLOW_BATCH_EFFORT }}
+  FLOW_TRACE: ${{ vars.FLOW_TRACE }}
+  FLOW_AGENT_SETUP: ${{ vars.FLOW_AGENT_SETUP }}
 
 jobs:
   run:
@@ -68,11 +73,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       WORK: ${{ github.workspace }}/tree/.flow-runner
     steps:
-      # The tool runs from its own checkout: the agent's checkout could change it. No checkout keeps the token.
-      - uses: actions/checkout@v4
-        with:
-          path: runner
-          persist-credentials: false
+      # The tool lives outside the agent's checkout, so the agent cannot change it. No checkout keeps the token.
       - uses: actions/checkout@v4
         with:
           ref: ${{ vars.FLOW_RUNNER_BASE || 'main' }}
@@ -82,6 +83,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          node "$FLOW" help > /dev/null
       - name: Sign in to the Claude API
         id: signin
         env:
@@ -133,7 +139,7 @@ jobs:
           case "$WANTED" in ""|*[!0-9]*) [ -z "$WANTED" ] || { echo "card must be a number, not '$WANTED'" >&2; exit 2; } ;; esac
           mode=
           if [ "$WAY" = none ] || [ "$DRY" = true ]; then mode=--dry-run; fi
-          node "runner/$FLOW" run --stage pick --event "${{ github.event_name }}" --chained "${{ inputs.chained }}" \
+          node "$FLOW" run --stage pick --event "${{ github.event_name }}" --chained "${{ inputs.chained }}" \
             --card "$WANTED" --tree tree --work "$WORK" --run-url "$RUN_URL" --ref "${{ github.ref_name }}" \
             --batch-key "${KEY:-no}" $mode
       - name: Install Claude Code
@@ -146,7 +152,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$WORK/out"
-          printf '%s\n' "$GH_TOKEN" | env -u GH_TOKEN -u GITHUB_TOKEN nohup node "runner/$FLOW" run --stage heartbeat \
+          printf '%s\n' "$GH_TOKEN" | env -u GH_TOKEN -u GITHUB_TOKEN nohup node "$FLOW" run --stage heartbeat \
             --card "${{ steps.pick.outputs.card }}" --work "$WORK" --run-url "$RUN_URL" \
             > "$RUNNER_TEMP/heartbeat.log" 2>&1 &
       # The agent's step holds the API sign-in and no GitHub token; it commits and never pushes.
@@ -155,13 +161,13 @@ jobs:
         timeout-minutes: 300
         run: |
           if [ -n "${ANTHROPIC_IDENTITY_TOKEN_FILE:-}" ]; then sh "$RUNNER_TEMP/identity/fetch.sh" "$ANTHROPIC_IDENTITY_TOKEN_FILE"; fi
-          node "runner/$FLOW" run --stage work --tree "$GITHUB_WORKSPACE/tree" --work "$WORK" --run-url "$RUN_URL"
+          node "$FLOW" run --stage work --tree "$GITHUB_WORKSPACE/tree" --work "$WORK" --run-url "$RUN_URL"
       - name: Hand in
         id: handin
         if: always() && steps.pick.outputs.card
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "runner/$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
+        run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
 
   # The chain: the next run starts now, also after a job that died, whose own steps never ran.
   next:
@@ -176,6 +182,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          node "$FLOW" help > /dev/null
       - name: Start the next run
         env:
           GH_TOKEN: ${{ github.token }}

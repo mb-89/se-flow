@@ -52,7 +52,11 @@ function commentsText(comments) {
   return parts.join('\n') || 'No comments.\n';
 }
 
-// The worker's prompt. The worker's steps come from the tool itself (`how agent`, card A2).
+// The state a push of the phase leads to (flow.json's push transitions): wait-input for a design.
+const pushTarget = (phase) => (def.transitions.find((t) => t.act === 'push' && t.from === phase) || {}).to;
+
+// The worker's prompt. The worker's steps come from the tool itself (`how agent`, card A2). `flow`: the agent's own
+// copy of the file, in its work folder.
 function promptFor({ repo, flow, claim, inputs, outputs }) {
   const chapters = (claim.chapters || []).length ? claim.chapters.map((c) => `\`${c}\``).join(', ') : 'the chapters `how agent` names for this phase';
   const git = claim.phase === 'build'
@@ -66,7 +70,7 @@ Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deli
 Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.
 
 Changes for this run:
-- You have no GitHub access. Do not run \`pull\` or \`push\`: the runner claimed the card and hands it in after you end.
+- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)}\`. A new card you need goes into your report.
 - ${git}
 - Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters.
 - Write your report into \`${outputs}/report.md\`: Markdown, bottom line first, at most 300 words. It is posted on the card as it is.
@@ -103,7 +107,7 @@ const steps = {
     ctx.say(`Watchdog: ${lines.length ? lines.join('; ') : 'no claimed card'}.`);
   },
   switch: (ctx) => (ctx.start !== 'hourly' || ctx.settings.runner_switch === 'on' ? 'yes' : 'no'),
-  idle: (ctx) => { ctx.say(`The switch is off (FLOW_RUNNER_SWITCH is "${ctx.settings.runner_switch}"): the hourly run does nothing. Remedy: set the repository variable FLOW_RUNNER_SWITCH to on.`); },
+  idle: (ctx) => { ctx.say(`The switch is off (runner_switch is "${ctx.settings.runner_switch}"): the hourly run does nothing. Remedy: write runner_switch: on in the project's section (se.yaml components.flow, or flow.yaml); a repository variable FLOW_RUNNER_SWITCH overrides it.`); },
   async pull(ctx) {
     const cards = ctx.cards || (await ctx.deps.readCards(ctx.repo, { fixture: ctx.fixture }));
     const got = await ctx.deps.pull(cards, { settings: ctx.settings, card: ctx.wanted });
@@ -165,7 +169,11 @@ async function claim(ctx, d) {
     }
     fs.writeFileSync(path.join(inputs, 'card.md'), card.body || '');
     fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(ctx.gh ? await ctx.gh.comments(c.number) : []));
-    fs.writeFileSync(path.join(inputs, 'prompt.md'), promptFor({ repo: ctx.repo, flow: ctx.flow, claim: c, inputs, outputs: outs }));
+    // The agent's copy of the file the runner runs (se-flow's dev file), in its work folder, which git leaves out.
+    const own = path.join(ctx.work, 'flow.html');
+    if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);
+    const flow = path.relative(ctx.tree ? path.resolve(ctx.tree) : process.cwd(), own).split(path.sep).join('/');
+    fs.writeFileSync(path.join(inputs, 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs, outputs: outs }));
     fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
   } catch (e) {
     // The work could not start: the card goes back at once, not at the watchdog's second pass.
@@ -177,10 +185,29 @@ async function claim(ctx, d) {
   ctx.say(`Claimed ${line}.`);
 }
 
-// The agent's step: no GitHub token. Writes out/result.json; fails when the agent did not end cleanly.
+// The project's setup for the agent (the setting agent_setup): sh <checkout>/<script> <checkout>, in the agent's
+// step, so with no GitHub token. Answers null, or why it failed.
+function agentSetup(ctx, runImpl = require('child_process').spawnSync) {
+  const script = ctx.settings.agent_setup;
+  if (!script) return null;
+  const tree = path.resolve(ctx.tree || process.cwd());
+  const r = runImpl('sh', [path.join(tree, script), tree], { cwd: path.dirname(tree), env: agent.agentEnv(), stdio: 'inherit' });
+  if (r.error || r.status !== 0) return `the project's agent_setup ${script} failed (${r.error ? r.error.message : `exit ${r.status}`}); remedy: fix the script, or empty the setting`;
+  ctx.say(`The project's agent_setup ${script} ran.`);
+  return null;
+}
+
+// The agent's step: no GitHub token. Runs the project's agent_setup, then the agent. Writes out/result.json; fails
+// when the setup or the agent did not end cleanly.
 async function work(ctx, spawnImpl) {
   const c = readJson(claimFile(ctx));
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
+  const failed = agentSetup(ctx, ctx.setupImpl);
+  if (failed) {
+    fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, setup: failed }, null, 1));
+    ctx.say(`No agent ran: ${failed}.`);
+    return 1;
+  }
   const report = await agent.work({
     prompt: read(path.join(ctx.work, 'in', 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
     effort: ctx.settings.runner_effort, budget: ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
@@ -293,4 +320,4 @@ async function pick(ctx) {
   return walk(ctx, ctx.start, ['standard', 'batched']);
 }
 
-module.exports = { steps, walk, pick, work, handIn, startOf, promptFor, commentsText, idOf, WORDS, STARTS };
+module.exports = { steps, walk, pick, work, agentSetup, handIn, startOf, promptFor, commentsText, idOf, WORDS, STARTS };

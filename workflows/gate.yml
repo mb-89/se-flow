@@ -2,7 +2,7 @@
 # page, which refuse a card that fails its template. When a person on the web, or a tool se-flow does not guard,
 # opens or edits a card, the same checks judge it: a failing new card is closed as not planned, a failing edit goes
 # back to the body before it, and one comment names the problems. No API credits: the check runs in node.
-# `node flow.html setup` installs this file into .github/workflows/ and writes the path of flow.html into FLOW.
+# `node flow.html setup` installs this file into .github/workflows/. The job takes flow.html from se-flow's dev file.
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
 name: flow-gate
 
@@ -23,16 +23,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      FLOW: flow.html
+      FLOW: .flow-tool/flow.html
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: ${{ env.FLOW }}
+          sparse-checkout: |
+            se.yaml
+            flow.yaml
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          node "$FLOW" help > /dev/null
       - name: Check the card
         env:
           GH_TOKEN: ${{ github.token }}

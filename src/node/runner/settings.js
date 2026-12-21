@@ -1,28 +1,11 @@
-// The runner's settings (SPEC R7, R9.c). The flow's own settings come from flow.json (and a project's section,
-// card A2); the values below are the runner's decided values, moved from SE as SE has them (card A4: "keep every
-// decided value"). A project changes one by a repository variable of the same name, FLOW_<NAME>; an empty
-// variable takes the default.
+// The runner's settings (SPEC R7, R9.c). The flow's own settings come from flow.json; the runner's decided values,
+// moved from SE as SE has them, and the project's own values (trace, agent_setup) are in src/settings.js. The
+// project's section sets any of them; a repository variable of the same name, FLOW_<NAME>, overrides the section,
+// and an empty variable leaves it.
 const def = require('../../definition.js');
 
-// The runner's own values, from SE's card-runner.yml, card_runner.py and card_batch.py.
-const DECIDED = [
-  { id: 'runner_budget_usd', value: 100, does: 'The most one run may spend, in US dollars: a ceiling against a run that does not end. The agent is not told it.' },
-  { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
-  { id: 'runner_base', value: 'main', does: 'The integration branch.' },
-  { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },
-  { id: 'runner_switch', value: 'off', does: 'on: the hourly start works a card. Any other value: only a run by hand works one.' },
-  { id: 'loop_free_workers', value: 0, does: 'Free workers of a loop runner that the runner may leave a card to (box_preference subscription). 0: no loop runner runs.' },
-  { id: 'job_minutes', value: 350, does: "The runner job's time limit, in minutes." },
-  { id: 'work_minutes', value: 300, does: "The agent step's time limit, in minutes." },
-  { id: 'watchdog_minutes', value: 10, does: "The watchdog's and the chain's time limit, in minutes." },
-  { id: 'heartbeat_s', value: 300, does: 'Seconds between two heartbeats of a working job.' },
-  { id: 'fallback_cron', value: '17 * * * *', does: 'The cron line of the fallback start (flow.json: fallback_start).' },
-  { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
-  { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
-  { id: 'batch_wait_min', value: 330, does: 'Minutes a job waits for its batch; then it keeps the state file, and the next sweep goes on.' },
-  { id: 'batch_model', value: 'claude-opus-5-5', does: 'The model of the batch sweep.' },
-  { id: 'batch_effort', value: 'medium', does: 'The effort of the batch sweep.' },
-];
+// The runner's own values (src/settings.js, so the project's section can hold them too).
+const { RUNNER: DECIDED, PROJECT } = require('../../settings.js');
 
 // The model tiers, weakest first (SE's RUN4).
 const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
@@ -39,8 +22,8 @@ function flowValue(id) {
   return s.value;
 }
 
-// Every value the runner reads: flow.json's, then the project's (`project`, from card A2's settings reader when it
-// lands), then the environment. A number stays a number.
+// Every value the runner reads: the default, then the project's section (`project`: src/node/project.js), then the
+// repository variable FLOW_<NAME> in the environment. A number stays a number.
 function load(env = process.env, project = {}) {
   const out = {};
   const take = (id, fallback) => {
@@ -57,6 +40,7 @@ function load(env = process.env, project = {}) {
   };
   for (const s of def.settings) if (typeof s.value === 'number' || ['box_preference', 'batch', 'fallback_start'].includes(s.id)) take(s.id, s.value);
   for (const s of DECIDED) take(s.id, s.value);
+  for (const s of PROJECT) take(s.id, s.value);
   return out;
 }
 

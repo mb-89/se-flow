@@ -1,9 +1,19 @@
 // The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep and card A3's gate.
 // The file carries them, so no second file travels with it. `workflows/runner.yml`, `workflows/sweep.yml` and
-// `workflows/gate.yml` in this repository are these texts for the default path, and a test keeps them equal. The
-// runner runs the project's pinned flow.html at `flow` (a path in the project). The decided values come from
-// settings.js.
+// `workflows/gate.yml` in this repository are these texts for a project without settings, and a test keeps them
+// equal. Each job takes flow.html from se-flow's dev file on GitHub Pages when it starts: a project keeps no copy and
+// no pin (PLAN.md "Hosting"). The decided values come from settings.js.
 const { load } = require('./settings.js');
+
+// se-flow's dev file (PLAN.md "Hosting"), and where a job keeps it: outside the project's checkout.
+const DEV_URL = 'https://mb-89.github.io/se-flow/dev/';
+const FLOW = '.flow-tool/flow.html';
+const FETCH = `      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "${DEV_URL}"
+          node "$FLOW" help > /dev/null
+`;
 
 const WORKFLOWS = {
   runner: { file: 'flow-runner.yml', name: 'flow-runner' },
@@ -60,22 +70,23 @@ const SIGN_IN = `      - name: Sign in to the Claude API
 // job and step limits and the cron line are written into the workflow itself: a variable cannot change them.
 const READ = ['box_preference', 'batch', 'price_urgent_behind', 'failed_in_a_row', 'runner_budget_usd',
   'runner_effort', 'runner_base', 'runner_check', 'runner_switch', 'loop_free_workers', 'heartbeat_s', 'batch_rounds', 'batch_poll_s',
-  'batch_wait_min', 'batch_model', 'batch_effort'];
+  'batch_wait_min', 'batch_model', 'batch_effort', 'trace', 'agent_setup'];
 
 function settingsEnv() {
   const known = load({});
   return READ.filter((id) => id in known).map((id) => `  FLOW_${id.toUpperCase()}: \${{ vars.FLOW_${id.toUpperCase()} }}`).join('\n');
 }
 
-function runner(flow, s = load({})) {
-  return `# The runner of se-flow (SPEC R7), written by \`node ${flow} setup\`. Do not edit it by hand: run setup again.
+function runner(s = load({})) {
+  return `# The runner of se-flow (SPEC R7), written by \`node flow.html setup\`. Do not edit it by hand: run setup again.
 #
 # One agent on API credits works one card per run, with no session. A run that hands a card in, stops on it or
 # dies starts the next run at once (the job \`next\`); the hourly start is only a fallback, and a run by hand works
 # too. At most one run goes and one waits. After failed_in_a_row failed runs in a row the chain stops until the
-# hourly start. The hourly run works a card only while the repository variable FLOW_RUNNER_SWITCH is \`on\`.
+# hourly start. The hourly run works a card only while runner_switch is \`on\` (the project's section, or FLOW_RUNNER_SWITCH).
 # Without a sign-in to the Claude API every run is a dry run: it says which card it would claim, and writes nothing.
-# The steps and the settings: \`node ${flow} help\`, \`node ${flow} settings\`.
+# The settings are in the project's section (se.yaml components.flow, or flow.yaml); a repository variable FLOW_<NAME>
+# overrides one. The steps and the settings: \`node flow.html help\`, \`node flow.html settings\`.
 name: ${WORKFLOWS.runner.name}
 
 on:
@@ -106,7 +117,9 @@ permissions:
   id-token: write # GitHub's identity token, for the sign-in without a stored key
 
 env:
-  FLOW: ${flow}
+  FLOW: ${FLOW}
+  # The project's checkout, where the settings and the trace are.
+  FLOW_PROJECT: tree
 ${settingsEnv()}
 
 jobs:
@@ -123,11 +136,7 @@ jobs:
       RUN_URL: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
       WORK: \${{ github.workspace }}/tree/.flow-runner
     steps:
-      # The tool runs from its own checkout: the agent's checkout could change it. No checkout keeps the token.
-      - uses: actions/checkout@v4
-        with:
-          path: runner
-          persist-credentials: false
+      # The tool lives outside the agent's checkout, so the agent cannot change it. No checkout keeps the token.
       - uses: actions/checkout@v4
         with:
           ref: \${{ vars.FLOW_RUNNER_BASE || '${s.runner_base}' }}
@@ -137,7 +146,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, claim)
+${FETCH}${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, claim)
         id: pick
         env:
           GH_TOKEN: \${{ github.token }}
@@ -149,7 +158,7 @@ ${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, 
           case "$WANTED" in ""|*[!0-9]*) [ -z "$WANTED" ] || { echo "card must be a number, not '$WANTED'" >&2; exit 2; } ;; esac
           mode=
           if [ "$WAY" = none ] || [ "$DRY" = true ]; then mode=--dry-run; fi
-          node "runner/$FLOW" run --stage pick --event "\${{ github.event_name }}" --chained "\${{ inputs.chained }}" \\
+          node "$FLOW" run --stage pick --event "\${{ github.event_name }}" --chained "\${{ inputs.chained }}" \\
             --card "$WANTED" --tree tree --work "$WORK" --run-url "$RUN_URL" --ref "\${{ github.ref_name }}" \\
             --batch-key "\${KEY:-no}" $mode
       - name: Install Claude Code
@@ -162,7 +171,7 @@ ${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, 
           GH_TOKEN: \${{ github.token }}
         run: |
           mkdir -p "$WORK/out"
-          printf '%s\\n' "$GH_TOKEN" | env -u GH_TOKEN -u GITHUB_TOKEN nohup node "runner/$FLOW" run --stage heartbeat \\
+          printf '%s\\n' "$GH_TOKEN" | env -u GH_TOKEN -u GITHUB_TOKEN nohup node "$FLOW" run --stage heartbeat \\
             --card "\${{ steps.pick.outputs.card }}" --work "$WORK" --run-url "$RUN_URL" \\
             > "$RUNNER_TEMP/heartbeat.log" 2>&1 &
       # The agent's step holds the API sign-in and no GitHub token; it commits and never pushes.
@@ -171,13 +180,13 @@ ${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, 
         timeout-minutes: ${s.work_minutes}
         run: |
           if [ -n "\${ANTHROPIC_IDENTITY_TOKEN_FILE:-}" ]; then sh "$RUNNER_TEMP/identity/fetch.sh" "$ANTHROPIC_IDENTITY_TOKEN_FILE"; fi
-          node "runner/$FLOW" run --stage work --tree "$GITHUB_WORKSPACE/tree" --work "$WORK" --run-url "$RUN_URL"
+          node "$FLOW" run --stage work --tree "$GITHUB_WORKSPACE/tree" --work "$WORK" --run-url "$RUN_URL"
       - name: Hand in
         id: handin
         if: always() && steps.pick.outputs.card
         env:
           GH_TOKEN: \${{ github.token }}
-        run: node "runner/$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
+        run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
 
   # The chain: the next run starts now, also after a job that died, whose own steps never ran.
   next:
@@ -192,7 +201,7 @@ ${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Start the next run
+${FETCH}      - name: Start the next run
         env:
           GH_TOKEN: \${{ github.token }}
         run: |
@@ -201,8 +210,8 @@ ${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and price, 
 `;
 }
 
-function sweep(flow, s = load({})) {
-  return `# The batch sweep of se-flow (SPEC R7.d), written by \`node ${flow} setup\`. Do not edit it by hand: run setup again.
+function sweep(s = load({})) {
+  return `# The batch sweep of se-flow (SPEC R7.d), written by \`node flow.html setup\`. Do not edit it by hand: run setup again.
 #
 # The runner sends the cards that are not urgent here: one request per card, all in one batch at half the price;
 # the answer comes within 24 h. The tool checks each answer and sends a refused one again with its problems; a card
@@ -241,7 +250,7 @@ permissions:
   id-token: write
 
 env:
-  FLOW: ${flow}
+  FLOW: ${FLOW}
 ${settingsEnv()}
 
 jobs:
@@ -260,7 +269,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: The state of the run to resume
+${FETCH}      - name: The state of the run to resume
         if: inputs.resume != ''
         env:
           GH_TOKEN: \${{ github.token }}
@@ -297,13 +306,15 @@ ${SIGN_IN}      - name: Sweep the cards
 `;
 }
 
-// Card A3's gate on card writes from outside (workflows/gate.yml), carried here so setup can write it.
-function gate(flow) {
+// Card A3's gate on card writes from outside (workflows/gate.yml), carried here so setup can write it. Its checkout
+// holds only the project's settings files and its trace (the setting trace).
+function gate(s = load({})) {
+  const files = ['se.yaml', 'flow.yaml'].concat(s.trace ? [s.trace] : []);
   return `# The gate on card writes from outside (SPEC R2.a, R4.a): se-flow writes a card only through \`new\`, \`push\` and the
 # page, which refuse a card that fails its template. When a person on the web, or a tool se-flow does not guard,
 # opens or edits a card, the same checks judge it: a failing new card is closed as not planned, a failing edit goes
 # back to the body before it, and one comment names the problems. No API credits: the check runs in node.
-# \`node flow.html setup\` installs this file into .github/workflows/ and writes the path of flow.html into FLOW.
+# \`node flow.html setup\` installs this file into .github/workflows/. The job takes flow.html from se-flow's dev file.
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
 name: flow-gate
 
@@ -324,21 +335,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      FLOW: ${flow}
+      FLOW: ${FLOW}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: \${{ env.FLOW }}
+          sparse-checkout: |
+${files.map((f) => `            ${f}`).join('\n')}
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check the card
+${FETCH}      - name: Check the card
         env:
           GH_TOKEN: \${{ github.token }}
         run: node "$FLOW" gate --event "$GITHUB_EVENT_PATH" --repo "\${{ github.repository }}"
 `;
 }
 
-module.exports = { WORKFLOWS, runner, sweep, gate, SIGN_IN, READ };
+module.exports = { WORKFLOWS, runner, sweep, gate, SIGN_IN, READ, DEV_URL, FLOW };

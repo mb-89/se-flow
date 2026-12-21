@@ -101,13 +101,19 @@ function loadChecks() {
   return checks;
 }
 
+// The project's trace for the checks (the setting `trace`): a function that answers it, or null. Node sets it at the
+// start of a command (src/cli.js), so new, push, the gate and the runner's hand-in all check against it.
+let traceOf = () => null;
+function useTrace(fn) { traceOf = fn; }
+
 // The metadata a template asks for: every required key, filled.
 function metadataGaps(t, fields) {
   return t.metadata.filter((f) => f.required && (fields[f.key] == null || fields[f.key] === '' || (Array.isArray(fields[f.key]) && !fields[f.key].length)))
     .map((f) => `metadata ${f.key} (${f.label}) is missing in the front matter`);
 }
 
-// Every gap of a body in a state (a state id of flow.json), at once. opts: { kind, comments }.
+// Every gap of a body in a state (a state id of flow.json), at once. opts: { kind, comments, trace }; without
+// opts.trace, the project's trace (useTrace).
 function gaps(body, state, opts = {}) {
   const kind = kindOf(body) || opts.kind;
   if (!kind) return [`the body names no template: write \`template: <kind>\` in its front matter, one of ${kinds().join(', ')}`];
@@ -118,7 +124,7 @@ function gaps(body, state, opts = {}) {
   // A1's checks take a card (`open`, a state id, the body) and, for an answered state, its comments.
   const c = loadChecks();
   const card = { open: true, state: state || 'backlog', labels: [], body };
-  return [...new Set(c.problems(card, opts.comments || null))];
+  return [...new Set(c.problems(card, opts.comments || null, opts.trace !== undefined ? opts.trace : traceOf()))];
 }
 
 // The chapters a state needs, by name.
@@ -126,4 +132,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, front, kindOf, skeleton, gaps, due, useChecks, HEADS };
+module.exports = { kinds, get, front, kindOf, skeleton, gaps, due, useChecks, useTrace, HEADS };

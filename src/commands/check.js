@@ -6,8 +6,9 @@
 // <file>: the issue as it will be after the write, as GitHub's issue JSON (title, state, labels, body); or a list of
 // issues (each is checked, no comments then); or a Markdown body (its state from --state; none: ready). "-" reads
 // standard input. --comments: its comments as GitHub lists them, the new one included; an answered state needs them.
-// --issue reads the issue and its comments from GitHub with the gh CLI. --trace: the project's trace, see
-// src/template/checks.js. Exit 0: no problem. Exit 1: problems, one per line; do not write. Exit 2: bad input.
+// --issue reads the issue and its comments from GitHub with the gh CLI. --trace: a trace file, see
+// src/template/checks.js; without it, the project's (the setting trace).
+// Exit 0: no problem. Exit 1: problems, one per line; do not write. Exit 2: bad input.
 'use strict';
 const C = require('../template/checks.js');
 
@@ -90,7 +91,8 @@ module.exports = {
     try {
       o = parse(args);
       list = inputs(o);
-      if (o.trace) trace = JSON.parse(require('fs').readFileSync(o.trace, 'utf8'));
+      // --trace, else the project's trace (the setting trace), else none.
+      trace = o.trace ? JSON.parse(require('fs').readFileSync(o.trace, 'utf8')) : require('../node/project.js').trace();
     } catch (e) {
       console.error('flow: check: ' + e.message);
       return 2;

@@ -3,6 +3,8 @@
 
 function verdict(result, problems, budget) {
   if (!result) return { how: 'stopped', why: "the agent's step ended without a result" };
+  // The project's agent_setup failed: no agent ran, and nothing the card caused.
+  if (result.setup) return { how: 'released', why: result.setup };
   const said = [result.crash, result.result, ...(result.errors || [])].filter(Boolean).map(String).join(' ').toLowerCase();
   if (said.includes('credit balance')) return { how: 'released', why: 'the API credits are used up' };
   if (result.api_error_status === 401 || result.api_error_status === 403) return { how: 'released', why: `the API refused the key (${result.api_error_status})` };
