@@ -37,7 +37,7 @@ permissions:
   id-token: write
 
 env:
-  FLOW: flow.html
+  FLOW: .flow-tool/flow.html
   FLOW_BOX_PREFERENCE: ${{ vars.FLOW_BOX_PREFERENCE }}
   FLOW_BATCH: ${{ vars.FLOW_BATCH }}
   FLOW_PRICE_URGENT_BEHIND: ${{ vars.FLOW_PRICE_URGENT_BEHIND }}
@@ -55,6 +55,8 @@ env:
   FLOW_BATCH_WAIT_MIN: ${{ vars.FLOW_BATCH_WAIT_MIN }}
   FLOW_BATCH_MODEL: ${{ vars.FLOW_BATCH_MODEL }}
   FLOW_BATCH_EFFORT: ${{ vars.FLOW_BATCH_EFFORT }}
+  FLOW_TRACE: ${{ vars.FLOW_TRACE }}
+  FLOW_AGENT_SETUP: ${{ vars.FLOW_AGENT_SETUP }}
 
 jobs:
   sweep:
@@ -72,6 +74,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          node "$FLOW" help > /dev/null
       - name: The state of the run to resume
         if: inputs.resume != ''
         env:

@@ -1,10 +1,16 @@
 // `setup` (SPEC R9.d, UC9): walks the person through putting the runner into a project: the file, the workflows,
-// the labels, the Claude sign-in, the pull requests by Actions, a dry run and the switch. It checks each step and
-// writes nothing without saying what: without `write` it only says what it would write.
+// the old workflows, the labels, the Claude sign-in, the pull requests by Actions, a dry run and the switch. It
+// checks each step and writes nothing without saying what: without `write` it only says what it would write.
 const fs = require('fs');
 const path = require('path');
 const def = require('../../definition.js');
 const workflows = require('./workflows.js');
+const project = require('../project.js');
+const runnerSettings = require('./settings.js');
+
+// The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
+// it never deletes a file of the project.
+const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'];
 
 // The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.
@@ -21,24 +27,31 @@ function labelsOf(d = def) {
   return [...out.values()];
 }
 
+// The values the workflows are written with: the defaults and the project's section (no repository variable: those
+// count while a job runs).
+const valuesOf = (root) => runnerSettings.load({}, project.load(root).values);
+
 // The files setup writes: path in the project -> text.
-function files(flow) {
+function files(values = runnerSettings.load({})) {
   const out = {};
-  for (const [id, w] of Object.entries(workflows.WORKFLOWS)) out[`.github/workflows/${w.file}`] = workflows[id](flow);
+  for (const [id, w] of Object.entries(workflows.WORKFLOWS)) out[`.github/workflows/${w.file}`] = workflows[id](values);
   return out;
 }
 
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
-async function walk({ root, flow, repo, gh, write = false }) {
+async function walk({ root, repo, gh, write = false }) {
   const steps = [];
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  if (fs.existsSync(path.join(root, flow))) file.says.push(`${flow} is in the project; the workflows run it from there, so the project keeps its pinned version.`);
-  else { file.status = 'todo'; file.says.push(`${flow} is not in the project at ${root}. Copy flow.html there and commit it, or pass --path.`); }
+  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts: the project keeps no copy and no pin.`);
+  const values = valuesOf(root);
+  for (const id of ['trace', 'agent_setup']) {
+    if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }
+  }
 
   const wf = step('workflows', 'The workflows');
-  for (const [rel, text] of Object.entries(files(flow))) {
+  for (const [rel, text] of Object.entries(files(values))) {
     const at = path.join(root, rel);
     const now = fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : null;
     if (now === text) { wf.says.push(`${rel}: as setup writes it.`); continue; }
@@ -52,6 +65,14 @@ async function walk({ root, flow, repo, gh, write = false }) {
       wf.status = 'todo';
       wf.says.push(`${rel}: setup --write ${what} it.`);
     }
+  }
+
+  const old = step('old-workflows', 'The old workflows');
+  const found = OLD_WORKFLOWS.filter((f) => fs.existsSync(path.join(root, '.github/workflows', f)));
+  if (!found.length) old.says.push('No workflow of an old runner is in the project.');
+  else {
+    old.status = 'todo';
+    for (const f of found) old.says.push(`.github/workflows/${f}: a workflow of the old runner. It must go, or two runners work the same cards: remove it in the same pull request (git rm .github/workflows/${f}). Setup does not delete it.`);
   }
 
   const labels = step('labels', 'The labels');
@@ -94,11 +115,12 @@ async function walk({ root, flow, repo, gh, write = false }) {
 
   const dry = step('dry-run', 'A dry run');
   dry.status = 'unknown';
-  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with dry_run ticked. Its summary names the card it would claim, the box and the price. Here: node ${flow} run --dry-run.`);
+  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with dry_run ticked. Its summary names the card it would claim, the box and the price. Here: node flow.html run --dry-run.`);
 
   const sw = step('switch', 'The switch');
-  if (names && names.has('FLOW_RUNNER_SWITCH')) sw.says.push('FLOW_RUNNER_SWITCH is set; the hourly start works a card while it is on.');
-  else { sw.status = names ? 'todo' : 'unknown'; sw.says.push('To start the cycle, add the repository variable FLOW_RUNNER_SWITCH with the value on. Each run that hands a card in starts the next one. Any other value stops the hourly start.'); }
+  if (names && names.has('FLOW_RUNNER_SWITCH')) sw.says.push('The repository variable FLOW_RUNNER_SWITCH is set and overrides the project\'s runner_switch; the hourly start works a card while it is on.');
+  else if (values.runner_switch === 'on') sw.says.push('runner_switch is on in the project\'s section; the hourly start works a card.');
+  else { sw.status = names ? 'todo' : 'unknown'; sw.says.push('To start the cycle, write runner_switch: on in the project\'s section (se.yaml components.flow, or flow.yaml) and merge it. Each run that hands a card in starts the next one. Any other value stops the hourly start.'); }
 
   return steps;
 }
@@ -108,4 +130,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf };
+module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS };

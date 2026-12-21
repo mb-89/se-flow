@@ -3,6 +3,8 @@
 const commands = require('./commands/index.js');
 
 async function main(argv) {
+  // The project's trace (the setting trace) reaches every check a command runs, read when a check needs it.
+  require('./template/index.js').useTrace(() => require('./node/project.js').trace());
   const [name = 'help', ...rest] = argv;
   const cmd = commands.find((c) => c.name === name);
   if (!cmd) {

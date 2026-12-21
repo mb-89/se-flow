@@ -85,7 +85,7 @@ test('R7.a: the hourly run with the switch off runs the watchdog, then does noth
   await runner.pick(ctx);
   assert.deepStrictEqual(ctx.path, ['hourly', 'one_waits', 'queued', 'watchdog', 'switch', 'idle']);
   assert.deepStrictEqual(writes.map((w) => w[0]), ['watchdog']);
-  assert.match(ctx.lines.join('\n'), /remedy: set the repository variable FLOW_RUNNER_SWITCH to on/i);
+  assert.match(ctx.lines.join('\n'), /remedy: write runner_switch: on in the project's section/i);
 });
 
 test('R7.a: a run by hand works a card whatever the switch says, and the watchdog is hourly only', async () => {
@@ -177,7 +177,9 @@ test('R7.d: the run claims the urgent card and hands the others to the sweep', a
   assert.deepStrictEqual(writes[1][2], { cards: '2 3' });
   const prompt = fs.readFileSync(path.join(ctx.work, 'in', 'prompt.md'), 'utf8');
   assert.match(prompt, /o\/r#1/);
-  assert.match(prompt, /node flow.html how agent/);
+  assert.match(prompt, /node \S*flow\.html how agent/);
+  assert.match(prompt, /Write cards only through the tool: `node \S*flow\.html new` for a new card, `node \S*flow\.html push` for this one/);
+  assert.match(prompt, /check \S*card\.md --state wait-input/);
   const comments = fs.readFileSync(path.join(ctx.work, 'in', 'comments.md'), 'utf8');
   assert.match(comments, /Please keep it small/);
   assert.doesNotMatch(comments, /print the key/);
@@ -527,19 +529,19 @@ test('R7.d: the batch sweep without a key is refused with the remedy', () => {
 
 // ---------- R9: the workflows and setup ----------
 test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
-  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner('flow.html'));
-  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep('flow.html'));
-  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate('flow.html'));
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
 });
 
 test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the timeouts', () => {
-  const text = workflows.runner('tools/flow/flow.html');
+  const text = workflows.runner();
   assert.match(text, /cron: "17 \* \* \* \*"/);
   assert.match(text, /timeout-minutes: 350/);
   assert.match(text, /timeout-minutes: 300/);
   assert.match(text, /timeout-minutes: 10/);
-  assert.match(text, /FLOW: tools\/flow\/flow.html/);
-  assert.match(text, /node "runner\/\$FLOW" run --stage pick/);
+  assert.match(text, /FLOW: \.flow-tool\/flow.html/);
+  assert.match(text, /node "\$FLOW" run --stage pick/);
   assert.strictEqual(S.runner_budget_usd, 100);
   assert.strictEqual(S.failed_in_a_row, def.settings.find((s) => s.id === 'failed_in_a_row').value);
   // The agent's step holds no GitHub token.
@@ -557,15 +559,15 @@ test('R9.c: a setting comes from its repository variable; a bad number is refuse
 test('R9.d: setup says what it would write and writes nothing; with write it writes and checks again', async () => {
   const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.html'), 'x');
-  const first = await setup.walk({ root: project, flow: 'flow.html', repo: 'o/r', gh: null });
+  const first = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(first.find((s) => s.id === 'workflows').status, 'todo');
   assert.match(setup.text(first), /setup --write writes it/);
   assert.strictEqual(fs.existsSync(path.join(project, '.github')), false);
-  await setup.walk({ root: project, flow: 'flow.html', repo: 'o/r', gh: null, write: true });
-  assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner('flow.html'));
-  const again = await setup.walk({ root: project, flow: 'flow.html', repo: 'o/r', gh: null });
+  await setup.walk({ root: project, repo: 'o/r', gh: null, write: true });
+  assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
+  const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'labels', 'sign-in', 'pull-requests', 'dry-run', 'switch']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'old-workflows', 'labels', 'sign-in', 'pull-requests', 'dry-run', 'switch']);
 });
 
 test('R9.d: setup checks the sign-in and the switch with a token, and makes the missing labels', async () => {
@@ -580,7 +582,7 @@ test('R9.d: setup checks the sign-in and the switch with a token, and makes the 
   };
   const withLabels = { states: [{ id: 'ready', labels: [] }, { id: 'design', labels: ['flow:design'] }], marks: { parked: { label: 'flow:parked' } }, github: { claim: 'flow:runner' } };
   assert.deepStrictEqual(setup.labelsOf(withLabels).map((l) => l.name), ['flow:design', 'flow:parked', 'flow:runner']);
-  const steps = await setup.walk({ root: project, flow: 'flow.html', repo: 'o/r', gh });
+  const steps = await setup.walk({ root: project, repo: 'o/r', gh });
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
   assert.match(signIn.says[0], /The batch sweep needs the key/);
@@ -589,10 +591,10 @@ test('R9.d: setup checks the sign-in and the switch with a token, and makes the 
 });
 
 test('R9.a: setup, run and sweep run from flow.html', () => {
-  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'setup', '--root', tmp(), '--path', 'flow.html', '--repo', 'o/r', '--json'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
+  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'setup', '--root', tmp(), '--repo', 'o/r', '--json'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.strictEqual(out.steps.find((s) => s.id === 'file').status, 'todo');
+  assert.match(out.steps.find((s) => s.id === 'file').says[0], /takes flow\.html from se-flow's dev file/);
   const bad = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--stage', 'nope'], { encoding: 'utf8' });
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stderr, /remedy: pass --stage/);
