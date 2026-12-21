@@ -1,0 +1,99 @@
+# se-flow: the plan
+
+se-flow is an extraction. Its code exists today, spread over SE: the cockpit, the card tools and the runner. It
+moves here, takes the shape of `SPEC.md` and `flow.json`, and then leaves SE. The goal is that the flow runs SE's
+work by itself over Christmas, with the person looking at the phone from time to time.
+
+Draft of 21 Dec 2026.
+
+## What moves
+
+| From SE | Lines | To se-flow | Card |
+|---|---|---|---|
+| `tools/cockpit/cockpit.html` (the page, its cache, its swipe mode) | 3761 | `src/page/` | A1 |
+| the cockpit's item checks, `tools/cockpit/check.cjs` | 77 | `src/template/` (shared by page and node), `check` | A1 |
+| `tools/card_runner.py`: `candidates`, leases, watchdog, sent-back limits | part of 1405 | `src/engine.js`, `src/pull.js`, `pull`, `moves`, `why` | A2 |
+| reading issues, comments and dependencies | | `src/card.js`, `src/node/github.js` | A2 |
+| `se/process/templates/work-item/` (the template, the worker's text) | 312 | `src/template/`, `template` | A3 |
+| `tools/card_write.py`, `tools/card_gate.py` (the one write path, the gate) | 211 | `new`, `push`, the gate workflow | A3 |
+| `tools/card_runner.py`: claim, hand-in, the bless records | part of 1405 | `src/node/act.js`, `push`, `bless`, `send-back` | A3 |
+| `tools/card_runner.py`: the agent run, tiers, heartbeat | part of 1405 | `src/node/runner/` | A4 |
+| `tools/card_batch.py`, `tools/card_sweep.py` | 1020 | `src/node/runner/batch.js`, `sweep` | A4 |
+| `.github/workflows/card-runner.yml`, `card-sweep.yml`, `card-gate.yml` | 475 | `workflows/` (installed by `setup`) | A3, A4 |
+| new: the plan, milestones, urgent along the path | | `src/plan.js` | A2 |
+| new: `how <role>`, the loop runner, the integrator | | `src/roles.js`, `how` | A2 |
+| new: the diagrams page, from `flow.json` | | `src/page/docs/` | A1 |
+
+## The cards
+
+Four agents work at once, each on its own files. The skeleton (`build.js`, `src/cli.js`, the smoke test, CI) is in.
+
+| Card | Owns | Waits for |
+|---|---|---|
+| A1 The page | `src/page/**`, `src/template/checks.js`, `src/vendor/**`, command `check` | none. Its first pull request is `src/template/checks.js` alone, so A3 can build on it |
+| A2 The engine and pull | `flow.json` (the state labels), `src/card.js`, `src/engine.js`, `src/pull.js`, `src/plan.js`, `src/roles.js`, `src/node/github.js`, commands `pull`, `moves`, `why`, `how`, `settings` | none |
+| A3 Put in, push back, act | `src/template/**` but `checks.js`, `src/node/act.js`, `src/node/github-write.js`, `workflows/gate.yml`, commands `template`, `new`, `push`, `bless`, `send-back`, `park`, `urgent` | A1's checks for `new` and `push` |
+| A4 The runner | `src/node/runner/**`, `workflows/runner.yml`, `workflows/sweep.yml`, commands `run`, `sweep`, `setup` | A2's `pull` and A3's claim for the end-to-end test; until then, against their interfaces |
+
+Then:
+
+| Card | What | Waits for |
+|---|---|---|
+| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, `contract/` (below), the contract check in CI | A1 to A4 |
+| B2 SE switches over | SE pins se-flow, takes `flow.html` in, its runner and page run from it; SE's own rules come in as settings (below) | B1 |
+| C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
+
+## How SE switches over (B2)
+
+1. SE pins a release: `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, version: 0.2.0, sha256: … }`,
+   and the file comes in as `tools/flow/flow.html` through one pull request per version.
+2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
+   that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
+   refuses a card the query refuses.
+3. The runner workflow and the gate in SE are the ones `node tools/flow/flow.html setup` writes.
+4. GitHub Pages serves the pinned `flow.html` as the cockpit; the token and the saved cards stay, because the address
+   stays.
+5. For one day both run: the old runner is off, the new one is on, and the old page stays at its address for
+   comparison. Then C1.
+
+## Versions
+
+- se-flow has one version, `package.json`'s, shown by `help` and the page. A release tags it `vX.Y.Z`.
+- A card carries the template version it was written with (as today: CP1.17). The page judges each card by the
+  checks of its own version, so a new release never makes an old card fail.
+- Major: something a user of the contract relies on is removed or changed. Minor: something is added. Patch:
+  nothing in the contract changes. CI computes the smallest allowed step from the contract (below) and refuses a
+  release that claims less.
+
+## Contracts between repositories
+
+SE already writes its contracts between modules as CUE assume-guarantee contracts with examples, and the examples
+run as contract tests. A repository is a module with a border that Git and releases make clear. So the same
+mechanism carries over:
+
+1. **The provider states what it guarantees.** se-flow keeps `contract/flow.cue`: each command with its arguments
+   and its `--json` answer, the format of `flow.json`, and the files `setup` writes. With it, `contract/examples/`:
+   requests and the answers they must get. se-flow's CI runs the examples against the built `flow.html`.
+2. **The consumer states what it assumes.** SE keeps `contracts/expects/flow.cue`: only the part SE uses, and its
+   own examples. SE's CI checks that its expectation unifies with the provider's contract of the pinned release,
+   and runs SE's examples against the pinned `flow.html`. That is the test border: SE tests what it expects of the
+   file; se-flow tests what it promises.
+3. **The provider can see its consumers.** `contract/consumers.yaml` lists the repositories that expect something
+   (`mb-89/SE: contracts/expects/flow.cue`). Before a release, se-flow's CI runs each consumer's expectation and
+   examples against the new build, so a breaking change shows before it ships.
+4. **A change the consumer needs is an issue in the provider.** When SE needs more than se-flow gives, SE's card
+   opens an issue in se-flow with the contract request template: the expectation that does not unify, the example
+   that fails, and a proposal for the change where SE knows one. SE's card is then blocked by that issue (GitHub
+   links issues across repositories), so the pick rule holds it back by itself. The provider's release closes the
+   issue; the consumer's pin update unblocks the card.
+5. **Versions follow the contract.** A release whose contract no longer accepts what the last release accepted is a
+   major one. A consumer's pin names a version range, and a major step needs a pull request in the consumer.
+
+For SE this is new design input: a requirement on contracts between repositories, next to its module contracts.
+se-flow starts with points 1 and 2 in B1 and B2, so the mechanism is tried on a real pair before SE writes it down.
+
+## Christmas
+
+- 21–22 Dec: A1 to A4 in parallel. The person can watch the pull requests; nothing waits for their bless.
+- 23 Dec: B1 and B2. SE's runner and page run from se-flow.
+- From 24 Dec: the loop runs SE's work. The person blesses from the phone. C1 follows after one clean day.

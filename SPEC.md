@@ -116,20 +116,6 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - Other agents than Claude.
 - Taking the tool into SE as a module: that is SE's side (SE's F66).
 
-## 5. The first milestone: runs over Christmas
+## 5. The work
 
-Order of the cards. Each serves the letters it names.
-
-| Card | What | Serves |
-|---|---|---|
-| FL1 | The tool file and its builder; `help`, `flow` | R9.a, R9.b, R1.d |
-| FL2 | The definition engine: states, transitions, guards, refusals; `moves` | R1.a–c, R4.c, R5.a, R5.b |
-| FL3 | Pull with the order: tiers, urgent path, score, review queue; `why` | R3.a–f, R8.a |
-| FL4 | Put in and push: templates, checks, the Git steps | R2.a, R4.a, R4.b, R8.b |
-| FL5 | The plan: backlog, milestones, the border | R2.b, R2.c |
-| FL6 | The page: the cockpit moves into the tool file, phone first | R5.c, R5.d, R1.d |
-| FL7 | Roles: `how`, the loop runner, the integrator | R6.a–c, R8.a |
-| FL8 | The runner workflow and `setup` | R7.a–d, R9.c, R9.d |
-
-FL1 to FL3 come first: with them, SE's runner and sessions can pull by the new order. The rest follow in any order
-the plan allows.
+The order of the work, who owns which files, and how SE switches over are in `PLAN.md`.

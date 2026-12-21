@@ -5,6 +5,10 @@ back and review it. The tool is one HTML file: a page in the browser, and comman
 
 - [SPEC.md](SPEC.md): stories, use cases, requirements, and the first milestone.
 - [flow.json](flow.json): the flow definition. It is part of the spec, and the tool runs from it.
+- [PLAN.md](PLAN.md): the extraction from SE, the cards, versions, and contracts between repositories.
 - [docs/flow.html](docs/flow.html): the diagrams, drawn from the definition. Open it in a browser.
+- [CLAUDE.md](CLAUDE.md): the rules for agents that work here.
 
-Status: specification only. Nothing is built yet.
+Build and test: `npm test`. Then `node flow.html help`, or open `flow.html` in a browser.
+
+Status: the skeleton runs; the cards of PLAN.md are being built.

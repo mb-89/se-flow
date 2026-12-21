@@ -1,0 +1,55 @@
+# se-flow: rules for agents
+
+Read first: `SPEC.md` (what the tool does), `flow.json` (the flow definition, part of the spec), `PLAN.md` (the
+order of the work and who owns which files). Your card is a GitHub issue of this repository: read only your own
+card.
+
+## Build and test
+
+- `npm test` builds `flow.html` and runs every test. Node 22, no dependencies. CI runs the same on each pull request.
+- `node build.js` makes `flow.html` from `src/` and `flow.json`. Nobody edits `flow.html` by hand, and it is not
+  committed: a release attaches it.
+- `node flow.html <command>` runs a command; open `flow.html` in a browser for the page.
+
+## The one-file rules
+
+- `flow.html` is a page and a CommonJS script at once (see the head of `build.js`). The build refuses a page that
+  holds `*/` and a bundle that holds `-->` or `--!>`. Write `'--' + '>'` where a string needs it.
+- Code is CommonJS: `require('./x.js')` with relative paths, `module.exports`. No ES modules, no `package.json`
+  with `"type": "module"`, no npm dependencies.
+- Shared modules run in node and in the browser: no node built-ins in them. Node-only code (fs, child_process,
+  network writes) lives in `src/node/` and in `src/commands/`. The page never requires `src/node/`.
+- A third-party library goes in only as a file of its own under `src/vendor/`, with its license at its head.
+
+## Shapes every module uses
+
+- The definition: `require('./definition.js')` (it is `flow.json`). Never copy a value of it into code.
+- A card (made by `src/card.js`, card A2): `{ number, title, body, labels: [..], open, state, marks: { parked,
+  urgent, withPerson }, blockedBy: [numbers], blocking: [numbers], milestone, updatedAt }`. `state` is a state id
+  of `flow.json`, read from the labels by the mapping in `flow.json`.
+- A refusal: an `Error` whose message has the cause, what was expected, and `remedy: ...`.
+- A command: a module in `src/commands/` that exports `{ name, run(args) }` and returns the exit code; add one
+  line to `src/commands/index.js`. `--json` gives the answer as JSON for agents and tools.
+
+## Names map to code (SPEC R1.c)
+
+Every guard, score term, tier and procedure step that `flow.json` names has exactly one function, in a table keyed
+by that name. A test checks both ways: no name without a function, no function without a name.
+
+## Moving code out of SE
+
+This tool is an extraction from SE (https://github.com/mb-89/SE, branch main): clone it read-only into the temp
+folder and port the behaviour your card names, with the cases of its tests. Do not change SE: the removal from SE
+is a later card. Where SE's code and `SPEC.md` or `flow.json` differ, the spec holds; say so in your pull request.
+
+## Git and pull requests
+
+- One branch per card, one pull request into `main`. CI must pass. Keep each pull request to your card's files; a
+  shared file (`src/commands/index.js`, `flow.json`) gets only the lines your card needs.
+- Never commit a handover, a chat transcript, or a secret. Handover notes stay local.
+- End each commit message with `Co-Authored-By: Claude <noreply@anthropic.com>`.
+- Tests name the requirement letter they check, like `R3.c: ...`.
+
+## Prose
+
+Short sentences, plain words, active voice. A refusal says the cause, the expectation and the remedy.

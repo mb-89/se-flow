@@ -1,0 +1,81 @@
+// Builds flow.html (SPEC R9.a, R9.b): one file that a browser shows and `node flow.html` runs. Nobody edits
+// flow.html by hand: change src/ and run `node build.js`.
+//
+// The file is an HTML page and a CommonJS script at once:
+//   <!--            node: an HTML-like comment line; browser: a comment
+//   /*-->           node: a block comment starts; browser: the comment ends
+//   <!doctype html> ...the page (src/page/index.html)... </html>
+//   <!--*/          browser: a comment starts; node: the block comment ends
+//   ...the bundle of src/...
+//   //-->           node: a line comment; browser: the comment ends
+// The page runs the same bundle: its loader reads the last comment. So the page holds no "*/", and the bundle
+// holds no "-->" nor "--!>". The build refuses a file that breaks either rule.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const root = __dirname;
+const src = path.join(root, 'src');
+
+function walk(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? walk(p) : /\.(js|json)$/.test(e.name) ? [p] : [];
+  });
+}
+
+function bundle() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const files = walk(src).concat([path.join(root, 'flow.json')]);
+  const mods = files.map((f) => {
+    const id = './' + path.relative(src, f).split(path.sep).join('/');
+    let code = fs.readFileSync(f, 'utf8');
+    if (f.endsWith('.json')) code = 'module.exports = ' + code.trim() + ';';
+    return [id.replace(/^\.\/\.\.\//, '../'), code];
+  });
+  mods.push(['./version.js', 'module.exports = ' + JSON.stringify({ name: pkg.name, version: pkg.version }) + ';']);
+  const table = mods.map(([id, code]) => JSON.stringify(id) + ': function (module, exports, require) {\n' + code + '\n}').join(',\n');
+  return `(function (sources, host) {
+  'use strict';
+  const cache = {};
+  const norm = (p) => { const out = []; for (const s of p.split('/')) { if (s === '..') { if (out.length && out[out.length - 1] !== '..') out.pop(); else out.push('..'); } else if (s !== '.' && s !== '') out.push(s); } return out.join('/'); };
+  const find = (from, name) => {
+    const base = norm(from.split('/').slice(0, -1).concat(name.split('/')).join('/'));
+    for (const c of [base, base + '.js', base + '.json', base + '/index.js']) {
+      const id = c.startsWith('../') ? c : './' + c;
+      if (sources[id]) return id;
+    }
+    throw new Error('flow: no module ' + name + ' from ' + from);
+  };
+  const load = (id) => {
+    if (cache[id]) return cache[id].exports;
+    const m = (cache[id] = { exports: {} });
+    sources[id](m, m.exports, (n) => (n.startsWith('.') ? load(find(id, n)) : host(n)));
+    return m.exports;
+  };
+  load('./main.js');
+})({
+${table}
+}, typeof require === 'function' ? require : (n) => { throw new Error('flow: ' + n + ' is only there in node'); });
+`;
+}
+
+function build() {
+  const code = bundle();
+  for (const bad of ['-->', '--!>']) {
+    if (code.includes(bad)) throw new Error(`build: the bundle holds "${bad}"; remedy: write it as "--" + ">" in the source`);
+  }
+  // The loader: the page runs the bundle from the file's last comment, once the parser has read it.
+  const loader = "<script>document.addEventListener('DOMContentLoaded',function(){var s='*'+'/';var c=[].slice.call(document.childNodes).reverse().filter(function(n){return n.nodeType===8&&n.data.indexOf(s)===0;})[0];if(c)(new Function(c.data.slice(2)))();});</script>";
+  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', loader);
+  if (page.includes('*/')) throw new Error('build: src/page/index.html holds "*/"; remedy: write it as "*" + "/"');
+  const out = '<!--\n/*-->\n' + page.trim() + '\n<!--*/\n' + code + '//-->\n';
+  fs.writeFileSync(path.join(root, 'flow.html'), out);
+  return out.length;
+}
+
+if (require.main === module) {
+  const n = build();
+  console.log(`flow.html: ${Math.round(n / 1024)} KB`);
+}
+module.exports = { build };
