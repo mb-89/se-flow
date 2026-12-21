@@ -3,18 +3,17 @@
 //   - a card that may need a person: a cloud session, told which card to claim. "May need a person" is the
 //     runner's box filter (box_may_take): the mark with-person, a run that stopped on it, sent back
 //     sent_back_limit times in its phase, a build of a workflow file, a card of another repository;
-//   - else, while box_preference is subscription and a session is free (`free`, max_workers by default): a session;
-//   - else the API: a design that is not urgent goes into one sweep (the batch, half the price) when batch is on;
-//     every other card gets its own runner workflow (at once, the full price).
-// The integrator gives a workflow its cards as workflow_dispatch inputs; the worker claims once it runs.
+//   - a design that is not urgent, when batch is on: one sweep (the batch, half the price);
+//   - any other card: `either`. The integrator splits those evenly: it counts its live sessions and its running
+//     runner workflows, and starts each in the box that has fewer (`how integrator`).
+// The integrator gives a workflow its card as a workflow_dispatch input; the worker claims once it runs.
 const pull = require('../../pull.js');
 const { modelFor } = require('../../model.js');
 const { urgentPrice } = require('./box.js');
 const { WORKFLOWS } = require('./workflows.js');
 
-function propose({ plan, settings, free }) {
+function propose({ plan, settings }) {
   const o = pull.order({ role: 'agent', plan, settings });
-  let left = settings.box_preference === 'subscription' ? Math.max(0, free == null ? settings.max_workers : Number(free) || 0) : 0;
   const cards = [];
   for (const x of o.order) {
     const c = x.card;
@@ -25,24 +24,19 @@ function propose({ plan, settings, free }) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `it may need a person: ${held.why}` }));
       continue;
     }
-    if (left > 0) {
-      left -= 1;
-      cards.push(Object.assign(one, { box: 'session', door: null, why: 'box_preference is subscription, and a session is free' }));
-      continue;
-    }
     const urgent = urgentPrice({ card: c, tiers: x.tiers, terms: x.terms }, settings);
     if (phase === 'design' && settings.batch === 'on' && !urgent) {
       cards.push(Object.assign(one, { box: 'api', door: 'batch', why: 'needs no person, not urgent: in one batch at half the price' }));
-    } else {
-      const why = urgent ? `urgent (${urgent}): at once, at the full price` : phase === 'build' ? 'a build needs the agent with its checkout: its own run' : 'the setting batch is off: its own run';
-      cards.push(Object.assign(one, { box: 'api', door: 'workflow', why }));
+      continue;
     }
+    const why = urgent ? `urgent (${urgent}): at once` : phase === 'build' ? 'a build needs the agent with its checkout' : 'the setting batch is off';
+    cards.push(Object.assign(one, { box: 'either', door: null, why: `${why}; a session or its own runner workflow, whichever has fewer running` }));
   }
   const batch = cards.filter((x) => x.door === 'batch').map((x) => x.number);
   const start = {
-    workflows: cards.filter((x) => x.door === 'workflow').map((x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } })),
-    sweep: batch.length ? { workflow: WORKFLOWS.sweep.file, inputs: { cards: batch.join(' ') } } : null,
     sessions: cards.filter((x) => x.box === 'session').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, why: x.why })),
+    sweep: batch.length ? { workflow: WORKFLOWS.sweep.file, inputs: { cards: batch.join(' ') } } : null,
+    either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: { workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } } })),
   };
   return { cards, start };
 }

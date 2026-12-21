@@ -10,7 +10,7 @@ const runnerSettings = require('./settings.js');
 
 // The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
 // it never deletes a file of the project.
-const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'];
+const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
 
 // The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.

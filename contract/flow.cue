@@ -129,14 +129,14 @@ package flow
 		title:  string
 		phase:  "design" | "build"
 		model: {tier: "haiku" | "sonnet" | "opus", id: string}
-		box:  "session" | "api"
-		door: "workflow" | "batch" | null
+		box:  "session" | "api" | "either"
+		door: "batch" | null
 		why:  string
 	}]
 	start: {
-		workflows: [...{workflow: string, inputs: {card: =~"^[0-9]+$"}}]
-		sweep:     {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
 		sessions: [...{card: int, ref: #Ref, model: string, why: string}]
+		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
+		either: [...{card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}]
 	}
 	unread?: [...#Ref]
 }
@@ -215,7 +215,7 @@ package flow
 }
 
 // The files `setup --write` writes into a project.
-setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-doorbell.yml"]
+setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml"]
 
 // ---------- flow.json, as `flow` gives it ----------
 
