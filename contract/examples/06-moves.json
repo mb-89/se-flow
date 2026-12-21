@@ -1,0 +1,1 @@
+{"title":"moves names the open moves, who may make each, and whether its guard holds","request":{"cmd":"moves","args":["205","--fixture","cards.json"]},"schema":"#Moves","ok":true,"answer":{"number":205,"state":"sent-back"}}

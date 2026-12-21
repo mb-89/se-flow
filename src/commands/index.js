@@ -19,4 +19,6 @@ module.exports = [
   require('./run.js'),
   require('./sweep.js'),
   require('./setup.js'),
+  require('./manifest.js'),
+  require('./serve.js'),
 ];

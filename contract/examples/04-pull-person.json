@@ -1,0 +1,1 @@
+{"title":"pull --as person gives the review queue","request":{"cmd":"pull","args":["--as","person","--fixture","cards.json"]},"schema":"#Pull","ok":true,"answer":{"role":"person","queue":"review","waiting":3,"next":{"card":{"number":221}}}}

@@ -974,92 +974,124 @@
     {
       "cmd": "how <role>",
       "who": "everyone",
-      "says": "The role's steps, from this definition: what a worker, the loop runner, the integrator or the person does."
+      "says": "The role's steps, from this definition: what a worker, the loop runner, the integrator or the person does.",
+      "json": true
     },
     {
       "cmd": "template <kind>",
       "who": "person, agent",
-      "says": "The template to fill, before any writing."
+      "says": "The template to fill, before any writing.",
+      "json": true
     },
     {
       "cmd": "new <kind> <file>",
       "who": "person, agent",
-      "says": "Checks it like the page form; refused with every missing field at once."
+      "says": "Checks it like the page form; refused with every missing field at once.",
+      "json": true
     },
     {
       "cmd": "pull --as <role>",
       "who": "person, agent, runner",
-      "says": "The next card for that role and the chapters to deliver, or why there is none."
+      "says": "The next card for that role and the chapters to deliver, or why there is none.",
+      "json": true
     },
     {
       "cmd": "push <card> <file>",
       "who": "person, agent, runner",
-      "says": "Checks the chapters of the target state; refused with every gap."
+      "says": "Checks the chapters of the target state; refused with every gap.",
+      "json": true
     },
     {
       "cmd": "bless <card>",
       "who": "person",
-      "says": "Blesses what waits for the person; with --text, with changes. The comment is the record."
+      "says": "Blesses what waits for the person; with --text, with changes. The comment is the record.",
+      "json": true
     },
     {
       "cmd": "send-back <card>",
       "who": "person",
-      "says": "Sends back what waits for the person, with --text and the reason."
+      "says": "Sends back what waits for the person, with --text and the reason.",
+      "json": true
     },
     {
       "cmd": "park <card>",
       "who": "person",
-      "says": "Parks a card that waits for the person, or unparks it with --off."
+      "says": "Parks a card that waits for the person, or unparks it with --off.",
+      "json": true
     },
     {
       "cmd": "urgent <card>",
       "who": "person",
-      "says": "Marks a card urgent, or takes the mark off with --off."
+      "says": "Marks a card urgent, or takes the mark off with --off.",
+      "json": true
     },
     {
       "cmd": "gate --event <file>",
       "who": "tool",
-      "says": "The gate on writes from outside: undoes a card write that fails its template, and says why."
+      "says": "The gate on writes from outside: undoes a card write that fails its template, and says why.",
+      "json": false
     },
     {
       "cmd": "moves <card>",
       "who": "everyone",
-      "says": "Where the card stands, the moves open from there, and who may make each."
+      "says": "Where the card stands, the moves open from there, and who may make each.",
+      "json": true
     },
     {
       "cmd": "why <card>",
       "who": "everyone",
-      "says": "Which filter or key keeps the card from being pulled now."
+      "says": "Which filter or key keeps the card from being pulled now.",
+      "json": true
     },
     {
       "cmd": "settings",
       "who": "everyone",
-      "says": "The settings and where each value comes from: the default or the project's own section."
+      "says": "The settings and where each value comes from: the default or the project's own section.",
+      "json": true
     },
     {
       "cmd": "check <file>",
       "who": "person, agent, runner",
-      "says": "The page's own checks on a card, before anyone writes it; every problem at once."
+      "says": "The page's own checks on a card, before anyone writes it; every problem at once.",
+      "json": true
     },
     {
       "cmd": "flow",
       "who": "everyone",
-      "says": "This definition, as JSON."
+      "says": "This definition, as JSON.",
+      "json": true
     },
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner: watchdog, pull --as runner, the box and the price, the claim, the agent, the hand-in, the chain. --dry-run says which card it would claim and writes nothing."
+      "says": "One run of the runner: watchdog, pull --as runner, the box and the price, the claim, the agent, the hand-in, the chain. --dry-run says which card it would claim and writes nothing.",
+      "json": true
     },
     {
       "cmd": "sweep",
       "who": "runner",
-      "says": "The cards that are not urgent, in one batch at half the price; each answer is checked before it is pushed."
+      "says": "The cards that are not urgent, in one batch at half the price; each answer is checked before it is pushed.",
+      "json": true
     },
     {
       "cmd": "setup",
       "who": "person",
-      "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names."
+      "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names.",
+      "json": true
+    },
+    {
+      "cmd": "manifest",
+      "who": "tool",
+      "says": "The file's manifest, as the loader contract asks: its name, version, commands and the serve protocol.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "serve",
+      "who": "tool",
+      "says": "Answers requests as JSON lines on standard input and output, one request per line, with the same answers as --json. A project's loader runs it.",
+      "json": false,
+      "new": true
     }
   ]
 }

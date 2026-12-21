@@ -1,0 +1,9 @@
+# The repositories that expect something of se-flow (PLAN.md "Contracts between repositories", point 3). On every
+# pull request se-flow's check fetches each one's expectation and examples, unifies the expectation with
+# contract/flow.cue and runs the examples against the build (contract/consumers.js). A consumer without an
+# expectation file yet passes, and the check says so.
+consumers:
+  - repo: mb-89/SE
+    ref: main
+    expects: contracts/expects/flow.cue
+    examples: contracts/expects/examples

@@ -1,0 +1,1 @@
+{"title":"template gives the work item template as data","request":{"cmd":"template","args":["work-item"]},"schema":"#Template","ok":true,"answer":{"name":"work-item"}}

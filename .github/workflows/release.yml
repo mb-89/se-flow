@@ -1,0 +1,44 @@
+# A release of se-flow (PLAN.md "Versions"; card B1): a tag vX.Y.Z builds flow.html, checks it like every pull request
+# and against the contract, refuses a tag whose version step is smaller than the contract's change asks
+# (contract/step.js), and attaches flow.html to the release. Then Pages hosts it under release/.
+name: release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write # the release
+  actions: write # start pages.yml: a release made with this token starts no workflow by itself
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the last release's tag and its contract
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright for the page tests, and CUE for the contract
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          curl -fsSL https://github.com/cue-lang/cue/releases/download/v0.11.1/cue_v0.11.1_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" cue
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build and test
+        run: npm test
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          FLOW_PAGE_TESTS: required
+          FLOW_CUE: required
+      - name: The contract's examples
+        run: node contract/run.js --cue required
+      - name: The step the contract asks
+        run: node contract/step.js --tag "${{ github.ref_name }}"
+      - name: The release, with flow.html
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" flow.html --verify-tag --title "se-flow $TAG" \
+            --notes "flow.html of se-flow $TAG: open it in a browser, or run node flow.html help. The contract: contract/flow.cue at $TAG."
+          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main

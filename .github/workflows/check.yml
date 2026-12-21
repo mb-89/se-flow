@@ -17,8 +17,22 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      # CUE vets the contract's answers (contract/flow.cue). It is a tool of the check only: se-flow has no dependencies.
+      - name: Install CUE for the contract
+        run: |
+          curl -fsSL https://github.com/cue-lang/cue/releases/download/v0.11.1/cue_v0.11.1_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" cue
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: npm test
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
           # Without Playwright the page tests fail here instead of skipping.
           FLOW_PAGE_TESTS: required
+          FLOW_CUE: required
+      # The contract (PLAN.md "Contracts between repositories"): its examples against the build, each answer vetted.
+      - name: The contract's examples
+        run: node contract/run.js --cue required
+      # Each consumer's expectation unifies with the contract, and its examples pass against the build.
+      - name: The consumers' expectations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node contract/consumers.js --cue required

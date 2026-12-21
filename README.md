@@ -8,6 +8,7 @@ back and review it. The tool is one HTML file: a page in the browser, and comman
 - [PLAN.md](PLAN.md): the extraction from SE, the cards, versions, and contracts between repositories.
 - `flow.html#docs`: the diagrams, drawn by the page from the definition. Build `flow.html`, open it, and add `#docs` to the address.
 - [CLAUDE.md](CLAUDE.md): the rules for agents that work here.
+- [contract/](contract/): what flow.html guarantees (`flow.cue`), its examples, its consumers, and the release's step check.
 
 Build and test: `npm test`. Then `node flow.html help`, or open `flow.html` in a browser.
 
