@@ -6,29 +6,16 @@ const flowDef = require('../definition.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
-// carries labels: flow.json's label mapping reads them. Without a mapping, a label "<prefix>:<id>" or "<id>" names the
-// state <id>, and SE's older names are aliases of the same state (SE CP1.7).
+// carries labels, read by flow.json's mapping: each state lists its labels, the first one written, the others older
+// names of the same state.
 // A card with no state label is in the queue: ready, or the backlog. Only the Overview is due.
 const NO_STATE = 'ready';
 const STATE_IDS = flowDef.states.map((s) => s.id);
-const ALIASES = { 'output-blessed': 'done', accepted: 'done' };
 const END = flowDef.states.filter((s) => s.end).map((s) => s.id);
-// flow.json's mapping (card A2): each state lists its labels, the first one written, the others older names of the
-// same state. As { label: stateId }, or null where flow.json has none.
-function labelMap() {
-  if (!flowDef.states.some((s) => Array.isArray(s.labels))) return null;
-  const m = {};
-  for (const s of flowDef.states) for (const l of s.labels || []) m[l] = s.id;
-  return m;
-}
-// The state id a label names, or null. With flow.json's mapping, only its labels name states.
-function stateOfLabel(name) {
-  const map = labelMap();
-  if (map) return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
-  const bare = String(name).replace(/^[\w.-]+:/, '');
-  if (STATE_IDS.includes(bare)) return bare;
-  return ALIASES[bare] || null;
-}
+// { label: stateId } of every state label.
+const LABEL_STATE = Object.fromEntries(flowDef.states.flatMap((s) => s.labels.map((l) => [l, s.id])));
+// The state id a label names, or null.
+const stateOfLabel = (name) => (Object.prototype.hasOwnProperty.call(LABEL_STATE, name) ? LABEL_STATE[name] : null);
 // The label names of an issue or card, each once.
 const labelNames = (i) => [...new Set(((i && i.labels) || []).map((l) => (typeof l === 'string' ? l : l && l.name)).filter(Boolean))];
 // The state ids an issue's labels name, each once.
