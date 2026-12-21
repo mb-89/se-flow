@@ -1,5 +1,6 @@
 // `sweep`: the batch sweep (SPEC R7.d): the cards that are not urgent, in one batch at half the price
-// (src/node/runner/sweep.js). The workflow flow-sweep.yml runs it; the runner starts that workflow.
+// (src/node/runner/sweep.js). The workflow flow-sweep.yml runs it; the integrator starts it with the cards
+// `propose` names.
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');

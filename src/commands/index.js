@@ -22,4 +22,6 @@ module.exports = [
   require('./manifest.js'),
   require('./serve.js'),
   require('./propose.js'),
+  require('./watch.js').watch,
+  require('./watch.js').start,
 ];

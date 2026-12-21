@@ -15,11 +15,12 @@ function agentEnv(env = process.env) {
   return out;
 }
 
-function args({ prompt, model, effort, budget, settings }) {
+function args({ prompt, model, effort, budget, settings, turns }) {
   const a = ['-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'bypassPermissions', '--max-budget-usd', String(budget),
     '--setting-sources', settings === 'off' ? '' : 'user,project'];
   if (effort) a.push('--effort', effort);
+  if (turns) a.push('--max-turns', String(turns));
   return a;
 }
 
@@ -54,13 +55,13 @@ function reader(log) {
 }
 
 // Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test.
-function work({ prompt, tree, model, effort, budget, settings, log, command = 'claude', spawnImpl = spawn }) {
+function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn }) {
   if (log) fs.mkdirSync(path.dirname(log), { recursive: true });
   const { report, line } = reader(log);
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnImpl(command, args({ prompt, model, effort, budget, settings }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
     } catch (e) {
       resolve({ ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) });
       return;

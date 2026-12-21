@@ -1,16 +1,33 @@
-// How an agent run ended (SPEC R7; SE's card_runner.py verdict): `done`; `released` with the reason (the API's
-// credits or sign-in: nothing the card caused, so a later run takes it again); or `stopped` with the reason.
+// How an agent run ended (SPEC R7; SE's card_runner.py verdict): `done`; `released` with the reason and its kind
+// (nothing the card caused, so a later run takes it again); or `stopped` with the reason.
+// The kinds of a release: api-closed (the API takes no work now: no credits, the spend limit, billing), sign-in
+// (the API refused the sign-in), setup (Claude Code or the project's agent_setup failed), agent (the agent did not
+// acknowledge). A stop has the kind budget when the run's budget ran out. An api-closed release is never a failure
+// of the card: no step up of the model, no mark with-person, and it counts toward nothing (the person, 21 Dec).
+
+// Why the API takes no work now, from what it said and its HTTP status; '' when it is something else.
+function apiClosed(text, status) {
+  const t = String(text || '').toLowerCase();
+  if (t.includes('credit balance')) return 'the API credits are used up';
+  if (/usage limit|spend(ing)? limit|spend cap/.test(t)) return 'the API usage limit is reached';
+  if (Number(status) === 402 || (/billing|payment/.test(t) && (Number(status) === 400 || !status))) return 'the API refuses work for billing';
+  return '';
+}
 
 function verdict(result, problems, budget) {
   if (!result) return { how: 'stopped', why: "the agent's step ended without a result" };
   // The project's agent_setup failed: no agent ran, and nothing the card caused.
-  if (result.setup) return { how: 'released', why: result.setup };
-  const said = [result.crash, result.result, ...(result.errors || [])].filter(Boolean).map(String).join(' ').toLowerCase();
-  if (said.includes('credit balance')) return { how: 'released', why: 'the API credits are used up' };
-  if (result.api_error_status === 401 || result.api_error_status === 403) return { how: 'released', why: `the API refused the key (${result.api_error_status})` };
-  if (said.includes('token exchange failed') || said.includes('authentication_error')) return { how: 'released', why: 'the API refused the sign-in' };
-  if (said.includes('not logged in')) return { how: 'released', why: 'the agent found no sign-in to the API' };
-  if (result.subtype === 'error_max_budget_usd') return { how: 'stopped', why: `the run's budget of $${Number(budget).toFixed(2)} was used up before the work was done` };
+  if (result.setup) return { how: 'released', kind: 'setup', why: result.setup };
+  // A part before the work found why the run cannot go on (the sign-in, the agent's acknowledgement).
+  if (result.released) return { how: 'released', kind: result.released.kind || '', why: result.released.why };
+  const said = [result.crash, result.result, ...(result.errors || [])].filter(Boolean).map(String).join(' ');
+  const closed = apiClosed(said, result.api_error_status);
+  if (closed) return { how: 'released', kind: 'api-closed', why: closed };
+  const low = said.toLowerCase();
+  if (result.api_error_status === 401 || result.api_error_status === 403) return { how: 'released', kind: 'sign-in', why: `the API refused the key (${result.api_error_status})` };
+  if (low.includes('token exchange failed') || low.includes('authentication_error')) return { how: 'released', kind: 'sign-in', why: 'the API refused the sign-in' };
+  if (low.includes('not logged in')) return { how: 'released', kind: 'sign-in', why: 'the agent found no sign-in to the API' };
+  if (result.subtype === 'error_max_budget_usd') return { how: 'stopped', kind: 'budget', why: `the run's budget of $${Number(budget).toFixed(2)} was used up before the work was done` };
   if (result.crash || result.is_error || !result.ended) {
     return { how: 'stopped', why: `the agent ended with an error (${result.crash || result.subtype || 'no result'})` };
   }
@@ -24,4 +41,4 @@ function costLine(result, model) {
   return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns, ${result.minutes ?? '?'} min, model \`${result.model || model}\`.`;
 }
 
-module.exports = { verdict, costLine };
+module.exports = { verdict, costLine, apiClosed };

@@ -34,7 +34,8 @@ module.exports = {
       console.log(JSON.stringify(Object.assign({ repo: src.repo }, r), null, 2));
       return 0;
     }
-    const lines = r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : 'a session or its own run'}; ${x.why}`);
+    const lines = r.api.open ? [] : [`The API takes no work now: ${r.api.why} (since ${r.api.since}).${r.start.probe ? ` #${r.start.probe.card} tries it alone.` : ''}`, ''];
+    lines.push(...r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
     return 0;

@@ -30,26 +30,24 @@ function seProject(section) {
 const flow = (args, opts = {}) => spawnSync(process.execPath, [FLOW, ...args], Object.assign({ encoding: 'utf8' }, opts));
 
 test('R9.c: the project section holds the runner settings; a repository variable overrides it', () => {
-  const dir = seProject(['runner_switch: on', 'runner_budget_usd: 20', 'runner_effort: high', 'runner_base: develop', 'runner_check: ci.yml', 'batch_model: claude-sonnet-5-5']);
+  const dir = seProject(['runner_budget_usd: 20', 'runner_effort: high', 'runner_base: develop', 'runner_check: ci.yml', 'batch_model: claude-sonnet-5-5']);
   const s = project.load(dir);
-  assert.deepStrictEqual([s.values.runner_switch, s.values.runner_budget_usd, s.values.runner_effort, s.values.runner_base, s.values.runner_check],
-    ['on', 20, 'high', 'develop', 'ci.yml']);
+  assert.deepStrictEqual([s.values.runner_budget_usd, s.values.runner_effort, s.values.runner_base, s.values.runner_check],
+    [20, 'high', 'develop', 'ci.yml']);
   assert.strictEqual(s.source.runner_budget_usd, 'se.yaml components.flow');
   // The runner reads the section, and a variable over it.
   const r = runnerSettings.load({ FLOW_RUNNER_BUDGET_USD: '5' }, s.values);
-  assert.deepStrictEqual([r.runner_budget_usd, r.runner_switch, r.batch_model], [5, 'on', 'claude-sonnet-5-5']);
-  assert.strictEqual(runnerSettings.load({ FLOW_RUNNER_SWITCH: '' }, s.values).runner_switch, 'on', 'an empty variable leaves the section');
-  // A switch written as YAML true is on.
-  assert.strictEqual(settings.fromFiles({ 'flow.yaml': 'runner_switch: true\n' }).values.runner_switch, 'on');
+  assert.deepStrictEqual([r.runner_budget_usd, r.runner_base, r.batch_model], [5, 'develop', 'claude-sonnet-5-5']);
+  assert.strictEqual(runnerSettings.load({ FLOW_RUNNER_BASE: '' }, s.values).runner_base, 'develop', 'an empty variable leaves the section');
   assert.throws(() => settings.fromFiles({ 'flow.yaml': 'runner_budget_usd: lots\n' }), /expected a number like the default 50; remedy:/);
 });
 
 test('R8.a: settings shows each value and where it comes from: default, section, or variable', () => {
-  const dir = seProject(['runner_switch: on', 'runner_budget_usd: 20']);
+  const dir = seProject(['runner_base: develop', 'runner_budget_usd: 20']);
   const r = flow(['settings', '--dir', dir, '--json'], { env: Object.assign({}, process.env, { FLOW_RUNNER_BUDGET_USD: '7' }) });
   assert.strictEqual(r.status, 0, r.stderr);
   const by = Object.fromEntries(JSON.parse(r.stdout).settings.map((x) => [x.id, x]));
-  assert.deepStrictEqual([by.runner_switch.value, by.runner_switch.source], ['on', 'se.yaml components.flow']);
+  assert.deepStrictEqual([by.runner_base.value, by.runner_base.source], ['develop', 'se.yaml components.flow']);
   assert.deepStrictEqual([by.runner_budget_usd.value, by.runner_budget_usd.source], [7, 'variable FLOW_RUNNER_BUDGET_USD']);
   assert.deepStrictEqual([by.runner_effort.value, by.runner_effort.source], ['', 'default']);
   assert.ok(by.trace && by.agent_setup, 'the project\'s own settings are listed');
@@ -97,19 +95,20 @@ test('R7: agent_setup runs as sh <checkout>/<script> <checkout> before the agent
   assert.strictEqual(runner.agentSetup({ settings: { agent_setup: '' } }, () => { throw new Error('ran'); }), null, 'unset: nothing runs');
   const why = runner.agentSetup(ctx, () => ({ status: 3 }));
   assert.match(why, /agent_setup tools\/cloud-setup.sh failed \(exit 3\); remedy:/);
-  assert.deepStrictEqual(verdict({ ended: false, setup: why }, [], 100), { how: 'released', why });
+  assert.deepStrictEqual(verdict({ ended: false, setup: why }, [], 100), { how: 'released', kind: 'setup', why });
 });
 
-test('R7: the work stage runs agent_setup first, and no agent runs when it fails', async () => {
+test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when it fails: the card goes back (setup)', async () => {
   const work = tmp();
   fs.mkdirSync(path.join(work, 'out'), { recursive: true });
-  fs.mkdirSync(path.join(work, 'in'), { recursive: true });
   fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 1, model: 'm' }));
   const lines = [];
-  const ctx = { work, tree: tmp(), settings: { agent_setup: 'setup.sh' }, say: (t) => lines.push(t), setupImpl: () => ({ status: 1 }) };
-  const code = await runner.work(ctx, () => { throw new Error('the agent must not run'); });
-  assert.strictEqual(code, 1);
-  assert.match(JSON.parse(fs.readFileSync(path.join(work, 'out', 'result.json'), 'utf8')).setup, /setup\.sh failed/);
+  const ctx = { work, tree: tmp(), settings: { agent_setup: 'setup.sh' }, say: (t) => lines.push(t), setupImpl: () => ({ status: 1 }), installImpl: () => '', ackImpl: () => { throw new Error('the agent must not run'); } };
+  assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
+  const result = JSON.parse(fs.readFileSync(path.join(work, 'out', 'result.json'), 'utf8'));
+  assert.strictEqual(result.released.kind, 'setup');
+  assert.match(result.released.why, /setup\.sh failed/);
+  assert.strictEqual(ctx.state.state, 'released');
 });
 
 test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hands its event to it; no setting is in a file', () => {
@@ -117,11 +116,11 @@ test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hand
   const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate() };
   for (const [name, text] of Object.entries(texts)) {
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
-    assert.strictEqual(fetches, name === 'runner' ? 2 : 1, `${name}: each job fetches the file`);
+    assert.strictEqual(fetches, 2, `${name}: each job fetches the file (the job, and its ring job)`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
     assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
     assert.doesNotMatch(text, /--stage /, `${name}: the steps are the tool's`);
-    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? 2 : 1, `${name}: one call per job`);
+    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length + 1 : 2, `${name}: one call per step: the runner's parts, the job, the ring`);
   }
   assert.match(texts.runner, /FLOW_PROJECT: tree/);
 });
@@ -140,7 +139,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   }
   assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
   assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
-  assert.match(steps.find((s) => s.id === 'switch').says.join(' '), /runner_switch: on in the project's section/);
+  assert.match(steps.find((s) => s.id === 'integrator').says.join(' '), /No run starts by itself: the integrator starts each one/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);
   const file = (await setup.walk({ root: lacking, repo: 'o/r', gh: null })).find((s) => s.id === 'file');

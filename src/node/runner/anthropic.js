@@ -95,4 +95,26 @@ function client({ env = process.env, key, fetchImpl = require('../https.js').fet
   };
 }
 
-module.exports = { client, signInOf, GRANT };
+// The runner's sign-in check (PLAN.md step 4): one short call on the cheapest model. Answers { ok: true, way }, or
+// { ok: false, kind, why } with the kind of a release: api-closed (no credits, the spend limit, billing), sign-in
+// (refused, or no way to sign in), api (any other answer; the card goes back all the same).
+async function probe({ model, env = process.env, clientImpl } = {}) {
+  const { apiClosed } = require('./verdict.js');
+  let c;
+  try {
+    c = clientImpl || client({ env });
+  } catch (e) {
+    return { ok: false, kind: 'sign-in', why: 'the job has neither a key nor the identity to sign in to the Claude API' };
+  }
+  try {
+    await c.messages.create({ model, max_tokens: 1, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'ok' }] });
+    return { ok: true, way: c.way };
+  } catch (e) {
+    const closed = apiClosed(e.message, e.status);
+    if (closed) return { ok: false, kind: 'api-closed', why: closed };
+    if (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message)) return { ok: false, kind: 'sign-in', why: `the API refused the sign-in (${String(e.message).slice(0, 200)})` };
+    return { ok: false, kind: 'api', why: `the API answered no (${String(e.message).slice(0, 200)})` };
+  }
+}
+
+module.exports = { client, signInOf, probe, GRANT };

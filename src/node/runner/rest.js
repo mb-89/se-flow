@@ -1,5 +1,5 @@
-// The runner's own calls to GitHub's REST API: the chain (list and start runs of a workflow) and the heartbeat
-// comment. Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The token is held in memory
+// The runner's own calls to GitHub's REST API: start a workflow and read its runs, their jobs and their signs
+// (`start`, `watch`), and the heartbeat comment. Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The token is held in memory
 // only, so the heartbeat can take it on standard input and no process's environment holds it (SE's rule).
 // GitHub's passing errors (HTTP 502, 503, 504) are tried again, three times in all.
 
@@ -25,8 +25,23 @@ function door(repo, token, { fetchImpl = require('../https.js').fetch, wait = (m
   const r = `repos/${repo}`;
   return {
     api,
-    runs: async (workflow) => ((await api('GET', `${r}/actions/workflows/${workflow}/runs?per_page=10`)) || {}).workflow_runs || [],
-    dispatch: (workflow, ref, inputs) => api('POST', `${r}/actions/workflows/${workflow}/dispatches`, { ref, inputs }),
+    runs: async (workflow, n = 10) => ((await api('GET', `${r}/actions/workflows/${workflow}/runs?per_page=${n}`)) || {}).workflow_runs || [],
+    run: (id) => api('GET', `${r}/actions/runs/${id}`),
+    jobs: async (id) => ((await api('GET', `${r}/actions/runs/${id}/jobs?per_page=100`)) || {}).jobs || [],
+    // A job's annotations: each part of the runner signs its state there (the title is the state).
+    annotations: async (jobId) => (await api('GET', `${r}/check-runs/${jobId}/annotations?per_page=100`)) || [],
+    // Starts a workflow. Where GitHub gives the new run's id (return_run_details), the answer holds it.
+    // A GitHub that does not know the field refuses it (422): then the start goes without it, and `watch` finds the run
+    // by its name.
+    dispatch: async (workflow, ref, inputs) => {
+      const url = `${r}/actions/workflows/${workflow}/dispatches`;
+      try {
+        return await api('POST', url, { ref, inputs, return_run_details: true });
+      } catch (e) {
+        if (!/answers 422/.test(e.message) || !/return_run_details/.test(e.message)) throw e;
+        return api('POST', url, { ref, inputs });
+      }
+    },
     issue: (n) => api('GET', `${r}/issues/${n}`),
     comments: async (n) => {
       const out = [];

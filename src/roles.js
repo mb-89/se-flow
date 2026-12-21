@@ -29,7 +29,7 @@ const steps = {
     pull: () => `${flow} pull --as agent --repo <repository> --json, for each repository in "repos"`,
     got_card: () => '',
     start_worker: () => `give it the card's repository and number, and start it on the model pull names in next.model; it runs ${flow} how agent`,
-    wait: (v) => `the fallback start is ${v.fallback_start}`,
+    wait: () => '',
   },
   integrator: {
     started: () => '',
@@ -38,8 +38,11 @@ const steps = {
     title: () => 'nothing about the integrator is written to the repository',
     twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
     end_twin: () => 'the older ones stay',
-    look: () => `${flow} pull --as agent --json and --as person --json; the runner's runs on GitHub Actions; API runs report only on GitHub (the card's issue and its pull request)`,
-    act: (v) => `${flow} propose --json: start its sessions and its sweep; split the cards of box either evenly: count your live worker sessions and the running runner workflows, and start each card in the box that has fewer; session workers message you; a card sent back ${v.sent_back_limit} times is yours`,
+    look: () => `${flow} pull --as agent --json and --as person --json; ${flow} run --stage watchdog --repo <owner/name> ends the leases nobody renewed; ${flow} watch --run <ask> --json for each runner run you started that has not ended; API runs report only on GitHub (the card's issue and its pull request)`,
+    act: (v) => `${flow} propose --json: start its sessions, its sweep and its probe; split the cards of box either evenly: count your live worker sessions and the running runner workflows, and start each card in the box that has fewer. `
+      + `The start check, within start_check_min (${v.start_check_min} min) for every worker: a runner workflow by ${flow} start <card> --json, which waits and answers started or why not (claim-lost, api-closed, sign-in-refused, released); `
+      + `a session worker: tell it to message you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and a dead one's card goes back by its lease (released, not failed). `
+      + `When propose's api.open changes, tell the person once, in this session and as a notice: the API took no work (api.why), or takes work again. Session workers message you; a card sent back ${v.sent_back_limit} times is yours`,
     idle: () => '',
     end: () => '',
     sleep: (v) => `integrator_check_min is ${v.integrator_check_min}; waking within the prompt cache's hour keeps a wake cheap`,
@@ -53,26 +56,15 @@ const steps = {
     done: () => '',
   },
   runner: {
-    hourly: (v) => `fallback_start is ${v.fallback_start}`,
-    chain: () => '',
-    by_hand: () => '',
-    one_waits: () => '',
-    dropped: () => '',
-    queued: () => '',
-    watchdog: (v) => `lease is ${v.lease}: a card still suspect from the last pass goes back to its queue`,
-    switch: () => '',
-    idle: () => '',
-    // The card is picked as late as possible (card #12): at the claim, right before the agent starts.
-    pull: (v) => `${flow} pull --as runner --all --json, in the repository it runs in, at the claim right before the agent starts; only a run by hand that names a card is bound earlier; runner_runs (${v.runner_runs}) runs go at once, one per slot`,
-    any: () => '',
-    chain_ends: () => '',
-    box: (v) => `box_preference is ${v.box_preference}`,
-    leave: () => '',
-    urgent: (v) => `urgent, or price_urgent_behind (${v.price_urgent_behind}) open cards behind it`,
-    standard: () => '',
-    batched: (v) => `batch is ${v.batch}`,
-    hand_in: (v) => `${flow} push <card> <file>; the doorbell rings ${v.integrator_fire_url ? 'integrator_fire_url' : 'nothing while integrator_fire_url is empty'}, with the secret FLOW_INTEGRATOR_FIRE_TOKEN`,
-    next: (v) => `failed_in_a_row is ${v.failed_in_a_row}`,
+    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask; GitHub runs one run per card at a time',
+    may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
+    claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
+    claim: (v) => `the lease is ${v.lease}; the heartbeat renews it every heartbeat_s (${v.heartbeat_s} s)`,
+    signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
+    acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
+    work: (v) => `work_minutes is ${v.work_minutes}`,
+    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped`,
+    ring: (v) => `${v.integrator_fire_url ? 'integrator_fire_url' : 'nothing while integrator_fire_url is empty'}, with the secret FLOW_INTEGRATOR_FIRE_TOKEN; ring_cooldown_s is ${v.ring_cooldown_s}`,
   },
 };
 

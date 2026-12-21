@@ -9,8 +9,8 @@ const BETA = 'experimental-cc-routine-2026-04-01';
 const URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_-]+\/fire$/;
 
 // The ring's text: what happened, as plain lines. The task receives it as untrusted data, and its prompt says to read it.
-function payload({ repo, event, number, outcome, why, link }) {
-  return [`se-flow doorbell for ${repo}`, `event: ${event}`, number != null ? `card or pull request: #${number}` : '', outcome ? `outcome: ${outcome}` : '', why ? `why: ${why}` : '', link ? `link: ${link}` : '']
+function payload({ repo, event, number, outcome, kind, why, link }) {
+  return [`se-flow doorbell for ${repo}`, `event: ${event}`, number != null ? `card or pull request: #${number}` : '', outcome ? `outcome: ${outcome}` : '', kind ? `kind: ${kind}` : '', why ? `why: ${why}` : '', link ? `link: ${link}` : '']
     .filter(Boolean).join('\n').slice(0, 4000);
 }
 

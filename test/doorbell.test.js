@@ -63,28 +63,34 @@ test('R6.a: how relay prints the relay\'s steps; the integrator and the runner n
   const relay = roles.text(roles.how('relay', v));
   for (const re of [/on haiku/, /A running integrator <owner>\/<name> in the session list\? .* yes: go to 3; no: go to 4/, /Message it what happened, then end/, /Work waits in the repository\?/, /Start the integrator on opus, then end/, /End: nothing to do/]) assert.match(relay, re);
   assert.match(roles.text(roles.how('integrator', v)), /or the doorbell's relay/);
-  assert.match(roles.text(roles.how('runner', v)), /ring the integrator's doorbell/);
+  assert.match(roles.text(roles.how('runner', v)), /Ring the integrator's doorbell with the outcome: one ring at a time, ring_cooldown_s apart/);
 });
 
 test('R7.a: run --job events: a pull request rings, a bot\'s comment does not, an unknown event asks nothing', () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-ev-'));
-  const run = (name, payload) => {
+  const run = (name, payload, output = '') => {
     const file = path.join(dir, name + '.json');
     fs.writeFileSync(file, JSON.stringify(payload));
     return spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'events'], {
       encoding: 'utf8', cwd: dir,
-      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', VARS: JSON.stringify({ FLOW_INTEGRATOR_FIRE_URL: URL }), FLOW_INTEGRATOR_FIRE_TOKEN: '', GH_TOKEN: '' }),
+      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', VARS: JSON.stringify({ FLOW_INTEGRATOR_FIRE_URL: URL }), FLOW_INTEGRATOR_FIRE_TOKEN: '', GH_TOKEN: '', GITHUB_OUTPUT: output }),
     });
   };
   const pr = run('pull_request', { action: 'closed', pull_request: { number: 9, merged: true } });
   assert.strictEqual(pr.status, 0, pr.stderr);
   assert.match(pr.stdout, /No ring: the secret FLOW_INTEGRATOR_FIRE_TOKEN is not set/, 'the URL came from VARS; the token is missing');
+  // In a workflow the ring goes to the ring job (one ring at a time), as the output ring.
+  const out = path.join(dir, 'output');
+  fs.writeFileSync(out, '');
+  const later = run('pull_request', { action: 'opened', pull_request: { number: 9 } }, out);
+  assert.match(later.stdout, /The ring goes to the ring job: pull_request opened\./);
+  assert.deepStrictEqual(JSON.parse(/^ring=(.*)$/m.exec(fs.readFileSync(out, 'utf8'))[1]), { event: 'pull_request opened', number: 9 });
   const bot = run('issue_comment', { action: 'created', issue: { number: 4, labels: [{ name: 'se:package' }] }, comment: { author_association: 'NONE', user: { login: 'github-actions[bot]' } } });
   assert.match(bot.stdout, /not a person's on a card or a pull request: no ring/);
   const other = run('release', {});
   assert.match(other.stdout, /The event release asks nothing of the tool now/);
   const bad = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'nope'], { encoding: 'utf8' });
-  assert.match(bad.stderr, /the job is "nope"; expected one of runner, after, sweep, events; remedy:/);
+  assert.match(bad.stderr, /the job is "nope"; expected one of runner, sweep, events, ring; remedy:/);
 });

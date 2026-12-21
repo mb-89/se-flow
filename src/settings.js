@@ -14,9 +14,10 @@ const RUNNER = [
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },
-  { id: 'runner_switch', value: 'off', does: 'on: the hourly start works a card. Any other value: only a run by hand works one.' },
-  { id: 'loop_free_workers', value: 0, does: 'Free workers of a loop runner that the runner may leave a card to (box_preference subscription). 0: no loop runner runs.' },
-  { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes, and the hourly fallback start.)" },
+  { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
+  { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
+  { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
+  { id: 'ring_cooldown_s', value: 240, does: "Seconds of quiet after a ring of the integrator's doorbell before the next: one ring at a time, so at most one ring every four minutes." },
   { id: 'heartbeat_s', value: 300, does: 'Seconds between two heartbeats of a working job.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
@@ -76,8 +77,6 @@ function check(id, value, dflt) {
     }
     return out;
   }
-  // A switch written as yes or no in YAML (true, false) is on or off.
-  if (id === 'runner_switch' && typeof value === 'boolean') return value ? 'on' : 'off';
   if (PATHS.includes(id)) {
     if (typeof value !== 'string' || /^\//.test(value) || value.split('/').includes('..')) {
       throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a path inside the project, like "tools/setup.sh"; remedy: write the path from the project's root`);
@@ -87,8 +86,8 @@ function check(id, value, dflt) {
   if (typeof dflt === 'number' && (typeof value !== 'number' || value < 0)) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a number like the default ${dflt}; remedy: write a number`);
   }
-  if (id === 'lease' || id === 'fallback_start') {
-    if (id === 'lease') minutes(value);
+  if (id === 'lease') {
+    minutes(value);
     return value;
   }
   if (typeof dflt === 'string' && typeof value !== 'string') {

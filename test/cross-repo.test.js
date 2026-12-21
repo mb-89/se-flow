@@ -133,9 +133,8 @@ test('R6.a: the loop runner keeps integrators_per_repo integrators for each repo
   assert.match(steps, /pull --as agent --repo <repository> --json, for each repository in "repos"/);
 });
 
-test('R7.b: the card is picked as late as possible, and runner_runs runs go at once; how runner says so', () => {
+test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {
   const t = roles.text(roles.how('runner', values));
-  assert.match(t, /at the claim right before the agent starts; only a run by hand that names a card is bound earlier/);
-  assert.match(t, /runner_runs \(1\) runs go at once, one per slot/);
-  assert.match(t, /takes only cards of the repository it runs in/);
+  assert.match(t, /pull --as runner --card <n>, at the claim, right before the agent starts/);
+  assert.match(t, /the integrator starts it for one card of the repository it runs in/);
 });

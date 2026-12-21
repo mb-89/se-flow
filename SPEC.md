@@ -35,7 +35,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
 | UC5 | Review | person | See what waits, most valuable first; bless, send back or park; the integrator merges a blessed output |
 | UC6 | Run the loop | loop runner | Keep one integrator and the workers busy; keep something waiting for the person |
-| UC7 | Run the runner | runner workflow | Start on a hand-in, hourly as a fallback, or by hand; never twice; pick box and price |
+| UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
 | UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
 | UC9 | Set up | person | `setup`: the repository's labels and workflow, the Claude sign-in for the runner, the project's settings |
 
@@ -89,13 +89,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. While fewer than `review_floor` cards wait for the person, designs may run one step further ahead. (UC6)
 - c. No number splits designers from builders: the order decides. (UC6)
 
-**R7 The runner workflow.** The tool shall run cards on GitHub Actions by itself:
-- a. A run that hands a card in starts the next run at once. The hourly start is only a fallback. A run by hand
-  works too. (UC7)
-- b. At most one run goes and one waits. A start while one waits adds nothing. (UC7)
-- c. After `failed_in_a_row` failed runs in a row, the runner stops starting itself until the fallback start. (UC7)
-- d. A card both boxes may take goes to the box `box_preference` names when it has a free worker. On the API,
-  urgent cards go at once at the full price; the others go in one batch at half the price. (UC7)
+**R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
+- a. The integrator starts a run for one card. The run takes that card or none; it picks no other card and starts
+  no other run. A run by hand works too. (UC7)
+- b. The run claims its card when it runs, right before the agent starts. A card the runner may not take then is not
+  taken (claim-lost). (UC7)
+- c. Within `start_check_min` of a start, the integrator knows that the run works the card, or why not: each part
+  (the claim, the sign-in, the agent's acknowledgement) shows its state as it ends (`watch`). (UC7)
+- d. The tool proposes the box of each card (`propose`): a session for a card that may need the person, one batch at
+  half the price for designs that are not urgent, either box for the rest. An API that takes no work (no credits,
+  the spend limit, billing) releases the card with the kind api-closed, which is no failure of the card. While it
+  lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

@@ -97,7 +97,7 @@ async function walk({ root, repo, gh, write = false }) {
   const how = [
     'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.',
     'Either way works; the first one set is used:',
-    '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the events schedule and workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
+    '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the event workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
     '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) signs in either way.',
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];
@@ -115,12 +115,14 @@ async function walk({ root, repo, gh, write = false }) {
 
   const dry = step('dry-run', 'A dry run');
   dry.status = 'unknown';
-  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with dry_run ticked. Its summary names the card it would claim, the box and the price. Here: node flow.html run --dry-run.`);
+  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with a card and dry_run ticked. Its summary says whether the runner would take the card. Here: node flow.html run --card <n> --dry-run.`);
 
-  const sw = step('switch', 'The switch');
-  if (names && names.has('FLOW_RUNNER_SWITCH')) sw.says.push('The repository variable FLOW_RUNNER_SWITCH is set and overrides the project\'s runner_switch; the hourly start works a card while it is on.');
-  else if (values.runner_switch === 'on') sw.says.push('runner_switch is on in the project\'s section; the hourly start works a card.');
-  else { sw.status = names ? 'todo' : 'unknown'; sw.says.push('To start the cycle, write runner_switch: on in the project\'s section (se.yaml components.flow, or flow.yaml) and merge it. Each run that hands a card in starts the next one. Any other value stops the hourly start.'); }
+  // Nothing starts by itself (PLAN.md "How the work runs"): the integrator starts each run, and the ring wakes it.
+  const ring = step('integrator', 'The integrator and its doorbell');
+  if (names && !names.has('FLOW_INTEGRATOR_FIRE_TOKEN')) { ring.status = 'todo'; ring.says.push('The repository secret FLOW_INTEGRATOR_FIRE_TOKEN is not set: no ring reaches the integrator, and it only looks every integrator_check_min.'); }
+  else if (!values.integrator_fire_url) { ring.status = names ? 'todo' : 'unknown'; ring.says.push('integrator_fire_url is empty in the project\'s section: no ring reaches the integrator, and it only looks every integrator_check_min.'); }
+  else ring.says.push('The ring reaches the integrator task.');
+  ring.says.push('No run starts by itself: the integrator starts each one (node flow.html how integrator).');
 
   return steps;
 }
