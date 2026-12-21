@@ -1681,18 +1681,9 @@ function startCockpit() {
         putBack('The issue changed after you opened it. Nothing was written. Read the new version below, then answer again.');
         return;
       }
-      const hash = await sha256Hex(o.issue.body);
-      const rec = { v: 1, tab, act, body_sha256: hash };
-      // A work item's bless covers its tab's chapters, not the whole body (21 Dec).
-      if (wi) rec.part_sha256 = await sha256Hex(SEChecks.blessedPart(o.issue.body, tab));
-      if (lines) { rec.lines = lines; if (Object.keys(lineNotes).length) rec.notes = lineNotes; }
-      const line = '<!-- se:answer ' + JSON.stringify(rec) + ' --' + '>';
-      const part = wi ? (tab === 'output' ? 'implementation' : 'design') : (tab === 'output' ? 'design output' : 'design input');
-      const perLine = lines ? Object.keys(lines).map((id) => '- ' + id + ': ' + LINE_ACT[lines[id]] + (lineNotes[id] ? '. ' + lineNotes[id] : '')).join('\n') : '';
-      const body = line + '\n**' + HUMAN[tab][act] + '** (' + part + ')' + (text ? '\n\n' + text : '') + (perLine ? '\n\n' + perLine : '') + '\n';
-      const parked = baseLabels(issues.get(k) || o.issue).includes(PARKED);
+      // What to write comes from src/acts.js (card A3): the record comment, then the labels. write() carries it out.
       try {
-        await write({ rp, n, comment: body, remove: parked ? [waitLabel, PARKED] : [waitLabel], add: [AFTER[tab][act]] });
+        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: lines || undefined, notes: lineNotes || undefined } });
       } catch (e) { if (e.recordWritten) written = true; throw e; }
       written = true;
       lineState.delete(k);
@@ -1730,7 +1721,7 @@ function startCockpit() {
     const n = i.number;
     const rp = repoPath(i._repo);
     try {
-      await write({ rp, n, comment: null, remove: on ? [] : [PARKED], add: on ? [PARKED] : [], retry: false });
+      await write({ rp, issue: i, act: 'park', opts: { off: !on }, retry: false });
       ov.done = true;
       // The label changed the issue. The copy the person reads stays the base of an answer while its body is the same.
       const o = opened.get(k);

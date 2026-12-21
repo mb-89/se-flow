@@ -15,6 +15,9 @@ const fs = require('fs');
 const path = require('path');
 
 const root = __dirname;
+// The largest flow.html may be: the person's decision of 21 Dec 2026, 5 MB ("everything under 10 MB is usually not
+// a problem; that is no license to copy code, but no arguing about kilobytes"). The phone downloads the whole file.
+const MAX_BYTES = 5 * 1024 * 1024;
 const src = path.join(root, 'src');
 
 function walk(dir) {
@@ -60,7 +63,8 @@ ${table}
 `;
 }
 
-function build() {
+// max: the limit, MAX_BYTES unless a test gives a smaller one.
+function build(max = MAX_BYTES) {
   const code = bundle();
   for (const bad of ['-->', '--!>']) {
     if (code.includes(bad)) throw new Error(`build: the bundle holds "${bad}"; remedy: write it as "--" + ">" in the source`);
@@ -70,6 +74,10 @@ function build() {
   const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', loader);
   if (page.includes('*/')) throw new Error('build: src/page/index.html holds "*/"; remedy: write it as "*" + "/"');
   const out = '<!--\n/*-->\n' + page.trim() + '\n<!--*/\n' + code + '//-->\n';
+  const bytes = Buffer.byteLength(out, 'utf8');
+  if (bytes > max) {
+    throw new Error(`build: flow.html would be ${bytes} bytes; expected at most ${max} (MAX_BYTES, 5 MB: the person's decision of 21 Dec 2026); remedy: take out what is copied or unused, or ask the person to change MAX_BYTES`);
+  }
   fs.writeFileSync(path.join(root, 'flow.html'), out);
   return out.length;
 }
@@ -78,4 +86,4 @@ if (require.main === module) {
   const n = build();
   console.log(`flow.html: ${Math.round(n / 1024)} KB`);
 }
-module.exports = { build };
+module.exports = { build, MAX_BYTES };

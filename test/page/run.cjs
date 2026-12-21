@@ -12,6 +12,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake } = require('./fake-github.cjs');
 const CHECKS = require('../../src/template/checks.js');
 const VERSION = require('../../package.json').version;
+const { MAX_BYTES } = require('../../build.js');
 
 const PAGE = path.resolve(__dirname, '..', '..', 'flow.html');
 const PAGE_URL = 'file://' + PAGE;
@@ -94,24 +95,13 @@ function seedStates(fake) {
   fake.add({ number: 12, title: 'Not a package', labels: ['se:iter-2'] });
 }
 
-// se-flow: the page's own sources, the part a phone pays for that the cockpit was: src/page/ and the template.
-function pageBytes() {
-  const SRC = path.resolve(__dirname, '..', '..', 'src');
-  const files = fs.readdirSync(path.join(SRC, 'page')).map((f) => path.join(SRC, 'page', f))
-    .concat(['checks.js', 'work-item.js'].map((f) => path.join(SRC, 'template', f)));
-  return files.reduce((n, f) => n + fs.statSync(f).size, 0);
-}
 const tests = [];
 const test = (name, fn) => tests.push({ name: 'R5.d: ' + name, fn });
 
 test('T1 opens from disk, one file, no other host', async (b, fake) => {
   const html = fs.readFileSync(PAGE, 'utf8');
-  // The design input said 100 KB; the features the person added since need more (see CP1.md, part 8). The person
-  // raised the limit to 500 KB on 21 Dec.
-  // se-flow: SE's 500 KB was the cockpit page's limit. flow.html also carries the commands and the runner, so the
-  // limit holds for the page's own sources; the whole file gets 1 MB.
-  assert(pageBytes() < 500 * 1024, 'the page under 500 KB, is ' + pageBytes());
-  assert(html.length < 1024 * 1024, 'flow.html under 1 MB, is ' + html.length);
+  // se-flow: the limit is build.js's MAX_BYTES (the person's decision of 21 Dec 2026: 5 MB), for the whole file.
+  assert(Buffer.byteLength(html, 'utf8') <= MAX_BYTES, 'flow.html at most ' + MAX_BYTES + ' bytes, is ' + Buffer.byteLength(html, 'utf8'));
   assert(!/<(script|link|img|iframe)[^>]+(src|href)\s*=\s*["']?(https?:)?\/\//i.test(html), 'no external resource in the file');
   seedStates(fake);
   const { page, outside, errors } = await open(b, fake);
@@ -2394,12 +2384,11 @@ test('T90 dictation, a refused service (Edge with the policy off) shows the devi
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T92 the page carries the dictation script; the page stays under 500 KB (PG16)', async () => {
+test('T92 the page carries the dictation script; flow.html stays within build.js\'s MAX_BYTES (PG16)', async () => {
   // se-flow: SE's check that the copy equals se/internal/pages/frame/dictate.js stays in SE.
   const html = fs.readFileSync(PAGE, 'utf8');
   assert(html.includes('window.SEDictate'), 'the page has the dictation script');
-  assert(pageBytes() < 500 * 1024, 'the page is under 500 KB, is ' + pageBytes());
-  assert(fs.statSync(PAGE).size < 1024 * 1024, 'flow.html is under 1 MB');
+  assert(fs.statSync(PAGE).size <= MAX_BYTES, 'flow.html at most ' + MAX_BYTES + ' bytes (build.js), is ' + fs.statSync(PAGE).size);
 });
 test('T94 the list of a card\'s lines shows only yellow and red ones; the grey ones are behind their count, in List and on MVP (CP1.15, F56.c)', async (b, fake) => {
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
@@ -2602,7 +2591,11 @@ test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every 
 });
 
 (async () => {
-  if (!chromium) { console.log('# skip: the page tests need Playwright (require(\'playwright\')); it is not installed'); return; }
+  if (!chromium) {
+    // CI sets FLOW_PAGE_TESTS=required: there a missing Playwright is a failure, not a skip.
+    if (process.env.FLOW_PAGE_TESTS === 'required') { console.log('FAIL the page tests need Playwright (require(\'playwright\')), and FLOW_PAGE_TESTS=required'); process.exit(1); }
+    console.log('# skip: the page tests need Playwright (require(\'playwright\')); it is not installed'); return;
+  }
   const filter = process.argv[2] || '';
   const browser = await chromium.launch();
   let fail = 0;
