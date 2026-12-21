@@ -1,38 +1,26 @@
-// One run of the runner (SPEC R7, UC7). The run walks flow.json's procedure `runner`: each node is one function in
-// the table `steps`, keyed by the node's id (SPEC R1.c), and each decision answers the label of its edge.
+// One run of the runner (SPEC R7, UC7; PLAN.md "How the work runs", step 4). The integrator starts a run for one card
+// (the inputs card and ask); the run takes that card or none: it neither picks another nor starts a next run. It
+// walks flow.json's procedure `runner`: each node is one function in the table `steps`, keyed by the node's id
+// (SPEC R1.c), and each decision answers the label of its edge.
 //
-// The workflow runs a run in stages, each its own process, so the agent's step holds no GitHub token:
-//   pick     from the start to the box: watchdog, pull --as runner, the box and the price; the claim
-//   work     the agent, on the claimed card (no GitHub token)
-//   hand-in  push, or stop on the card
-//   next     the chain
-// `run` without a stage does pick, work and hand-in in one process (by hand, on a person's machine).
+// The workflow runs each part as its own step, so the jobs API shows how far a run came while it runs (the start
+// check, the person's decision of 21 Dec): claim, sign-in, ack, work, hand-in. Each part ends with a sign of its
+// state (an annotation whose title is the state), and a release writes the card's comment at once. The agent's step
+// holds no GitHub token. `run` without a job walks every part in one process (by hand, on a person's machine).
 const fs = require('fs');
 const path = require('path');
 const def = require('../../definition.js');
-const { choose, say: sayDecision } = require('./box.js');
 const { modelOf, higher, modelLabel } = require('../../model.js');
 const { verdict, costLine } = require('./verdict.js');
-const chain = require('./chain.js');
 const git = require('./git.js');
 const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
-const { WORKFLOWS } = require('./workflows.js');
-const doorbell = require('./doorbell.js');
 
 const PROC = def.procedures.runner;
-const STARTS = PROC.nodes.filter((n) => n.kind === 'end' && !PROC.edges.some((e) => e[1] === n.id)).map((n) => n.id);
 
-// How each comment of the runner starts; readers (the next run, an integrator) go by these words.
-const WORDS = {
-  claimed: 'Claimed by the runner',
-  handedIn: 'Handed in by the runner',
-  // flow.json's stop words: the first is the runner's; pull reads them all (card A2).
-  stopped: def.github.stopped[0],
-  released: 'Released by the runner',
-  escalated: 'Escalated by the runner',
-};
+// How each comment of the runner starts (src/api.js): readers (the next run, propose, an integrator) go by these words.
+const { WORDS, mark, API_CLOSED } = require('../../api.js');
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 
 // Only what the repository's owner, members and the runner wrote reaches the agent (flow.json's github, card A2).
@@ -92,55 +80,71 @@ const read = (file, limit = Infinity) => { try { return fs.readFileSync(file, 'u
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; } };
 const claimFile = (ctx) => path.join(ctx.work, 'claim.json');
 
+// The states a run reports (`watch`): each part's sign, and the outcome of the hand-in.
+const STATE_OF_KIND = { [API_CLOSED]: 'api-closed', 'sign-in': 'sign-in-refused', budget: 'budget-out' };
+
+// A sign of the run's state: an annotation on the job (its title is the state; `watch` reads it), the job's
+// summary, and the report's line.
+function sign(ctx, state, why) {
+  ctx.state = { state, why: why || '' };
+  const text = String(why || state).replace(/[\r\n]+/g, ' ').slice(0, 900);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${['claimed', 'started', 'done'].includes(state) ? 'notice' : 'error'} title=${state}::${text}`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**${state}**: ${text}\n\n`);
+}
+
+// What a part found that ends the run before the work: into out/result.json, for the hand-in to release the card.
+function stopBefore(ctx, kind, why) {
+  fs.mkdirSync(path.join(ctx.work, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, released: { kind, why } }, null, 1));
+  sign(ctx, STATE_OF_KIND[kind] || 'released', why);
+  return 'no';
+}
+
 // The steps: one function per node of the procedure `runner`. A decision answers the label of the edge to take;
 // any other step answers nothing and goes on by its one edge.
 const steps = {
-  // The three starts. GitHub's concurrency group lets one run go and one wait (R7.b).
-  hourly: () => undefined,
-  chain: () => undefined,
-  by_hand: () => undefined,
-  // A run that goes was not the one dropped: GitHub drops a start while one waits, before any code runs.
-  one_waits: () => 'no',
-  dropped: (ctx) => { ctx.say('Nothing more: GitHub keeps one run waiting.'); },
-  queued: () => undefined,
-  async watchdog(ctx) {
-    if (ctx.start !== 'hourly') return;
-    if (ctx.dryRun) { ctx.say('Watchdog: a real hourly run ends the leases nobody renewed.'); return; }
-    const lines = (await ctx.deps.watchdog(ctx.repo, { dryRun: false })) || [];
-    ctx.say(`Watchdog: ${lines.length ? lines.join('; ') : 'no claimed card'}.`);
-  },
-  switch: (ctx) => (ctx.start !== 'hourly' || ctx.settings.runner_switch === 'on' ? 'yes' : 'no'),
-  idle: (ctx) => { ctx.say(`The switch is off (runner_switch is "${ctx.settings.runner_switch}"): the hourly run does nothing. Remedy: write runner_switch: on in the project's section (se.yaml components.flow, or flow.yaml); a repository variable FLOW_RUNNER_SWITCH overrides it.`); },
-  async pull(ctx) {
+  started: () => undefined,
+  async may_take(ctx) {
     const cards = ctx.cards || (await ctx.deps.readCards(ctx.repo, { fixture: ctx.fixture }));
     const got = await ctx.deps.pull(cards, { settings: ctx.settings, card: ctx.wanted });
-    ctx.entries = got.entries;
+    ctx.entry = (got.entries || []).find((e) => e.card.number === ctx.wanted) || null;
     ctx.why = got.why;
+    return ctx.entry ? 'yes' : 'no';
   },
-  any: (ctx) => (ctx.entries.length ? 'yes' : 'no'),
-  chain_ends: (ctx) => { ctx.say(`No card for the runner${ctx.why ? `: ${ctx.why}` : ''}. The chain ends; the fallback start begins it again.`); },
-  box(ctx) {
-    ctx.decisions = choose(ctx.entries, ctx.settings);
-    for (const d of ctx.decisions) ctx.say(sayDecision(d));
-    return ctx.decisions.every((d) => d.box === 'subscription') ? 'yes' : 'no';
+  claim_lost: (ctx) => {
+    const why = `#${ctx.wanted} is not the runner's to take now${ctx.why ? `: ${ctx.why}` : ''}`;
+    ctx.say(`Not taken: ${why}. The integrator proposes again.`);
+    sign(ctx, 'claim-lost', why);
   },
-  leave: (ctx) => { ctx.say('Every card is left to the loop runner.'); },
-  urgent: (ctx) => (ctx.decisions.some((d) => d.door === 'standard') ? 'yes' : 'no'),
-  async standard(ctx) {
-    const d = ctx.decisions.find((x) => x.door === 'standard');
-    await claim(ctx, d);
-    await toBatch(ctx);
+  claim: (ctx) => claim(ctx, ctx.entry),
+  // One short call on the cheapest model: the sign-in works, and the API takes work.
+  async signed_in(ctx) {
+    const c = readJson(claimFile(ctx));
+    if (!c) return 'no';
+    const r = await (ctx.probe || require('./anthropic.js').probe)({ model: TIERS.haiku });
+    if (!r.ok) {
+      ctx.say(`The API takes no work: ${r.why}.`);
+      return stopBefore(ctx, r.kind, r.why);
+    }
+    ctx.say(`Signed in (${r.way}); the API takes work.`);
+    return 'yes';
   },
-  batched: (ctx) => toBatch(ctx),
-  hand_in: (ctx) => handIn(ctx),
-  async next(ctx) {
-    const { go, why, started } = await chain.next(ctx.gh, {
-      workflow: WORKFLOWS.runner.file, runId: ctx.runId, ref: ctx.ref, failed: ctx.failed,
-      slot: ctx.slot || '0', chain: ctx.chain !== false, fallback: ctx.start === 'hourly', runs: ctx.settings.runner_runs,
-    });
-    ctx.say(`The chain: ${go ? 'the next run of this slot is started' : 'stopped'}: ${why}.`);
-    if (started.length) ctx.say(`The fallback start started the slots ${started.join(', ')} (runner_runs ${ctx.settings.runner_runs}).`);
+  // The agent's acknowledgement: Claude Code is there, the project's agent_setup ran, and the agent answers once on
+  // the card's model. Anything else ends the run here; the card goes back, and it is no failure of the card.
+  async acknowledged(ctx) {
+    const c = readJson(claimFile(ctx));
+    if (!c) return 'no';
+    const failed = (ctx.installImpl || require('./event.js').installAgent)() || agentSetup(ctx, ctx.setupImpl);
+    if (failed) { ctx.say(`No agent: ${failed}.`); return stopBefore(ctx, 'setup', failed); }
+    const r = await agent.work({ prompt: 'Answer with the one word: ready', tree: ctx.tree || process.cwd(), model: c.model, budget: 1, settings: 'off', turns: 1, spawnImpl: ctx.ackImpl || ctx.spawnImpl });
+    const v = verdict(r, [], 1);
+    if (v.how !== 'done') { ctx.say(`The agent did not acknowledge: ${v.why}.`); return stopBefore(ctx, v.kind || 'agent', v.why); }
+    ctx.say(`The agent acknowledged on ${c.model}.`);
+    sign(ctx, 'started', `#${c.number} claimed, signed in, the agent runs on ${c.model}`);
+    return 'yes';
   },
+  work: (ctx) => work(ctx, ctx.spawnImpl),
+  hand_in: (ctx) => handInCard(ctx),
 };
 
 // The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
@@ -150,24 +154,14 @@ function modelOfRun(result, c) {
   return versions.MODEL.test(said) ? said : versions.modelWord(c.model);
 }
 
-// The cards that go in one batch go to the sweep, which claims them and waits for the batch (sweep.js).
-async function toBatch(ctx) {
-  const numbers = ctx.decisions.filter((d) => d.door === 'batch').map((d) => d.entry.card.number);
-  if (!numbers.length) return;
-  if (ctx.dryRun) { ctx.say(`A real run would hand ${numbers.map((n) => `#${n}`).join(', ')} to the sweep: one batch at half the price.`); return; }
-  await ctx.gh.dispatch(WORKFLOWS.sweep.file, ctx.ref, { cards: numbers.join(' ') });
-  ctx.say(`The sweep is started for ${numbers.map((n) => `#${n}`).join(', ')}: one batch at half the price.`);
-}
-
-async function claim(ctx, d) {
-  const { card, phase } = d.entry;
+async function claim(ctx, entry) {
+  const { card, phase } = entry;
   const c = {
-    number: card.number, title: card.title || '', labels: card.labels || [], phase, chapters: d.entry.chapters || [],
-    model: modelOf(card, phase), door: d.door, price: d.price, base: ctx.settings.runner_base,
-    branch: d.entry.branch || `work/${idOf(card)}`, runUrl: ctx.runUrl,
+    number: card.number, title: card.title || '', labels: card.labels || [], phase, chapters: entry.chapters || [],
+    model: modelOf(card, phase), base: ctx.settings.runner_base, branch: entry.branch || `work/${idOf(card)}`, runUrl: ctx.runUrl,
   };
   ctx.claim = c;
-  const line = `#${c.number} ${c.title} (${phase}) on the API, standard door, full price, model ${c.model}`;
+  const line = `#${c.number} ${c.title} (${phase}) on the API, model ${c.model}`;
   if (ctx.dryRun) { ctx.say(`Dry run: a real run would claim ${line}. Nothing is written.`); return; }
   const done = await ctx.deps.claim(ctx.repo, c.number, { phase, base: c.base, by: `the runner (${ctx.runUrl || 'by hand'}); a job works it on API credits, so start no worker for it` });
   if (done && done.branch) c.branch = done.branch;
@@ -193,10 +187,13 @@ async function claim(ctx, d) {
     // The work could not start: the card goes back at once, not at the watchdog's second pass.
     await ctx.deps.release(ctx.repo, c.number, { phase, why: e.message, note: `${WORDS.released}: the run could not start the work (${e.message}). No agent ran. A later run or a session takes the card.` });
     ctx.claim = null;
+    sign(ctx, 'released', `#${c.number} was released before the work: ${e.message}`);
     throw new Error(`runner: #${c.number} was released before the work: ${e.message}`);
   }
+  // The older workflow files go on by the output card.
   outputsOf({ card: c.number, model: c.model });
   ctx.say(`Claimed ${line}.`);
+  sign(ctx, 'claimed', `#${c.number} claimed, model ${c.model}`);
 }
 
 // The project's setup for the agent (the setting agent_setup): sh <checkout>/<script> <checkout>, in the agent's
@@ -211,17 +208,11 @@ function agentSetup(ctx, runImpl = require('child_process').spawnSync) {
   return null;
 }
 
-// The agent's step: no GitHub token. Runs the project's agent_setup, then the agent. Writes out/result.json; fails
-// when the setup or the agent did not end cleanly.
+// The agent's step: no GitHub token (the project's agent_setup ran at the acknowledgement). Writes out/result.json;
+// fails when the agent did not end cleanly.
 async function work(ctx, spawnImpl) {
   const c = readJson(claimFile(ctx));
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
-  const failed = agentSetup(ctx, ctx.setupImpl);
-  if (failed) {
-    fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, setup: failed }, null, 1));
-    ctx.say(`No agent ran: ${failed}.`);
-    return 1;
-  }
   const report = await agent.work({
     prompt: read(path.join(ctx.work, 'in', 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
     effort: ctx.settings.runner_effort, budget: ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
@@ -255,7 +246,7 @@ async function handInCard(ctx) {
     if (!committed && !checkedAndFound(body)) problems.unshift('the agent committed nothing, and its card has no Implementation chapter that says what it checked and found');
     else if (!git.holdsBase(ctx.tree, c.baseCommit)) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
   }
-  let { how, why } = verdict(result, problems, ctx.settings.runner_budget_usd);
+  let { how, why, kind } = verdict(result, problems, ctx.settings.runner_budget_usd);
   if (committed) {
     try {
       // A fresh folder outside the checkout: nothing the agent left can be in it.
@@ -277,9 +268,7 @@ async function handInCard(ctx) {
       const stamped = versions.stamp(read(path.join(ctx.work, 'in', 'card.md'), 4 * 65536), body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
-      ctx.outcome = { number: c.number, outcome: `handed in (${c.phase})` };
-      outputsOf({ chain: 'true' });
-      return 0;
+      return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
     } catch (e) {
       how = 'stopped';
       why = `push refused the card: ${e.message}`;
@@ -289,39 +278,28 @@ async function handInCard(ctx) {
   if (up) {
     await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The run used \`${c.model}\`; the next run takes the card on \`${TIERS[up]}\` (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
-    ctx.outcome = { number: c.number, outcome: `escalated to ${up}`, why };
-    outputsOf({ chain: 'true' });
-    return 1;
+    return outcome(ctx, { number: c.number, outcome: `escalated to ${up}`, why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
   }
   if (how === 'released') {
-    await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, note: `${WORDS.released}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}` });
+    // Nothing the card caused: no step up, no mark with-person. An API that takes no work is said in its own words.
+    const words = kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released}${kind ? ` (${kind})` : ''}`;
+    await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
     ctx.say(`#${c.number} released: ${why}. ${tail}`);
-    ctx.outcome = { number: c.number, outcome: 'released', why };
-    return 0;
+    return outcome(ctx, { number: c.number, outcome: `released${kind ? ` (${kind})` : ''}`, why, kind, state: STATE_OF_KIND[kind] || 'released' }, 0);
   }
   await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.\n\n${report}\n\n${tail}` });
   ctx.say(`#${c.number} stopped: ${why}. ${tail}`);
-  ctx.outcome = { number: c.number, outcome: 'stopped, with-person', why };
-  outputsOf({ chain: 'true' });
-  return 1;
+  return outcome(ctx, { number: c.number, outcome: 'stopped, with-person', why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
 }
 
-// The hand-in, then the integrator's doorbell (se-flow #27): every outcome of a claimed card rings it.
-async function handIn(ctx) {
-  ctx.outcome = null;
-  const code = await handInCard(ctx);
-  if (ctx.outcome) await ringDoorbell(ctx, Object.assign({ event: 'hand-in' }, ctx.outcome));
+// The outcome of the hand-in: its sign, which `watch` reads; the card's comment is the lasting record.
+function outcome(ctx, o, code) {
+  sign(ctx, o.state, `#${o.number} ${o.outcome}${o.why ? `: ${o.why}` : ''}`);
+  ctx.outcome = { number: o.number, outcome: o.outcome, why: o.why || '', kind: o.kind || '' };
   return code;
 }
 
-async function ringDoorbell(ctx, what) {
-  const r = await doorbell.ring({
-    url: ctx.settings.integrator_fire_url, token: ctx.fireToken || '', fetch: ctx.fetch || require('../https.js').fetch,
-    text: doorbell.payload(Object.assign({ repo: ctx.repo, link: ctx.runUrl }, what)),
-  });
-  ctx.say(r.rang ? `The integrator's doorbell rang${r.session ? `: ${r.session}` : ''}.` : r.why);
-  return r;
-}
+
 
 // A pull request that a workflow's token opens starts no workflow by itself: the runner starts the check the base
 // branch requires on the card's branch (SE's start_check). Answers the sentence for the report.
@@ -343,6 +321,7 @@ async function walk(ctx, from, stopAfter = []) {
     const fn = steps[node];
     if (!fn) throw new Error(`runner: flow.json's procedure runner names "${node}", and the runner has no step for it; remedy: add the step to src/node/runner/run.js`);
     const answer = await fn(ctx);
+    ctx.lastAnswer = answer;
     ctx.path.push(node);
     if (stopAfter.includes(node)) return node;
     const out = PROC.edges.filter((e) => e[0] === node);
@@ -353,17 +332,14 @@ async function walk(ctx, from, stopAfter = []) {
   }
 }
 
-// The start node of an event: the hourly schedule, a chained start, or a start by hand.
-function startOf(event, chained) {
-  if (event === 'schedule') return 'hourly';
-  return chained ? 'chain' : 'by_hand';
-}
-
-// The pick stage: from the start to the claim.
-async function pick(ctx) {
+// A whole run in one process (by hand): from the start to the hand-in. Answers the exit code: 1 when the run did not
+// end with the card handed in or released.
+async function run(ctx) {
   ctx.path = [];
-  if (!STARTS.includes(ctx.start)) throw new Error(`runner: the start is "${ctx.start}"; expected one of ${STARTS.join(', ')}; remedy: pass --event schedule or workflow_dispatch`);
-  return walk(ctx, ctx.start, ['standard', 'batched']);
+  ctx.outcome = null;
+  const end = await walk(ctx, 'started', ctx.dryRun ? ['claim'] : []);
+  if (end === 'claim_lost') return ctx.dryRun ? 0 : 1;
+  return ctx.state && ['done', 'released', 'api-closed', 'sign-in-refused'].includes(ctx.state.state) ? 0 : ctx.dryRun ? 0 : 1;
 }
 
-module.exports = { steps, walk, pick, work, agentSetup, handIn, ringDoorbell, checkedAndFound, startOf, promptFor, commentsText, idOf, WORDS, STARTS };
+module.exports = { steps, walk, run, work, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };

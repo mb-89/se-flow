@@ -1,5 +1,5 @@
-// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep and the events of issues and
-// pull requests (card A3's gate and the integrator's doorbell). They are thin and stable (the person, 21 Dec: an
+// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep and the events of the
+// issues (card A3's gate). They are thin and stable (the person, 21 Dec: an
 // update of se-flow needs no change in the repositories): each takes flow.html from se-flow's dev file and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the
@@ -43,37 +43,39 @@ const SECRETS = `          GH_TOKEN: \${{ github.token }}
           ANTHROPIC_ORGANIZATION_ID: \${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: \${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: \${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-          FLOW_INTEGRATOR_FIRE_TOKEN: \${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
 `;
 
+// The parts of the runner's job, each its own step, so the jobs API shows how far a run came (`watch`): the step's
+// name, and the part `run --job runner --step` runs.
+const RUNNER_STEPS = [
+  { part: 'claim', name: 'Claim' },
+  { part: 'sign-in', name: 'Sign in' },
+  { part: 'ack', name: 'Agent acknowledged' },
+  { part: 'work', name: 'Work' },
+  { part: 'hand-in', name: 'Hand in', always: true },
+];
+
 function runner() {
-  return `${HEAD('The runner of se-flow (SPEC R7): one agent on API credits works one card per run.')}
+  return `${HEAD('The runner of se-flow (SPEC R7): the integrator starts it for one card; one agent on API credits works it.')}
 name: ${WORKFLOWS.runner.name}
+run-name: "${WORKFLOWS.runner.name} #\${{ inputs.card }} \${{ inputs.ask }}"
 
 on:
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       card:
-        description: "Take this card only (issue number); empty: the next card"
+        description: "The card to work (issue number)"
+        required: true
+        type: string
+      ask:
+        description: "The integrator's id of this start; the run's name carries it (node flow.html watch --run <ask>)"
         required: false
         type: string
       dry_run:
-        description: "Say which card it would claim, on which box and price; write nothing"
+        description: "Say whether the runner would take the card; write nothing"
         required: false
         default: false
         type: boolean
-      chained:
-        description: "Started by the chain of the runner"
-        required: false
-        default: false
-        type: boolean
-      slot:
-        description: "The run's slot (runner_runs): in each slot one run goes and one waits"
-        required: false
-        default: "0"
-        type: string
 
 permissions:
   contents: write
@@ -91,12 +93,10 @@ env:
 jobs:
   run:
     concurrency:
-      group: ${WORKFLOWS.runner.name}-\${{ inputs.slot || '0' }}
+      group: ${WORKFLOWS.runner.name}-\${{ inputs.card }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    outputs:
-      chain: \${{ steps.run.outputs.chain }}
     steps:
       # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
       - uses: actions/checkout@v4
@@ -104,24 +104,11 @@ jobs:
           path: tree
           fetch-depth: 0
           persist-credentials: false
-${FETCH}      - name: Run
-        id: run
-        env:
-${SECRETS}        run: node "$FLOW" run --job runner
-
-  # After the run, also after a job that died: the chain, and the other slots.
-  after:
-    needs: run
-    if: \${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-${FETCH}      - name: After the run
-        env:
-${SECRETS}          RESULT: \${{ needs.run.result }}
-          CHAIN: \${{ needs.run.outputs.chain }}
-        run: node "$FLOW" run --job after --result "$RESULT" --chain "\${CHAIN:-false}"
-`;
+${FETCH}${RUNNER_STEPS.map((x) => `      - name: ${x.name}
+        id: ${x.part}
+${x.always ? '        if: \${{ always() }}\n' : ''}        env:
+${SECRETS}        run: node "$FLOW" run --job runner --step ${x.part}
+`).join('')}`;
 }
 
 function sweep() {
@@ -132,8 +119,8 @@ on:
   workflow_dispatch:
     inputs:
       cards:
-        description: "The cards (issue numbers, separated by spaces); empty: every card the runner would send to the batch"
-        required: false
+        description: "The cards (issue numbers, separated by spaces): node flow.html propose names them"
+        required: true
         type: string
       door:
         description: "batch: half the price, within 24 h; standard: full price, at once; list: for a session"
@@ -173,6 +160,7 @@ jobs:
         with:
           persist-credentials: false
 ${FETCH}      - name: Sweep
+        id: sweep
         env:
 ${SECRETS}        run: node "$FLOW" run --job sweep
       - uses: actions/upload-artifact@v4
@@ -185,24 +173,17 @@ ${SECRETS}        run: node "$FLOW" run --job sweep
 }
 
 function gate() {
-  return `${HEAD('The events of the issues and pull requests: the gate on card writes from outside, and the integrator\'s doorbell.')}
+  return `${HEAD('The events of the issues: the gate on card writes from outside.')}
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
 name: ${WORKFLOWS.gate.name}
 
 on:
   issues:
     types: [opened, edited, labeled, unlabeled, closed, reopened]
-  issue_comment:
-    types: [created]
-  pull_request:
-    types: [opened, reopened, closed, ready_for_review]
-  pull_request_review:
-    types: [submitted]
 
 permissions:
   contents: read
   issues: write
-  pull-requests: read
 
 env:
   FLOW: ${FLOW}
@@ -211,7 +192,7 @@ env:
 jobs:
   events:
     concurrency:
-      group: ${WORKFLOWS.gate.name}-\${{ github.event.issue.number || github.event.pull_request.number }}-\${{ github.event_name }}
+      group: ${WORKFLOWS.gate.name}-\${{ github.event.issue.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -220,9 +201,10 @@ jobs:
         with:
           persist-credentials: false
 ${FETCH}      - name: The event
+        id: event
         env:
 ${SECRETS}        run: node "$FLOW" run --job events
 `;
 }
 
-module.exports = { WORKFLOWS, RETIRED, runner, sweep, gate, DEV_URL, FLOW };
+module.exports = { WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, DEV_URL, FLOW };

@@ -3,6 +3,7 @@ module.exports = [
   require('./help.js'),
   require('./flow.js'),
   require('./pull.js'),
+  require('./claim.js'),
   require('./moves.js'),
   require('./why.js'),
   require('./how.js'),
@@ -22,4 +23,6 @@ module.exports = [
   require('./manifest.js'),
   require('./serve.js'),
   require('./propose.js'),
+  require('./watch.js').watch,
+  require('./watch.js').start,
 ];

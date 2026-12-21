@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       cards:
-        description: "The cards (issue numbers, separated by spaces); empty: every card the runner would send to the batch"
-        required: false
+        description: "The cards (issue numbers, separated by spaces): node flow.html propose names them"
+        required: true
         type: string
       door:
         description: "batch: half the price, within 24 h; standard: full price, at once; list: for a session"
@@ -56,6 +56,7 @@ jobs:
           curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
           node "$FLOW" help > /dev/null
       - name: Sweep
+        id: sweep
         env:
           GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
@@ -64,7 +65,6 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-          FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
         run: node "$FLOW" run --job sweep
       - uses: actions/upload-artifact@v4
         if: always()

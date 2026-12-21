@@ -6,7 +6,7 @@ commands with `node flow.html <command>`. A project keeps no copy: its workflows
 <https://mb-89.github.io/se-flow/dev/> each time they run.
 
 Ask the tool, not this page, for any rule: `node flow.html help` lists the commands, `node flow.html how <role>` gives
-a role's steps (`person`, `agent`, `integrator`, `relay`, `runner`, `loop-runner`), and `node flow.html settings` gives
+a role's steps (`person`, `agent`, `integrator`, `runner`, `loop-runner`), and `node flow.html settings` gives
 every setting and where its value comes from.
 
 ## The life of a card
@@ -17,16 +17,15 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 `node flow.html moves <card>` says where it stands and what may happen next. A card written by hand on GitHub goes
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
-**2. The relay and the integrator.** Each repository has one integrator: a cloud session titled
-`integrator <owner>/<name>` that merges, takes the hard cases and starts the work (`how integrator`). It wakes itself
-every `integrator_check_min` minutes and follows the pull requests of its cards. When none runs and work waits, the
-relay starts one (`how relay`): one persistent haiku session per repository, which its own scheduled task wakes
-hourly. Every session the relay or the integrator starts, the integrator and the workers, gets the repository as its
-source: without it a session cannot reach GitHub.
+**2. The integrator.** Each repository has one integrator: a cloud session titled `integrator <owner>/<name>` that
+starts the work, merges and takes the hard cases (`how integrator`). The person starts it in the
+Claude app and closes it; nothing else starts or ends it. It wakes itself every `integrator_check_min` minutes
+and follows the pull requests of its cards. When no work waits it says so in one line and sleeps. It starts each
+worker session itself, with the repository as its source: without it a session cannot reach GitHub. Within
+`start_check_min` minutes it knows that each worker it started runs, or why not.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
-request, and the integrator reads them when it looks. There is no doorbell for now: a scheduled task's API trigger
-always starts a new session, and that session cannot reach the relay or the integrator; so work waits for the next
-look, at most `integrator_check_min` minutes, or an hour while no integrator runs.
+request, and the integrator reads them when it looks: work waits at most `integrator_check_min` minutes. Why there is
+no relay and no doorbell: PLAN.md, "Limits of today".
 
 **3. A worker in one of three boxes.** The integrator asks `node flow.html propose --json` what to start, and the tool
 proposes a box for each card:
@@ -38,8 +37,8 @@ proposes a box for each card:
 A worker pulls with `node flow.html pull --as agent`, which names the card, the chapters to deliver and the model, and
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
 update adds a row to the card's `## Versions` table with the model that wrote it.
-*Today's limits:* a batch answers within 24 hours, and only cards that are not urgent go there (`batch`,
-`box_preference`, `price_urgent_behind` in `settings`).
+*Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
+`price_urgent_behind` in `settings`).
 
 **4. The person reviews.** Designs and outputs wait for the person (`se:wait-input`, `se:wait-output`). The person
 opens the page, reads, and blesses, sends back with a reason, or parks, one or two taps each, on the phone too. The
@@ -61,21 +60,24 @@ nothing until you add `--write`.
    `.github/workflows/flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`, and makes the labels. Commit the
    workflows. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
-   `components.flow` or a file `flow.yaml` (for example `runner_switch: on`). Values that belong to an installation,
+   `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,
    such as URLs and identifiers, are repository variables (`FLOW_<NAME>` for a setting), so a fork or a clone does not
    carry them; secrets are repository secrets. `node flow.html settings` lists every setting and where its value
    comes from.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
    to click for each. Without a sign-in every run is a dry run.
-5. **The relay**, in this order (`setup` names each step):
-   - start the relay: a cloud session on claude.ai/code with the repository as its source (a session without it
-     cannot reach GitHub), the model haiku, told to run `node flow.html how relay`;
-   - ask it to create its own hourly scheduled task, bound to its session. In auto mode, allow that once in the
-     session when it asks;
-   - allow the session tools the relay and the integrator use in the repository's `.claude/settings.json`, or every
-     call asks "Allow once": `setup` lists them;
-   - leave the repository variable `FLOW_INTEGRATOR_FIRE_URL` unset: there is no doorbell for now.
+5. **The integrator and its workers** (`setup` checks each):
+   - two agent files start them: `.claude/agents/integrator.md` and `.claude/agents/worker.md`. Copy them from SE
+     (<https://github.com/mb-89/SE/tree/main/.claude/agents>) and put the repository's name in them. Each only starts
+     its role: it takes the tool and runs `how integrator` or `how agent`, which hold the procedure;
+   - the repository's `.claude/settings.json` allows what they call, or every call asks "Allow once": `setup` lists
+     what is missing;
+   - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
+     `integrator`, Opus, effort high, Auto mode. Every session runs in Auto mode, the workers too: the integrator
+     starts them with it. In Accept edits every session start asks you. Auto mode keeps only narrow allow rules, so
+     the list holds `Bash(node /tmp/flow.html:*)`, and a session runs each flow command alone in that form, with no
+     prefix; the file's `env` gives node the proxy (`setup` checks both).
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained

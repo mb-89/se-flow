@@ -122,6 +122,8 @@ package flow
 // `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
 #Propose: {
 	repo: string
+	// Whether the Claude API takes work now (src/api.js): from the runner's comments on the cards.
+	api: {open: bool, since: string | null, why: string}
 	cards: [...{
 		number: int
 		ref:    #Ref
@@ -130,15 +132,30 @@ package flow
 		phase:  "design" | "build"
 		model: {tier: "haiku" | "sonnet" | "opus", id: string}
 		box:  "session" | "api" | "either"
-		door: "batch" | null
+		door: "batch" | "probe" | null
 		why:  string
 	}]
 	start: {
 		sessions: [...{card: int, ref: #Ref, model: string, why: string}]
 		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
-		either: [...{card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}]
+		either: [...#Dispatch]
+		probe: #Dispatch | null
 	}
 	unread?: [...#Ref]
+}
+
+#Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}
+
+// `watch --json` and `start <card> --json`: the state of a run of the runner (the start check, PLAN.md step 4).
+#Watch: {
+	ask?: string
+	run:  int | null
+	url:  string
+	state: "queued" | "starting" | "started" | "claim-lost" | "api-closed" | "sign-in-refused" | "budget-out" | "released" | "stopped" | "done"
+	card:  int | null
+	model: string
+	why:   string
+	steps: {[string]: string}
 }
 
 // `moves <card> --json`
@@ -183,6 +200,8 @@ package flow
 	moves: [...string]
 	marks: [...string]
 	named: [...string]
+	// The prompts the role gives the sessions it starts (the integrator: the worker's).
+	prompts: [...{title: string, text: string}]
 }
 
 // `settings --json`
@@ -242,6 +261,7 @@ setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.
 		trusted: [...string]
 		bots: [...string]
 		stopped: [...string]
+		api_closed: string
 	}
 	transitions: [...{
 		from: string | [...string]

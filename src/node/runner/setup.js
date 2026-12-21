@@ -1,5 +1,6 @@
 // `setup` (SPEC R9.d, UC9): walks the person through putting the runner into a project: the file, the workflows,
-// the old workflows, the labels, the Claude sign-in, the pull requests by Actions, a dry run and the switch. It
+// the old workflows, the labels, the Claude sign-in, the integrator and its workers, the pull requests by Actions and a
+// dry run. It
 // checks each step and writes nothing without saying what: without `write` it only says what it would write.
 const fs = require('fs');
 const path = require('path');
@@ -12,9 +13,29 @@ const runnerSettings = require('./settings.js');
 // it never deletes a file of the project.
 const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
 
-// The session tools the relay and the integrator call (list the sessions, read one, start one, message one); the
-// repository's .claude/settings.json allows them, or each call asks (SE #2951).
-const SESSION_TOOLS = ['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message'].map((t) => `mcp__claude-code-remote__${t}`);
+// What the repository's .claude/settings.json allows, so the integrator and its workers run without asking (SE #2954,
+// without create_trigger: no session makes a scheduled task). Held here once; setup checks the project's file against
+// it. Every session runs in Auto mode (the person, 21 Dec): the person starts the integrator in the app, and the
+// integrator starts each worker with permission_mode auto.
+const SESSION_ALLOW = [
+  ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
+  'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',
+  // Auto mode drops broad interpreter rules such as Bash(node:*) and keeps narrow ones (SE #2958): the flow tool's own.
+  // A command that starts with a variable assignment matches no rule (SE #2959), so the flow command has no prefix.
+  'Bash(node /tmp/flow.html:*)',
+  'Bash(node:*)',
+  'Bash(npm:*)',
+  'Bash(git:*)',
+  'Bash(gh api:*)',
+  'Bash(sh RUNME.cmd:*)',
+];
+
+// The environment .claude/settings.json gives every session: node takes the proxy and its CAs from it, so the flow
+// command needs no prefix (SE #2959).
+const SESSION_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' };
+
+// The agent files that start the integrator and a worker; each only starts its role's `how` (SE #2955).
+const AGENTS = { integrator: 'how integrator', worker: 'how agent' };
 
 // The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.
@@ -53,6 +74,8 @@ async function walk({ root, repo, gh, write = false }) {
   for (const id of ['trace', 'agent_setup']) {
     if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }
   }
+  const loaded = project.load(root);
+  if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }
 
   const wf = step('workflows', 'The workflows');
   for (const [rel, text] of Object.entries(files(values))) {
@@ -101,7 +124,7 @@ async function walk({ root, repo, gh, write = false }) {
   const how = [
     'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.',
     'Either way works; the first one set is used:',
-    '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the events schedule and workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
+    '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the event workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
     '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) signs in either way.',
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];
@@ -113,28 +136,31 @@ async function walk({ root, repo, gh, write = false }) {
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
-  // The relay (how relay): one persistent haiku session per repository, with the repository as its source, which its
-  // own hourly scheduled task wakes. There is no doorbell for now: a task's API trigger always starts a new session,
-  // and that session has no session tools (the integrator's tests, 21 Dec). The relay and the integrator need the
-  // session tools allowed in the repository, or every call asks.
-  const relay = step('relay', 'The relay');
-  relay.says.push(
-    `Start the relay: in claude.ai/code, a new cloud session with the repository ${repo || '<owner>/<name>'} as its source (without it the session cannot reach GitHub), the model haiku, told to run node flow.html how relay.`,
-    'Ask it to create its own hourly scheduled task, bound to its session (a few minutes past the hour). In auto mode, allow that once in the session when it asks. Setup cannot see the session; check it in claude.ai/code.',
-  );
-  let allowed = [];
-  try { allowed = ((JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).permissions || {}).allow) || []; } catch (e) { allowed = []; }
-  const missingTools = SESSION_TOOLS.filter((t) => !allowed.includes(t));
-  if (missingTools.length) {
-    relay.status = 'todo';
-    relay.says.push(`.claude/settings.json in the repository does not allow ${missingTools.join(', ')}; add them to permissions.allow and commit it, or each call of the relay and the integrator asks "Allow once".`);
-  } else relay.says.push('.claude/settings.json allows the session tools the relay and the integrator use.');
-  const fireUrl = (names && names.has('FLOW_INTEGRATOR_FIRE_URL')) || !!values.integrator_fire_url;
-  if (fireUrl) {
-    relay.status = 'todo';
-    relay.says.push('FLOW_INTEGRATOR_FIRE_URL (integrator_fire_url) is set: unset it. There is no doorbell for now: a fire starts a new session that cannot reach the relay or the integrator.');
+  // The integrator and its workers (how integrator): the person, or the project's agent, starts the integrator, which
+  // starts each worker itself. Two agent files start them, and .claude/settings.json allows what they call.
+  const sessions = step('sessions', 'The integrator and its workers');
+  for (const [name, how] of Object.entries(AGENTS)) {
+    const file = path.join('.claude', 'agents', `${name}.md`);
+    let text = '';
+    try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (e) { text = ''; }
+    if (!text) { sessions.status = 'todo'; sessions.says.push(`${file} is missing: copy it from SE (https://github.com/mb-89/SE/blob/main/${file}) and put this repository's name in it.`); } else if (!text.includes(how)) { sessions.status = 'todo'; sessions.says.push(`${file} does not run ${how}; it only starts the role, and se-flow's ${how} is the procedure.`); }
   }
-  if (relay.status === 'ok') relay.status = 'unknown';
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')) || {}; } catch (e) { cfg = {}; }
+  const allowed = (cfg.permissions || {}).allow || [];
+  const missing = SESSION_ALLOW.filter((t) => !allowed.includes(t));
+  if (missing.length) {
+    sessions.status = 'todo';
+    sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it, or each call asks.`);
+  }
+  const env = cfg.env || {};
+  const unset = Object.entries(SESSION_ENV).filter(([k, v]) => env[k] !== v).map(([k, v]) => `${k}=${v}`);
+  if (unset.length) {
+    sessions.status = 'todo';
+    sessions.says.push(`.claude/settings.json's env does not set ${unset.join(', ')}; add them, so node reaches GitHub through the proxy and the flow command needs no prefix.`);
+  }
+  if (sessions.status === 'ok') sessions.says.push('The agent files and .claude/settings.json are in place.');
+  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its source, the agent integrator, on Opus, effort high, in Auto mode (in Accept edits every create_session asks). It runs until you close it.`);
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
@@ -142,12 +168,7 @@ async function walk({ root, repo, gh, write = false }) {
 
   const dry = step('dry-run', 'A dry run');
   dry.status = 'unknown';
-  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with dry_run ticked. Its summary names the card it would claim, the box and the price. Here: node flow.html run --dry-run.`);
-
-  const sw = step('switch', 'The switch');
-  if (names && names.has('FLOW_RUNNER_SWITCH')) sw.says.push('The repository variable FLOW_RUNNER_SWITCH is set and overrides the project\'s runner_switch; the hourly start works a card while it is on.');
-  else if (values.runner_switch === 'on') sw.says.push('runner_switch is on in the project\'s section; the hourly start works a card.');
-  else { sw.status = names ? 'todo' : 'unknown'; sw.says.push('To start the cycle, write runner_switch: on in the project\'s section (se.yaml components.flow, or flow.yaml) and merge it. Each run that hands a card in starts the next one. Any other value stops the hourly start.'); }
+  dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with a card and dry_run ticked. Its summary says whether the runner would take the card. Here: node flow.html run --card <n> --dry-run.`);
 
   return steps;
 }
@@ -157,4 +178,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_TOOLS };
+module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_ALLOW, SESSION_ENV, AGENTS };

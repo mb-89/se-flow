@@ -64,7 +64,7 @@ test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the setti
   assert.match(r.stdout, /node flow.html pull --as agent --json/);
   for (const role of Object.keys(require('../flow.json').roles)) assert.strictEqual(flow('how', role).status, 0, role);
   const agent = json('how', 'agent');
-  assert.deepStrictEqual(agent.procedures.map((p) => p.name), ['put']);
+  assert.deepStrictEqual(agent.procedures.map((p) => p.name), ['agent', 'put']);
   assert.ok(agent.moves.some((m) => m.startsWith('pull: input-blessed -> build')));
 });
 

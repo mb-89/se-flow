@@ -1,32 +1,25 @@
-# The runner of se-flow (SPEC R7): one agent on API credits works one card per run.
+# The runner of se-flow (SPEC R7): the integrator starts it for one card; one agent on API credits works it.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-runner
+run-name: "flow-runner #${{ inputs.card }} ${{ inputs.ask }}"
 
 on:
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       card:
-        description: "Take this card only (issue number); empty: the next card"
+        description: "The card to work (issue number)"
+        required: true
+        type: string
+      ask:
+        description: "The integrator's id of this start; the run's name carries it (node flow.html watch --run <ask>)"
         required: false
         type: string
       dry_run:
-        description: "Say which card it would claim, on which box and price; write nothing"
+        description: "Say whether the runner would take the card; write nothing"
         required: false
         default: false
         type: boolean
-      chained:
-        description: "Started by the chain of the runner"
-        required: false
-        default: false
-        type: boolean
-      slot:
-        description: "The run's slot (runner_runs): in each slot one run goes and one waits"
-        required: false
-        default: "0"
-        type: string
 
 permissions:
   contents: write
@@ -44,12 +37,10 @@ env:
 jobs:
   run:
     concurrency:
-      group: flow-runner-${{ inputs.slot || '0' }}
+      group: flow-runner-${{ inputs.card }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    outputs:
-      chain: ${{ steps.run.outputs.chain }}
     steps:
       # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
       - uses: actions/checkout@v4
@@ -65,8 +56,8 @@ jobs:
           mkdir -p "$(dirname "$FLOW")"
           curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
           node "$FLOW" help > /dev/null
-      - name: Run
-        id: run
+      - name: Claim
+        id: claim
         env:
           GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
@@ -75,25 +66,9 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-          FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
-        run: node "$FLOW" run --job runner
-
-  # After the run, also after a job that died: the chain, and the other slots.
-  after:
-    needs: run
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Take flow.html from se-flow's dev file
-        run: |
-          mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
-          node "$FLOW" help > /dev/null
-      - name: After the run
+        run: node "$FLOW" run --job runner --step claim
+      - name: Sign in
+        id: sign-in
         env:
           GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
@@ -102,7 +77,38 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-          FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
-          RESULT: ${{ needs.run.result }}
-          CHAIN: ${{ needs.run.outputs.chain }}
-        run: node "$FLOW" run --job after --result "$RESULT" --chain "${CHAIN:-false}"
+        run: node "$FLOW" run --job runner --step sign-in
+      - name: Agent acknowledged
+        id: ack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARS: ${{ toJSON(vars) }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+        run: node "$FLOW" run --job runner --step ack
+      - name: Work
+        id: work
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARS: ${{ toJSON(vars) }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+        run: node "$FLOW" run --job runner --step work
+      - name: Hand in
+        id: hand-in
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARS: ${{ toJSON(vars) }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+        run: node "$FLOW" run --job runner --step hand-in

@@ -6,14 +6,21 @@
 //   - a design that is not urgent, when batch is on: one sweep (the batch, half the price);
 //   - any other card: `either`. The integrator splits those evenly: it counts its live sessions and its running
 //     runner workflows, and starts each in the box that has fewer (`how integrator`).
+// While the API takes no work (src/api.js: the cards' comments say so), every card goes to a session; after
+// api_retry_min, the first card the API would take goes to it alone, as a probe (the person, 21 Dec).
 // The integrator gives a workflow its card as a workflow_dispatch input; the worker claims once it runs.
 const pull = require('../../pull.js');
+const api = require('../../api.js');
 const { modelFor } = require('../../model.js');
 const { urgentPrice } = require('./box.js');
 const { WORKFLOWS } = require('./workflows.js');
 
-function propose({ plan, settings }) {
+const dispatch = (x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } });
+
+function propose({ plan, settings, now = Date.now() }) {
   const o = pull.order({ role: 'agent', plan, settings });
+  const state = api.state([...plan.cards.values()], { now, retryMin: settings.api_retry_min });
+  let probe = !state.open && state.probe;
   const cards = [];
   for (const x of o.order) {
     const c = x.card;
@@ -22,6 +29,13 @@ function propose({ plan, settings }) {
     const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings });
     if (held) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `it may need a person: ${held.why}` }));
+      continue;
+    }
+    if (!state.open) {
+      if (probe) {
+        probe = false;
+        cards.push(Object.assign(one, { box: 'api', door: 'probe', why: `the API took no work (${state.why}) for api_retry_min (${settings.api_retry_min} min): this card tries it alone` }));
+      } else cards.push(Object.assign(one, { box: 'session', door: null, why: `the API takes no work now (${state.why})` }));
       continue;
     }
     const urgent = urgentPrice({ card: c, tiers: x.tiers, terms: x.terms }, settings);
@@ -33,12 +47,14 @@ function propose({ plan, settings }) {
     cards.push(Object.assign(one, { box: 'either', door: null, why: `${why}; a session or its own runner workflow, whichever has fewer running` }));
   }
   const batch = cards.filter((x) => x.door === 'batch').map((x) => x.number);
+  const tried = cards.find((x) => x.door === 'probe');
   const start = {
     sessions: cards.filter((x) => x.box === 'session').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, why: x.why })),
     sweep: batch.length ? { workflow: WORKFLOWS.sweep.file, inputs: { cards: batch.join(' ') } } : null,
-    either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: { workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } } })),
+    either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: dispatch(x) })),
+    probe: tried ? { card: tried.number, ref: tried.ref, model: tried.model.id, workflow: dispatch(tried) } : null,
   };
-  return { cards, start };
+  return { api: { open: state.open, since: state.since, why: state.why }, cards, start };
 }
 
 module.exports = { propose };

@@ -38,7 +38,7 @@ function load(env = process.env, project = {}) {
     }
     out[id] = v;
   };
-  for (const s of def.settings) if (typeof s.value === 'number' || ['box_preference', 'batch', 'fallback_start'].includes(s.id)) take(s.id, s.value);
+  for (const s of def.settings) if (typeof s.value === 'number' || s.id === 'batch') take(s.id, s.value);
   for (const s of DECIDED) take(s.id, s.value);
   for (const s of PROJECT) take(s.id, s.value);
   return out;

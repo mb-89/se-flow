@@ -2,11 +2,10 @@
   "version": 2,
   "roles": {
     "person": "a person, in the page or with node",
-    "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
+    "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one standby session per repository, in the cloud, titled integrator <owner>/<name>: merges, takes the hard cases, and ends itself when idle",
-    "relay": "a short cloud session on haiku that the integrator's doorbell starts: it hands the ring to the running integrator, or starts one where work waits, and ends",
-    "runner": "the runner workflow on GitHub Actions: it takes only cards of the repository it runs in",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
+    "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -130,7 +129,8 @@
     "stopped": [
       "Stopped by the runner",
       "Stopped by the cloud runner"
-    ]
+    ],
+    "api_closed": "Released by the runner (api-closed)"
   },
   "transitions": [
     {
@@ -534,7 +534,7 @@
     {
       "id": "integrator_check_min",
       "value": 45,
-      "does": "Minutes between two looks of a sleeping integrator when nothing wakes it: it reads the cards changed since its last look and the runner's last runs.",
+      "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
       "new": true
     },
     {
@@ -548,31 +548,9 @@
       "does": "A card the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
     },
     {
-      "id": "box_preference",
-      "value": "subscription",
-      "does": "Which box takes a card both may take: the subscription (sessions) or the API (credits).",
-      "new": true
-    },
-    {
       "id": "batch",
       "value": "on",
       "does": "The API box sends cards that are not urgent to the Message Batches API at half the price; the answer comes within 24 h.",
-      "new": true
-    },
-    {
-      "id": "fallback_start",
-      "value": "hourly",
-      "does": "When the runner starts by itself if nothing started it."
-    },
-    {
-      "id": "failed_in_a_row",
-      "value": 3,
-      "does": "After this many failed runs in a row the runner stops starting itself until the fallback start."
-    },
-    {
-      "id": "runner_runs",
-      "value": 1,
-      "does": "How many runs of the runner go at once in one repository: each run has its slot, and one run of a slot goes while one waits.",
       "new": true
     }
   ],
@@ -728,7 +706,7 @@
         },
         {
           "id": "wait",
-          "label": "Wait: a worker hands in or ends, or the fallback start"
+          "label": "Wait: a worker hands in or ends"
         }
       ],
       "edges": [
@@ -798,23 +776,81 @@
         ]
       ]
     },
-    "integrator": {
+    "agent": {
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the loop runner, the person, the hourly scheduled task, or the doorbell's relay",
+          "label": "Started by the integrator with the worker agent: one card, its phase, and the integrator's session",
           "kind": "end",
           "new": true
         },
         {
-          "id": "hourly",
-          "label": "The hourly scheduled task: work waits in the repository, and no integrator runs?",
+          "id": "claimed",
+          "label": "Claimed the card?",
           "kind": "decision",
           "new": true
         },
         {
-          "id": "none",
-          "label": "Start nothing",
+          "id": "not_claimed",
+          "label": "Message the integrator why not, then end",
+          "new": true
+        },
+        {
+          "id": "sign",
+          "label": "Message the integrator at once: claimed, and your model",
+          "new": true
+        },
+        {
+          "id": "work",
+          "label": "Work your card: the chapters pull names; read your own card and what it links, no other card",
+          "new": true
+        },
+        {
+          "id": "hand_in",
+          "label": "Hand in, or stop",
+          "new": true
+        },
+        {
+          "id": "report",
+          "label": "Message the integrator: the card, its state now, what you checked, what is open; then end",
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "started",
+          "claimed"
+        ],
+        [
+          "claimed",
+          "not_claimed",
+          "no"
+        ],
+        [
+          "claimed",
+          "sign",
+          "yes"
+        ],
+        [
+          "sign",
+          "work"
+        ],
+        [
+          "work",
+          "hand_in"
+        ],
+        [
+          "hand_in",
+          "report"
+        ]
+      ]
+    },
+    "integrator": {
+      "nodes": [
+        {
+          "id": "started",
+          "label": "Started by the person in the Claude app, with the integrator agent: a cloud session with the repository as its source",
+          "kind": "end",
           "new": true
         },
         {
@@ -834,29 +870,55 @@
           "new": true
         },
         {
+          "id": "wake",
+          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now",
+          "new": true
+        },
+        {
           "id": "look",
-          "label": "Look: the cards changed since the last look (one query, issues by update) and the runner's last runs",
+          "label": "Look: the leases nobody renewed, the runs you started, the cards changed since the last look, and what the tool proposes",
           "new": true
         },
         {
-          "id": "act",
-          "label": "Act: merge blessed outputs once CI passes, take cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
-          "new": true
-        },
-        {
-          "id": "idle",
-          "label": "Nothing to do? No card waits for an agent, no worker runs, no pull request is open",
+          "id": "api",
+          "label": "Did the API open or close since the last look?",
           "kind": "decision",
           "new": true
         },
         {
-          "id": "end",
-          "label": "End itself; the hourly scheduled task starts a fresh one when work comes",
+          "id": "tell",
+          "label": "Tell the person once: the API takes no work now, or takes work again",
+          "new": true
+        },
+        {
+          "id": "act",
+          "label": "Act: merge blessed outputs once CI passes; take the cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "new": true
+        },
+        {
+          "id": "start",
+          "label": "Start what the tool proposes: its sessions, its sweep, its probe, and the cards of either box, split evenly",
+          "new": true
+        },
+        {
+          "id": "check",
+          "label": "The start check: within start_check_min, each worker you started runs, or you know why not",
+          "new": true
+        },
+        {
+          "id": "idle",
+          "label": "Nothing to do? No card waits for a worker, no worker runs, no pull request is open",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "quiet",
+          "label": "Say so in one line",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Sleep until a message (a worker's, or the relay's for a ring of the doorbell), an event of a subscribed pull request, or the next look after integrator_check_min; a runner claim moves the next look to shortly after its run should end",
+          "label": "Sleep until the wake, a worker's message, or an event of a subscribed pull request. Never end yourself and make no scheduled task: the person closes you",
           "new": true
         }
       ],
@@ -864,16 +926,6 @@
         [
           "started",
           "title"
-        ],
-        [
-          "hourly",
-          "title",
-          "yes"
-        ],
-        [
-          "hourly",
-          "none",
-          "no"
         ],
         [
           "title",
@@ -886,20 +938,46 @@
         ],
         [
           "twin",
-          "look",
+          "wake",
           "no"
         ],
         [
+          "wake",
+          "look"
+        ],
+        [
           "look",
+          "api"
+        ],
+        [
+          "api",
+          "tell",
+          "yes"
+        ],
+        [
+          "api",
+          "act",
+          "no"
+        ],
+        [
+          "tell",
           "act"
         ],
         [
           "act",
+          "start"
+        ],
+        [
+          "start",
+          "check"
+        ],
+        [
+          "check",
           "idle"
         ],
         [
           "idle",
-          "end",
+          "quiet",
           "yes"
         ],
         [
@@ -908,251 +986,104 @@
           "no"
         ],
         [
+          "quiet",
+          "sleep"
+        ],
+        [
           "sleep",
-          "look"
-        ]
-      ]
-    },
-    "relay": {
-      "nodes": [
-        {
-          "id": "rung",
-          "label": "Rung: the runner's hand-in or an event of a pull request fired the integrator task, with what happened",
-          "kind": "end",
-          "new": true
-        },
-        {
-          "id": "find",
-          "label": "A running integrator <owner>/<name> in the session list?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "forward",
-          "label": "Message it what happened, then end",
-          "new": true
-        },
-        {
-          "id": "work",
-          "label": "Work waits in the repository?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "start",
-          "label": "Start the integrator on opus, then end",
-          "new": true
-        },
-        {
-          "id": "done",
-          "label": "End: nothing to do",
-          "new": true
-        }
-      ],
-      "edges": [
-        [
-          "rung",
-          "find"
-        ],
-        [
-          "find",
-          "forward",
-          "yes"
-        ],
-        [
-          "find",
-          "work",
-          "no"
-        ],
-        [
-          "work",
-          "start",
-          "yes"
-        ],
-        [
-          "work",
-          "done",
-          "no"
+          "wake"
         ]
       ]
     },
     "runner": {
       "nodes": [
         {
-          "id": "hourly",
-          "label": "Hourly: the fallback",
-          "kind": "end"
+          "id": "started",
+          "label": "Started by the integrator for one card: the inputs card and ask (the run's name carries ask)",
+          "kind": "end",
+          "new": true
         },
         {
-          "id": "chain",
-          "label": "A run handed in: the next one",
-          "kind": "end"
-        },
-        {
-          "id": "by_hand",
-          "label": "By hand",
-          "kind": "end"
-        },
-        {
-          "id": "one_waits",
-          "label": "A run already waits?",
-          "kind": "decision"
-        },
-        {
-          "id": "dropped",
-          "label": "Nothing more: GitHub keeps one waiting"
-        },
-        {
-          "id": "queued",
-          "label": "Wait until no run is going"
-        },
-        {
-          "id": "watchdog",
-          "label": "Hourly only: end the leases nobody renewed"
-        },
-        {
-          "id": "switch",
-          "label": "Switch on, or by hand?",
-          "kind": "decision"
-        },
-        {
-          "id": "idle",
-          "label": "Do nothing"
-        },
-        {
-          "id": "pull",
-          "label": "pull --as runner: every card it may take"
-        },
-        {
-          "id": "any",
-          "label": "A card?",
-          "kind": "decision"
-        },
-        {
-          "id": "chain_ends",
-          "label": "The chain ends; the fallback starts it again"
-        },
-        {
-          "id": "box",
-          "label": "box_preference: subscription, and a loop runner has a free worker?",
+          "id": "may_take",
+          "label": "May the runner take the card now? (pull --as runner --card <n>)",
           "kind": "decision",
           "new": true
         },
         {
-          "id": "leave",
-          "label": "Leave it: the loop runner pulls it",
+          "id": "claim_lost",
+          "label": "Not taken (claim-lost): say why; the integrator proposes again",
           "new": true
         },
         {
-          "id": "urgent",
-          "label": "Urgent?",
-          "kind": "decision"
+          "id": "claim",
+          "label": "Claim the card: the claim label and a comment",
+          "new": true
         },
         {
-          "id": "standard",
-          "label": "Standard API, now, full price"
+          "id": "signed_in",
+          "label": "Signed in, and the API takes work? (one short call on the cheapest model)",
+          "kind": "decision",
+          "new": true
         },
         {
-          "id": "batched",
-          "label": "With the others in one batch: half the price, within 24 h",
+          "id": "acknowledged",
+          "label": "The agent acknowledged? (Claude Code installed, the project's agent_setup ran, one short answer on the card's model)",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "work",
+          "label": "The agent works the card under work_minutes; the heartbeat renews the claim",
           "new": true
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; ring the integrator's doorbell",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
           "new": true
-        },
-        {
-          "id": "next",
-          "label": "Start the next run, unless failed_in_a_row is reached"
         }
       ],
       "edges": [
         [
-          "hourly",
-          "one_waits"
+          "started",
+          "may_take"
         ],
         [
-          "chain",
-          "one_waits"
-        ],
-        [
-          "by_hand",
-          "one_waits"
-        ],
-        [
-          "one_waits",
-          "dropped",
-          "yes"
-        ],
-        [
-          "one_waits",
-          "queued",
+          "may_take",
+          "claim_lost",
           "no"
         ],
         [
-          "queued",
-          "watchdog"
-        ],
-        [
-          "watchdog",
-          "switch"
-        ],
-        [
-          "switch",
-          "idle",
-          "no"
-        ],
-        [
-          "switch",
-          "pull",
+          "may_take",
+          "claim",
           "yes"
         ],
         [
-          "pull",
-          "any"
+          "claim",
+          "signed_in"
         ],
         [
-          "any",
-          "chain_ends",
-          "no"
-        ],
-        [
-          "any",
-          "box",
-          "yes"
-        ],
-        [
-          "box",
-          "leave",
-          "yes"
-        ],
-        [
-          "box",
-          "urgent",
-          "no"
-        ],
-        [
-          "urgent",
-          "standard",
-          "yes"
-        ],
-        [
-          "urgent",
-          "batched",
-          "no"
-        ],
-        [
-          "standard",
-          "hand_in"
-        ],
-        [
-          "batched",
-          "hand_in"
-        ],
-        [
+          "signed_in",
           "hand_in",
-          "next"
+          "no"
+        ],
+        [
+          "signed_in",
+          "acknowledged",
+          "yes"
+        ],
+        [
+          "acknowledged",
+          "hand_in",
+          "no"
+        ],
+        [
+          "acknowledged",
+          "work",
+          "yes"
+        ],
+        [
+          "work",
+          "hand_in"
         ]
       ]
     }
@@ -1183,9 +1114,30 @@
       "json": true
     },
     {
+      "cmd": "claim <card>",
+      "who": "agent",
+      "says": "A worker session claims its card once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "propose",
       "who": "integrator",
       "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "start",
+      "who": "integrator",
+      "says": "Start the runner for one card with an ask, and watch it until it runs or start_check_min passes: started, or why not.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "watch",
+      "who": "integrator",
+      "says": "The state of a run of the runner, by its id or its ask: queued, starting, started, or how it ended (claim-lost, api-closed, sign-in-refused, budget-out, released, stopped, done).",
       "json": true,
       "new": true
     },
@@ -1258,7 +1210,7 @@
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner: watchdog, pull --as runner, the box and the price, the claim, the agent, the hand-in, the chain. --dry-run says which card it would claim and writes nothing.",
+      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the leases nobody renewed.",
       "json": true
     },
     {

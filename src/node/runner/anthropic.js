@@ -57,13 +57,40 @@ function signer(how, { fetchImpl, now = () => Date.now(), readFile = (f) => fs.r
   };
 }
 
-function client({ env = process.env, key, fetchImpl = require('../https.js').fetch, now, readFile } = {}) {
+// A passing fault of the network or the API: a dropped connection, a time out, a 5xx, 529 (overloaded). Never a 4xx:
+// those are answers (a refusal, the sign-in, api-closed). A call that makes something (`sent`: the request may have
+// reached the API, as with a dropped connection) is tried again only where the connection never came about, or the
+// API answered 5xx: a second batch would cost twice.
+const TRIES = 4;
+const BACKOFF_S = [5, 20, 60];
+function passing(e, makes = false) {
+  if (e.status) return e.status >= 500;
+  const said = `${e.code || ''} ${e.message || ''}`;
+  if (/ECONNREFUSED|EAI_AGAIN|ENOTFOUND/i.test(said)) return true;
+  return !makes && /ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|network|timed? ?out/i.test(said);
+}
+
+// Calls `once` until it answers, trying a passing fault again (TRIES in all, BACKOFF_S apart).
+async function withRetry(once, { makes = false, wait = (s) => new Promise((r) => setTimeout(r, s * 1000)), say = () => {} } = {}) {
+  for (let i = 0; ; i += 1) {
+    try {
+      return await once();
+    } catch (e) {
+      if (i + 1 >= TRIES || !passing(e, makes)) throw e;
+      say(`the Claude API call failed (${String(e.message).slice(0, 120)}); again in ${BACKOFF_S[i]} s`);
+      await wait(BACKOFF_S[i]);
+    }
+  }
+}
+
+function client({ env = process.env, key, fetchImpl = require('../https.js').fetch, now, readFile, wait } = {}) {
   const how = key ? { way: 'key', key } : signInOf(env);
   if (!how) {
     throw new Error('runner: the batch sweep cannot sign in to the Claude API: there is neither ANTHROPIC_API_KEY nor the identity (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, ANTHROPIC_IDENTITY_TOKEN_FILE); expected one of them; remedy: node flow.html setup shows both ways, or sweep with --door list');
   }
   const sign = signer(how, { fetchImpl, now, readFile });
-  async function call(method, url, body) {
+  const call = (method, url, body) => withRetry(() => callOnce(method, url, body), { makes: method === 'POST', wait, say: (t) => console.error(t) });
+  async function callOnce(method, url, body) {
     const answer = await fetchImpl(url.startsWith('http') ? url : API + url, {
       method,
       headers: Object.assign({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, await sign()),
@@ -95,4 +122,26 @@ function client({ env = process.env, key, fetchImpl = require('../https.js').fet
   };
 }
 
-module.exports = { client, signInOf, GRANT };
+// The runner's sign-in check (PLAN.md step 4): one short call on the cheapest model. Answers { ok: true, way }, or
+// { ok: false, kind, why } with the kind of a release: api-closed (no credits, the spend limit, billing), sign-in
+// (refused, or no way to sign in), api (any other answer; the card goes back all the same).
+async function probe({ model, env = process.env, clientImpl } = {}) {
+  const { apiClosed } = require('./verdict.js');
+  let c;
+  try {
+    c = clientImpl || client({ env });
+  } catch (e) {
+    return { ok: false, kind: 'sign-in', why: 'the job has neither a key nor the identity to sign in to the Claude API' };
+  }
+  try {
+    await c.messages.create({ model, max_tokens: 1, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'ok' }] });
+    return { ok: true, way: c.way };
+  } catch (e) {
+    const closed = apiClosed(e.message, e.status);
+    if (closed) return { ok: false, kind: require('../../api.js').API_CLOSED, why: closed };
+    if (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message)) return { ok: false, kind: 'sign-in', why: `the API refused the sign-in (${String(e.message).slice(0, 200)})` };
+    return { ok: false, kind: 'api', why: `the API answered no (${String(e.message).slice(0, 200)})` };
+  }
+}
+
+module.exports = { client, signInOf, probe, withRetry, passing, GRANT };

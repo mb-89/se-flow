@@ -10,16 +10,17 @@ const { spawn } = require('child_process');
 function agentEnv(env = process.env) {
   const out = { ...env };
   // The job's own sign-ins stay with the job: GitHub's tokens, the identity token request (the job refreshes the
-  // identity token's file), the batch's key and the doorbell's token.
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'FLOW_BATCH_KEY', 'FLOW_INTEGRATOR_FIRE_TOKEN']) delete out[k];
+  // identity token's file) and the batch's key.
+  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'FLOW_BATCH_KEY']) delete out[k];
   return out;
 }
 
-function args({ prompt, model, effort, budget, settings }) {
+function args({ prompt, model, effort, budget, settings, turns }) {
   const a = ['-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'bypassPermissions', '--max-budget-usd', String(budget),
     '--setting-sources', settings === 'off' ? '' : 'user,project'];
   if (effort) a.push('--effort', effort);
+  if (turns) a.push('--max-turns', String(turns));
   return a;
 }
 
@@ -54,13 +55,13 @@ function reader(log) {
 }
 
 // Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test.
-function work({ prompt, tree, model, effort, budget, settings, log, command = 'claude', spawnImpl = spawn }) {
+function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn }) {
   if (log) fs.mkdirSync(path.dirname(log), { recursive: true });
   const { report, line } = reader(log);
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnImpl(command, args({ prompt, model, effort, budget, settings }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
     } catch (e) {
       resolve({ ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) });
       return;

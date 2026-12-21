@@ -31,9 +31,9 @@ test('R7.d: a card that may need a person goes to a session, a design that is no
   assert.strictEqual(r.start.sessions.find((s) => s.card === 3).model, TIERS.opus);
 });
 
-test('R7.d: box_preference does not change the proposal; batch off leaves designs to either box', () => {
+test('R7.d: batch off leaves designs to either box', () => {
   const cards = [mk(1, []), mk(2, []), mk(3, [])];
-  assert.deepStrictEqual(by(run(cards, { box_preference: 'subscription' })), { 1: 'api/batch', 2: 'api/batch', 3: 'api/batch' });
+  assert.deepStrictEqual(by(run(cards)), { 1: 'api/batch', 2: 'api/batch', 3: 'api/batch' });
   const off = run(cards, { batch: 'off' });
   assert.deepStrictEqual(by(off), { 1: 'either/null', 2: 'either/null', 3: 'either/null' });
   assert.match(off.cards[0].why, /^the setting batch is off; a session or its own runner workflow, whichever has fewer running$/);
@@ -51,4 +51,35 @@ test('R8.a: propose --json names the starts', () => {
   for (const n of swept) assert.deepStrictEqual([a.cards.find((c) => c.number === n).door, a.cards.find((c) => c.number === n).phase], ['batch', 'design'], '#' + n);
   assert.deepStrictEqual(a.start.either.map((e) => Number(e.workflow.inputs.card)).sort(), a.cards.filter((c) => c.box === 'either').map((c) => c.number).sort());
   assert.ok(a.start.sessions.some((s) => s.card === 217 && /workflow file/.test(s.why)));
+});
+
+// The API's state, from the runner's comments on the cards (the person, 21 Dec): no state in the repository.
+const api = require('../src/api.js');
+const bot = { author_association: 'NONE', user: { login: 'github-actions[bot]' } };
+const said = (body, at) => Object.assign({ body, created_at: at }, bot);
+const closed = said(`${api.WORDS.apiClosed}: the API credits are used up. The card is back in its queue.`, '2026-12-21T10:00:00Z');
+
+test('R7.d: the API is closed by the newest api-closed release, and open again once a runner hands in after it', () => {
+  const at = (iso) => Date.parse(iso);
+  assert.deepStrictEqual(api.state([{ comments: [closed] }], { now: at('2026-12-21T10:30:00Z'), retryMin: 60 }), { open: false, since: '2026-12-21T10:00:00Z', why: 'the API credits are used up', probe: false });
+  assert.strictEqual(api.state([{ comments: [closed] }], { now: at('2026-12-21T11:00:00Z'), retryMin: 60 }).probe, true, 'after api_retry_min one card may try');
+  const later = said('Handed in by the runner (design).\n\nDone.', '2026-12-21T11:10:00Z');
+  assert.deepStrictEqual(api.state([{ comments: [closed] }, { comments: [later] }], { now: 0 }), { open: true, since: '2026-12-21T11:10:00Z', why: '', probe: false });
+  const outsider = Object.assign({}, closed, { author_association: 'NONE', user: { login: 'mallory' } });
+  assert.strictEqual(api.state([{ comments: [outsider] }]).open, true, 'only trusted comments count');
+  assert.strictEqual(api.state([{ comments: null }]).open, true);
+});
+
+test('R7.d: while the API is closed every card goes to a session; after api_retry_min one card goes to it alone as the probe', () => {
+  const cards = [mk(1, [], { comments: [closed] }), mk(2, []), mk(3, ['se:with-person'])];
+  const w = world(cards);
+  const soon = propose({ plan: w.plan, settings: w.settings, now: Date.parse('2026-12-21T10:30:00Z') });
+  assert.deepStrictEqual(by(soon), { 1: 'session/null', 2: 'session/null', 3: 'session/null' });
+  assert.deepStrictEqual(soon.api, { open: false, since: '2026-12-21T10:00:00Z', why: 'the API credits are used up' });
+  assert.match(soon.cards.find((x) => x.number === 1).why, /^the API takes no work now \(the API credits are used up\)$/);
+  assert.deepStrictEqual([soon.start.sweep, soon.start.either, soon.start.probe], [null, [], null]);
+  const late = propose({ plan: w.plan, settings: w.settings, now: Date.parse('2026-12-21T11:30:00Z') });
+  assert.deepStrictEqual(by(late), { 1: 'api/probe', 2: 'session/null', 3: 'session/null' });
+  assert.deepStrictEqual(late.start.probe.workflow, { workflow: 'flow-runner.yml', inputs: { card: '1' } });
+  assert.strictEqual(late.start.sessions.length, 2);
 });

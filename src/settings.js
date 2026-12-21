@@ -10,13 +10,12 @@ const yaml = require('./yaml.js');
 const RUNNER = [
   { id: 'runner_budget_usd', value: 50, does: 'The most one run may spend, in US dollars: a ceiling against a run that does not end. No agent is told it.' },
   { id: 'batch_budget_usd', value: 50, does: "The most one batch may spend, in US dollars: the sweep adds cards while the batch's estimate stays within it; the rest wait for the next sweep. No agent is told it." },
-  { id: 'integrator_fire_url', value: '', does: "The fire URL of the repository's integrator task (its API trigger). The runner's hand-in and the repository's pull request events ring it; its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN. Empty: nothing rings, and the integrator looks every integrator_check_min." },
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },
-  { id: 'runner_switch', value: 'off', does: 'on: the hourly start works a card. Any other value: only a run by hand works one.' },
-  { id: 'loop_free_workers', value: 0, does: 'Free workers of a loop runner that the runner may leave a card to (box_preference subscription). 0: no loop runner runs.' },
-  { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes, and the hourly fallback start.)" },
+  { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
+  { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
+  { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
   { id: 'heartbeat_s', value: 300, does: 'Seconds between two heartbeats of a working job.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
@@ -76,8 +75,6 @@ function check(id, value, dflt) {
     }
     return out;
   }
-  // A switch written as yes or no in YAML (true, false) is on or off.
-  if (id === 'runner_switch' && typeof value === 'boolean') return value ? 'on' : 'off';
   if (PATHS.includes(id)) {
     if (typeof value !== 'string' || /^\//.test(value) || value.split('/').includes('..')) {
       throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a path inside the project, like "tools/setup.sh"; remedy: write the path from the project's root`);
@@ -87,8 +84,8 @@ function check(id, value, dflt) {
   if (typeof dflt === 'number' && (typeof value !== 'number' || value < 0)) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a number like the default ${dflt}; remedy: write a number`);
   }
-  if (id === 'lease' || id === 'fallback_start') {
-    if (id === 'lease') minutes(value);
+  if (id === 'lease') {
+    minutes(value);
     return value;
   }
   if (typeof dflt === 'string' && typeof value !== 'string') {
@@ -98,24 +95,30 @@ function check(id, value, dflt) {
 }
 
 // The settings, from the project's section (a map, or null for none). `from` names where the section is.
-// Answers { values, source: { id: 'default' | from } }.
+// Settings the tool read once and reads no more (the integrator starts each run, 21 Dec): a project's section may
+// still hold them; they are left out, and setup names them for removal.
+const RETIRED = ['runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s'];
+
+// Answers { values, source: { id: 'default' | from }, retired: [ids the section names and the tool reads no more] }.
 function resolve(section, from) {
   const dflt = defaults();
   const values = Object.assign({}, dflt);
   const source = {};
   for (const id of Object.keys(dflt)) source[id] = 'default';
-  if (section == null) return { values, source, from: null };
+  const retired = [];
+  if (section == null) return { values, source, from: null, retired };
   if (typeof section !== 'object' || Array.isArray(section)) {
     throw new Error(`the settings in ${from} are no map; expected key: value lines; remedy: write the settings as a map`);
   }
   for (const [id, v] of Object.entries(section)) {
+    if (RETIRED.includes(id)) { retired.push(id); continue; }
     if (!(id in dflt)) {
       throw new Error(`${from} names the setting "${id}"; expected one of ${Object.keys(dflt).join(', ')}; remedy: remove it or fix its name (node flow.html settings)`);
     }
     values[id] = check(id, v, dflt[id]);
     source[id] = from;
   }
-  return { values, source, from };
+  return { values, source, from, retired };
 }
 
 // The project's section from the texts of its files: se.yaml's `components.flow`, else flow.yaml, else none.
@@ -135,4 +138,4 @@ function fromFiles(files) {
   return resolve(null, null);
 }
 
-module.exports = { defaults, resolve, fromFiles, minutes, all, RUNNER, PROJECT };
+module.exports = { defaults, resolve, fromFiles, minutes, all, RUNNER, PROJECT, RETIRED };
