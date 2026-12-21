@@ -41,7 +41,7 @@ test('R9.c: the project section holds the runner settings; a repository variable
   assert.strictEqual(runnerSettings.load({ FLOW_RUNNER_SWITCH: '' }, s.values).runner_switch, 'on', 'an empty variable leaves the section');
   // A switch written as YAML true is on.
   assert.strictEqual(settings.fromFiles({ 'flow.yaml': 'runner_switch: true\n' }).values.runner_switch, 'on');
-  assert.throws(() => settings.fromFiles({ 'flow.yaml': 'runner_budget_usd: lots\n' }), /expected a number like the default 100; remedy:/);
+  assert.throws(() => settings.fromFiles({ 'flow.yaml': 'runner_budget_usd: lots\n' }), /expected a number like the default 50; remedy:/);
 });
 
 test('R8.a: settings shows each value and where it comes from: default, section, or variable', () => {

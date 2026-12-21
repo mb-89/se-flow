@@ -262,6 +262,21 @@ test('R7.a: a design handed in is pushed, and the chain goes on', async () => {
   assert.match(outputs(), /chain=true/);
 });
 
+test('R7.a: every hand-in rings the integrator\'s doorbell with its outcome; no claim, no ring', async () => {
+  const { deps } = stubs();
+  const { ctx } = handInCtx({}, { ended: true, is_error: false }, { 'card.md': front('') + '\n## Design\n', 'report.md': 'Done.' });
+  const rings = [];
+  Object.assign(ctx, { deps, fireToken: 'tok', settings: { ...ctx.settings, integrator_fire_url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire' },
+    fetch: async (url, init) => { rings.push(JSON.parse(init.body).text); return { status: 200, ok: true, text: async () => '{}' }; } });
+  assert.strictEqual(await runner.handIn(ctx), 0);
+  assert.strictEqual(rings.length, 1);
+  assert.match(rings[0], /event: hand-in\ncard or pull request: #1\noutcome: handed in \(design\)/);
+  assert.ok(ctx.lines.includes("The integrator's doorbell rang."));
+  const none = ctxOf('by_hand', {});
+  Object.assign(none, { fetch: async () => assert.fail('no ring without a claim') });
+  assert.strictEqual(await runner.handIn(none), 0);
+});
+
 test('R7: a stop below the top tier raises the card one tier, and the chain goes on', async () => {
   const { deps, writes } = stubs();
   const { ctx, outputs } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: false });
@@ -517,6 +532,29 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   assert.match(fs.readFileSync(path.join(out, 'report.md'), 'utf8'), /1 of 2 cards done/);
 });
 
+test('R7.d: one ceiling per batch: cards go in while the estimate stays within batch_budget_usd; the rest wait', async () => {
+  const entries = [entry(2, 'design'), entry(3, 'design'), entry(4, 'design')];
+  const { deps, writes } = stubs(entries);
+  const client = fakeClient(() => succeeded('<card>\ngood\n</card>'));
+  const one = engine.estimateOf({ system: 'x'.repeat(4000), messages: [{ content: 'y' }] }, engine.BATCH_FACTOR);
+  assert.ok(one > 0.32 && one < 0.4, `one request is about $0.33 at the batch price, got ${one}`);
+  const r = await sweeper.sweep({ repo: 'o/r', deps, settings: { ...S, box_preference: 'api', batch_budget_usd: 0.4 }, out: tmp(), door: 'batch', clientImpl: client, sleep: async () => {} });
+  assert.deepStrictEqual(writes.filter((w) => w[0] === 'claim').map((w) => w[1]), [2], 'only what fits is claimed');
+  assert.deepStrictEqual(r.left, [3, 4]);
+  assert.match(r.report, /2 cards wait for the next sweep \(#3, #4\): with them the batch's estimate would pass batch_budget_usd \(\$0\.40\)/);
+  const all = await sweeper.sweep({ repo: 'o/r', deps: stubs(entries).deps, settings: { ...S, box_preference: 'api' }, out: tmp(), door: 'batch', clientImpl: fakeClient(() => succeeded('<card>\ngood\n</card>')), sleep: async () => {} });
+  assert.deepStrictEqual(all.left, [], 'the default ceiling of $50 takes all three');
+});
+
+test('R7: no agent is told a budget: no prompt, worker text or how-text names one', () => {
+  const S2 = require('../src/settings.js').resolve(null).values;
+  assert.deepStrictEqual([S2.runner_budget_usd, S2.batch_budget_usd], [50, 50]);
+  const texts = [require('../src/template/worker.js'), sweeper.SYSTEM, runner.promptFor({ repo: 'o/r', flow: 'flow.html', claim: { number: 1, title: 'T', phase: 'build', branch: 'work/X', base: 'main', runUrl: 'R', chapters: [] }, inputs: 'in', outputs: 'out' })];
+  const roles = require('../src/roles.js');
+  for (const r of Object.keys(require('../flow.json').roles)) texts.push(roles.text(roles.how(r, S2)));
+  for (const t of texts) assert.doesNotMatch(t, /budget|\$\d|dollar/i);
+});
+
 test('R7.d: a dry sweep writes nothing on GitHub', async () => {
   const { deps, writes } = stubs([entry(2, 'design')]);
   const client = fakeClient(() => succeeded('<card>\ngood\n</card>'));
@@ -534,6 +572,7 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'doorbell.yml'), 'utf8'), workflows.doorbell());
 });
 
 test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the timeouts', () => {
@@ -544,7 +583,7 @@ test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the 
   assert.match(text, /timeout-minutes: 10/);
   assert.match(text, /FLOW: \.flow-tool\/flow.html/);
   assert.match(text, /node "\$FLOW" run --stage pick/);
-  assert.strictEqual(S.runner_budget_usd, 100);
+  assert.strictEqual(S.runner_budget_usd, 50, "the person, 21 Dec");
   assert.strictEqual(S.failed_in_a_row, def.settings.find((s) => s.id === 'failed_in_a_row').value);
   // The agent's step holds no GitHub token.
   const work = text.slice(text.indexOf('- name: Work the card'), text.indexOf('- name: Hand in'));
@@ -553,7 +592,7 @@ test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the 
 
 test('R9.c: a setting comes from its repository variable; a bad number is refused with the remedy', () => {
   assert.strictEqual(settingsOf.load({ FLOW_RUNNER_BUDGET_USD: '20' }).runner_budget_usd, 20);
-  assert.strictEqual(settingsOf.load({ FLOW_RUNNER_BUDGET_USD: '' }).runner_budget_usd, 100);
+  assert.strictEqual(settingsOf.load({ FLOW_RUNNER_BUDGET_USD: '' }).runner_budget_usd, 50);
   assert.strictEqual(settingsOf.load({ FLOW_BOX_PREFERENCE: 'api' }).box_preference, 'api');
   assert.throws(() => settingsOf.load({ FLOW_BATCH_ROUNDS: 'x' }), /remedy: set it to a number/);
 });

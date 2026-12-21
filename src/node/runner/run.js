@@ -19,6 +19,7 @@ const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
 const { WORKFLOWS } = require('./workflows.js');
+const doorbell = require('./doorbell.js');
 
 const PROC = def.procedures.runner;
 const STARTS = PROC.nodes.filter((n) => n.kind === 'end' && !PROC.edges.some((e) => e[1] === n.id)).map((n) => n.id);
@@ -239,7 +240,7 @@ function checkedAndFound(body) {
   return !!m && /\S/.test(m[1].replace(/<[^>\n]*>/g, ''));
 }
 
-async function handIn(ctx) {
+async function handInCard(ctx) {
   const c = readJson(claimFile(ctx));
   if (!c) { ctx.say('No card was claimed: nothing to hand in.'); return 0; }
   const out = path.join(ctx.work, 'out');
@@ -276,6 +277,7 @@ async function handIn(ctx) {
       const stamped = versions.stamp(read(path.join(ctx.work, 'in', 'card.md'), 4 * 65536), body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
+      ctx.outcome = { number: c.number, outcome: `handed in (${c.phase})` };
       outputsOf({ chain: 'true' });
       return 0;
     } catch (e) {
@@ -287,18 +289,38 @@ async function handIn(ctx) {
   if (up) {
     await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The run used \`${c.model}\`; the next run takes the card on \`${TIERS[up]}\` (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
+    ctx.outcome = { number: c.number, outcome: `escalated to ${up}`, why };
     outputsOf({ chain: 'true' });
     return 1;
   }
   if (how === 'released') {
     await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, note: `${WORDS.released}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}` });
     ctx.say(`#${c.number} released: ${why}. ${tail}`);
+    ctx.outcome = { number: c.number, outcome: 'released', why };
     return 0;
   }
   await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.\n\n${report}\n\n${tail}` });
   ctx.say(`#${c.number} stopped: ${why}. ${tail}`);
+  ctx.outcome = { number: c.number, outcome: 'stopped, with-person', why };
   outputsOf({ chain: 'true' });
   return 1;
+}
+
+// The hand-in, then the integrator's doorbell (se-flow #27): every outcome of a claimed card rings it.
+async function handIn(ctx) {
+  ctx.outcome = null;
+  const code = await handInCard(ctx);
+  if (ctx.outcome) await ringDoorbell(ctx, Object.assign({ event: 'hand-in' }, ctx.outcome));
+  return code;
+}
+
+async function ringDoorbell(ctx, what) {
+  const r = await doorbell.ring({
+    url: ctx.settings.integrator_fire_url, token: ctx.fireToken || '', fetch: ctx.fetch || require('../https.js').fetch,
+    text: doorbell.payload(Object.assign({ repo: ctx.repo, link: ctx.runUrl }, what)),
+  });
+  ctx.say(r.rang ? `The integrator's doorbell rang${r.session ? `: ${r.session}` : ''}.` : r.why);
+  return r;
 }
 
 // A pull request that a workflow's token opens starts no workflow by itself: the runner starts the check the base
@@ -344,4 +366,4 @@ async function pick(ctx) {
   return walk(ctx, ctx.start, ['standard', 'batched']);
 }
 
-module.exports = { steps, walk, pick, work, agentSetup, handIn, checkedAndFound, startOf, promptFor, commentsText, idOf, WORDS, STARTS };
+module.exports = { steps, walk, pick, work, agentSetup, handIn, ringDoorbell, checkedAndFound, startOf, promptFor, commentsText, idOf, WORDS, STARTS };

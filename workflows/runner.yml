@@ -51,6 +51,8 @@ env:
   FLOW_FAILED_IN_A_ROW: ${{ vars.FLOW_FAILED_IN_A_ROW }}
   FLOW_RUNNER_RUNS: ${{ vars.FLOW_RUNNER_RUNS }}
   FLOW_RUNNER_BUDGET_USD: ${{ vars.FLOW_RUNNER_BUDGET_USD }}
+  FLOW_BATCH_BUDGET_USD: ${{ vars.FLOW_BATCH_BUDGET_USD }}
+  FLOW_INTEGRATOR_FIRE_URL: ${{ vars.FLOW_INTEGRATOR_FIRE_URL }}
   FLOW_RUNNER_EFFORT: ${{ vars.FLOW_RUNNER_EFFORT }}
   FLOW_RUNNER_BASE: ${{ vars.FLOW_RUNNER_BASE }}
   FLOW_RUNNER_CHECK: ${{ vars.FLOW_RUNNER_CHECK }}
@@ -173,6 +175,8 @@ jobs:
         if: always() && steps.pick.outputs.card
         env:
           GH_TOKEN: ${{ github.token }}
+          # The integrator's doorbell (se-flow #27): only this step sees the token, never the agent's.
+          FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
         run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
 
   # The chain: the next run of the same slot starts now, also after a job that died, whose own steps never ran. The
