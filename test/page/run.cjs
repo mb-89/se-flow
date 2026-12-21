@@ -959,21 +959,26 @@ test('T37 an answer collapses the item to its row and removes it; the next row t
   await page.$eval('[data-item="5"] button[data-act="send-back"]', (x) => x.scrollIntoView({ block: 'end' }));
   await comment(page, 5, 'Not clear.\nWhat is the outcome?');
   const y0 = Math.max(0, await page.$eval('[data-item="5"]', (x) => x.getBoundingClientRect().top));
+  // se-flow: GitHub's answers are held while the test looks: "at once" means before any answer, not within a time.
+  let go = fake.hold();
   await page.click('[data-item="5"] button[data-act="send-back"]');
-  await until(async () => !(await items(page, 'waiting')).includes(5), 1000, 'left the waiting queue at once');
+  await until(async () => !(await items(page, 'waiting')).includes(5), 5000, 'left the waiting queue at once');
   eq(await page.$eval('[data-item="5"]', (x) => x.open), false, 'collapsed to one row');
   const y6 = await page.$eval('[data-item="6"]', (x) => x.getBoundingClientRect().top);
   assert(Math.abs(y6 - y0) <= 2, 'the next row takes the place of the answered one: ' + y6 + ' vs ' + y0);
   assert((await items(page, 'buffer')).includes(5), 'in the buffer');
+  go();
   await until(() => fake.issues.get(5).labels.includes('se:sent-back'), 10000, 'write done');
   // The last row of a part: the next part or queue takes its place.
   await openItem(page, 12);
   await page.$eval('[data-item="12"] button[data-act="bless"]', (x) => x.scrollIntoView({ block: 'end' }));
   const z0 = Math.max(0, await page.$eval('[data-item="12"]', (x) => x.getBoundingClientRect().top));
+  go = fake.hold();
   await page.click('[data-item="12"] button[data-act="bless"]');
-  await until(async () => !(await items(page, 'waiting')).includes(12), 1000, 'blessed item left at once');
+  await until(async () => !(await items(page, 'waiting')).includes(12), 5000, 'blessed item left at once');
   const zw = await page.$eval('[data-queue="working"]', (x) => x.getBoundingClientRect().top);
   assert(Math.abs(zw - z0) <= 2, 'the queue after it takes its place: ' + zw + ' vs ' + z0);
+  go();
   // A row in the buffer shows the person's answer and the ticket, not only the state.
   await until(() => fake.issues.get(12).labels.includes('se:input-blessed'), 10000, 'bless done');
   await page.click('#menu > summary');
@@ -983,7 +988,8 @@ test('T37 an answer collapses the item to its row and removes it; the next row t
   await page.waitForSelector('[data-item="5"] [data-your-answer]', { timeout: 5000 });
   const t = await page.textContent('[data-item="5"] .panel');
   assert(t.includes('Your answer: Sent back') && t.includes('What is the outcome?'), 'answer shown: ' + t.slice(0, 200));
-  assert(await page.$('[data-item="5"] .panel .ticket'), 'ticket shown');
+  // se-flow: the ticket comes after the answer, once GitHub sent the body's HTML: wait for it, do not race it.
+  await page.waitForSelector('[data-item="5"] .panel .ticket', { timeout: 5000 });
   assert(!(await page.$('[data-item="5"] .panel button[data-act]')), 'no buttons outside the waiting queue');
 });
 
