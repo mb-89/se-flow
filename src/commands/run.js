@@ -30,6 +30,8 @@ function options(args) {
       ref: { type: 'string', default: 'main' },
       'run-id': { type: 'string', default: '' },
       failed: { type: 'string', default: 'false' },
+      chain: { type: 'string', default: 'true' },
+      slot: { type: 'string', default: '0' },
       'batch-key': { type: 'string' },
       'agent-settings': { type: 'string', default: 'on' },
       json: { type: 'boolean', default: false },
@@ -49,7 +51,7 @@ function context(v) {
   const ctx = {
     start: runner.startOf(v.event, v.chained === 'true'), dryRun: v['dry-run'], repo: v.repo, settings,
     deps, wanted: v.card ? Number(v.card) : undefined, tree: v.tree, work: path.resolve(v.work || path.join(require('os').tmpdir(), 'flow-runner')),
-    runUrl: v['run-url'], ref: v.ref, runId: v['run-id'], failed: v.failed === 'true', flowFile: path.resolve(process.argv[1] || 'flow.html'),
+    runUrl: v['run-url'], ref: v.ref, runId: v['run-id'], failed: v.failed === 'true', chain: v.chain !== 'false', slot: v.slot, flowFile: path.resolve(process.argv[1] || 'flow.html'),
     token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
   };
   if (v.fixture) {

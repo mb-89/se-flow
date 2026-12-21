@@ -2,10 +2,10 @@
   "version": 2,
   "roles": {
     "person": "a person, in the page or with node",
-    "agent": "a worker: an agent in a session, given one card",
+    "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
     "integrator": "one session per project: merges and takes the hard cases",
-    "runner": "the runner workflow on GitHub Actions",
+    "runner": "the runner workflow on GitHub Actions: it takes only cards of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -525,6 +525,12 @@
       "new": true
     },
     {
+      "id": "integrators_per_repo",
+      "value": 1,
+      "does": "How many integrator sessions the loop runner keeps for each repository with open cards on the plan.",
+      "new": true
+    },
+    {
       "id": "lease",
       "value": "1 h",
       "does": "A claim nobody renews for this long ends; the card goes back to its queue."
@@ -555,6 +561,12 @@
       "id": "failed_in_a_row",
       "value": 3,
       "does": "After this many failed runs in a row the runner stops starting itself until the fallback start."
+    },
+    {
+      "id": "runner_runs",
+      "value": 1,
+      "does": "How many runs of the runner go at once in one repository: each run has its slot, and one run of a slot goes while one waits.",
+      "new": true
     }
   ],
   "procedures": {
@@ -667,13 +679,13 @@
         },
         {
           "id": "has_integrator",
-          "label": "An integrator for each repository with open cards on the plan, the urgent path included?",
+          "label": "Enough integrators (integrators_per_repo) for each repository with open cards on the plan, the urgent path included?",
           "kind": "decision",
           "new": true
         },
         {
           "id": "start_integrator",
-          "label": "Start one integrator session for each repository that lacks one: it merges blessed outputs once CI passes, and takes cards sent back twice",
+          "label": "Start integrator sessions where a repository has fewer: they merge blessed outputs once CI passes, and take cards sent back twice",
           "new": true
         },
         {

@@ -71,14 +71,31 @@ test('R3.c: marking a card urgent puts its blockers in other repositories on the
   assert.strictEqual(plan.depth(1), 2);
 });
 
-test('R3.a: a repository pulls only its own cards; the plan names every repository with work', async () => {
+test('R3.b: the runner takes only cards of its own repository; a session worker takes the others', async () => {
   const { plan } = await read('mb-89/SE');
-  const o = pull.order({ role: 'agent', plan, settings: values });
-  assert.deepStrictEqual(o.order.map((x) => x.card.ref), ['mb-89/se#2']);
-  const other = o.held.find((h) => h.card.ref === 'mb-89/se-flow#9');
-  assert.strictEqual(other.held.id, 'other repository');
-  assert.match(other.held.why, /remedy: pull --repo mb-89\/se-flow/);
+  const runner = pull.order({ role: 'runner', plan, settings: values });
+  assert.deepStrictEqual(runner.order.map((x) => x.card.ref), ['mb-89/se#2']);
+  const w = pull.why('mb-89/se-flow#9', { role: 'runner', plan, settings: values });
+  assert.strictEqual(w.held.id, 'box_may_take');
+  assert.match(w.why, /a card of mb-89\/se-flow, and the runner works only in mb-89\/se; a session worker takes it/);
+  const agent = pull.order({ role: 'agent', plan, settings: values });
+  assert.deepStrictEqual(agent.order.map((x) => [x.card.ref, x.tiers.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1], ['mb-89/se#2', 0]]);
   assert.deepStrictEqual(plan.repos, { 'mb-89/se': 2, 'mb-89/se-flow': 2 });
+});
+
+test('R3.a: pull names the card\'s repository first, and how agent says that is where the worker works', async () => {
+  const { spawnSync } = require('node:child_process');
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-x-')), 'world.json');
+  fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const a = JSON.parse(r.stdout);
+  assert.deepStrictEqual([a.next.card.repo, a.next.card.number, a.next.card.ref], ['mb-89/se-flow', 9, 'mb-89/se-flow#9']);
+  assert.strictEqual(Object.keys(a.next.card)[0], 'repo');
+  assert.match(roles.text(roles.how('agent', values)), /clones, branches and opens the pull request in the card's repository/);
 });
 
 test('R3.c: the provider sees the consumer\'s urgent card: its own blocker goes first', async () => {
@@ -107,10 +124,18 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
   assert.strictEqual(pull.why(1, { role: 'agent', plan: r.plan, settings: values }).held.id, 'no_blocker');
 });
 
-test('R6.a: the loop runner starts one integrator for each repository with work, and how says so', () => {
-  const h = roles.how('loop-runner', values);
-  const steps = h.procedures[0].steps.join('\n');
-  assert.match(steps, /An integrator for each repository with open cards on the plan, the urgent path included\?/);
+test('R6.a: the loop runner keeps integrators_per_repo integrators for each repository with work, and how says so', () => {
+  const steps = roles.how('loop-runner', values).procedures[0].steps.join('\n');
+  assert.match(steps, /Enough integrators \(integrators_per_repo\) for each repository with open cards on the plan, the urgent path included\?/);
+  assert.match(steps, /1 per repository/);
+  assert.match(roles.walk('loop-runner', Object.assign({}, values, { integrators_per_repo: 3 })).join('\n'), /3 per repository/, 'a count of 1 is a value, not a shape');
   assert.match(steps, /names them in "repos"/);
   assert.match(steps, /pull --as agent --repo <repository> --json, for each repository in "repos"/);
+});
+
+test('R7.b: the card is picked as late as possible, and runner_runs runs go at once; how runner says so', () => {
+  const t = roles.text(roles.how('runner', values));
+  assert.match(t, /at the claim right before the agent starts; only a run by hand that names a card is bound earlier/);
+  assert.match(t, /runner_runs \(1\) runs go at once, one per slot/);
+  assert.match(t, /takes only cards of the repository it runs in/);
 });

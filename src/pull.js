@@ -16,12 +16,15 @@ const filters = {
     const open = ctx.plan.openDeps(keyOf(c, ctx));
     return open.length ? `it is a build with open blockers ${open.map(ctx.plan.short).join(', ')}; remedy: finish them first` : null;
   },
-  // The runner (the API box) leaves to a session: a card with-person, a card a run stopped on, a card sent back
+  // The runner (the API box) leaves to a session: a card of another repository, a card with-person, a card a run stopped on, a card sent back
   // sent_back_limit times in its phase, and a build that writes a workflow file, which the job's token may not push
   // (SE's candidates and pick). Whether a run stopped is known once the card's comments are read: the reader reads
   // them for the card pull gives (src/node/github.js comments).
   box_may_take: (c, ctx, move) => {
     if (ctx.role !== 'runner') return null;
+    // The runner on GitHub Actions takes only cards of the repository it runs in; a session worker takes the others
+    // (card #12). Whether a session may write there is a matter of access rights, not of the flow.
+    if (c.repo && ctx.plan.home && c.repo !== ctx.plan.home) return `it is a card of ${c.repo}, and the runner works only in ${ctx.plan.home}; a session worker takes it`;
     if (c.marks.withPerson) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
     if (c.stopped) return 'a run stopped on it before: a session takes it';
     const limit = ctx.settings.sent_back_limit;
@@ -95,11 +98,6 @@ function queueOf(role, queue) {
 // pick the phase.
 function moveOf(c, ctx) {
   if (c.kind !== 'card') return { held: { by: 'kind', id: c.kind, why: c.kind === 'milestone' ? 'it is a milestone: it has no work of its own' : 'it is an issue, not a card' } };
-  // A card of another repository is on the plan (its blockers, the urgent path), but its own integrator's workers
-  // pull it (card #12).
-  if (c.repo && ctx.plan.home && c.repo !== ctx.plan.home) {
-    return { held: { by: 'repo', id: 'other repository', why: `it is a card of ${c.repo}; remedy: pull --repo ${c.repo}, which that repository's integrator does` } };
-  }
   if (!c.open) return { held: { by: 'state', id: 'closed', why: 'it is closed' } };
   if (c.state == null) return { held: { by: 'state', id: 'labels', why: 'it has two state labels; remedy: a person keeps one' } };
   // The person parked it: SE's runner leaves a parked card alone in every state, and so does the work queue.

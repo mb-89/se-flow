@@ -177,6 +177,8 @@ async function read(repo, api) {
       const more = { repo: R.repoOf(r) };
       if (i.state !== 'closed' && (sum.blocked_by || 0) > 0) more.blockedBy = openRefs(await paged(api, `${issuePath(r)}/dependencies/blocked_by`), R.repoOf(r));
       const after = i.state !== 'closed' && (sum.blocking || 0) > 0 ? openRefs(await paged(api, `${issuePath(r)}/dependencies/blocking`), R.repoOf(r)) : [];
+      // A session worker may take a card of another repository (card #12): its guards read its comments too.
+      if (readsComments.has(card.stateOf(card.labelsOf(i), i.state !== 'closed'))) more.comments = i.comments ? await paged(api, `${issuePath(r)}/comments`) : [];
       return { c: card.fromIssue(i, more), after };
     });
     for (const { c, after } of read) {

@@ -64,6 +64,7 @@ function promptFor({ repo, flow, claim, inputs, outputs }) {
     : 'A design needs no branch: do not commit.';
   return `You are a worker of se-flow on a GitHub Actions runner. No person and no integrator reads this session; all that anyone learns of your work is ${claim.phase === 'build' ? 'your commits, ' : ''}the card you write and your report.
 
+Your repository: ${repo}.
 Your steps: run \`node ${flow} how agent\` and follow them, with the changes below.
 Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deliver: ${chapters}.
 
@@ -131,8 +132,12 @@ const steps = {
   batched: (ctx) => toBatch(ctx),
   hand_in: (ctx) => handIn(ctx),
   async next(ctx) {
-    const { go, why } = await chain.next(ctx.gh, { workflow: WORKFLOWS.runner.file, runId: ctx.runId, ref: ctx.ref, failed: ctx.failed });
-    ctx.say(`The chain: ${go ? 'the next run is started' : 'stopped'}: ${why}.`);
+    const { go, why, started } = await chain.next(ctx.gh, {
+      workflow: WORKFLOWS.runner.file, runId: ctx.runId, ref: ctx.ref, failed: ctx.failed,
+      slot: ctx.slot || '0', chain: ctx.chain !== false, fallback: ctx.start === 'hourly', runs: ctx.settings.runner_runs,
+    });
+    ctx.say(`The chain: ${go ? 'the next run of this slot is started' : 'stopped'}: ${why}.`);
+    if (started.length) ctx.say(`The fallback start started the slots ${started.join(', ')} (runner_runs ${ctx.settings.runner_runs}).`);
   },
 };
 

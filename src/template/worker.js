@@ -6,7 +6,8 @@
 module.exports = `# The worker
 
 You work one card: a GitHub issue whose body names \`template: work-item\` in its front matter. You got it from
-\`node flow.html pull --as agent\`, with the chapters to deliver. Everything else comes from the card. Read only what
+\`node flow.html pull --as agent\`, with the chapters to deliver. Its repository comes first in the answer (\`repo\`):
+that is where you clone, branch and open the pull request, whatever repository you pulled from. Everything else comes from the card. Read only what
 it names: its Overview says where you work (\`where\`), what you read (\`refs\`, \`blocked_by\`, \`inherited\`) and
 which guidance you follow (\`guidance\`).
 

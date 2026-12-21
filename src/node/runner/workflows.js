@@ -68,7 +68,7 @@ const SIGN_IN = `      - name: Sign in to the Claude API
 
 // The repository variables the runner reads while it runs (FLOW_<SETTING>); an empty one takes the default. The
 // job and step limits and the cron line are written into the workflow itself: a variable cannot change them.
-const READ = ['box_preference', 'batch', 'price_urgent_behind', 'failed_in_a_row', 'runner_budget_usd',
+const READ = ['box_preference', 'batch', 'price_urgent_behind', 'failed_in_a_row', 'runner_runs', 'runner_budget_usd',
   'runner_effort', 'runner_base', 'runner_check', 'runner_switch', 'loop_free_workers', 'heartbeat_s', 'batch_rounds', 'batch_poll_s',
   'batch_wait_min', 'batch_model', 'batch_effort', 'trace', 'agent_setup'];
 
@@ -108,6 +108,11 @@ on:
         required: false
         default: false
         type: boolean
+      slot:
+        description: "The run's slot, 0 to runner_runs - 1: in each slot one run goes and one waits"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: write
@@ -124,9 +129,9 @@ ${settingsEnv()}
 
 jobs:
   run:
-    # One run at a time: a second start waits, and GitHub drops a third.
+    # runner_runs runs at once, one per slot (card #12): in a slot a second start waits, and GitHub drops a third.
     concurrency:
-      group: ${WORKFLOWS.runner.name}
+      group: ${WORKFLOWS.runner.name}-\${{ inputs.slot || '0' }}
       cancel-in-progress: false
     runs-on: ubuntu-26.04
     timeout-minutes: ${s.job_minutes}
@@ -188,10 +193,11 @@ ${FETCH}${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and
           GH_TOKEN: \${{ github.token }}
         run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
 
-  # The chain: the next run starts now, also after a job that died, whose own steps never ran.
+  # The chain: the next run of the same slot starts now, also after a job that died, whose own steps never ran. The
+  # fallback start also starts the other slots (runner_runs).
   next:
     needs: run
-    if: \${{ always() && (needs.run.outputs.chain == 'true' || needs.run.result == 'failure') }}
+    if: \${{ always() && (needs.run.outputs.chain == 'true' || needs.run.result == 'failure' || github.event_name == 'schedule') }}
     runs-on: ubuntu-26.04
     timeout-minutes: ${s.watchdog_minutes}
     steps:
@@ -206,7 +212,8 @@ ${FETCH}      - name: Start the next run
           GH_TOKEN: \${{ github.token }}
         run: |
           node "$FLOW" run --stage next --run-id "\${{ github.run_id }}" --ref "\${{ github.ref_name }}" \\
-            --failed "\${{ needs.run.result == 'failure' }}"
+            --failed "\${{ needs.run.result == 'failure' }}" --chain "\${{ needs.run.outputs.chain == 'true' }}" \\
+            --slot "\${{ inputs.slot || '0' }}" --event "\${{ github.event_name }}"
 `;
 }
 
