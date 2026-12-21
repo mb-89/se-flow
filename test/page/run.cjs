@@ -1808,7 +1808,7 @@ test('T71 the header sums the rounded rows (CP1.9)', async (b, fake) => {
 });
 
 // ---------- The work item template (PS2.10) ----------
-const WI_BODY = fs.readFileSync(path.join(__dirname, 'work-item.md'), 'utf8');
+const WI_BODY = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'work-item.md'), 'utf8');
 function wiEdit(body, from, to) { assert(body.includes(from), 'fixture has ' + from); return body.replace(from, to); }
 const lineIds = (page, n) => page.$$eval('[data-item="' + n + '"] .bottom-line details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 const lineBtn = (n, id, act) => '[data-item="' + n + '"] details.ln[data-line="' + id + '"] > summary button[data-act="' + act + '"]';
