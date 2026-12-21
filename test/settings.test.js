@@ -24,15 +24,12 @@ test('R9.c: the project section of se.yaml is components.flow; the pin is no set
 
 test('R9.c: without a section in se.yaml, flow.yaml is the section', () => {
   const s = settings.fromFiles({ 'se.yaml': 'name: other\n', 'flow.yaml': '# ours\nmax_workers: 5\nlease: 30 min\n' });
-  assert.deepStrictEqual([s.values.max_workers, s.source.max_workers, s.values.lease], [5, 'flow.yaml', '30 min']);
-  assert.strictEqual(settings.minutes(s.values.lease), 30);
-  assert.strictEqual(settings.minutes('1 h'), 60);
+  assert.deepStrictEqual([s.values.max_workers, s.source.max_workers, s.retired], [5, 'flow.yaml', ['lease']]);
 });
 
 test('R8.b: a setting that is unknown or of the wrong kind is refused with the remedy', () => {
   assert.throws(() => settings.fromFiles({ 'flow.yaml': 'dept: 2\n' }), /flow.yaml names the setting "dept"; expected one of .*depth.*; remedy:/);
   assert.throws(() => settings.fromFiles({ 'flow.yaml': 'depth: deep\n' }), /expected a number like the default 3; remedy:/);
-  assert.throws(() => settings.fromFiles({ 'flow.yaml': 'lease: soon\n' }), /duration "soon" is not understood/);
   assert.throws(() => settings.fromFiles({ 'flow.yaml': 'order:\n  play: {}\n' }), /names the queue "play"/);
 });
 

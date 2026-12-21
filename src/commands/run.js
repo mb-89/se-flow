@@ -1,8 +1,8 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
 // (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events. By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
-// nothing. The stages: heartbeat (the job's renewal of its claim), watchdog (the integrator's look
-// ends the leases nobody renewed).
+// nothing. The stages: heartbeat (the comment with the agent's last steps), watchdog (the look at the claims by hand:
+// it ends those whose owner has ended).
 // `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or
 // a list of cards with pull's recorded entries.
 const fs = require('fs');
@@ -156,6 +156,10 @@ async function runnerPart(v, inputs, signed) {
   let end;
   try {
     end = await runner.walk(ctx, part[0], part[1]);
+  } catch (e) {
+    // The platform's fault: the run ends here, its claim ends with it, and nothing on the card says it failed.
+    if (e.fault) runner.sign(ctx, 'released', e.message);
+    throw e;
   } finally {
     if (beat) { try { process.kill(-beat.pid); } catch (e) { /* ended by itself */ } }
   }
@@ -183,13 +187,14 @@ async function sweepJob(v, inputs, signed) {
   const deps = real();
   const token = env.GH_TOKEN || '';
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
-  const r = await require('../node/runner/sweep.js').sweep({
-    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh,
-    dryRun: signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true',
-  });
+  const dryRun = signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true';
+  // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
+  const next = async (cards) => gh && gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
+  const r = await require('../node/runner/sweep.js').sweepOn({
+    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun,
+  }, next);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
-  if (r.waiting && gh) await gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { resume: String(env.GITHUB_RUN_ID || ''), door });
   return 0;
 }
 

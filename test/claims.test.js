@@ -1,0 +1,311 @@
+// Who holds a card and for how long (SPEC R3.f), and that a lost connection loses nothing (R7.d, R7.e). The runner's
+// doors run on card A3's acts and a small GitHub in memory; the Claude API is a stub.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const deps = require('../src/node/runner/deps.js');
+const act = require('../src/node/act.js');
+const card = require('../src/card.js');
+const batch = require('../src/node/runner/batch.js');
+const { issue, body: CARD } = require('./fixtures/acts/github.js');
+const def = require('../flow.json');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-claims-'));
+const BOT = { user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+
+// A GitHub that keeps its issues, comments and runs. `down(method, path)` true: the connection is lost there.
+function github(cards, runs = {}) {
+  const issues = new Map(cards.map(([n, labels]) => [n, issue(n, labels, { comments: 0 })]));
+  const comments = new Map(cards.map(([n]) => [n, []]));
+  const gh = { issues, comments, runs, down: () => false, sweeps: [] };
+  gh.request = async (method, p, b) => {
+    if (gh.down(method, p)) throw Object.assign(new Error('GitHub gave no answer (socket hang up)'), { fault: 'platform', passing: true });
+    const m = /^issues\/(\d+)(\/labels|\/comments)?(?:\/(.+))?/.exec(p);
+    const run = /^actions\/runs\/(\d+)$/.exec(p);
+    if (run) { if (runs[run[1]]) return runs[run[1]]; throw Object.assign(new Error('gone'), { status: 404, fault: 'platform' }); }
+    if (/^actions\/workflows\/flow-sweep\.yml\/runs/.test(p)) return { workflow_runs: gh.sweeps };
+    if (!m) return method === 'GET' && /^git\/ref\/heads\/work/.test(p) ? Promise.reject(Object.assign(new Error('no branch'), { status: 404 })) : { sha: 's', object: { sha: 's' }, tree: { sha: 't' } };
+    const i = issues.get(Number(m[1]));
+    if (m[2] === '/labels') {
+      if (method === 'POST') { for (const name of b.labels) if (!i.labels.some((l) => l.name === name)) i.labels.push({ name }); } else i.labels = i.labels.filter((l) => l.name !== decodeURIComponent(m[3]));
+      return {};
+    }
+    if (m[2] === '/comments') {
+      if (method === 'GET') return JSON.parse(JSON.stringify(comments.get(i.number)));
+      comments.get(i.number).push(Object.assign({ body: b.body }, gh.as || BOT));
+      return {};
+    }
+    if (method === 'PATCH') Object.assign(i, b);
+    return JSON.parse(JSON.stringify(i));
+  };
+  gh.labels = (n) => issues.get(n).labels.map((l) => l.name).filter((l) => l !== 'se:package').sort().join(' ');
+  gh.read = () => [...issues.values()].map((i) => card.fromIssue(JSON.parse(JSON.stringify(i)), { repo: 'o/r' }));
+  // The runner's doors as one run sees them.
+  gh.doors = (env = {}) => deps.make({ request: gh.request, env, mods: { ...deps.modules(), source: { cardsFor: async () => ({ cards: gh.read() }) } } });
+  gh.act = (n, name, opts, env = {}) => act.run(n, name, opts, { request: gh.request, repo: { owner: 'o', name: 'r', full: 'o/r' }, env });
+  return gh;
+}
+const run = (id, attempt = 1) => ({ GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: String(attempt) });
+const session = (id) => ({ CLAUDE_CODE_REMOTE_SESSION_ID: `cse_${id}` });
+
+test('R3.f: a fresh claim lives through any number of looks, whatever an earlier claim left on the card', async () => {
+  const gh = github([[7, []]]);
+  gh.as = { user: { login: 'person' }, author_association: 'OWNER' };
+  const d = gh.doors(run(1));
+  await gh.act(7, 'pull', { role: 'agent', by: 'a worker session' }, session('one'));
+  await d.watchdog('o/r');
+  await gh.act(7, 'push', { role: 'agent' });
+  await gh.act(7, 'bless', { role: 'person' });
+  await gh.act(7, 'pull', { role: 'agent', by: 'a worker session' }, session('two'));
+  for (let i = 0; i < 3; i += 1) await d.watchdog('o/r');
+  assert.strictEqual(gh.labels(7), 'se:build', 'session two works; no pass ends its claim');
+});
+
+test('R3.f: a pull and a push take the old mark of the watchdog off', async () => {
+  const gh = github([[1, ['se:suspect']], [2, ['se:design', 'se:suspect']]]);
+  await gh.act(1, 'pull', { role: 'agent' });
+  await gh.act(2, 'push', { role: 'agent' });
+  assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['se:design', 'se:wait-input']);
+});
+
+test('R3.f: the claim of a run ends when the run has ended, at the first look; the claim of a run that lives stays', async () => {
+  const gh = github([[1, []], [2, []], [3, []], [4, []]], { 11: { status: 'completed', conclusion: 'failure' }, 12: { status: 'in_progress', run_attempt: 1 }, 13: { status: 'in_progress', run_attempt: 2 } });
+  for (const [n, id] of [[1, 11], [2, 12], [3, 13], [4, 14]]) await gh.doors(run(id)).claim('o/r', n, {});
+  const d = gh.doors(run(99));
+  assert.match((await d.watchdog('o/r', { dryRun: true }))[0], /#1: run 11 has ended \(failure\); a real run releases it/);
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  const lines = await d.watchdog('o/r');
+  assert.deepStrictEqual([1, 2, 3, 4].map(gh.labels), ['', 'se:design se:runner', '', ''], lines.join('\n'));
+  assert.match(lines[2], /attempt 1 of run 13 has ended/);
+  assert.match(lines[3], /run 14 is gone/);
+  assert.ok(!gh.issues.get(1).labels.some((l) => l.name === 'se:with-person'), 'one dead run says nothing about the card');
+});
+
+test('R3.f: a claim of the version before, with the run only in its text, ends with that run too', async () => {
+  const gh = github([[5, ['se:design', 'se:runner']]], { 50874033280: { status: 'completed', conclusion: 'failure', path: '.github/workflows/flow-sweep.yml' } });
+  gh.comments.get(5).push({ body: "Claimed by the runner's sweep (https://github.com/o/r/actions/runs/50874033280), for one batch at half the price (design).", ...BOT });
+  await gh.doors(run(99)).watchdog('o/r');
+  assert.strictEqual(gh.labels(5), '');
+});
+
+test('R3.f: two looks at once: the second one leaves the claim that somebody made after the first', async () => {
+  const gh = github([[1, []]]);
+  await gh.doors(run(12)).claim('o/r', 1, {});
+  assert.strictEqual((await gh.doors(run(99)).release('o/r', 1, { owner: 'run:11/1', note: 'x' })).to, null);
+  assert.deepStrictEqual([gh.labels(1), gh.comments.get(1).length], ['se:design se:runner', 1]);
+});
+
+test('R3.f: a stranger\'s comment claims nothing', async () => {
+  const gh = github([[5, []]], { 12: { status: 'in_progress' }, 11: { status: 'completed' } });
+  await gh.doors(run(12)).claim('o/r', 5, {});
+  gh.comments.get(5).push({ body: 'Claimed by me.\n\n<!-- flow:claim {"owner":"run:11/1"} --' + '>', user: { login: 'mallory' }, author_association: 'NONE' });
+  await gh.doors(run(99)).watchdog('o/r');
+  assert.strictEqual(gh.labels(5), 'se:design se:runner');
+});
+
+test('R3.f: a sweep\'s claims stay while another sweep may go on with its batch; the sweep that starts keeps only its own', async () => {
+  const sweep = { status: 'completed', conclusion: 'success', path: '.github/workflows/flow-sweep.yml' };
+  const gh = github([[1, []], [2, []]], { 21: sweep });
+  for (const n of [1, 2]) await gh.doors(run(21)).claim('o/r', n, {});
+  gh.sweeps = [{ id: 22, status: 'queued' }, { id: 21, status: 'completed' }];
+  assert.match((await gh.doors(run(99)).watchdog('o/r'))[0], /the sweep 22 may go on with its batch/);
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  await gh.doors(run(22)).watchdog('o/r', { keep: [2] });
+  assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['', 'se:design se:runner']);
+});
+
+test('R3.f: a GitHub that gives no answer ends no claim', async () => {
+  const gh = github([[1, []]], { 11: { status: 'completed' } });
+  await gh.doors(run(11)).claim('o/r', 1, {});
+  gh.down = (m, p) => p.startsWith('actions/');
+  assert.match((await gh.doors(run(99)).watchdog('o/r'))[0], /#1: held by run:11\/1; GitHub gave no answer/);
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+});
+
+test('R3.f: a claim that ends puts the card back where it was claimed from, and repairs a change of state cut short', async () => {
+  const gh = github([[1, ['se:sent-back']], [2, ['se:design', 'se:wait-input', 'se:runner', 'se:suspect']]], { 11: { status: 'completed' } });
+  gh.comments.get(1).push({ body: '<!-- se:answer {"act":"send-back","tab":"input"} --' + '>\nToo long.', user: { login: 'person' }, author_association: 'OWNER' });
+  const d = gh.doors(run(11));
+  await d.claim('o/r', 1, {});
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  await gh.doors(run(99)).watchdog('o/r');
+  assert.strictEqual(gh.labels(1), 'se:sent-back');
+  await d.release('o/r', 2, { note: 'x' });
+  assert.strictEqual(gh.labels(2), 'se:wait-input', 'the hand-in was done; only its last label step was lost');
+});
+
+test('R3.f: the claim of a session: no look ends it, the look says how; release needs the owner by name and refuses a live run', async () => {
+  const gh = github([[1, []], [2, []]], { 12: { status: 'in_progress' } });
+  await gh.act(1, 'pull', { role: 'agent' }, session('abc'));
+  await gh.doors(run(12)).claim('o/r', 2, {});
+  const d = gh.doors(run(99));
+  assert.match((await d.watchdog('o/r'))[0], /^#1: held by session:session_abc; the tool cannot ask a session\. When it has ended: node flow\.html release 1 --owner session:session_abc$/);
+  const release = require('../src/commands/release.js');
+  const log = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(release.run(['1', '--repo', 'o/r', '--owner', 'session:other'], d), /#1 is held by session:session_abc, not by session:other; .*remedy: look whether/);
+    await assert.rejects(release.run(['2', '--repo', 'o/r', '--owner', 'run:12/1'], d), /run 12 is in_progress; .*remedy: wait for it/);
+    assert.strictEqual(await release.run(['1', '--repo', 'o/r', '--owner', 'session:session_abc'], d), 0);
+    await assert.rejects(release.run(['1', '--repo', 'o/r', '--owner', 'session:session_abc'], d), /claimed by nobody/);
+  } finally { console.log = log; }
+  assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['', 'se:design se:runner']);
+});
+
+test('R3.f: a start of the runner frees the card a dead run holds, and takes it', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const gh = github([[1, []]], { 11: { status: 'completed', conclusion: 'cancelled' } });
+  await gh.doors(run(11)).claim('o/r', 1, {});
+  const lines = [];
+  const settings = require('../src/node/runner/settings.js').load({});
+  const ctx = { repo: 'o/r', settings, deps: gh.doors(run(99)), wanted: 1, path: [], lines, say: (t) => lines.push(t), work: tmp(), runUrl: 'RUN' };
+  assert.strictEqual(await runner.walk(ctx, 'started', ['claim', 'claim_lost']), 'claim', lines.join('\n'));
+  assert.match(gh.comments.get(1).pop().body, /"owner":"run:99\/1"/);
+});
+
+// ---------- R7.d: the sweep loses no answer ----------
+const usage = { input_tokens: 1000, output_tokens: 1000 };
+const lost = () => Object.assign(new Error('the Claude API gave no answer (socket hang up)'), { fault: 'platform', passing: true });
+// A Claude API that keeps its batches; `answer(custom id)` gives the text.
+function claude(answer) {
+  const made = [];
+  const c = { made, creates: 0, create: null, messages: { batches: {
+    create: async ({ requests }) => {
+      c.creates += 1;
+      const b = { id: `b${made.length + 1}`, processing_status: 'ended', created_at: new Date(0).toISOString(), request_counts: { succeeded: requests.length }, requests };
+      if (c.create) c.create(b); else made.push(b);
+      return b;
+    },
+    list: async () => made,
+    retrieve: async (id) => made.find((b) => b.id === id),
+    results: async (id) => made.find((b) => b.id === id).requests.map((r) => ({ custom_id: r.custom_id, result: { type: 'succeeded', message: { content: [{ type: 'text', text: answer(r.custom_id) }], usage } } })),
+  } } };
+  return c;
+}
+const S = { ...require('../src/node/runner/settings.js').load({}), batch_wait_min: 0 };
+const good = CARD.replace(/\n*$/, '\n');
+const sweep = (gh, id, client, o, next = null) => require('../src/node/runner/sweep.js')[next ? 'sweepOn' : 'sweep']({
+  repo: 'o/r', deps: gh.doors(run(id)), settings: S, door: 'batch', clientImpl: client, sleep: async () => {}, owner: `run:${id}/1`, runUrl: `R${id}`,
+  gh: { comments: async (n) => gh.comments.get(n) }, ...o,
+}, next);
+
+test('R7.d: a run that dies between two rounds loses no answer: the state names the batch that holds each open item', async () => {
+  const file = path.join(tmp(), 'batch.json');
+  const reqs = ['c1', 'c2', 'c3'].map((n) => ({ id: batch.itemId(n, n), system: 's', messages: [{ role: 'user', content: n }] }));
+  const door = (dies) => ({ name: 'batch', lasting: true, sent: [], async submit(r, k) { if (k === 2 && dies) throw new Error('socket hang up'); this.sent.push([k, r.length]); return { id: `B${k}`, ids: r.map((x) => batch.customId(x.id, k)) }; }, wait: async () => true, results: async (x) => x.ids.map((id) => ({ id, text: id.includes('-r2-') ? 'good' : 'bad', cost: 1, error: '' })) });
+  const check = async (id, text) => (id.startsWith('c1') || text === 'good' ? [] : ['bad']);
+  const one = door(true);
+  await assert.rejects(batch.run(reqs, check, { batch: one, standard: one }, { statePath: file, meta: { cards: { 1: {}, 2: {}, 3: {} } } }), /socket hang up/);
+  const state = batch.loadState(file);
+  assert.deepStrictEqual(state.batches.map((b) => [b.id, Object.keys(b.items).map((x) => x.slice(0, 2))]), [['B1', ['c2', 'c3']]]);
+  const two = door(false);
+  const out = await batch.run(reqs.slice(1), check, { batch: two, standard: two }, { statePath: file, state });
+  assert.deepStrictEqual(two.sent, [[2, 2]], 'round 1 is read again, not sent again');
+  assert.deepStrictEqual(out.map((o) => [o.text, o.rounds]), [['good', 2], ['good', 2]]);
+  assert.deepStrictEqual(batch.loadState(file).batches, []);
+});
+
+test('R7.d: a card is pushed when its answer passes; the sweep that dies after keeps the rest, and the next one goes on', async () => {
+  const gh = github([[1, []], [2, []]], { 31: { status: 'completed', conclusion: 'failure', path: '.github/workflows/flow-sweep.yml' } });
+  const out = tmp();
+  const api = claude((id) => (id.startsWith('c1') || id.includes('-r2-') ? `<card>\n${good}</card>\n<report>Done.</report>` : 'no card'));
+  api.create = (b) => { if (api.made.length) throw new Error('a fault of the tool'); api.made.push(b); };
+  await assert.rejects(sweep(gh, 31, api, { numbers: [1, 2], out }), /a fault of the tool/);
+  assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['se:wait-input', 'se:design se:runner'], 'the first round\'s good answer is on the card');
+  assert.deepStrictEqual(Object.keys(batch.loadState(path.join(out, 'batch.json')).cards), ['2']);
+  // Another run looked in between: the dead sweep's claim ended. The answer still counts.
+  await gh.doors(run(99)).watchdog('o/r');
+  assert.strictEqual(gh.labels(2), '');
+  api.create = null;
+  const r = await sweep(gh, 32, api, { resume: true, out });
+  assert.deepStrictEqual(r.rows.map((x) => [x.number, x.result, x.rounds]), [[2, 'pushed', 2]]);
+  assert.strictEqual(gh.labels(2), 'se:wait-input');
+  assert.deepStrictEqual(batch.loadState(path.join(out, 'batch.json')), { cards: {}, batches: [] });
+});
+
+test('R7.d: a sweep that dies starts the one that goes on, once; the second one says how', async () => {
+  const gh = github([[1, []]]);
+  const out = tmp();
+  const started = [];
+  const next = async (cards) => { started.push(cards); };
+  const api = claude(() => '');
+  api.create = () => { throw new Error('a fault of the tool'); };
+  await assert.rejects(sweep(gh, 31, api, { numbers: [1], out }, next), /a fault of the tool; the answers of #1 are kept .*is started/);
+  await assert.rejects(sweep(gh, 32, api, { resume: true, out }, next), /remedy: end the cause, then start flow-sweep with resume/);
+  assert.deepStrictEqual(started, [[1]]);
+});
+
+test('R7.d: a resumed sweep leaves a card somebody else has claimed since', async () => {
+  const gh = github([[2, []]], { 31: { status: 'completed', path: 'flow-sweep.yml' } });
+  const out = tmp();
+  const api = claude(() => `<card>\n${good}</card>`);
+  api.create = () => { throw new Error('dies'); };
+  await assert.rejects(sweep(gh, 31, api, { numbers: [2], out }), /dies/);
+  await gh.doors(run(99)).watchdog('o/r');
+  gh.as = { user: { login: 'person' }, author_association: 'OWNER' };
+  await gh.act(2, 'pull', { role: 'agent' }, session('abc'));
+  api.create = null;
+  const r = await sweep(gh, 32, api, { resume: true, out });
+  assert.deepStrictEqual([r.rows.map((x) => x.result), gh.labels(2), api.made.length], [['left'], 'se:design', 0]);
+});
+
+test('R7.d: GitHub down at the push keeps the card and its answer; the next sweep pushes it and pays nothing', async () => {
+  const gh = github([[1, []]], { 31: { status: 'completed', path: 'flow-sweep.yml' } });
+  const out = tmp();
+  const api = claude(() => `<card>\n${good}</card>\n<report>Done.</report>`);
+  api.create = (b) => { api.made.push(b); gh.down = () => true; };
+  const r = await sweep(gh, 31, api, { numbers: [1], out });
+  assert.deepStrictEqual([r.waiting, r.rows[0].result], [true, 'waiting']);
+  gh.down = () => false;
+  assert.strictEqual(gh.labels(1), 'se:design se:runner', 'neither moved nor marked');
+  const next = await sweep(gh, 32, api, { resume: true, out });
+  assert.deepStrictEqual([next.rows[0].result, next.waiting, api.creates, gh.labels(1)], ['pushed', false, 1, 'se:wait-input']);
+});
+
+test('R7.d: one claim that is lost ends no sweep: the others go on', async () => {
+  const gh = github([[1, []], [2, []]]);
+  gh.down = (m, p) => m === 'POST' && p === 'issues/1/comments';
+  const r = await sweep(gh, 31, claude(() => `<card>\n${good}</card>`), { numbers: [1, 2], out: tmp() });
+  assert.deepStrictEqual(r.rows.map((x) => [x.number, x.result]), [[1, 'not claimed'], [2, 'pushed']]);
+});
+
+test('R7.d: a submit whose answer was lost is looked for before it is sent again; a poll that is lost is asked again', async () => {
+  let t = 0;
+  const door = (c) => batch.batchDoor(c, { model: 'm', pollS: 60, waitMin: 330, sleep: async (s) => { t += s * 1000; }, clock: () => t });
+  const reqs = [{ id: batch.itemId('c1', 'x'), system: 's', messages: [{ role: 'user', content: 'x' }] }];
+  const arrived = claude(() => 'yes');
+  arrived.create = (b) => { arrived.made.push(b); throw lost(); };
+  assert.deepStrictEqual([(await door(arrived).submit(reqs)).id, arrived.creates], ['b1', 1], 'the batch is there: it is not paid twice');
+  const never = claude(() => 'yes');
+  never.create = (b) => { if (never.creates === 1) throw lost(); never.made.push(b); };
+  assert.deepStrictEqual([(await door(never).submit(reqs)).id, never.creates], ['b1', 2]);
+  let asked = 0;
+  never.messages.batches.retrieve = async () => { asked += 1; if (asked < 5) throw lost(); return { processing_status: 'ended' }; };
+  assert.strictEqual(await door(never).wait({ id: 'b1' }), true);
+});
+
+test('R7.e: a hand-in GitHub does not take is the platform\'s fault: no step up, no mark; a refusal is the card\'s', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const { TIERS } = require('../src/model.js');
+  const handIn = async (error) => {
+    const work = tmp();
+    fs.mkdirSync(path.join(work, 'out'));
+    fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 1, phase: 'design', labels: ['se:design'], model: TIERS.sonnet }));
+    fs.writeFileSync(path.join(work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: false }));
+    fs.writeFileSync(path.join(work, 'out', 'card.md'), good);
+    const released = [];
+    await runner.handIn({ work, settings: S, repo: 'o/r', runUrl: 'R', say: () => {}, deps: { push: async () => { throw error; }, release: async (repo, n, o) => { released.push(o); } } });
+    return released[0];
+  };
+  const down = await handIn(Object.assign(new Error('GitHub gave no answer'), { fault: 'platform' }));
+  assert.deepStrictEqual([down.addLabels, down.withPerson], [undefined, undefined]);
+  assert.match(down.note, /^Released by the runner \(platform\): GitHub did not take the hand-in/);
+  assert.deepStrictEqual((await handIn(new Error('no chapter Design'))).addLabels, ['se:model-opus']);
+});
+
+test('R3.f: every claimed state has a way back, and no setting ends a claim by time', () => {
+  for (const s of ['design', 'build']) assert.ok(def.transitions.some((t) => t.act === 'lease ends' && t.from === s && t.to === 'sent-back'));
+  assert.ok(!def.settings.some((s) => s.id === 'lease'));
+});

@@ -37,7 +37,7 @@ const steps = {
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
     work: () => `${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
-    hand_in: () => `${flow} push <n> <file>; a stop says why on the card`,
+    hand_in: () => `${flow} push <n> <file>; a stop says why on the card and gives your claim up: ${flow} release <n> --why <why>`,
     report: () => 'send_message to the integrator\'s session',
   },
   integrator: {
@@ -46,14 +46,14 @@ const steps = {
     twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
     end_twin: () => 'the older ones stay',
     wake: (v) => `send_later to your own session, ${v.integrator_check_min} min (integrator_check_min); a wake within the prompt cache's hour keeps it cheap`,
-    look: () => `${flow} run --stage watchdog --repo <owner>/<name>; ${flow} watch --run <ask> --json for each run you started that has not ended; ${flow} pull --as person --json; ${flow} propose --json; API runs report only on GitHub (the card's issue and its pull request)`,
+    look: () => `${flow} run --stage watchdog --repo <owner>/<name> ends the claims of runs that have ended, and names those of sessions: look at each such session, and where it has ended or stopped, ${flow} release <n> --owner <its owner>; ${flow} watch --run <ask> --json for each run you started that has not ended; ${flow} pull --as person --json; ${flow} propose --json; API runs report only on GitHub (the card's issue and its pull request)`,
     api: () => 'propose\'s api.open, against the last look',
     tell: () => 'in this session, and in the notice of the page (it reads the same comments); api.why says why',
     act: (v) => `subscribe_pr_activity for each pull request of a card: that is how GitHub's events reach you; a card sent back ${v.sent_back_limit} times is yours`,
     start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. `
       + 'You start each worker session yourself: create_session on the model propose names, with permission_mode auto (every session runs in Auto mode), source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
     check: (v) => `start_check_min is ${v.start_check_min}. A runner workflow: ${flow} start <card> --json waits, and answers started or why not (claim-lost, api-closed, sign-in-refused, released). `
-      + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and a dead one's card goes back by its lease (released, not failed)`,
+      + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and release a dead one's card (released, not failed)`,
     idle: () => '',
     quiet: () => 'for example: "No work waits in <owner>/<name>; next look at <time>."',
     sleep: () => 'end your turn: the wake, a message or a pull request\'s event starts the next one',
@@ -62,10 +62,10 @@ const steps = {
     started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask; GitHub runs one run per card at a time',
     may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
     claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
-    claim: (v) => `the lease is ${v.lease}; the heartbeat renews it every heartbeat_s (${v.heartbeat_s} s)`,
+    claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
-    work: (v) => `work_minutes is ${v.work_minutes}`,
+    work: (v) => `work_minutes is ${v.work_minutes}; heartbeat_s is ${v.heartbeat_s}`,
     hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped`,
   },
 };

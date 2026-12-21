@@ -1,6 +1,5 @@
-// The heartbeat (SPEC R3.f, R7): while the job that works a card lives, it renews the card's lease (card A3's
-// act.renew) and keeps one comment on the card with the agent's last steps. A lease nobody renews ends at the
-// watchdog, and the card goes back to its queue.
+// The heartbeat (SPEC R7): while the job that works a card lives, it keeps one comment on the card with the agent's
+// last steps. It holds nothing: the claim ends with its run (SPEC R3.f).
 const fs = require('fs');
 
 const HEARTBEAT = 'Heartbeat of the runner';
@@ -13,8 +12,7 @@ function lastSteps(log, n = 15) {
 
 // One beat. False once the card is no longer held: the hand-in is done. `state.id` keeps the comment's id.
 async function beat({ gh, deps, repo, number, log, runUrl, state, now = new Date() }) {
-  const held = await deps.renew(repo, number);
-  if (held === false) return false;
+  if (!(await deps.held(repo, number))) return false;
   const body = `${HEARTBEAT}: ${runUrl}, at ${now.toISOString().slice(11, 16)} UTC. The agent's last steps, newest last:\n\n\`\`\`\n${lastSteps(log)}\n\`\`\``;
   if (state.id) await gh.editComment(state.id, body);
   else state.id = ((await gh.comment(number, body)) || {}).id;

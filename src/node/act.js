@@ -5,6 +5,7 @@
 //   run(number, act, opts, io) -> { number, from, to, steps, results, dry }
 //   parse(args, flags)          -> { _: [positional], <flag>: value }
 //   roleOf(args, env)           -> the caller's role; a refusal when an agent claims to be a person
+//   ownerHere(env)              -> the owner a claim made here names
 //   gate(event, io)             -> the gate's problems for one issue event (workflows/gate.yml)
 'use strict';
 const fs = require('fs');
@@ -47,6 +48,14 @@ function roleOf(a, env = process.env) {
   return role;
 }
 
+// The owner a claim made here names (src/owner.js): this run of a workflow, else this Claude session, else nobody. A
+// cloud session's variable holds its id with another first word than the session tools use.
+function ownerHere(env = process.env) {
+  if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_RUN_ID) return `run:${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT || 1}`;
+  const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || '').replace(/^cse_/, 'session_') || env.CLAUDE_CODE_SESSION_ID;
+  return id ? `session:${id}` : '';
+}
+
 function readFile(file) {
   if (!file) throw new Error('no file given; expected the path of the body, or - for standard input; remedy: write the body to a file and name it');
   try {
@@ -87,7 +96,7 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
-  const plan = acts.steps(card, act, Object.assign({ comments: notes }, opts));
+  const plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
@@ -146,4 +155,4 @@ async function gate(event, how = {}) {
   return problems;
 }
 
-module.exports = { parse, roleOf, notAPerson, readFile, numberOf, run, report, gate, gateText };
+module.exports = { parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };

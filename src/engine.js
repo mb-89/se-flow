@@ -40,6 +40,8 @@ const guards = {
   'design fits': (c, ctx) => checked(ctx, 'fits', c, 'wait-input'),
   'from the design': (c) => (reworkPhase(c) === 'design' ? null : 'it was sent back from the build'),
   'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
+  // A claim that ends puts the card back where it was claimed from: the newest answer says so.
+  'it was sent back': (c) => (c.answer && c.answer.act === 'send-back' ? null : 'the newest answer is no send back'),
   'bless fits body': (c) => {
     if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
     return card.blessFits(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
@@ -111,16 +113,10 @@ function act(c, actName, role, ctx) {
   throw refuse(`${name}: no guard of "${actName}" from ${from} holds (${why.join('; ')})`, 'a guard that holds', 'fix what the guard names, then act again');
 }
 
-// The lease (SPEC R3.f), as SE's watchdog keeps it: on each pass the watchdog marks every claimed card suspect, and
-// the job that holds it clears the mark while it lives. A card still suspect at the next pass has no live holder:
-// its lease has ended. Answers what the watchdog does with the card: 'release', 'mark', 'clear' or null.
+// The states a claim holds a card in, and whether a card is claimed (SPEC R3.f): it is in one of them, or it has the
+// claim label, or a change of its state was cut short and one of its two state labels is a claimed one.
 const claimedStates = new Set(transitions.filter((t) => t.act === 'lease ends').map((t) => t.from));
-function watch(c) {
-  const held = c.claimed || claimedStates.has(c.state);
-  if (held && c.suspect) return 'release';
-  if (held) return 'mark';
-  return c.suspect ? 'clear' : null;
-}
-const leaseEnded = (c) => watch(c) === 'release';
+const claimedLabels = new Set([...claimedStates].map(card.labelOf));
+const held = (c) => c.claimed || c.labels.some((l) => claimedLabels.has(l));
 
-module.exports = { transitions, guards, moves, act, watch, leaseEnded, reworkPhase, claimedStates };
+module.exports = { transitions, guards, moves, act, held, reworkPhase, claimedStates, claimedLabels };

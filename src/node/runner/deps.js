@@ -5,15 +5,17 @@
 //   A2 src/node/cards-source.js  cardsFor({ repo, fixture }) -> { cards, plan }
 //      src/plan.js               build(cards) -> the plan
 //      src/pull.js               pull({ role, plan, settings }) -> { order: [{ card, move, tiers, terms }] }; why(n, ..)
-//      src/engine.js             watch(card) -> 'release' | 'mark' | 'clear' | null: the lease (SPEC R3.f)
+//      src/engine.js             held(card): whether somebody claimed it (SPEC R3.f)
+//      src/owner.js              ownerOf(comments): who
 //      src/node/project.js       load() -> { values }: the project's settings (R9.c)
 //      src/roles.js              how(role, values), text(how): the role's steps
 //      flow.json `github`        the claim and suspect labels, the trusted authors
 //   A3 src/node/act.js           run(number, act, opts, { request, repo }): the acts pull (the claim) and push
-//      src/acts.js               cardOf, transition, labelOf, perform: the release of a claim (lease ends)
+//      src/acts.js               cardOf, steps, perform: the release of a claim (lease ends)
 //      src/node/github-write.js  client({ repo }) -> { request, repo }
 //      src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
 const def = require('../../definition.js');
+const claimOwner = require('../../owner.js');
 
 function load(file) {
   try {
@@ -48,18 +50,10 @@ function need(mods, name, file, card) {
   return mods[name];
 }
 
-// The labels of flow.json's `github` section (card A2).
-function github() {
-  if (!def.github || !def.github.claim || !def.github.suspect) {
-    throw new Error('runner: flow.json has no github section with the claim and suspect labels; expected the labels of card A2; remedy: use a flow.html with card A2 in it');
-  }
-  return def.github;
-}
+const { WORKFLOWS } = require('./workflows.js');
+const { pool } = require('../github.js');
 
 const TARGET = { design: 'wait-input', build: 'wait-output' };
-// The label of a mark: flow.json's own (card A2), else A3's mapping.
-const markLabel = (acts, id) => ((def.marks[id] || {}).label) || acts.labelOf(id);
-const enc = encodeURIComponent;
 
 function make({ mods = modules(), request = null, env = process.env } = {}) {
   const clients = new Map();
@@ -71,17 +65,9 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     if (!clients.has(repo)) clients.set(repo, need(mods, 'write', 'src/node/github-write.js', 'A3').client({ repo, env }));
     return clients.get(repo);
   }
+  const act = () => need(mods, 'act', 'src/node/act.js', 'A3');
   const plans = new WeakMap();
-  const labelsOf = (issue) => (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name));
 
-  async function relabel(repo, n, add, remove) {
-    const { request: rq } = door(repo);
-    const a = add.filter(Boolean);
-    if (a.length) await rq('POST', `issues/${n}/labels`, { labels: a });
-    for (const r of remove.filter(Boolean)) {
-      try { await rq('DELETE', `issues/${n}/labels/${enc(r)}`); } catch (e) { if (e.status !== 404) throw e; }
-    }
-  }
   const comment = (repo, n, text) => door(repo).request('POST', `issues/${n}/comments`, { body: text });
 
   function projectValues() {
@@ -136,67 +122,90 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       return typeof mods.worker === 'string' ? mods.worker : '';
     },
 
-    // The claim (SPEC R3.f): A3's act pull (the state, a comment; a build gets its branch), then the claim label.
-    async claim(repo, n, { by = 'the runner', base = 'main' } = {}) {
-      const out = await need(mods, 'act', 'src/node/act.js', 'A3').run(n, 'pull', { role: 'runner', by, base }, door(repo));
-      await relabel(repo, n, [github().claim], []);
-      return out;
-    },
+    // The claim (SPEC R3.f): A3's act pull (a comment that names the owner, the state and the claim label; a build
+    // gets its branch).
+    claim: (repo, n, { by = 'the runner', base = 'main', owner = act().ownerHere(env) } = {}) => act().run(n, 'pull', { role: 'runner', by, base, owner }, door(repo)),
 
-    // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request),
-    // then the claim goes and the runner's report follows.
+    // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
+    // claim goes), then the runner's report.
     async push(repo, n, body, { base = 'main', note } = {}) {
-      const out = await need(mods, 'act', 'src/node/act.js', 'A3').run(n, 'push', { role: 'runner', body, base }, door(repo));
-      await relabel(repo, n, [], [github().claim, github().suspect]);
+      const out = await act().run(n, 'push', { role: 'runner', body, base }, door(repo));
       if (note) await comment(repo, n, `${note}${out && out.pull ? `\n\nPull request: ${out.pull}` : ''}`);
       return out;
     },
 
-    // The card back to its queue (flow.json's "lease ends"), with the runner's own reason; with the mark
-    // with-person where a session or the person takes it next, and any labels the runner adds (a tier).
-    async release(repo, n, { withPerson = false, addLabels = [], note } = {}) {
+    // The claim ends (flow.json's "lease ends"): the card goes back where it was claimed from, with the runner's own
+    // reason; with the mark with-person where a session or the person takes it next, and any labels the runner adds
+    // (a tier). The newest answer in its comments says where it came from.
+    // `owner`: the owner the caller looked at. Where the claim is somebody else's by now, nothing is written (to: null).
+    async release(repo, n, { withPerson = false, addLabels = [], note, owner } = {}) {
       const acts = need(mods, 'acts', 'src/acts.js', 'A3');
-      const { request: rq } = door(repo);
+      const { request: rq, repo: r } = door(repo);
       const card = acts.cardOf(await rq('GET', `issues/${n}`));
-      let to = null;
-      try { to = acts.transition(card.state, 'lease ends', 'tool').to; } catch (e) { to = null; }
-      const add = [to ? acts.labelOf(to) : null, withPerson ? markLabel(acts, 'with-person') : null, ...addLabels];
-      const remove = [to ? acts.labelOf(card.state) : null, github().claim, github().suspect];
-      await relabel(repo, n, add, remove.filter((r) => !add.includes(r)));
-      if (note) await comment(repo, n, note);
-      return { from: card.state, to: to || card.state };
+      const comments = await act().comments(rq, n);
+      if (owner !== undefined && !(need(mods, 'engine', 'src/engine.js', 'A2').held(card) && claimOwner.ownerOf(comments) === owner)) return { from: card.state, to: null };
+      const plan = acts.steps(card, 'lease ends', {
+        comments, note, add: [withPerson ? acts.labelOf('with-person') : null, ...addLabels],
+      });
+      await acts.perform(plan.steps, rq, { repo: r });
+      return { from: plan.from, to: plan.to };
     },
 
-    // The heartbeat's renewal: false once the claim is gone (the hand-in is done); else the mark suspect goes.
-    async renew(repo, n) {
-      const labels = labelsOf(await door(repo).request('GET', `issues/${n}`));
-      if (!labels.includes(github().claim)) return false;
-      if (labels.includes(github().suspect)) await relabel(repo, n, [], [github().suspect]);
-      return true;
+    // Whether the runner still holds the card: false once it was handed in or released.
+    held: async (repo, n) => need(mods, 'acts', 'src/acts.js', 'A3').cardOf(await door(repo).request('GET', `issues/${n}`)).claimed,
+
+    // A card's claim now: { held, owner } (src/owner.js).
+    async claimOf(repo, n) {
+      const { request: rq } = door(repo);
+      const card = need(mods, 'acts', 'src/acts.js', 'A3').cardOf(await rq('GET', `issues/${n}`));
+      return { held: need(mods, 'engine', 'src/engine.js', 'A2').held(card), owner: claimOwner.ownerOf(await act().comments(rq, n)) };
     },
 
-    // The watchdog (SPEC R3.f), as A2's engine decides per card: a card still suspect from the last pass goes back
-    // to its queue (the second time, with the mark with-person: the card may be what kills the job); a held card
-    // is marked suspect for its job to clear; a mark with no claim goes.
-    async watchdog(repo, { dryRun = false } = {}) {
+    // Whether the owner of a claim has ended: { ended: true | false | null, why, sweep }. A run: GitHub knows. A batch
+    // outlives the run that sent it: while another sweep waits or runs, it may be the one that goes on with it. Null:
+    // the tool cannot know (a session, a person, a GitHub that gives no answer).
+    async ended(repo, owner, me = act().ownerHere(env)) {
+      const run = claimOwner.runOf(owner);
+      if (!run) return { ended: null, why: owner ? 'the tool cannot ask a session' : 'its claim names no owner' };
+      const { request: rq } = door(repo);
+      let r;
+      try { r = await rq('GET', `actions/runs/${run.id}`); } catch (e) {
+        return e.status === 404 ? { ended: true, why: `run ${run.id} is gone` } : { ended: null, why: e.message };
+      }
+      if (run.attempt && r.run_attempt > run.attempt) return { ended: true, why: `attempt ${run.attempt} of run ${run.id} has ended` };
+      if (r.status !== 'completed') return { ended: false, why: `run ${run.id} is ${r.status}` };
+      const sweep = String(r.path || '').includes(WORKFLOWS.sweep.file);
+      if (sweep) {
+        const mine = (claimOwner.runOf(me) || {}).id;
+        const going = ((await rq('GET', `actions/workflows/${WORKFLOWS.sweep.file}/runs?per_page=20`)) || {}).workflow_runs || [];
+        const next = going.find((x) => x.status !== 'completed' && String(x.id) !== mine);
+        if (next) return { ended: false, why: `the sweep ${next.id} may go on with its batch`, sweep };
+      }
+      return { ended: true, why: `run ${run.id} has ended (${r.conclusion})`, sweep };
+    },
+
+    // The look at the claims (SPEC R3.f): every claim whose owner has ended ends. One pass is enough, and any start of
+    // the runner makes it. A claim the tool cannot judge stays, and its line says how it ends. `keep`: the cards a
+    // resumed sweep goes on with. The second run of its own that ends on a card without a hand-in gives the card the
+    // mark with-person: the card may be what ends the job. A sweep says nothing about one card.
+    async watchdog(repo, { dryRun = false, keep = [] } = {}) {
       const engine = need(mods, 'engine', 'src/engine.js', 'A2');
+      const { request: rq } = door(repo);
+      const cards = (await self.readCards(repo)).filter((c) => engine.held(c) && !keep.includes(c.number) && (!c.repo || c.repo === repo.toLowerCase()));
+      const notes = await pool(cards, 8, (c) => act().comments(rq, c.number));
+      const known = new Map();
       const lines = [];
-      for (const c of await self.readCards(repo)) {
-        const w = engine.watch(c);
-        if (!w) continue;
-        if (w === 'release') {
-          const before = await door(repo).request('GET', `issues/${c.number}/comments?per_page=100`);
-          const again = (before || []).some((x) => String(x.body || '').includes(DEAD));
-          lines.push(`#${c.number}: still suspect since the last pass; ${dryRun ? 'a real run releases it' : 'released'}${again ? ', the second time: with-person' : ''}`);
-          if (!dryRun) {
-            await self.release(repo, c.number, { withPerson: again, note: `Released by the runner: ${DEAD}. Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` });
-          }
-        } else if (w === 'mark') {
-          lines.push(`#${c.number}: held; marked ${github().suspect} for its job to clear`);
-          if (!dryRun) await relabel(repo, c.number, [github().suspect], []);
-        } else {
-          lines.push(`#${c.number}: no claim; the mark ${github().suspect} goes`);
-          if (!dryRun) await relabel(repo, c.number, [], [github().suspect]);
+      for (const [i, c] of cards.entries()) {
+        const owner = claimOwner.ownerOf(notes[i]);
+        if (!known.has(owner)) known.set(owner, await self.ended(repo, owner));
+        const { ended, why, sweep } = known.get(owner);
+        const name = owner || 'none';
+        if (ended === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
+        if (ended === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }
+        const again = !sweep && notes[i].some((x) => String(x.body || '').includes(DEAD));
+        lines.push(`#${c.number}: ${why}; ${dryRun ? 'a real run releases it' : 'released'}${again ? ', the second time: with-person' : ''}`);
+        if (!dryRun) {
+          await self.release(repo, c.number, { owner, withPerson: again, note: `Released by the runner: ${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` });
         }
       }
       return lines;
@@ -212,7 +221,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
   return self;
 }
 
-const DEAD = 'no live job renewed its claim';
+const DEAD = 'its run ended without a hand-in';
 const real = (o) => make(o);
 
 module.exports = { real, make, modules, DEAD };

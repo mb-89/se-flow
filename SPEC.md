@@ -31,7 +31,7 @@ issues as a plan with milestones, and the runner works their cards.
 |---|---|---|---|
 | UC1 | Put work in | person, agent | Get the template; fill it in the page or with `new`; the tool checks it; it lands in the backlog or in a plan |
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
-| UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim is a lease |
+| UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
 | UC5 | Review | person | See what waits, most valuable first; bless, send back or park; the integrator merges a blessed output |
 | UC6 | Run the loop | loop runner | Keep one integrator and the workers busy; keep something waiting for the person |
@@ -61,14 +61,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for the person, an agent and the runner. (UC3)
-- b. A worker gets only a card in a state it may pull from, with no lease on it, no open blocker, within the design
+- b. A worker gets only a card in a state it may pull from, with no claim on it, no open blocker, within the design
   depth, and, for the runner, not marked with-person. (UC3)
 - c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
   marks urgent puts every open card it depends on, directly or through others, in the urgent tier with it. (UC2, UC3)
 - d. Inside a tier, the score is the cost of delay divided by size: a weighted sum of the card's terms. How long a
   card has waited is not a term. A project sets the weights; the tiers and terms are code. (UC3)
 - e. The review queue uses the same algorithm with its own terms. Parked cards come after every unparked one. (UC5)
-- f. The claim is a lease. A lease nobody renews ends, and the card goes back to its queue. (UC3)
+- f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
+  card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
+  sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay while another sweep waits or
+  runs. The tool cannot know whether a session lives: it ends no session's claim by itself. The look names the claim
+  and its session; the integrator looks at the session and ends the claim with `release`, and a worker that stops
+  releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
 - a. `push` checks the chapters of the target state and refuses with every gap. (UC4)
@@ -99,7 +104,16 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - d. The tool proposes the box of each card (`propose`): a session for a card that may need the person, one batch at
   half the price for designs that are not urgent, either box for the rest. An API that takes no work (no credits,
   the spend limit, billing) releases the card with the kind api-closed, which is no failure of the card. While it
-  lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. (UC7)
+  lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. The sweep pushes each card
+  as soon as its answer passes. Its saved state names every card it claimed until the card is pushed or released, and
+  the batch that holds its answer: a sweep that ends early loses no answer. The next one goes on with it: the tool
+  starts it once by itself, after that `resume` names the run. (UC7)
+- e. A run has three outcomes: good, the card's fault, the platform's fault. The platform's fault is a lost connection,
+  a refused sign-in, a rate limit, a GitHub or an API that does not answer, or an agent program that ends without a
+  result. It never raises the card's model and never marks it for the person. Every call to GitHub and to the Claude
+  API goes through one door, with one time limit and one retry; a call that makes something goes again only where it is
+  sure that the first one made nothing. Only a second run that ends on the same card with no hand-in at all marks the
+  card for the person: the card may be what ends the run. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

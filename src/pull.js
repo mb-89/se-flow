@@ -9,7 +9,7 @@ const R = require('./ref.js');
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
 const filters = {
   trusted_author: (c) => (c.trusted ? null : 'it was written by someone who is neither the owner nor a member; remedy: an owner or member writes the card again'),
-  no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}: a lease is on it; remedy: wait, or let the watchdog end the lease` : null),
+  no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}; remedy: wait for its owner, or node flow.html run --stage watchdog, which ends the claims of runs that have ended` : null),
   // A build needs everything it depends on done. A design may run ahead: within_depth holds it.
   no_blocker: (c, ctx, move) => {
     if (move.to !== 'build') return null;

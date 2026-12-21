@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const def = require('../../definition.js');
 const { modelOf, higher, modelLabel } = require('../../model.js');
-const { verdict, costLine } = require('./verdict.js');
+const { verdict, costLine, PLATFORM } = require('./verdict.js');
 const git = require('./git.js');
 const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
@@ -100,10 +100,21 @@ function stopBefore(ctx, kind, why) {
   return 'no';
 }
 
+// Ends the claims whose owner has ended (SPEC R3.f): every start of the runner and of the sweep looks. A look that
+// fails does not stop the start.
+async function lookAtClaims(deps, repo, o, say) {
+  try {
+    for (const l of (await deps.watchdog(repo, o)) || []) say(l);
+  } catch (e) {
+    say(`The claims of ended runs stay until the next look: ${e.message}`);
+  }
+}
+
 // The steps: one function per node of the procedure `runner`. A decision answers the label of the edge to take;
 // any other step answers nothing and goes on by its one edge.
 const steps = {
-  started: () => undefined,
+  // A recording has no claims to end.
+  started: (ctx) => (ctx.cards || ctx.fixture ? undefined : lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say)),
   async may_take(ctx) {
     const cards = ctx.cards || (await ctx.deps.readCards(ctx.repo, { fixture: ctx.fixture }));
     const got = await ctx.deps.pull(cards, { settings: ctx.settings, card: ctx.wanted });
@@ -184,7 +195,7 @@ async function claim(ctx, entry) {
     fs.writeFileSync(path.join(inputs, 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs, outputs: outs }));
     fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
   } catch (e) {
-    // The work could not start: the card goes back at once, not at the watchdog's second pass.
+    // The work could not start: the card goes back at once, not at the next look at the claims.
     await ctx.deps.release(ctx.repo, c.number, { phase, why: e.message, note: `${WORDS.released}: the run could not start the work (${e.message}). No agent ran. A later run or a session takes the card.` });
     ctx.claim = null;
     sign(ctx, 'released', `#${c.number} was released before the work: ${e.message}`);
@@ -250,11 +261,10 @@ async function handInCard(ctx) {
   if (committed) {
     try {
       // A fresh folder outside the checkout: nothing the agent left can be in it.
-      pushed = git.push(ctx.tree, fs.mkdtempSync(path.join(require('os').tmpdir(), 'flow-clean-')), c.branch, ctx.repo, ctx.token || '', ctx.remote);
+      pushed = await git.push(ctx.tree, fs.mkdtempSync(path.join(require('os').tmpdir(), 'flow-clean-')), c.branch, ctx.repo, ctx.token || '', ctx.remote, ctx.wait);
     } catch (e) {
       why = `${how !== 'done' ? why + '; ' : ''}the push failed: ${e.message}`;
-      how = 'stopped';
-      refusedPush = true;
+      if (e.fault) { how = 'released'; kind = PLATFORM; } else { how = 'stopped'; refusedPush = true; }
     }
   }
   const report = read(path.join(out, 'report.md'), 6000) || String((result || {}).result || '').trim().slice(0, 6000) || 'The agent left no report.';
@@ -270,8 +280,16 @@ async function handInCard(ctx) {
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
     } catch (e) {
-      how = 'stopped';
-      why = `push refused the card: ${e.message}`;
+      if (e.fault) {
+        // GitHub did not take the hand-in: no fault of the card, and its paid text stays in the run's summary.
+        how = 'released';
+        kind = PLATFORM;
+        why = `GitHub did not take the hand-in (${e.message})`;
+        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `The card #${c.number} as the agent wrote it:\n\n${body}\n\n`);
+      } else {
+        how = 'stopped';
+        why = `push refused the card: ${e.message}`;
+      }
     }
   }
   const up = how === 'stopped' && !refusedPush ? higher(c.model) : null;
@@ -342,4 +360,4 @@ async function run(ctx) {
   return ctx.state && ['done', 'released', 'api-closed', 'sign-in-refused'].includes(ctx.state.state) ? 0 : ctx.dryRun ? 0 : 1;
 }
 
-module.exports = { steps, walk, run, work, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };
+module.exports = { steps, walk, run, lookAtClaims, work, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };

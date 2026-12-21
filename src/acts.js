@@ -13,19 +13,20 @@
 //
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
-//   pull        { role, comments, base?, by?, lease? }                            the claim; a build gets its branch
+//   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
 //   push        { role, body, base? }                                             the hand-in; a build opens its pull request
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role }                             a person's
-//   checks fail { problems }         lease ends {}                                the tool's
+//   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const claimOwner = require('./owner.js');
 
 // ---------- the card and its labels: card A2 ----------
 
@@ -84,6 +85,8 @@ function relabel(n, add, remove) {
   for (const r of remove.filter(Boolean)) out.push({ method: 'DELETE', path: `issues/${n}/labels/${enc(r)}`, ok404: true });
   return out;
 }
+// The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
+const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
 const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
 const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
 
@@ -159,9 +162,11 @@ const ACTS = {
       steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{tip.tree.sha}', parents: ['{existing.object.sha}'] }, save: 'blessed', unless: kept });
       steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: '{blessed.sha}' }, unless: kept });
     }
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
-    const until = o.lease ? `; lease until ${o.lease}` : '';
-    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to})${until}.`));
+    // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
+    // the comment of its own claim. The runner's claim has the claim label too: the runner's heartbeat reads it.
+    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`));
+    const runs = o.role === 'runner';
+    steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));
     return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
   },
 
@@ -179,7 +184,7 @@ const ACTS = {
     }
     const steps = [];
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     let branch = null;
     if (card.state === 'build') {
       // Pushing the build opens its pull request; one that is open already stays.
@@ -225,11 +230,23 @@ const ACTS = {
     steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
     return { from: card.state, to: t.to, steps };
   },
+  // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
-    const t = transition(card.state, 'lease ends', 'tool');
-    const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
-    steps.push(comment(card.number, `Released by the tool: nobody renewed the lease${o.why ? ' (' + o.why + ')' : ''}. The card is back in its queue.`));
-    return { from: card.state, to: t.to, steps };
+    const { claimedLabels } = require('./engine.js');
+    const states = def.states.filter((s) => s.labels.some((l) => (card.labels || []).includes(l)));
+    const claimed = states.find((s) => claimedLabels.has(s.labels[0]));
+    // A change of state cut short leaves two state labels; the claimed one goes, and the other says where the card is.
+    const other = states.find((s) => s !== claimed);
+    let to = other ? other.id : card.state;
+    let add = [];
+    if (claimed && !other) {
+      const back = (bless.newest(o.comments) || {}).act === 'send-back';
+      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back).to;
+      add = [labelOf(to)];
+    }
+    const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card)]);
+    steps.push(comment(card.number, o.note));
+    return { from: card.state, to, steps };
   },
 };
 

@@ -47,8 +47,8 @@ function labelsOf(d = def) {
   const g = d.github || {};
   add(g.card, 'a card of the flow');
   add(g.milestone, 'a milestone of the flow');
-  add(g.claim, 'claimed by the runner: a lease');
-  add(g.suspect, 'the watchdog asks the claim to renew');
+  add(g.claim, 'claimed by the runner');
+  add(g.suspect, 'of an earlier version: it asks nothing now');
   return [...out.values()];
 }
 

@@ -72,7 +72,7 @@ test('R9.c, R8.a: settings names each value and where it comes from', () => {
   const s = json('settings', '--dir', path.join(__dirname, 'fixtures', 'se-order'));
   const depth = s.settings.find((x) => x.id === 'depth');
   assert.deepStrictEqual([depth.value, depth.source], [0, 'se.yaml components.flow']);
-  assert.strictEqual(s.settings.find((x) => x.id === 'lease').source, 'default');
+  assert.strictEqual(s.settings.find((x) => x.id === 'max_workers').source, 'default');
 });
 
 test('R8.b: a command that refuses says the cause, the expectation and the remedy', () => {

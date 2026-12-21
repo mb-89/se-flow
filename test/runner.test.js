@@ -34,11 +34,11 @@ function stubs(entries = [], extra = {}) {
   const deps = {
     readCards: async () => entries.map((e) => e.card),
     pull: async () => ({ entries, why: 'nothing ready' }),
-    watchdog: async (repo, o) => { writes.push(['watchdog', o]); return []; },
+    watchdog: async () => [],
     claim: async (repo, n, o) => { writes.push(['claim', n, o]); },
     push: async (repo, n, body, o) => { writes.push(['push', n, body, o]); },
     release: async (repo, n, o) => { writes.push(['release', n, o]); },
-    renew: async (repo, n) => { writes.push(['renew', n]); return true; },
+    held: async () => true,
     check: async () => [],
     how: () => '',
     ...extra,
@@ -200,7 +200,13 @@ test('R7: the tier of a phase: the rule, the card\'s word, and an escalation', (
 // ---------- the verdict and the hand-in ----------
 test('R7.d: the verdict: done; released for an API that takes no work (api-closed) or the sign-in; stopped for the rest', () => {
   assert.strictEqual(verdict({ ended: true, is_error: false }, [], 100).how, 'done');
-  assert.strictEqual(verdict(null, [], 100).how, 'stopped');
+  // R7.e: the platform's fault is never the card's: each of these moved a card up or marked it for the person before.
+  for (const r of [null, { ended: false, crash: 'Error: spawn claude ENOENT' }, { ended: false, exit: 1 }, { ended: true, is_error: true, api_error_status: 404, result: 'model not found' },
+    { ended: true, is_error: true, api_error_status: 429 }, { ended: true, is_error: true, api_error_status: 529 }, { ended: true, is_error: true, result: 'API Error: Connection error.' }]) {
+    assert.deepStrictEqual([verdict(r, [], 1).how, verdict(r, [], 1).kind], ['released', 'platform'], JSON.stringify(r));
+  }
+  assert.deepStrictEqual([verdict({ ended: false, out_of_time: true, exit: 143 }, [], 1).how, verdict({ ended: false, out_of_time: true }, [], 1).kind], ['stopped', 'time']);
+  assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_turns' }, [], 1).how, 'stopped');
   assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 20).how, 'stopped');
   assert.match(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 100).why, /\$100\.00/);
   assert.deepStrictEqual(verdict({ ended: true, is_error: true, result: 'Credit balance is too low' }, [], 1), { how: 'released', kind: 'api-closed', why: 'the API credits are used up' });
@@ -322,7 +328,7 @@ test('R4.b: a build works on its branch; the runner pushes the commits through a
 });
 
 // ---------- R3.f: the heartbeat ----------
-test('R3.f: the heartbeat renews the lease and keeps one comment with the last steps', async () => {
+test('R7: the heartbeat keeps one comment with the last steps while the runner holds the card', async () => {
   const { deps, gh, writes } = stubs();
   const log = path.join(tmp(), 'progress.log');
   fs.writeFileSync(log, '12:00:01 Bash: npm test\n12:00:09 Read: src/x.js\n');
@@ -330,10 +336,10 @@ test('R3.f: the heartbeat renews the lease and keeps one comment with the last s
   assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), true);
   fs.writeFileSync(log, '12:05:00 Edit: src/y.js\n');
   await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state });
-  assert.deepStrictEqual(writes.map((w) => w[0]), ['renew', 'comment', 'renew', 'edit']);
-  assert.match(writes[1][2], /Read: src\/x\.js/);
-  assert.match(writes[3][2], /Edit: src\/y\.js/);
-  deps.renew = async () => false;
+  assert.deepStrictEqual(writes.map((w) => w[0]), ['comment', 'edit']);
+  assert.match(writes[0][2], /Read: src\/x\.js/);
+  assert.match(writes[1][2], /Edit: src\/y\.js/);
+  deps.held = async () => false;
   assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), false);
 });
 
@@ -740,14 +746,14 @@ if (!def.github) require('../src/definition.js').github = { claim: 'se:runner', 
 const GH = require('../src/definition.js').github;
 const L = (id) => ((def.marks[id] || {}).label) || acts.labelOf(id);
 
-test('R3.f: the claim is A3\'s act pull and the claim label', async () => {
+test('R3.f: the claim is A3\'s act pull: a comment that names its owner, then the state and the claim label', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('ready')].filter(Boolean)) });
   const d = deps.make({ request: gh.request });
-  await d.claim('o/r', 7, { by: 'the runner (RUN)' });
+  await d.claim('o/r', 7, { by: 'the runner (RUN)', owner: 'run:12/1' });
   const w = gh.writes();
-  assert.deepStrictEqual(w[0].body, { labels: [L('design')] });
-  assert.match(w.find((c) => c.path === 'issues/7/comments').body.body, /^Claimed by the runner \(RUN\) \(design\)/);
-  assert.deepStrictEqual(w[w.length - 1], { method: 'POST', path: 'issues/7/labels', body: { labels: [GH.claim] } });
+  assert.deepStrictEqual(w.map((c) => c.path), ['issues/7/comments', 'issues/7/labels']);
+  assert.strictEqual(w[0].body.body, 'Claimed by the runner (RUN) (design).\n\n<!-- flow:claim {"owner":"run:12/1"} --' + '>');
+  assert.deepStrictEqual(w[1].body, { labels: [L('design'), GH.claim] });
 });
 
 test('R4.a: the hand-in is A3\'s act push; the claim goes and the report follows', async () => {
@@ -777,33 +783,6 @@ test('R3.f: a release puts the card back in its queue, with the mark with-person
   assert.deepStrictEqual(w[0].body, { labels: [L('input-blessed'), L('with-person'), 'se:model-opus'] });
   assert.deepStrictEqual(w.slice(1, 4).map((c) => decodeURIComponent(c.path)), [`issues/7/labels/${L('build')}`, `issues/7/labels/${GH.claim}`, `issues/7/labels/${GH.suspect}`]);
   assert.strictEqual(w[4].body.body, 'Stopped by the runner: x.');
-});
-
-test('R3.f: the heartbeat\'s renewal clears the mark suspect, and answers false once the claim is gone', async () => {
-  const held = fake({ 'GET issues/7': issue(7, [L('design'), GH.claim, GH.suspect]) });
-  assert.strictEqual(await deps.make({ request: held.request }).renew('o/r', 7), true);
-  assert.deepStrictEqual(held.writes().map((c) => decodeURIComponent(c.path)), [`issues/7/labels/${GH.suspect}`]);
-  const gone = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
-  assert.strictEqual(await deps.make({ request: gone.request }).renew('o/r', 7), false);
-  assert.deepStrictEqual(gone.writes(), []);
-});
-
-test('R3.f: the watchdog releases what stayed suspect, marks the claims, and clears a stray mark', async () => {
-  const cards = [{ number: 1, w: 'release' }, { number: 2, w: 'mark' }, { number: 3, w: 'clear' }, { number: 4, w: null }];
-  const gh = fake({
-    'GET issues/1': issue(1, [L('design'), GH.claim, GH.suspect]),
-    'GET issues/1/comments?per_page=100': [{ body: `Released by the runner: ${deps.DEAD}.` }],
-  });
-  const mods = { ...deps.modules(), engine: { watch: (c) => c.w }, source: { cardsFor: async () => ({ cards }) } };
-  const d = deps.make({ request: gh.request, mods });
-  assert.strictEqual((await d.watchdog('o/r', { dryRun: true })).length, 3);
-  assert.deepStrictEqual(gh.writes(), []);
-  const lines = await d.watchdog('o/r');
-  assert.match(lines[0], /#1: still suspect.*released, the second time: with-person/);
-  const w = gh.writes().map((c) => `${c.method} ${decodeURIComponent(c.path)} ${JSON.stringify(c.body || '')}`);
-  assert.ok(w.some((x) => x.startsWith('POST issues/1/labels') && x.includes(L('with-person'))));
-  assert.ok(w.includes(`POST issues/2/labels ${JSON.stringify({ labels: [GH.suspect] })}`));
-  assert.ok(w.includes(`DELETE issues/3/labels/${GH.suspect} ""`));
 });
 
 test('R3.a: without card A2\'s modules the door refuses with the remedy', async () => {

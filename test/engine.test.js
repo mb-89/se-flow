@@ -96,13 +96,11 @@ test('R8.a: moves names each open move, who may make it, and whether its guard h
   assert.deepStrictEqual(engine.moves(mk(1, [], { closed: true })), []);
 });
 
-test('R3.f: the lease ends when no holder renewed it since the watchdog\'s last pass (SE watchdog)', () => {
-  assert.strictEqual(engine.watch(mk(1, ['se:design', 'se:runner'])), 'mark');
-  assert.strictEqual(engine.watch(mk(1, ['se:design', 'se:runner', 'se:suspect'])), 'release');
-  assert.strictEqual(engine.watch(mk(1, ['se:build', 'se:suspect'])), 'release', 'a session\'s claim has a lease too');
-  assert.strictEqual(engine.watch(mk(1, ['se:suspect'])), 'clear');
-  assert.strictEqual(engine.watch(mk(1, [])), null);
-  assert.strictEqual(engine.leaseEnded(mk(1, ['se:build', 'se:suspect'])), true);
+test('R3.f: a card is claimed by its state, by the claim label, or by a change of state cut short', () => {
+  for (const l of [['se:design'], ['se:build', 'se:runner'], ['se:wait-input', 'se:runner'], ['se:design', 'se:wait-input']]) assert.strictEqual(engine.held(mk(1, l)), true, l.join(' '));
+  for (const l of [[], ['se:wait-input'], ['se:suspect']]) assert.strictEqual(engine.held(mk(1, l)), false, l.join(' '));
   assert.strictEqual(engine.act(mk(1, ['se:build']), 'lease ends', 'tool').to, 'input-blessed');
   assert.strictEqual(engine.act(mk(1, ['se:design']), 'lease ends', 'tool').to, 'ready');
+  const back = { body: '<!-- se:answer {"act":"send-back","tab":"input"} --' + '>', author_association: 'OWNER', user: { login: 'alice' } };
+  assert.strictEqual(engine.act(mk(1, ['se:design'], { comments: [back] }), 'lease ends', 'tool').to, 'sent-back', 'where it was claimed from');
 });
