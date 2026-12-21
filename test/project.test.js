@@ -148,21 +148,22 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
 
-test('R9.d: setup names the relay and its doorbell: the session, the bound task, the variable and the secret; done when both are there', async () => {
-  const bare = seProject([]);
-  const gh = (vars, secrets) => ({ labels: async () => [], addLabel: async () => {}, variables: async () => vars.map((name) => ({ name })), secrets: async () => secrets.map((name) => ({ name })) });
-  let relay = (await setup.walk({ root: bare, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'unknown', 'without a token setup cannot read them');
+test('R9.d: setup names the relay: the session, its own hourly task, the session tools in .claude/settings.json; no doorbell', async () => {
+  const dir = seProject([]);
+  let relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
   const said = relay.says.join(' ');
-  for (const w of ['claude.ai/code/routines', 'as its source', 'titled relay o/r', 'node flow.html how relay', 'haiku', 'hourly', 'Bind a scheduled task of the same name to that session', '"+", then "API"', 'Generate token', 'repository variable FLOW_INTEGRATOR_FIRE_URL', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
-  relay = (await setup.walk({ root: bare, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], ['FLOW_INTEGRATOR_FIRE_TOKEN']) })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'ok');
-  relay = (await setup.walk({ root: bare, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], []) })).find((s) => s.id === 'relay');
+  for (const w of ['as its source', 'haiku', 'node flow.html how relay', 'its own hourly scheduled task', 'allow that once', '.claude/settings.json', 'mcp__claude-code-remote__create_session']) assert.ok(said.includes(w), w);
+  assert.ok(!/API trigger|Fire URL|FLOW_INTEGRATOR_FIRE_TOKEN/.test(said), 'no doorbell for now');
+  // The session tools allowed: setup can see no more, so the rest is to check by hand.
+  fs.mkdirSync(path.join(dir, '.claude'));
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_TOOLS } }));
+  relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'unknown');
+  assert.ok(relay.says.some((l) => l.includes('allows the session tools')));
+  // A fire URL still set is named: a fire starts a session that cannot reach the relay.
+  const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_URL' }], secrets: async () => [] };
+  relay = (await setup.walk({ root: dir, repo: 'o/r', gh })).find((s) => s.id === 'relay');
   assert.strictEqual(relay.status, 'todo');
-  assert.match(relay.says[0], /^Missing: the secret FLOW_INTEGRATOR_FIRE_TOKEN\./);
-  // A URL in the source is named: it belongs to the installation.
-  const inSource = seProject(['integrator_fire_url: https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire']);
-  relay = (await setup.walk({ root: inSource, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], ['FLOW_INTEGRATOR_FIRE_TOKEN']) })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'todo');
-  assert.match(relay.says[0], /move it to the repository variable FLOW_INTEGRATOR_FIRE_URL/);
+  assert.ok(relay.says.some((l) => /FLOW_INTEGRATOR_FIRE_URL .* is set: unset it/.test(l)));
 });

@@ -17,17 +17,16 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 `node flow.html moves <card>` says where it stands and what may happen next. A card written by hand on GitHub goes
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
-**2. The doorbell and the integrator.** Each repository has one integrator: a cloud session titled
-`integrator <owner>/<name>` that merges, takes the hard cases and starts the work (`how integrator`). It is started by
-the relay (`how relay`): one persistent haiku session per repository, titled `relay <owner>/<name>`, which a scheduled
-task of the same name wakes hourly and whenever something rings its doorbell, the task's API trigger. Every session
-the relay or the integrator starts, the integrator and the workers, gets the repository as its source: without it a
-session cannot reach GitHub. The runner's hand-in, the repository's pull request events and a person's comment on a card
-ring it (the workflow `flow-gate` hands each event to the tool).
+**2. The relay and the integrator.** Each repository has one integrator: a cloud session titled
+`integrator <owner>/<name>` that merges, takes the hard cases and starts the work (`how integrator`). It wakes itself
+every `integrator_check_min` minutes and follows the pull requests of its cards. When none runs and work waits, the
+relay starts one (`how relay`): one persistent haiku session per repository, which its own scheduled task wakes
+hourly. Every session the relay or the integrator starts, the integrator and the workers, gets the repository as its
+source: without it a session cannot reach GitHub.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
-request, and the integrator reads them when it looks (every `integrator_check_min` minutes, or when rung). The page in
-the browser cannot ring the doorbell (the fire endpoint answers no browser); the comment its bless writes rings
-through `flow-gate` instead. A scheduled task takes at most 30 rings an hour.
+request, and the integrator reads them when it looks. There is no doorbell for now: a scheduled task's API trigger
+always starts a new session, and that session cannot reach the relay or the integrator; so work waits for the next
+look, at most `integrator_check_min` minutes, or an hour while no integrator runs.
 
 **3. A worker in one of three boxes.** The integrator asks `node flow.html propose --json` what to start, and the tool
 proposes a box for each card:
@@ -69,14 +68,14 @@ nothing until you add `--write`.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
    to click for each. Without a sign-in every run is a dry run.
-5. **The relay and its doorbell**, in this order (`setup` names each click):
+5. **The relay**, in this order (`setup` names each step):
    - start the relay: a cloud session on claude.ai/code with the repository as its source (a session without it
-     cannot reach GitHub), the model haiku, titled `relay <owner>/<name>`, told to run `node flow.html how relay`;
-   - bind a scheduled task of the same name to that session, hourly, so it wakes the relay. A task that starts a
-     fresh session on each run cannot be the relay: such a session has no session tools and no GitHub access;
-   - add an API trigger to the task: its Fire URL goes into the repository variable `FLOW_INTEGRATOR_FIRE_URL` (the
-     setting `integrator_fire_url`), and its token, shown once, into the repository secret
-     `FLOW_INTEGRATOR_FIRE_TOKEN`.
+     cannot reach GitHub), the model haiku, told to run `node flow.html how relay`;
+   - ask it to create its own hourly scheduled task, bound to its session. In auto mode, allow that once in the
+     session when it asks;
+   - allow the session tools the relay and the integrator use in the repository's `.claude/settings.json`, or every
+     call asks "Allow once": `setup` lists them;
+   - leave the repository variable `FLOW_INTEGRATOR_FIRE_URL` unset: there is no doorbell for now.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
