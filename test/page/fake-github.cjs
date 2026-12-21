@@ -202,6 +202,12 @@ function createFake(opts = {}) {
     const tok = (rec.auth || '').replace(/^(Bearer|token)\s+/i, '');
     const login = tokens[tok];
     if (!login) return send(res, rec, 401, { message: 'Bad credentials' });
+    // A token that covers some repositories only (fake.tokenRepos: { token: [owner/name] }): another one answers as
+    // GitHub does for a fine-grained token, 404, or fake.tokenRefusal (such as 403).
+    const inRepo = /^\/repos\/([^/]+\/[^/]+)/.exec(u.pathname);
+    if (inRepo && fake.tokenRepos && fake.tokenRepos[tok] && !fake.tokenRepos[tok].includes(inRepo[1])) {
+      return send(res, rec, fake.tokenRefusal || 404, { message: fake.tokenRefusal === 403 ? 'Resource not accessible by personal access token' : 'Not Found' });
+    }
     const accept = req.headers.accept || '';
     const html = /full\+json|html\+json/.test(accept);
 

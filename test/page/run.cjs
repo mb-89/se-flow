@@ -123,7 +123,8 @@ test('T2 first use shows the token help; menu reopens it; forget token', async (
   await page.fill('#f-token', TOKEN);
   await page.click('#f-save');
   await ready(page);
-  eq(await page.evaluate(() => localStorage.getItem('se-flow.token')), TOKEN, 'token stored');
+  // se-flow: the tokens are a list (PLAN.md "Hosting").
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), JSON.stringify([TOKEN]), 'token stored');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj', 'repository stored');
   assert(!(await page.$('#help[open]')), 'help closed after save');
   await page.click('#menu > summary');
@@ -132,7 +133,7 @@ test('T2 first use shows the token help; menu reopens it; forget token', async (
   await page.click('#help [data-action="close"]');
   await page.click('#menu > summary');
   await page.click('#menu [data-action="forget"]');
-  eq(await page.evaluate(() => localStorage.getItem('se-flow.token')), null, 'token removed');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '[]', 'token removed');
   await page.waitForSelector('#help[open]');
 });
 
@@ -2591,6 +2592,74 @@ test('T102 without #repos= the stored list shows; with neither, the page asks fo
   await p2.click('#f-save');
   await ready(p2);
   eq(await p2.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj', 'stored without a link');
+});
+
+// ---------- Several tokens (se-flow, PLAN.md "Hosting") ----------
+// Two repositories, each reached by its own token only.
+function twoRepos(fake) {
+  fake.tokens['tok-a'] = 'pat-person';
+  fake.tokens['tok-b'] = 'pat-person';
+  fake.add({ number: 1, title: 'AA1 Waits in proj', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  fake.add({ repo: 'acme/obs', number: 2, title: 'OB2 Waits in obs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  fake.tokenRepos = { 'tok-a': ['acme/proj'], 'tok-b': ['acme/obs'] };
+  // se-flow's own package.json is public, as on GitHub: the version check takes no token.
+  fake.publicFiles = true;
+  fake.files.set('mb-89/se-flow@main:package.json', JSON.stringify({ name: 'se-flow', version: VERSION }));
+}
+const tokenOf = (r) => (r.auth || '').replace(/^Bearer /, '');
+const twoStore = (list) => ({ 'se-flow.token': '', 'se-flow.tokens': JSON.stringify(list), 'se-flow.repos': 'acme/proj\nacme/obs', 'se-flow.mvps': '0' });
+
+test('T103 two tokens for two repositories: each repository gets the token that reaches it, remembered; the settings show each by its last four characters', async (b, fake) => {
+  twoRepos(fake);
+  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-b', 'tok-a']), poll: 60000 });
+  await ready(page);
+  eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,2]', 'both repositories are read');
+  const map = JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.token-for')));
+  eq(JSON.stringify([map['acme/proj'], map['acme/obs']]), '["tok-a","tok-b"]', 'the token of each repository');
+  // Once known, every request to a repository uses its token.
+  const n0 = fake.log.length;
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="refresh"]');
+  await ready(page);
+  const later = fake.log.slice(n0).filter((r) => r.path.startsWith('/repos/acme/'));
+  assert(later.length > 0, 'requests after the refresh');
+  assert(later.every((r) => tokenOf(r) === (r.path.startsWith('/repos/acme/obs') ? 'tok-b' : 'tok-a')), 'each repository with its own token: ' + JSON.stringify(later.filter((r) => tokenOf(r) !== (r.path.startsWith('/repos/acme/obs') ? 'tok-b' : 'tok-a')).map((r) => r.path + ' ' + tokenOf(r)).slice(0, 3)));
+  // The settings: the last four characters and the repositories each serves; no token in full.
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="settings"]');
+  const rows = await page.$$eval('#s-tokens .token-row', (rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  eq(JSON.stringify(rows), JSON.stringify(['…ok-b acme/obs Remove', '…ok-a acme/proj Remove']), 'the token rows');
+  assert(!(await page.textContent('#settings')).includes('tok-a'), 'no token in full');
+  // Remove one: it goes from the list and from the mapping.
+  await page.click('#s-tokens [data-remove-token="…ok-b"]');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '["tok-a"]', 'removed from the list');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.token-for')), '{"acme/proj":"tok-a"}', 'and from the mapping');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T104 a token that GitHub later refuses for a repository is dropped for it, and the next one is tried', async (b, fake) => {
+  twoRepos(fake);
+  // tok-b reaches both; tok-a is remembered for proj, then loses it.
+  fake.tokenRepos['tok-b'] = ['acme/proj', 'acme/obs'];
+  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), poll: 150 });
+  await ready(page);
+  eq(JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.token-for')))['acme/proj'], 'tok-a', 'tok-a first');
+  fake.tokenRepos['tok-a'] = [];
+  fake.tokenRefusal = 403;
+  fake.change(1, (i) => { i.title = 'AA1 Changed'; });
+  await until(async () => JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.token-for')))['acme/proj'] === 'tok-b', 5000, 'falls over to tok-b');
+  await until(async () => (await page.textContent('[data-item="1"]')).includes('AA1 Changed'), 5000, 'the change is read with tok-b');
+  eq((await page.textContent('#repo-errors')).trim(), '', 'no repository error');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T105 a repository that no token reaches is named, with the remedy; the others work', async (b, fake) => {
+  twoRepos(fake);
+  const { page } = await open(b, fake, { storage: twoStore(['tok-a']), poll: 60000 });
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the reachable repository is shown');
+  const t = await page.textContent('#repo-errors');
+  assert(t.includes('acme/obs') && t.includes('no token reaches it') && t.includes('Issues: Read and write'), 'named with the remedy: ' + t);
 });
 
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
