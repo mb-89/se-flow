@@ -145,11 +145,11 @@ async function walk({ root, repo, gh, write = false }) {
   dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with a card and dry_run ticked. Its summary says whether the runner would take the card. Here: node flow.html run --card <n> --dry-run.`);
 
   // Nothing starts by itself (PLAN.md "How the work runs"): the integrator starts each run, and the ring wakes it.
-  const ring = step('integrator', 'The integrator and its doorbell');
-  if (names && !names.has('FLOW_INTEGRATOR_FIRE_TOKEN')) { ring.status = 'todo'; ring.says.push('The repository secret FLOW_INTEGRATOR_FIRE_TOKEN is not set: no ring reaches the integrator, and it only looks every integrator_check_min.'); }
-  else if (names ? !names.has('FLOW_INTEGRATOR_FIRE_URL') : !values.integrator_fire_url) { ring.status = names ? 'todo' : 'unknown'; ring.says.push('The repository variable FLOW_INTEGRATOR_FIRE_URL is not set (the relay task\'s fire URL; never in flow.yaml): no ring reaches the integrator, and it only looks every integrator_check_min.'); }
-  else ring.says.push('The ring reaches the integrator task.');
-  ring.says.push('No run starts by itself: the integrator starts each one (node flow.html how integrator).');
+  const ring = step('integrator', 'The relay and the integrator');
+  ring.status = 'unknown';
+  ring.says.push('No run starts by itself: the integrator starts each one. Start the relay of this repository once: node flow.html how relay --repo <owner>/<name> says how.');
+  if (names && names.has('FLOW_INTEGRATOR_FIRE_URL')) ring.says.push('The repository variable FLOW_INTEGRATOR_FIRE_URL is set: the workflows ring it. A fire starts a fresh session without tools for now, so it reaches no relay.');
+  else ring.says.push('No doorbell: FLOW_INTEGRATOR_FIRE_URL is not set, so nothing rings and no ring job starts. That is right for now: a fire starts a fresh session without tools.');
 
   return steps;
 }

@@ -200,6 +200,8 @@ package flow
 	moves: [...string]
 	marks: [...string]
 	named: [...string]
+	// The prompt the role is started with, and the one it gives the session it starts (integrator, relay).
+	prompts: [...{title: string, text: string}]
 }
 
 // `settings --json`

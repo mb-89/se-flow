@@ -58,12 +58,18 @@ test('R7.a: run --stage ring without the secret says so and ends well', () => {
   assert.match(r.stdout + r.stderr, /No ring: the secret FLOW_INTEGRATOR_FIRE_TOKEN is not set/);
 });
 
-test('R6.a: how relay prints the relay\'s steps; the integrator and the runner name the doorbell', () => {
+test('R6.a: how relay prints the relay\'s steps, its prompt, the integrator\'s prompt and the setup; the runner names the doorbell', () => {
   const v = settings.resolve(null).values;
-  const relay = roles.text(roles.how('relay', v));
-  for (const re of [/on haiku/, /A running integrator <owner>\/<name> in the session list\? .* yes: go to 3; no: go to 4/, /Message it what happened, then end/, /Work waits in the repository\?/, /Start the integrator on opus, then end/, /End: nothing to do/]) assert.match(relay, re);
-  assert.match(roles.text(roles.how('integrator', v)), /or the doorbell's relay/);
+  const relay = roles.text(roles.how('relay', v, 'mb-89/SE'));
+  for (const re of [/on haiku, titled relay <owner>\/<name>/, /A running integrator mb-89\/SE in the session list\? .* yes: go to 3; no: go to 4/, /Message it that the relay woke/, /Work waits in the repository\?/,
+    /create_session: model opus, source_url https:\/\/github\.com\/mb-89\/SE, title integrator mb-89\/SE, tag integrator/, /Nothing to do: sleep until the next wake/,
+    /Your prompt \(your own hourly task wakes you with it\):\n\n {4}You are the relay of se-flow for the repository mb-89\/SE\./, /node flow\.html how relay --repo mb-89\/SE/,
+    /The integrator's prompt \(give it to the session you start\):\n\n {4}You are the integrator of se-flow for the repository mb-89\/SE/,
+    /make its own hourly scheduled task \(create_trigger, default mode\)/, /No API trigger: leave FLOW_INTEGRATOR_FIRE_URL unset for now/]) assert.match(relay, re);
+  assert.match(roles.text(roles.how('integrator', v)), /Started by the relay, or by the person/);
   assert.match(roles.text(roles.how('runner', v)), /Ring the integrator's doorbell with the outcome: one ring at a time, ring_cooldown_s apart/);
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'how', 'relay', '--repo', 'not a repo'], { encoding: 'utf8' });
+  assert.match(r.stderr, /--repo is "not a repo"; expected owner\/name; remedy:/);
 });
 
 test('R7.a: run --job events: a pull request rings, a bot\'s comment does not, an unknown event asks nothing', () => {
@@ -100,14 +106,14 @@ test('R6.a: the gate rings when a label change makes work pullable: blessed, sen
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-gate-ring-'));
   const def = require('../src/definition.js');
-  const ring = (payload) => {
+  const ring = (payload, url = URL) => {
     const file = path.join(dir, 'ev.json');
     const out = path.join(dir, 'out');
     fs.writeFileSync(file, JSON.stringify(payload));
     fs.writeFileSync(out, '');
     const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'events'], {
       encoding: 'utf8', cwd: dir,
-      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: 'issues', GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: out, GH_TOKEN: '' }),
+      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: 'issues', GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: out, GH_TOKEN: '', FLOW_INTEGRATOR_FIRE_URL: url }),
     });
     const m = /^ring=(.*)$/m.exec(fs.readFileSync(out, 'utf8'));
     return m ? JSON.parse(m[1]).event : null;
@@ -119,4 +125,5 @@ test('R6.a: the gate rings when a label change makes work pullable: blessed, sen
   assert.strictEqual(ring({ action: 'closed', issue: issue([def.github.card]), sender: { login: 'me' } }), 'issues closed: a card closed; it may block others');
   assert.strictEqual(ring({ action: 'labeled', label: { name: def.marks.urgent.label }, issue: issue([def.github.card]), sender: { login: 'me' } }), null, 'urgent alone makes nothing pullable');
   assert.strictEqual(ring({ action: 'closed', issue: issue([]), sender: { login: 'me' } }), null, 'an issue that is no card');
+  assert.strictEqual(ring({ action: 'closed', issue: issue([def.github.card]), sender: { login: 'me' } }, ''), null, 'no fire URL: no ring, and no ring job');
 });

@@ -82,13 +82,19 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    tagged `integrator`. Nothing about it is written to the repository: a session finds it in the session list by its
    title. It lives while its repository has work and ends when there is none. It wakes itself every
    `integrator_check_min` (30) minutes with a one-shot scheduled message to its own session, set again on each wake,
-   so its cache never runs out while it works. When its work is done it starts the next itself. There is no
-   integrator on the API side.
-2. **The relay** is one scheduled task per repository, on haiku. Its prompt is the same everywhere; the repository
-   is its only input. It knows only the tool (`node flow.html`), not the project. When it runs, it looks whether the
-   repository has pullable work and whether a live integrator runs (the session list, by title); with work and no
-   integrator it starts one (on opus). Nothing else. Its timer, hourly, is the fallback and replaces every schedule
-   on GitHub. Its fire URL is how the API side and the page reach the subscription.
+   so its cache never runs out while it works. When its work is done it ends itself, and the relay starts a fresh one
+   when work comes. There is no integrator on the API side. It starts every session it starts (each worker) with the
+   repository as its source, or the session cannot reach GitHub. Its steps and prompts: `node flow.html how integrator`.
+2. **The relay** is one persistent session per repository, on haiku, titled `relay <owner>/<name>` and started with the
+   repository as its source. The integrator's tests (21 Dec): a fired scheduled task (by hand, through its API URL,
+   or one that names another session) starts a fresh session with no repository and no session tools; only a task a
+   session made for itself, in the default mode, wakes that session on its cron. So the relay makes its own hourly
+   task (the person allows that once, in auto mode), and the repository's `.claude/settings.json` allows the session
+   tools. Its prompt is the same everywhere; the repository is its only input. It knows only the tool
+   (`node flow.html`), not the project. On each wake it looks whether a live integrator runs (the session list, by
+   title); with none and pullable work it starts one, on opus, with the repository as its source. Nothing else. Its
+   hourly wake is the fallback and replaces every schedule on GitHub. Its steps, its prompt and the setup of a new
+   repository: `node flow.html how relay`. For SE the relay is session_01HPuFoFXS9XKJR5Vib5ufdu.
 3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
    (`node flow.html propose --json`), by the rules of `flow.json`:
    - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with
@@ -102,17 +108,20 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
    claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
    card to claim.
-5. **Rings.** A workflow's result rings the relay's fire URL, once per run or batch. A scheduled task takes 30 fires an
-   hour, so each side keeps to 15 an hour, with 4 minutes between two rings:
-   - workflows: a ring job with `concurrency: { group: flow-ring, cancel-in-progress: false }` rings and then sleeps
-     240 s; GitHub keeps one pending job per group, so rings that come in meanwhile merge into one. No repository
-     state;
-   - the page: it keeps the time of its last ring in the browser, and rings after a write that makes work pullable
-     (a bless, a send back, a new ready card).
-   The fire URL is no secret: the setting `integrator_fire_url` in the project's section (`se.yaml` or `flow.yaml`), so
-   the workflows and the page read it from the same place (the page from the public contents, with no extra token
-   rights). The token is the secret: `FLOW_INTEGRATOR_FIRE_TOKEN` for the workflows; the page stores it per
-   repository beside the GitHub tokens, matched by the repository's name and asked for once.
+5. **Rings.** The doorbell is not in use for now: a fire starts a fresh session without tools, so it reaches no relay
+   and no integrator (the integrator's tests, 21 Dec; the person decides what comes instead). What carries the work:
+   the relay's hourly wake, the integrator's own wake every `integrator_check_min` (30) minutes, and the pull requests
+   the integrator subscribes to (`subscribe_pr_activity`). The code stays, off while the repository variable
+   `FLOW_INTEGRATOR_FIRE_URL` is unset: then no job writes a ring and no ring job starts. With it set:
+   - workflows: a ring job with `concurrency: { group: flow-ring, cancel-in-progress: false }` rings and then waits
+     240 s; GitHub keeps one pending job per group, so rings that come in meanwhile merge into one. The runner's
+     hand-in, the sweep's end and the gate ring, the gate when an issue event makes work pullable (a bless, a send
+     back, an unpark, a new card, a closed card);
+   - the page does not ring: the fire endpoint answers no browser (no CORS; A1's measurement, 21 Dec), and the page
+     keeps no fire token.
+   The fire URL is no secret and part of the repository's setup, not its source: the repository variable
+   `FLOW_INTEGRATOR_FIRE_URL` (the setting `integrator_fire_url`), never in `flow.yaml`. The token is the secret
+   `FLOW_INTEGRATOR_FIRE_TOKEN`, a repository secret only.
 6. **The repository keeps three thin files**, `flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
    update. No file holds a schedule. `flow-doorbell.yml` goes.

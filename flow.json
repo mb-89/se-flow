@@ -4,8 +4,8 @@
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one standby session per repository, in the cloud, titled integrator <owner>/<name>: merges, takes the hard cases, and ends itself when idle",
-    "relay": "a short cloud session on haiku that the integrator's doorbell starts: it hands the ring to the running integrator, or starts one where work waits, and ends",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: it starts the workers the tool proposes, merges, takes the hard cases, wakes itself every integrator_check_min, and ends itself when idle",
+    "relay": "one persistent session per repository, on haiku, titled relay <owner>/<name> and started with the repository as its source; the hourly scheduled task it made for itself wakes it: it starts the integrator where work waits and none runs",
     "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -534,8 +534,8 @@
     },
     {
       "id": "integrator_check_min",
-      "value": 45,
-      "does": "Minutes between two looks of a sleeping integrator when nothing wakes it: it reads the cards changed since its last look and the runner's last runs.",
+      "value": 30,
+      "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
       "new": true
     },
     {
@@ -781,19 +781,8 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the loop runner, the person, the hourly scheduled task, or the doorbell's relay",
+          "label": "Started by the relay, or by the person: a cloud session on opus, with the repository as its source",
           "kind": "end",
-          "new": true
-        },
-        {
-          "id": "hourly",
-          "label": "The hourly scheduled task: work waits in the repository, and no integrator runs?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "none",
-          "label": "Start nothing",
           "new": true
         },
         {
@@ -813,29 +802,55 @@
           "new": true
         },
         {
+          "id": "wake",
+          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now",
+          "new": true
+        },
+        {
           "id": "look",
-          "label": "Look: the cards changed since the last look (one query, issues by update) and the runner's last runs",
+          "label": "Look: the leases nobody renewed, the runs you started, the cards changed since the last look, and what the tool proposes",
+          "new": true
+        },
+        {
+          "id": "api",
+          "label": "Did the API open or close since the last look?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "tell",
+          "label": "Tell the person once: the API takes no work now, or takes work again",
           "new": true
         },
         {
           "id": "act",
-          "label": "Act: merge blessed outputs once CI passes, take cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "label": "Act: merge blessed outputs once CI passes; take the cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "new": true
+        },
+        {
+          "id": "start",
+          "label": "Start what the tool proposes: its sessions, its sweep, its probe, and the cards of either box, split evenly",
+          "new": true
+        },
+        {
+          "id": "check",
+          "label": "The start check: within start_check_min, each worker you started runs, or you know why not",
           "new": true
         },
         {
           "id": "idle",
-          "label": "Nothing to do? No card waits for an agent, no worker runs, no pull request is open",
+          "label": "Nothing to do? No card waits for a worker, no worker runs, no pull request is open",
           "kind": "decision",
           "new": true
         },
         {
           "id": "end",
-          "label": "End itself; the hourly scheduled task starts a fresh one when work comes",
+          "label": "End itself and cancel the wake; the relay starts a fresh one when work comes",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Sleep until a message (a worker's, or the relay's for a ring of the doorbell), an event of a subscribed pull request, or the next look after integrator_check_min; a runner claim moves the next look to shortly after its run should end",
+          "label": "Sleep until the wake, a worker's message, the relay's message, or an event of a subscribed pull request",
           "new": true
         }
       ],
@@ -843,16 +858,6 @@
         [
           "started",
           "title"
-        ],
-        [
-          "hourly",
-          "title",
-          "yes"
-        ],
-        [
-          "hourly",
-          "none",
-          "no"
         ],
         [
           "title",
@@ -865,15 +870,41 @@
         ],
         [
           "twin",
-          "look",
+          "wake",
           "no"
         ],
         [
+          "wake",
+          "look"
+        ],
+        [
           "look",
+          "api"
+        ],
+        [
+          "api",
+          "tell",
+          "yes"
+        ],
+        [
+          "api",
+          "act",
+          "no"
+        ],
+        [
+          "tell",
           "act"
         ],
         [
           "act",
+          "start"
+        ],
+        [
+          "start",
+          "check"
+        ],
+        [
+          "check",
           "idle"
         ],
         [
@@ -888,7 +919,7 @@
         ],
         [
           "sleep",
-          "look"
+          "wake"
         ]
       ]
     },
@@ -896,7 +927,7 @@
       "nodes": [
         {
           "id": "rung",
-          "label": "Rung: the runner's hand-in or an event of a pull request fired the integrator task, with what happened",
+          "label": "Woken by its own hourly scheduled task",
           "kind": "end",
           "new": true
         },
@@ -908,7 +939,7 @@
         },
         {
           "id": "forward",
-          "label": "Message it what happened, then end",
+          "label": "Message it that the relay woke, then sleep until the next wake",
           "new": true
         },
         {
@@ -919,12 +950,12 @@
         },
         {
           "id": "start",
-          "label": "Start the integrator on opus, then end",
+          "label": "Start the integrator on opus, with the repository as its source, then sleep until the next wake",
           "new": true
         },
         {
           "id": "done",
-          "label": "End: nothing to do",
+          "label": "Nothing to do: sleep until the next wake",
           "new": true
         }
       ],
@@ -1081,6 +1112,13 @@
       "who": "person, agent, runner",
       "says": "The next card for that role and the chapters to deliver, or why there is none.",
       "json": true
+    },
+    {
+      "cmd": "claim <card>",
+      "who": "agent",
+      "says": "A worker session claims its card once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
+      "json": true,
+      "new": true
     },
     {
       "cmd": "propose",

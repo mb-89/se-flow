@@ -1,9 +1,10 @@
-// The doorbell (se-flow #27, the person's decision of 21 Dec): the runner's hand-in and the repository's pull request
-// events fire the repository's integrator task (a cloud scheduled task with an API trigger). The started session is a
-// relay (`how relay`): it hands the ring to the running integrator, or starts one when work waits. The fire URL is
-// the repository variable FLOW_INTEGRATOR_FIRE_URL (the setting integrator_fire_url); its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN, which no agent
-// sees. Without either, nothing rings, and the integrator's look every integrator_check_min remains. A ring that
-// fails never fails the run: it is said, and the look catches up.
+// The doorbell (se-flow #27): the runner's hand-in, the sweep's end and the repository's events fire a scheduled
+// task's API trigger. The fire URL is the repository variable FLOW_INTEGRATOR_FIRE_URL (the setting
+// integrator_fire_url); its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN, which no agent sees.
+// Not in use for now (the integrator's tests, 21 Dec): a fire, by hand or through the URL, starts a fresh session
+// with no repository and no session tools, so it reaches no relay and no integrator. With the variable unset, nothing
+// rings and no ring job starts; the relay's hourly wake and the integrator's own wake every integrator_check_min carry
+// the work. A ring that fails never fails the run: it is said, and the look catches up.
 // The endpoint: https://code.claude.com/docs/en/routines.md ("Trigger a scheduled task").
 const BETA = 'experimental-cc-routine-2026-04-01';
 const URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_-]+\/fire$/;

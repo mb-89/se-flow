@@ -32,19 +32,25 @@ test('R6.a: the loop runner starts session workers on the model pull names', () 
   assert.match(steps, /look for a running one titled integrator <owner>\/<name>: found means message it/);
 });
 
-test('R6.a: how integrator gives the standby integrator its steps: found by title, wakes, looks every integrator_check_min, ends when idle', () => {
-  assert.strictEqual(def.settings.find((s) => s.id === 'integrator_check_min').value, 45);
-  const t = roles.text(roles.how('integrator', values));
+test('R6.a: how integrator gives the integrator its steps: found by title, wakes itself every integrator_check_min, the start check, the even split, api-closed', () => {
+  assert.strictEqual(def.settings.find((s) => s.id === 'integrator_check_min').value, 30);
+  const t = roles.text(roles.how('integrator', values, 'mb-89/SE'));
   for (const re of [
-    /Title the session integrator <owner>\/<name> and tag it integrator \(nothing about the integrator is written to the repository\)/,
-    /More running sessions with the same title than integrators_per_repo\? .* yes: go to 6/,
+    /Title the session integrator mb-89\/SE and tag it integrator \(nothing about the integrator is written to the repository/,
+    /More running sessions with the same title than integrators_per_repo\? .* yes: go to 4/,
     /The newest one ends itself/,
-    /The hourly scheduled task: work waits in the repository, and no integrator runs\?/,
-    /Look: the cards changed since the last look \(one query, issues by update\) and the runner's last runs/,
-    /API runs report only on GitHub/,
-    /integrator_check_min is 45/,
-    /a runner claim moves the next look to shortly after its run should end/,
-    /End itself; the hourly scheduled task starts a fresh one when work comes/,
+    /Set the next wake: one scheduled message to this session, integrator_check_min from now \(send_later to your own session, 30 min/,
+    /node flow\.html run --stage watchdog --repo mb-89\/SE/,
+    /Did the API open or close since the last look\?/,
+    /Tell the person once: the API takes no work now, or takes work again/,
+    /each card of start\.either goes to the box that has fewer running/,
+    /create_session on the model propose names, with source_url https:\/\/github\.com\/mb-89\/SE/,
+    /The start check: within start_check_min, each worker you started runs, or you know why not \(start_check_min is 3/,
+    /node flow\.html start <card> --json waits/,
+    /End itself and cancel the wake; the relay starts a fresh one when work comes/,
+    /Sleep until the wake, .*Then go to 5\./,
+    /The worker's prompt \(give it to each worker session you start\):\n\n {4}You are a worker of se-flow for the repository mb-89\/SE, card #<n>/,
+    /node flow\.html claim <n> --repo mb-89\/SE/,
   ]) assert.match(t, re);
-  assert.strictEqual(roles.walk('integrator', Object.assign({}, values, { integrator_check_min: 30 })).some((s) => /integrator_check_min is 30/.test(s)), true);
+  assert.ok(roles.walk('integrator', Object.assign({}, values, { integrator_check_min: 20 })).some((s) => /send_later to your own session, 20 min/.test(s)));
 });

@@ -235,6 +235,7 @@ function handInCtx(claim, result, files = {}) {
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
   const outputs = path.join(ctx.work, 'outputs');
   fs.writeFileSync(outputs, '');
+  ctx.settings.integrator_fire_url = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
   process.env.GITHUB_OUTPUT = outputs;
   return { ctx, outputs: () => fs.readFileSync(outputs, 'utf8') };
 }
@@ -726,8 +727,8 @@ test('R9.d: setup checks the sign-in and the ring with a token, and makes the mi
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
   assert.match(signIn.says[0], /^Signed in with GitHub's identity token\.$/);
-  assert.strictEqual(steps.find((s) => s.id === 'integrator').status, 'todo');
-  assert.match(steps.find((s) => s.id === 'integrator').says.join(' '), /FLOW_INTEGRATOR_FIRE_TOKEN is not set/);
+  assert.strictEqual(steps.find((s) => s.id === 'integrator').status, 'unknown');
+  assert.match(steps.find((s) => s.id === 'integrator').says.join(' '), /No doorbell: FLOW_INTEGRATOR_FIRE_URL is not set, so nothing rings and no ring job starts/);
   assert.deepStrictEqual(made, []);
 });
 

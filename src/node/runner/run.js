@@ -298,7 +298,8 @@ async function handInCard(ctx) {
 function outcome(ctx, o, code) {
   sign(ctx, o.state, `#${o.number} ${o.outcome}${o.why ? `: ${o.why}` : ''}`);
   ctx.outcome = { number: o.number, outcome: o.outcome, why: o.why || '', kind: o.kind || '' };
-  outputsOf({ ring: JSON.stringify(Object.assign({ event: 'hand-in' }, ctx.outcome)) });
+  // Without the fire URL nothing rings: the job writes no ring, and the ring job does not start.
+  if (ctx.settings.integrator_fire_url) outputsOf({ ring: JSON.stringify(Object.assign({ event: 'hand-in' }, ctx.outcome)) });
   return code;
 }
 

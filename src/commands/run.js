@@ -175,9 +175,10 @@ async function ringJob(v) {
   const ctx = context(Object.assign(v, { stage: 'ring' }));
   if (!what || typeof what !== 'object') { ctx.say('Nothing to ring.'); return print(ctx, v, 0); }
   const pick = (k) => (what[k] == null ? undefined : String(what[k]).slice(0, 500));
-  await runner.ringDoorbell(ctx, { event: pick('event') || 'ring', number: /^\d+$/.test(String(what.number)) ? Number(what.number) : null, outcome: pick('outcome'), kind: pick('kind'), why: pick('why') });
+  const r = await runner.ringDoorbell(ctx, { event: pick('event') || 'ring', number: /^\d+$/.test(String(what.number)) ? Number(what.number) : null, outcome: pick('outcome'), kind: pick('kind'), why: pick('why') });
   print(ctx, v, 0);
-  await new Promise((r) => setTimeout(r, Number(ctx.settings.ring_cooldown_s) * 1000));
+  // The quiet time follows a ring only.
+  if (r.rang) await new Promise((done) => setTimeout(done, Number(ctx.settings.ring_cooldown_s) * 1000));
   return 0;
 }
 
@@ -206,7 +207,7 @@ async function sweepJob(v, inputs, signed) {
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
   // The sweep's end rings the integrator (the ring job), with the kind when the API took no work.
-  if (!r.waiting && r.rows.length && env.GITHUB_OUTPUT) {
+  if (!r.waiting && r.rows.length && env.GITHUB_OUTPUT && settingsOf.load(env, deps.settings()).integrator_fire_url) {
     const done = r.rows.filter((x) => x.result === 'pushed').length;
     fs.appendFileSync(env.GITHUB_OUTPUT, `ring=${JSON.stringify({ event: 'sweep', outcome: `${done} of ${r.rows.length} cards handed in`, kind: r.kind || '', why: r.why || '' })}\n`);
   }
@@ -216,7 +217,7 @@ async function sweepJob(v, inputs, signed) {
 
 // A ring for the job's ring job (the output ring: one ring at a time, ring_cooldown_s apart); by hand, at once.
 async function ringLater(ctx, what) {
-  if (!process.env.GITHUB_OUTPUT) return runner.ringDoorbell(ctx, what);
+  if (!process.env.GITHUB_OUTPUT || !ctx.settings.integrator_fire_url) return runner.ringDoorbell(ctx, what);
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `ring=${JSON.stringify(what)}\n`);
   ctx.say(`The ring goes to the ring job: ${what.event}.`);
   return null;
