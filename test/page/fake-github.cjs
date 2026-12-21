@@ -85,6 +85,9 @@ function createFake(opts = {}) {
     fake.tick += 1;
     return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', performed_via_github_app: null, created_at: fake.now() }, c);
   };
+  // Holds every request from now on; answers the function that lets them go. A test checks what the page shows
+  // before GitHub answers this way, without timing it.
+  fake.hold = () => { let go; fake.held = new Promise((r) => { go = r; }); return () => { fake.held = null; go(); }; };
   fake.change = (n, fn, r) => {
     const iss = fake.issuesOf(r || home).get(n);
     const before = iss.labels.slice();
@@ -179,9 +182,13 @@ function createFake(opts = {}) {
     }
     fake.log.push(rec);
     if (fake.delayMs) await new Promise((r) => setTimeout(r, fake.delayMs));
-    // Per request: a delay (ms) and a failure ({status, body, headers}), both chosen by the test from the request.
+    // A hold (fake.hold()): every request waits until the test lets them go.
+    if (fake.held) await fake.held;
+    // Per request: a delay (ms, or a promise the test resolves to let the answer go) and a failure ({status, body,
+    // headers}), both chosen by the test from the request.
     const d = fake.delayFn && fake.delayFn(rec);
-    if (d) await new Promise((r) => setTimeout(r, d));
+    if (d && typeof d.then === 'function') await d;
+    else if (d) await new Promise((r) => setTimeout(r, d));
     const fl = fake.failFn && fake.failFn(rec);
     if (fl) return send(res, rec, fl.status, fl.body || { message: 'fail' }, fl.headers || {});
     if (fake.failWrite && req.method !== 'GET') {

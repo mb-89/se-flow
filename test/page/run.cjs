@@ -589,23 +589,23 @@ test('T24 an answer moves the item at once, before any poll; a failed write puts
   const p0 = await polls(page);
   // Bless: GitHub answers slowly; the item moves to the buffer before the write is done.
   await openItem(page, 4);
-  fake.delayMs = 1500;
-  const t0 = Date.now();
+  // se-flow: GitHub's answers are held, not timed: the move must show while nothing is answered.
+  let go = fake.hold();
   await page.click('[data-item="4"] button[data-act="bless"]');
-  await until(async () => (await items(page, 'buffer')).includes(4), 1000, 'moved to the buffer at once');
-  assert(Date.now() - t0 < 1000, 'within a second');
+  await until(async () => (await items(page, 'buffer')).includes(4), 5000, 'moved to the buffer at once');
   eq(fake.issues.get(4).comments.length, 0, 'moved before the write');
   assert(!(await items(page, 'waiting')).includes(4), 'left the waiting queue');
   assert(!(await page.$('#problems [data-problem-item="4"]')), 'not a problem while the write runs');
+  go();
   await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 10000, 'write done');
-  fake.delayMs = 0;
   // Bless an output: it leaves at once (done is not shown).
   await openItem(page, 7);
-  fake.delayMs = 800;
+  go = fake.hold();
   await page.click('[data-item="7"] button[data-act="bless"]');
-  await until(async () => !(await page.$('[data-item="7"]')), 700, 'accepted item gone at once');
+  await until(async () => !(await page.$('[data-item="7"]')), 5000, 'accepted item gone at once');
+  eq(fake.issues.get(7).comments.length, 0, 'gone before the write');
+  go();
   await until(() => fake.issues.get(7).labels.includes('se:output-blessed'), 10000, 'output bless written');
-  fake.delayMs = 0;
   eq(await polls(page), p0, 'no poll was needed');
   // A failed write: the item comes back to the waiting queue, with the error.
   fake.add({ number: 40, title: 'Fails', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
@@ -910,18 +910,19 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   const whole = await savedState(page);
   assert(whole && whole.issues.some((i) => (i.body || '').includes('Technical text')), 'the bodies whole');
   const n0 = fake.log.length;
-  fake.delayMs = 1500;
+  // se-flow: GitHub's answers are held, not timed.
+  const go = fake.hold();
   await page.reload();
-  await page.waitForSelector('body[data-ready="1"]', { timeout: 1000 });
+  await page.waitForSelector('body[data-ready="1"]');
   eq(JSON.stringify(await items(page, 'waiting')), '[4,1,7]', 'queues from the saved state');
   eq(fake.log.slice(n0).filter((r) => r.path.endsWith('/issues')).length <= 2, true, 'drawn before GitHub answered');
   // The marks are the only sign of an old state: grey until confirmed; no banner, no text.
   eq(await page.getAttribute('body', 'data-conn'), 'idle', 'grey while checking');
   eq(JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))), '["checking","checking"]', 'repository marks grey');
   eq((await page.textContent('#banner')).trim(), '', 'no banner');
+  go();
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
   await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks green');
-  fake.delayMs = 0;
   const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
   assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two open lists with If-None-Match, both 304');
@@ -1049,32 +1050,39 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   for (let n = 1; n <= 120; n++) fake.add({ number: n, title: 'Ready ' + n });
   for (let n = 201; n <= 206; n++) fake.add({ number: n, title: 'Sent back ' + n, labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: INPUT_BODY, comments: [{ body: answer('input', 'send-back', INPUT_BODY) }] });
   fake.add({ number: 300, title: 'Input waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
-  // Each page of open items is slow; each answer comment comes a little later than the one before.
+  // se-flow: the test holds each answer back until it has seen what came before, instead of timing them (a wall-clock
+  // bound failed on a loaded machine). The first page of each open list waits for the connection mark; the later
+  // pages for the first one to be drawn; each answer comment for the count before it.
+  const gates = new Map();
+  const gate = (k) => { if (!gates.has(k)) { let open; const p = new Promise((r) => { open = r; }); gates.set(k, { p, open }); } return gates.get(k); };
+  const release = (k) => gate(k).open();
   fake.delayFn = (r) => {
-    if (r.query.state === 'open' && r.path.endsWith('/issues') && r.query.per_page !== '1') return r.query.page ? 250 : 700;
+    if (r.query.state === 'open' && r.path.endsWith('/issues') && r.query.per_page !== '1') return gate(r.query.page && r.query.page !== '1' ? 'later pages' : 'first page').p;
     const m = DETAIL.exec(r.path);
-    return m && Number(m[1]) > 200 && Number(m[1]) < 300 ? (Number(m[1]) - 200) * 250 : 0;
+    return m && Number(m[1]) > 200 && Number(m[1]) < 300 ? gate('comments ' + m[1]).p : 0;
   };
   const { page } = await open(b, fake, { poll: 60000 });
-  const t0 = Date.now();
-  await page.waitForSelector('body[data-conn="live"]', { timeout: 600 });
-  await page.waitForSelector('#where .conn[data-repo="acme/proj"][data-state="ok"]', { timeout: 600 });
+  await page.waitForSelector('body[data-conn="live"]');
+  await page.waitForSelector('#where .conn[data-repo="acme/proj"][data-state="ok"]');
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
   eq(await page.textContent('[data-queue="waiting"] .count'), '0', 'count 0 before the first page');
   // An empty queue shows its heading and its count, nothing else.
   for (const q of ['waiting', 'working', 'buffer']) assert(!(await page.textContent('[data-queue="' + q + '"]')).includes('Nothing here'), 'no "Nothing here" in ' + q);
   // Page 1 (25 items) is drawn while page 2 is still on its way.
-  await until(async () => (await count(page, 'buffer')) > 0, 2000, 'first page drawn');
+  release('first page');
+  await until(async () => (await count(page, 'buffer')) > 0, 5000, 'first page drawn');
   const c1 = await count(page, 'buffer');
   assert(await page.$('body[data-loading="1"]') && !(await page.$('body[data-ready]')), 'drawn while the read runs');
   assert(c1 <= 25, 'first page only: ' + c1);
-  assert(Date.now() - t0 < 1500, 'first items within the first page time: ' + (Date.now() - t0) + ' ms');
+  release('later pages');
+  await until(async () => (await count(page, 'buffer')) === 120, 5000, 'every page drawn, the answered items not yet');
   // Then the answered items fill in one by one.
-  const seen = new Set();
-  await until(async () => { seen.add(await count(page, 'buffer')); return page.$('body[data-ready="1"]'); }, 8000, 'full read');
+  for (let n = 201; n <= 206; n++) {
+    release('comments ' + n);
+    await until(async () => (await count(page, 'buffer')) === 120 + (n - 200), 5000, 'item ' + n + ' drawn');
+  }
+  await page.waitForSelector('body[data-ready="1"]');
   eq(await count(page, 'buffer'), 126, 'all in the buffer');
-  const rising = [...seen].filter((x) => x > 121 && x < 126);
-  assert(rising.length >= 3, 'counts rise one by one: ' + JSON.stringify([...seen]));
   eq(await count(page, 'working'), 0, 'empty queue count');
   eq(await page.$eval('[data-queue="working"]', (q) => q.querySelectorAll('[data-item]').length), 0, 'no rows');
 });
@@ -2469,11 +2477,11 @@ test('T96 a saved state written by another page version is used as it is: the sa
   const fresh = await queuesNow(page);
   eq(JSON.stringify(fresh), '{"waiting":[1,2],"problems":[3]}', 'a fresh read: two waiting, one real problem');
   const n0 = fake.log.length;
-  fake.delayMs = 1500;
+  const go = fake.hold();
   await page.goto(otherPage() + '#api=' + fake.url + '&poll=60000&view=queues');
-  await page.waitForSelector('body[data-ready="1"]', { timeout: 1000 });
+  await page.waitForSelector('body[data-ready="1"]');
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the new page draws the same queues before GitHub answers');
-  fake.delayMs = 0;
+  go();
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
   await new Promise((r) => setTimeout(r, 300));
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'and after');
@@ -2500,13 +2508,13 @@ test('T97 a card not read in full is listed as not read, never as a problem; the
     await new Promise((ok) => { const r = indexedDB.deleteDatabase('se-flow-state'); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
   }, await savedState(page));
   const n0 = fake.log.length;
-  fake.delayMs = 1500;
+  const go = fake.hold();
   await page.reload();
-  await page.waitForSelector('body[data-ready="1"]', { timeout: 1000 });
+  await page.waitForSelector('body[data-ready="1"]');
   const early = await queuesNow(page);
   eq(JSON.stringify(early.problems), '[]', 'no card is a problem from a cut body: ' + JSON.stringify(early));
   assert(!early.waiting.includes(1) && !early.waiting.includes(2), 'the cut cards are not read yet');
-  fake.delayMs = 0;
+  go();
   await until(async () => JSON.stringify(await queuesNow(page)) === JSON.stringify(fresh), 8000, 'read in full: the same queues as the fresh read');
   const lists = unconditional(fake, n0).filter((r) => r.path.endsWith('/issues'));
   assert(lists.length >= 1 && lists.length <= 2, 'migrated by a list read, not a full read: ' + lists.length);
@@ -2538,12 +2546,12 @@ test('T99 the saved state holds whole bodies in IndexedDB, and a restart draws t
   eq(s.issues.find((i) => i.number === 1).body, WI_BODY, 'the body whole, as GitHub sent it');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.cache')), null, 'nothing in localStorage');
   const n0 = fake.log.length;
-  fake.delayMs = 3000;
+  const go = fake.hold();
   await page.reload();
-  await page.waitForSelector('body[data-ready="1"]', { timeout: 1500 });
+  await page.waitForSelector('body[data-ready="1"]');
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the queues drawn from the saved state');
   eq(fake.log.slice(n0).filter((r) => r.status).length, 0, 'before any request was answered');
-  fake.delayMs = 0;
+  go();
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
