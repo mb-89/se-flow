@@ -16,6 +16,14 @@ const CUSTOM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 // The errors of an entry that go again as the same request. A refusal and a cancel are final.
 const RETRIED = ['errored', 'expired'];
 
+// The most one request may cost before it is sent, in dollars: its text at four characters a token, and the most
+// output it may get (MAX_TOKENS), at the door's price (`factor` BATCH_FACTOR on the batch door). One round: a retry
+// round of a refused answer is smaller and comes only for some.
+function estimateOf(request, factor = 1) {
+  const chars = String(request.system || '').length + (request.messages || []).reduce((a, m) => a + String(m.content || '').length, 0);
+  return factor * (Math.ceil(chars / 4) * PRICE.input + MAX_TOKENS * PRICE.output) / 1e6;
+}
+
 // The dollars of one answer's usage; `factor` is BATCH_FACTOR on the batch door.
 function costOf(usage, factor = 1) {
   const g = (k) => (usage && usage[k]) || 0;
@@ -229,4 +237,4 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   return requests.map((r) => outcomes.get(r.id)).concat([...outcomes].filter(([k]) => !byId.has(k)).map(([, o]) => o));
 }
 
-module.exports = { run, batchDoor, standardDoor, listDoor, costOf, itemId, customId, requestOf, stemOf, loadState, RETRIED };
+module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, loadState, RETRIED };

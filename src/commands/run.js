@@ -11,7 +11,7 @@ const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
 const heartbeat = require('../node/runner/heartbeat.js');
 
-const STAGES = ['all', 'pick', 'work', 'hand-in', 'next', 'heartbeat'];
+const STAGES = ['all', 'pick', 'work', 'hand-in', 'next', 'heartbeat', 'ring'];
 
 function options(args) {
   const { values } = parseArgs({
@@ -32,6 +32,9 @@ function options(args) {
       failed: { type: 'string', default: 'false' },
       chain: { type: 'string', default: 'true' },
       slot: { type: 'string', default: '0' },
+      // The ring's event, for --stage ring (the doorbell workflow): what happened, without text from outside.
+      'ring-event': { type: 'string', default: '' },
+      number: { type: 'string', default: '' },
       'batch-key': { type: 'string' },
       'agent-settings': { type: 'string', default: 'on' },
       json: { type: 'boolean', default: false },
@@ -52,7 +55,7 @@ function context(v) {
     start: runner.startOf(v.event, v.chained === 'true'), dryRun: v['dry-run'], repo: v.repo, settings,
     deps, wanted: v.card ? Number(v.card) : undefined, tree: v.tree, work: path.resolve(v.work || path.join(require('os').tmpdir(), 'flow-runner')),
     runUrl: v['run-url'], ref: v.ref, runId: v['run-id'], failed: v.failed === 'true', chain: v.chain !== 'false', slot: v.slot, flowFile: path.resolve(process.argv[1] || 'flow.html'),
-    token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
+    token: process.env.GH_TOKEN || '', fireToken: process.env.FLOW_INTEGRATOR_FIRE_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
   };
   if (v.fixture) {
     const f = JSON.parse(fs.readFileSync(v.fixture, 'utf8'));
@@ -96,6 +99,11 @@ module.exports = {
     }
     if (!ctx.dryRun && !ctx.gh && ['all', 'pick', 'next'].includes(v.stage)) {
       throw new Error(`the repository is "${ctx.repo}"; expected owner/name for a run that writes; remedy: pass --repo owner/name or set GITHUB_REPOSITORY, or add --dry-run`);
+    }
+    if (v.stage === 'ring') {
+      const n = /^\d+$/.test(v.number) ? Number(v.number) : null;
+      await runner.ringDoorbell(ctx, { event: v['ring-event'] || 'by hand', number: n });
+      return print(ctx, v, 0);
     }
     if (v.stage === 'next') {
       await runner.steps.next(ctx);

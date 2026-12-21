@@ -1,4 +1,5 @@
-// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep and card A3's gate.
+// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, card A3's gate and the
+// integrator's doorbell (se-flow #27).
 // The file carries them, so no second file travels with it. `workflows/runner.yml`, `workflows/sweep.yml` and
 // `workflows/gate.yml` in this repository are these texts for a project without settings, and a test keeps them
 // equal. Each job takes flow.html from se-flow's dev file on GitHub Pages when it starts: a project keeps no copy and
@@ -19,6 +20,7 @@ const WORKFLOWS = {
   runner: { file: 'flow-runner.yml', name: 'flow-runner' },
   sweep: { file: 'flow-sweep.yml', name: 'flow-sweep' },
   gate: { file: 'flow-gate.yml', name: 'flow-gate' },
+  doorbell: { file: 'flow-doorbell.yml', name: 'flow-doorbell' },
 };
 
 // The sign-in to the Claude API, as SE's card-runner.yml has it. Either way works; the first one set is used:
@@ -68,7 +70,7 @@ const SIGN_IN = `      - name: Sign in to the Claude API
 
 // The repository variables the runner reads while it runs (FLOW_<SETTING>); an empty one takes the default. The
 // job and step limits and the cron line are written into the workflow itself: a variable cannot change them.
-const READ = ['box_preference', 'batch', 'price_urgent_behind', 'failed_in_a_row', 'runner_runs', 'runner_budget_usd',
+const READ = ['box_preference', 'batch', 'price_urgent_behind', 'failed_in_a_row', 'runner_runs', 'runner_budget_usd', 'batch_budget_usd', 'integrator_fire_url',
   'runner_effort', 'runner_base', 'runner_check', 'runner_switch', 'loop_free_workers', 'heartbeat_s', 'batch_rounds', 'batch_poll_s',
   'batch_wait_min', 'batch_model', 'batch_effort', 'trace', 'agent_setup'];
 
@@ -191,6 +193,8 @@ ${FETCH}${SIGN_IN}      - name: Pick a card (watchdog, pull --as runner, box and
         if: always() && steps.pick.outputs.card
         env:
           GH_TOKEN: \${{ github.token }}
+          # The integrator's doorbell (se-flow #27): only this step sees the token, never the agent's.
+          FLOW_INTEGRATOR_FIRE_TOKEN: \${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
         run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
 
   # The chain: the next run of the same slot starts now, also after a job that died, whose own steps never ran. The
@@ -360,4 +364,63 @@ ${FETCH}      - name: Check the card
 `;
 }
 
-module.exports = { WORKFLOWS, runner, sweep, gate, SIGN_IN, READ, DEV_URL, FLOW };
+function doorbell() {
+  return `# The integrator's doorbell (se-flow #27): an event of the repository's pull requests rings the integrator task, so
+# the integrator hears of a pull request it has not subscribed to yet, without waiting for its next look. The ring
+# starts a relay session (node flow.html how relay). Without the secret FLOW_INTEGRATOR_FIRE_TOKEN, or without the
+# setting integrator_fire_url, nothing rings. The ring's text holds only the event, the number and the action.
+# \`node flow.html setup\` installs this file into .github/workflows/. The job takes flow.html from se-flow's dev file.
+name: ${WORKFLOWS.doorbell.name}
+
+on:
+  pull_request:
+    types: [opened, reopened, closed, ready_for_review]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FLOW: ${FLOW}
+${settingsEnv()}
+    steps:
+      - name: Is there a doorbell?
+        id: has
+        env:
+          FLOW_INTEGRATOR_FIRE_TOKEN: \${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
+        run: |
+          if [ -z "$FLOW_INTEGRATOR_FIRE_TOKEN" ]; then echo "No secret FLOW_INTEGRATOR_FIRE_TOKEN: no ring; the integrator looks every integrator_check_min."; else echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.has.outputs.yes
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            se.yaml
+            flow.yaml
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        if: steps.has.outputs.yes
+        with:
+          node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        if: steps.has.outputs.yes
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "${DEV_URL}"
+          node "$FLOW" help > /dev/null
+      - name: Ring
+        if: steps.has.outputs.yes
+        env:
+          FLOW_INTEGRATOR_FIRE_TOKEN: \${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
+          EVENT: \${{ github.event_name }} \${{ github.event.action }}\${{ github.event.pull_request.merged && ' (merged)' || '' }}
+          NUMBER: \${{ github.event.pull_request.number }}
+        run: node "$FLOW" run --stage ring --repo "\${{ github.repository }}" --ring-event "$EVENT" --number "$NUMBER"
+`;
+}
+
+module.exports = { WORKFLOWS, runner, sweep, gate, doorbell, SIGN_IN, READ, DEV_URL, FLOW };

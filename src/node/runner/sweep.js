@@ -75,9 +75,6 @@ async function sweep(o) {
   }
   const comments = {};
   for (const p of plan) comments[p.card.number] = gh ? await gh.comments(p.card.number) : [];
-  if (!dryRun && !state) {
-    for (const p of plan) await deps.claim(repo, p.card.number, { phase: p.phase, base: settings.runner_base, by: `the runner's sweep (${runUrl || 'by hand'}), for one batch at half the price` });
-  }
   const how = deps.how('agent');
   const system = how ? `${SYSTEM}\n# The steps of a worker (how agent)\n\n${how}\n` : SYSTEM;
   const byRid = {};
@@ -86,6 +83,26 @@ async function sweep(o) {
     byRid[r.id] = { ...p, parsed: { body: null, report: '' } };
     return r;
   });
+  // One ceiling per batch (the person, 21 Dec): cards go in, in pull's order, while the batch's estimate stays within
+  // batch_budget_usd; the rest wait for the next sweep. A resumed batch is already out.
+  const left = [];
+  if (!state) {
+    const factor = door === 'batch' ? engine.BATCH_FACTOR : 1;
+    let sum = 0;
+    for (let i = 0; i < requests.length; i += 1) {
+      const est = engine.estimateOf(requests[i], factor);
+      if (sum + est > settings.batch_budget_usd) {
+        left.push(...plan.slice(i).map((p) => p.card.number));
+        plan.length = i;
+        requests.length = i;
+        break;
+      }
+      sum += est;
+    }
+  }
+  if (!dryRun && !state) {
+    for (const p of plan) await deps.claim(repo, p.card.number, { phase: p.phase, base: settings.runner_base, by: `the runner's sweep (${runUrl || 'by hand'}), for one batch at half the price` });
+  }
   // While the batch waits, the sweep renews the leases of its cards.
   const nap = o.sleep || ((s) => new Promise((r) => setTimeout(r, s * 1000)));
   const sleep = async (s) => {
@@ -129,9 +146,10 @@ async function sweep(o) {
     row.note = oc.error || oc.problems.slice(0, 3).join('; ');
     if (!dryRun && item) await deps.release(repo, number, { phase: item.phase, why: row.note, note: `${WORDS.released}: the batch gave no card that fits (${row.note}). The card is back in its queue.\n\n${tail}` });
   }
-  const text = report(rows, dryRun, door);
+  let text = report(rows, dryRun, door);
+  if (left.length) text += `\n${left.length} card${left.length === 1 ? '' : 's'} wait for the next sweep (${left.map((n) => '#' + n).join(', ')}): with ${left.length === 1 ? 'it' : 'them'} the batch's estimate would pass batch_budget_usd ($${Number(settings.batch_budget_usd).toFixed(2)}).\n`;
   fs.writeFileSync(path.join(out, 'report.md'), text);
-  return { rows, waiting, report: text };
+  return { rows, waiting, left, report: text };
 }
 
 module.exports = { sweep, parse, cardText, numbersIn, SYSTEM };

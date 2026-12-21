@@ -5,6 +5,7 @@
     "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
     "integrator": "one standby session per repository, in the cloud, titled integrator <owner>/<name>: merges, takes the hard cases, and ends itself when idle",
+    "relay": "a short cloud session on haiku that the integrator's doorbell starts: it hands the ring to the running integrator, or starts one where work waits, and ends",
     "runner": "the runner workflow on GitHub Actions: it takes only cards of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -801,7 +802,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the loop runner, the person, or the hourly scheduled task",
+          "label": "Started by the loop runner, the person, the hourly scheduled task, or the doorbell's relay",
           "kind": "end",
           "new": true
         },
@@ -855,7 +856,7 @@
         },
         {
           "id": "sleep",
-          "label": "Sleep until a worker's message, an event of a subscribed pull request, or the next look after integrator_check_min; a runner claim moves the next look to shortly after its run should end",
+          "label": "Sleep until a message (a worker's, or the relay's for a ring of the doorbell), an event of a subscribed pull request, or the next look after integrator_check_min; a runner claim moves the next look to shortly after its run should end",
           "new": true
         }
       ],
@@ -909,6 +910,69 @@
         [
           "sleep",
           "look"
+        ]
+      ]
+    },
+    "relay": {
+      "nodes": [
+        {
+          "id": "rung",
+          "label": "Rung: the runner's hand-in or an event of a pull request fired the integrator task, with what happened",
+          "kind": "end",
+          "new": true
+        },
+        {
+          "id": "find",
+          "label": "A running integrator <owner>/<name> in the session list?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "forward",
+          "label": "Message it what happened, then end",
+          "new": true
+        },
+        {
+          "id": "work",
+          "label": "Work waits in the repository?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "start",
+          "label": "Start the integrator on opus, then end",
+          "new": true
+        },
+        {
+          "id": "done",
+          "label": "End: nothing to do",
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "rung",
+          "find"
+        ],
+        [
+          "find",
+          "forward",
+          "yes"
+        ],
+        [
+          "find",
+          "work",
+          "no"
+        ],
+        [
+          "work",
+          "start",
+          "yes"
+        ],
+        [
+          "work",
+          "done",
+          "no"
         ]
       ]
     },
@@ -995,7 +1059,8 @@
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card"
+          "label": "Hand in: push, or stop on the card; ring the integrator's doorbell",
+          "new": true
         },
         {
           "id": "next",
