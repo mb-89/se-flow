@@ -23,6 +23,7 @@
 'use strict';
 const def = require('./definition.js');
 const template = require('./template/index.js');
+const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 
@@ -166,10 +167,12 @@ const ACTS = {
 
   push(card, o) {
     const t = transition(card.state, 'push', o.role);
-    const body = o.body == null ? card.body : o.body;
+    // Every card update names its model (se-flow #27): a new Versions row with its model. The tool fills an empty
+    // Model cell with the tier of the card's phase, so the agent writes no model name.
+    const phase = card.state === 'design' ? 'design' : 'build';
+    const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
     mustHaveNoGaps(body, t.to, template.kindOf(card.body));
     const n = card.number;
-    // Every card update names its model (se-flow #27): a new Versions row with its model.
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
       if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
