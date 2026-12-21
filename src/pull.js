@@ -15,11 +15,14 @@ const filters = {
     const open = ctx.plan.openDeps(c.number);
     return open.length ? `it is a build with open blockers ${open.map((n) => '#' + n).join(', ')}; remedy: finish them first` : null;
   },
-  // The runner (the API box) leaves to a session: a card with-person, a card sent back sent_back_limit times in
-  // its phase, and a build that writes a workflow file, which the job's token may not push (SE's candidates).
+  // The runner (the API box) leaves to a session: a card with-person, a card a run stopped on, a card sent back
+  // sent_back_limit times in its phase, and a build that writes a workflow file, which the job's token may not push
+  // (SE's candidates and pick). Whether a run stopped is known once the card's comments are read: the reader reads
+  // them for the card pull gives (src/node/github.js comments).
   box_may_take: (c, ctx, move) => {
     if (ctx.role !== 'runner') return null;
     if (c.marks.withPerson) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
+    if (c.stopped) return 'a run stopped on it before: a session takes it';
     const limit = ctx.settings.sent_back_limit;
     const tab = move.to === 'build' ? 'output' : 'input';
     if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= limit) {
@@ -89,6 +92,8 @@ function moveOf(c, ctx) {
   if (c.kind !== 'card') return { held: { by: 'kind', id: 'milestone', why: 'it is a milestone: it has no work of its own' } };
   if (!c.open) return { held: { by: 'state', id: 'closed', why: 'it is closed' } };
   if (c.state == null) return { held: { by: 'state', id: 'labels', why: 'it has two state labels; remedy: a person keeps one' } };
+  // The person parked it: SE's runner leaves a parked card alone in every state, and so does the work queue.
+  if (ctx.queue !== 'review' && c.marks.parked) return { held: { by: 'mark', id: 'parked', why: `it is marked ${def.marks.parked.label}: the person keeps it back` } };
   if (ctx.queue === 'review') {
     const s = def.states.find((x) => x.id === c.state);
     return s.person ? { move: { act: 'review', from: c.state, to: c.state } }

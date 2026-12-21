@@ -4,6 +4,7 @@ const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
+const github = require('../node/github.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper'];
 
@@ -20,6 +21,18 @@ function chapters(c, to) {
   }
 }
 
+// The runner's next card, once its comments are read: a run may have stopped on it, and the runner leaves such a card
+// to a session (SE's pick reads them the same way, one card at a time). Only the card about to be given costs a
+// request, and only when it has comments.
+async function settle(opts, readComments) {
+  for (;;) {
+    const r = pull.pull(opts);
+    const c = r.next && r.next.card;
+    if (!c || opts.role !== 'runner' || c.comments || !c.commentCount) return r;
+    await readComments(c);
+  }
+}
+
 function brief(c) {
   return { number: c.number, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
@@ -30,13 +43,17 @@ function entry(x) {
 
 module.exports = {
   name: 'pull',
+  settle,
   async run(argv) {
     const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
+    const started = Date.now();
     const { values } = project.load(o.dir);
-    const { plan, repo } = await source.cardsFor(o);
+    const src = await source.cardsFor(o);
+    const { plan, repo, api } = src;
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
-    const r = pull.pull({ role: o.as, queue: o.queue, plan, settings: values, deeper });
+    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper }, (c) => github.comments(repo, api, c));
+    if (src.save) src.save();
     const held = {};
     for (const h of r.held) held[h.held.id] = (held[h.held.id] || 0) + 1;
     const answer = {
@@ -46,6 +63,7 @@ module.exports = {
       held,
       milestones: { current: plan.current, next: plan.next },
     };
+    if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
       console.log(JSON.stringify(answer, null, 2));

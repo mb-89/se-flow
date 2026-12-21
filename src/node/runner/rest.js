@@ -3,7 +3,7 @@
 // only, so the heartbeat can take it on standard input and no process's environment holds it (SE's rule).
 // GitHub's passing errors (HTTP 502, 503, 504) are tried again, three times in all.
 
-function door(repo, token, { fetchImpl = globalThis.fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+function door(repo, token, { fetchImpl = require('../https.js').fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw new Error(`runner: the repository is "${repo || ''}"; expected owner/name; remedy: pass --repo owner/name or set GITHUB_REPOSITORY`);
   }

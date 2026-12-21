@@ -16,7 +16,7 @@ test('R3.b: what is not startable is left (SE: a card waiting, blocked build, pa
   ];
   assert.deepStrictEqual(order(cards, 'runner'), []);
   const held = pull.order(Object.assign({ role: 'agent' }, world(cards))).held;
-  assert.deepStrictEqual(held.map((h) => [h.card.number, h.held.id]), [[1, 'wait-input'], [3, 'wait-input'], [4, 'trusted_author'], [5, 'labels'], [6, 'wait-output'], [7, 'design'], [8, 'no_lease'], [9, 'backlog'], [10, 'closed'], [11, 'milestone']]);
+  assert.deepStrictEqual(held.map((h) => [h.card.number, h.held.id]), [[1, 'wait-input'], [3, 'parked'], [4, 'trusted_author'], [5, 'labels'], [6, 'wait-output'], [7, 'design'], [8, 'no_lease'], [9, 'backlog'], [10, 'closed'], [11, 'milestone']]);
 });
 
 test('R3.b: a build waits for its blockers; a design runs ahead within the depth', () => {

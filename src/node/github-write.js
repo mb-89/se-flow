@@ -36,7 +36,7 @@ function client(opts = {}) {
   const env = opts.env || process.env;
   const repo = repoOf(opts.repo, env);
   const root = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
-  const doFetch = opts.fetch || fetch;
+  const doFetch = opts.fetch || require('./https.js').fetch;
   let token;
   async function request(method, path, body) {
     if (token === undefined) token = opts.token !== undefined ? opts.token : tokenOf(env);
