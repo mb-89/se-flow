@@ -73,6 +73,53 @@ file. SE takes it in through one dependency list, with no second mechanism:
   `--json` answers. se-flow states that it provides it (`contract/`, B1), and se-flow's check proves it on each
   change of se-flow (point 3 below). That is the first contract between two repositories.
 
+## How the work runs: integrator, relay, workers (the person, 21 Dec, 18:25)
+
+One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
+picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
+
+1. **The integrator** is a cloud session (subscription), one per repository, titled `integrator <owner>/<name>` and
+   tagged `integrator`. Nothing about it is written to the repository: a session finds it in the session list by its
+   title. It lives while its repository has work and ends when there is none. It wakes itself every
+   `integrator_check_min` (30) minutes with a one-shot scheduled message to its own session, set again on each wake,
+   so its cache never runs out while it works. When its work is done it starts the next itself. There is no
+   integrator on the API side.
+2. **The relay** is one scheduled task per repository, on haiku. Its prompt is the same everywhere; the repository
+   is its only input. It knows only the tool (`node flow.html`), not the project. When it runs, it looks whether the
+   repository has pullable work and whether a live integrator runs (the session list, by title); with work and no
+   integrator it starts one (on opus). Nothing else. Its timer, hourly, is the fallback and replaces every schedule
+   on GitHub. Its fire URL is how the API side and the page reach the subscription.
+3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
+   (`node flow.html propose --json`), by the rules of `flow.json`:
+   - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with
+     `card=N`);
+   - the cards to batch: one sweep with their list (`flow-sweep`, `workflow_dispatch` with `cards`);
+   - a card that may need a person: a cloud session, told which card to claim.
+   "May need a person" is the tool's rule: the runner's box filter (`box_may_take`) holds the card. That covers the mark
+   with-person, a card a run stopped on, a card sent back `sent_back_limit` times in its phase, a build of a
+   workflow file, and a card of another repository. The hand-in sets with-person for the next phase by SE's rule
+   (any red line, or more than a third of the lines not green, or the agent's own word).
+4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
+   claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
+   card to claim.
+5. **Rings.** A workflow's result rings the relay's fire URL, once per run or batch. A scheduled task takes 30 fires an
+   hour, so each side keeps to 15 an hour, with 4 minutes between two rings:
+   - workflows: a ring job with `concurrency: { group: flow-ring, cancel-in-progress: false }` rings and then sleeps
+     240 s; GitHub keeps one pending job per group, so rings that come in meanwhile merge into one. No repository
+     state;
+   - the page: it keeps the time of its last ring in the browser, and rings after a write that makes work pullable
+     (a bless, a send back, a new ready card).
+   The fire URL is no secret: the setting `integrator_fire_url` in the project's section (`se.yaml` or `flow.yaml`), so
+   the workflows and the page read it from the same place (the page from the public contents, with no extra token
+   rights). The token is the secret: `FLOW_INTEGRATOR_FIRE_TOKEN` for the workflows; the page stores it per
+   repository beside the GitHub tokens, matched by the repository's name and asked for once.
+6. **The repository keeps three thin files**, `flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`. Each takes
+   dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
+   update. No file holds a schedule. `flow-doorbell.yml` goes.
+
+The steps, each its own pull request: this plan; the tool's proposal (3); the worker's claim (4); the thin files and
+the rings (5, 6); the integrator's and the relay's procedures and `how` (1, 2).
+
 ## Hosting
 
 se-flow's GitHub Pages hosts two files, and only two (the person, 21 Dec):
