@@ -1,0 +1,31 @@
+// The arguments of a command: `--name value`, `--flag`, and the rest in order. `flags` names the options that take
+// no value. An option no command knows is refused.
+function parse(args, known, flags) {
+  const out = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('--')) { out._.push(a); continue; }
+    const [name, inline] = a.slice(2).split(/=(.*)/s);
+    if (!known.includes(name)) throw new Error(`the option --${name} is unknown; expected one of ${known.map((k) => '--' + k).join(', ')}; remedy: node flow.html help`);
+    if ((flags || []).includes(name)) {
+      // A flag may take a number right after it (--deeper 2).
+      if (inline !== undefined) out[name] = inline;
+      else if (/^\d+$/.test(args[i + 1] || '')) out[name] = args[++i];
+      else out[name] = true;
+    } else {
+      const v = inline !== undefined ? inline : args[++i];
+      if (v === undefined) throw new Error(`the option --${name} has no value; expected --${name} <value>; remedy: give it one`);
+      out[name] = v;
+    }
+  }
+  return out;
+}
+
+// A card number from "12" or "#12".
+function number(text) {
+  const m = /^#?(\d+)$/.exec(String(text || ''));
+  if (!m) throw new Error(`"${text || ''}" is no card number; expected a number like 12 or #12; remedy: name the card's issue number`);
+  return Number(m[1]);
+}
+
+module.exports = { parse, number };

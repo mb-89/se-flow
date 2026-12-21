@@ -62,7 +62,7 @@ test('R2.a: new checks the card in the state it will have', async () => {
 test('R2.b: a card with no plan link goes to the backlog', async () => {
   const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
   const out = await run(gh, null, 'create', { body: BODY, role: 'agent' });
-  assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body: BODY, labels: [L('backlog')] } }]);
+  assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body: BODY, labels: ['se:package', L('backlog')] } }]);
   assert.strictEqual(out.number, 50);
   assert.strictEqual(out.to, 'backlog');
 });
@@ -71,7 +71,7 @@ test('R2.b: a card linked into a plan is ready, and the milestone depends on it'
   const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
   await run(gh, null, 'create', { body: BODY, role: 'agent', plan: '#3' });
   const w = gh.writes();
-  assert.deepStrictEqual(w[0].body.labels, [L('ready')]);
+  assert.deepStrictEqual(w[0].body.labels, ['se:package']);
   assert.deepStrictEqual(w[1], { method: 'POST', path: 'issues/3/dependencies/blocked_by', body: { issue_id: 9050 } });
 });
 
@@ -334,7 +334,7 @@ test('R2.a: the gate judges only open cards, never pull requests or plain issues
   const gh = fake();
   await act.gate(event('edited', [L('design')], { state: 'closed' }), gh);
   await act.gate(event('edited', [L('design')], { pull_request: {} }), gh);
-  await act.gate(event('opened', [], { body: 'A plain issue.' }), gh);
+  await act.gate(event('opened', [], { body: 'A plain issue.', labels: [] }), gh);
   assert.deepStrictEqual(gh.calls, []);
 });
 

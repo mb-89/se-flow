@@ -1,0 +1,203 @@
+// Pull (SPEC R3): one rule gives each caller the next card. The work queue: the filters, then the tiers, then the
+// score of flow.json's `order`; the review queue the same with its own terms. Filters, tiers, terms and sizes are
+// each one function in a table keyed by flow.json's names (R1.c). Shared: runs in node and in the browser.
+const def = require('./definition.js');
+const engine = require('./engine.js');
+const card = require('./card.js');
+
+// Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
+const filters = {
+  trusted_author: (c) => (c.trusted ? null : 'it was written by someone who is neither the owner nor a member; remedy: an owner or member writes the card again'),
+  no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}: a lease is on it; remedy: wait, or let the watchdog end the lease` : null),
+  // A build needs everything it depends on done. A design may run ahead: within_depth holds it.
+  no_blocker: (c, ctx, move) => {
+    if (move.to !== 'build') return null;
+    const open = ctx.plan.openDeps(c.number);
+    return open.length ? `it is a build with open blockers ${open.map((n) => '#' + n).join(', ')}; remedy: finish them first` : null;
+  },
+  // The runner (the API box) leaves to a session: a card with-person, a card sent back sent_back_limit times in
+  // its phase, and a build that writes a workflow file, which the job's token may not push (SE's candidates).
+  box_may_take: (c, ctx, move) => {
+    if (ctx.role !== 'runner') return null;
+    if (c.marks.withPerson) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
+    const limit = ctx.settings.sent_back_limit;
+    const tab = move.to === 'build' ? 'output' : 'input';
+    if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= limit) {
+      return `it was sent back ${c.sentBack[tab]} times in its ${move.to}; a session or the integrator takes it`;
+    }
+    if (move.to === 'build' && /\.github\/workflows/.test(card.front(c.body).where || '')) {
+      return 'it is a build of a workflow file, which the runner may not push; a session takes it';
+    }
+    return null;
+  },
+  within_depth: (c, ctx, move) => {
+    if (move.to !== 'design') return null;
+    const max = ctx.settings.depth + Math.min(2, Math.max(0, ctx.deeper || 0));
+    const d = ctx.plan.depth(c.number);
+    return d <= max ? null : `it is a design ${d === Infinity ? 'in a dependency cycle' : d + ' steps out'}, beyond the depth ${max}; remedy: finish what it depends on, or raise depth`;
+  },
+};
+
+// Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
+const tiers = {
+  urgent: (c, ctx) => (ctx.plan.urgent(c.number) ? 1 : 0),
+  unparked: (c) => (c.marks.parked ? 0 : 1),
+  milestone: (c, ctx) => ctx.plan.milestoneRank(c.number),
+};
+
+// Each score term: (card, ctx, move) -> a number; and each size: the divisor, 1 at least.
+const terms = {
+  behind: (c, ctx) => Math.min(10, ctx.plan.behind(c.number).length),
+  frontier: (c, ctx) => (ctx.plan.frontier(c.number) ? 1 : 0),
+  build: (c, ctx, move) => (move.to === 'build' ? 1 : 0),
+  rework: (c) => (c.state === 'sent-back' ? 1 : 0),
+  output: (c) => (c.state === 'wait-output' ? 1 : 0),
+  size: (c) => c.size || 3,
+  // Minutes to read the part to bless, at 200 words a minute: the design's part for an input, the build's for an
+  // output; the whole body where the card has no such chapters.
+  read: (c) => {
+    const part = card.blessedPart(c.body, c.state === 'wait-output' ? 'output' : 'input') || c.body;
+    return Math.max(1, Math.ceil((part.match(/\S+/g) || []).length / 200));
+  },
+};
+
+function fn(table, id, what) {
+  const f = table[id];
+  if (!f) throw new Error(`flow.json names the ${what} "${id}" and src/pull.js has none; remedy: add it to the ${what} table`);
+  return f;
+}
+
+// The queue a role pulls from: its own `--queue`, else the first of flow.json's pull whose `by` names the role.
+function queueOf(role, queue) {
+  const names = Object.keys(def.pull);
+  if (queue) {
+    if (!def.pull[queue]) throw new Error(`no queue "${queue}"; expected one of ${names.join(', ')}; remedy: --queue ${names.join('|')}`);
+    if (!def.pull[queue].by.includes(role)) throw new Error(`the ${role} does not pull from ${queue}; expected a role of ${def.pull[queue].by.join(', ')}; remedy: pull --as ${def.pull[queue].by[0]} --queue ${queue}`);
+    return queue;
+  }
+  const q = names.find((n) => def.pull[n].by.includes(role));
+  if (!q) {
+    const roles = [...new Set(names.flatMap((n) => def.pull[n].by))];
+    throw new Error(`the ${role} pulls no card; expected a role of ${roles.join(', ')}; remedy: node flow.html how ${role}${role === 'loop-runner' ? ', which pulls --as agent' : ''}`);
+  }
+  return q;
+}
+
+// The move a card is pulled into, or why it is held back before the filters: its kind, its state, the guards that
+// pick the phase.
+function moveOf(c, ctx) {
+  if (c.kind !== 'card') return { held: { by: 'kind', id: 'milestone', why: 'it is a milestone: it has no work of its own' } };
+  if (!c.open) return { held: { by: 'state', id: 'closed', why: 'it is closed' } };
+  if (c.state == null) return { held: { by: 'state', id: 'labels', why: 'it has two state labels; remedy: a person keeps one' } };
+  if (ctx.queue === 'review') {
+    const s = def.states.find((x) => x.id === c.state);
+    return s.person ? { move: { act: 'review', from: c.state, to: c.state } }
+      : { held: { by: 'state', id: c.state, why: `it is ${c.state}: it does not wait for a person` } };
+  }
+  const ts = engine.transitions.filter((t) => t.act === 'pull' && t.from === c.state && t.by.includes(ctx.role));
+  if (!ts.length) {
+    const from = [...new Set(engine.transitions.filter((t) => t.act === 'pull' && t.by.includes(ctx.role)).map((t) => t.from))];
+    return { held: { by: 'state', id: c.state, why: `it is ${c.state}; the ${ctx.role} pulls from ${from.join(', ')}` } };
+  }
+  const why = [];
+  for (const t of ts) {
+    const w = t.guard === 'pick rule' ? null : engine.guards[t.guard](c, ctx);
+    if (w == null) return { move: { act: t.act, from: t.from, to: t.to, guard: t.guard || null, git: t.git || null, rework: t.from === 'sent-back' } };
+    why.push(w);
+  }
+  return { held: { by: 'guard', id: ts.map((t) => t.guard).join(' | '), why: why.join('; ') } };
+}
+
+// Why a card is held back from the queue, or null: its move, then each filter in flow.json's order.
+function held(c, ctx) {
+  const m = moveOf(c, ctx);
+  if (m.held) return m.held;
+  for (const f of def.pull[ctx.queue].filters || []) {
+    const why = fn(filters, f.id, 'filter')(c, ctx, m.move);
+    if (why) return { by: 'filter', id: f.id, why };
+  }
+  return null;
+}
+
+// One card's place: its tiers, terms, size and score (SPEC R3.c, R3.d).
+function rate(c, ctx, move) {
+  const o = def.order[def.pull[ctx.queue].order];
+  const weights = ctx.settings.order[ctx.queue];
+  const t = {};
+  for (const tier of o.tiers) t[tier.id] = fn(tiers, tier.id, 'tier')(c, ctx);
+  const s = {};
+  let sum = 0;
+  for (const term of o.terms) {
+    s[term.id] = fn(terms, term.id, 'term')(c, ctx, move);
+    sum += weights[term.id] * s[term.id];
+  }
+  const size = Math.max(1, fn(terms, o.size.id, 'size')(c, ctx, move));
+  return { tiers: t, terms: s, size, score: Math.round((sum / size) * 1000) / 1000 };
+}
+
+// The queue in order: tiers first, then the score, then plan order, then the lower issue number.
+function compare(ctx) {
+  const o = def.order[def.pull[ctx.queue].order];
+  return (a, b) => {
+    for (const tier of o.tiers) {
+      const d = a.tiers[tier.id] - b.tiers[tier.id];
+      if (d) return tier.best === 'high' ? -d : d;
+    }
+    if (a.score !== b.score) return b.score - a.score;
+    const pa = ctx.plan.planIndex(a.card.number);
+    const pb = ctx.plan.planIndex(b.card.number);
+    if (pa !== pb) return pa < pb ? -1 : 1;
+    return a.card.number - b.card.number;
+  };
+}
+
+function context(opts) {
+  if (!opts.plan || !opts.settings) throw new Error('pull needs a plan and the settings; remedy: pass { plan, settings } (src/plan.js, src/settings.js)');
+  const role = opts.role;
+  if (!def.roles[role]) throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: pull --as <role>`);
+  return Object.assign({}, opts, { role, queue: queueOf(role, opts.queue) });
+}
+
+// Every card of the plan: the ones in the queue in order, and the ones held back with why.
+function order(opts) {
+  const ctx = context(opts);
+  const queue = [];
+  const out = [];
+  for (const c of ctx.plan.cards.values()) {
+    const m = moveOf(c, ctx);
+    const h = m.held || held(c, ctx);
+    if (h) out.push({ card: c, held: h });
+    else queue.push(Object.assign({ card: c, move: m.move }, rate(c, ctx, m.move)));
+  }
+  queue.sort(compare(ctx));
+  out.sort((a, b) => a.card.number - b.card.number);
+  return { role: ctx.role, queue: ctx.queue, order: queue, held: out };
+}
+
+// The next card for the role, or null with what holds the rest back.
+function pull(opts) {
+  const o = order(opts);
+  return Object.assign(o, { next: o.order[0] || null });
+}
+
+// Why a card is not pulled now (SPEC R8.a): the filter or guard that holds it back, or the tier or score of the
+// cards before it.
+function why(number, opts) {
+  const o = order(opts);
+  const h = o.held.find((x) => x.card.number === number);
+  if (h) return { number, pulled: false, held: h.held, why: h.held.why };
+  const i = o.order.findIndex((x) => x.card.number === number);
+  if (i < 0) return { number, pulled: false, held: { by: 'card', id: 'unknown', why: 'no such open card' }, why: `#${number} is no open card of the plan; remedy: check the number and the repository` };
+  const me = o.order[i];
+  if (i === 0) return { number, pulled: true, rank: 1, of: o.order.length, why: `#${number} is next for the ${o.role}` };
+  const first = o.order[0];
+  const tierList = def.order[def.pull[o.queue].order].tiers;
+  const tier = tierList.find((t) => first.tiers[t.id] !== me.tiers[t.id]);
+  const ahead = o.order.slice(0, i).map((x) => '#' + x.card.number);
+  const reason = tier
+    ? `the tier ${tier.id} (${tier.label}): #${first.card.number} has ${first.tiers[tier.id]}, #${number} has ${me.tiers[tier.id]}`
+    : first.score !== me.score ? `the score: #${first.card.number} has ${first.score}, #${number} has ${me.score}` : 'the ties: plan order, then the lower issue number';
+  return { number, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `#${number} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
+}
+
+module.exports = { filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
