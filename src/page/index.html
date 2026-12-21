@@ -173,7 +173,7 @@ for an issue body); split the work item if it does not fit.
 A body whose front matter has `template: work-item` is a work item; so is a body with the chapter `## Overview`,
 and the check then asks for the line. The cockpit reads no "For the person" in a work item: it
 generates the Bottom line itself. Write no summary, do not argue choices the plan made, and do not type what the
-cockpit can read. The template's rows and values are `TEMPLATE` in se-flow's `src/template/checks.js`; its source is SE's
+cockpit can read. The template's rows and values are se-flow's `src/template/work-item.js` (`node flow.html template work-item`); its source is SE's
 `se/process/templates/work-item/work-item.cue`. The writer check refuses a body that breaks the rules below.
 
 - **Front matter (the metadata):** `template: work-item`, `kind`, `element`, `serves`, `where`, `guidance` (the
