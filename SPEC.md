@@ -5,7 +5,7 @@ push it back and review it through one tool. The tool is one HTML file: a page i
 `node flow.html`. It works alone, and SE takes it in as a module.
 
 The flow definition `flow.json` is part of this specification. Where this text and `flow.json` differ, `flow.json`
-holds, and the difference is a bug in this text. `docs/flow.html` draws the definition.
+holds, and the difference is a bug in this text. The page's docs view (`flow.html#docs`) draws the definition.
 
 Draft of 21 Dec 2026.
 

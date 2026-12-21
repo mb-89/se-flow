@@ -3,10 +3,937 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>se-flow</title>
+<!--
+  AGENTS: the issue format this page reads is in the element <script type="text/llms.txt" id="for-agents"> below,
+  as Markdown. It is complete; you need no other document.
+  SE cockpit. One file, no install, no data of its own. It reads work items from GitHub issues and writes the
+  person's answers back.
+-->
+<script type="text/llms.txt" id="for-agents">
+# Cockpit issue protocol, for agents
+
+> For agents, not for the person. This block tells an agent how to write and read GitHub issues so that its work
+> items show in this cockpit, and how to read the person's answers. It is complete: you need no other document.
+> The format follows llms.txt (Markdown). It sits inline in the page as `<script type="text/llms.txt"
+> id="for-agents">`, after Vercel's proposal for inline LLM instructions in HTML. Browsers do not show it.
+
+## What the cockpit does
+
+- It reads the issues of one or more GitHub repositories through the REST API. It shows only issues with the label
+  `se:package`. It keeps no data of its own: the issues are the only shared state between agents and the person.
+- It shows three queues: "Waiting for you" (items the person must answer), "Being worked on" (items an agent holds
+  now) and "Buffer" (items a free worker can start now). Below them are two folded lists, "Blocked" and "Problems",
+  each with its count. A "Plan" view lists every open package that is not done. Each heading of the page folds on
+  a click. The page has one status light per repository; it is yellow when the repository has no `se:package` issue.
+- It never shows done work. A closed issue and an `se:output-blessed` issue are done: the cockpit does not show, count
+  or check them.
+- When the person answers, the cockpit writes one answer comment on the issue, then changes one state label.
+
+## Labels
+
+Every work item is one issue with these labels:
+
+- `se:package`: required. Without it, the cockpit does not see the issue.
+- `se:iter-<n>`: the iteration, for example `se:iter-2`. The cockpit shows the newest iteration of each repository
+  unless the person picks another one.
+- At most one state label from this list:
+
+| State label | Who sets it | Meaning | Cockpit queue |
+|---|---|---|---|
+| none | the agent that creates the issue | ready to start | Buffer |
+| `se:design` | the agent | the agent writes the design input | Being worked on |
+| `se:wait-input` | the agent | the design input waits for the person | Waiting for you |
+| `se:input-blessed` | the cockpit | the person blessed the design input | Buffer |
+| `se:build` | the agent | the agent builds the design output | Being worked on |
+| `se:wait-output` | the agent | the output waits for the person | Waiting for you |
+| `se:sent-back` | the cockpit | the person sent the design input or the design output back; the runner takes it again for that phase, and after the second send-back of a phase a session or the person does | Buffer |
+| `se:output-blessed` | the cockpit, or the integrator (DEC-U76) | the design output is blessed; merge, then close | done |
+| issue closed | the integrator, when the design output is blessed and merged | done | done |
+
+Older issues can carry `se:accepted`. It is the same state as `se:output-blessed`. Never set it.
+
+An item in the Buffer states (none, `se:input-blessed`, `se:sent-back`) with an open blocker is not in the Buffer: it
+is in the "Blocked" list. Two state labels on one open issue are an error: the cockpit lists the issue under
+"Problems".
+
+One more label is no state: `se:parked`. The cockpit sets it when the person parks a waiting item, and removes it
+on Unpark or with the person's answer. It changes nothing for you: the item still waits for the person.
+
+## Replying to the person
+
+The person reads the cockpit, not your chat. When you answer a send back, or a question in a bless note:
+
+1. Write an ordinary issue comment, never an `se:answer` comment. Keep it short: what you changed, or the answer.
+2. Where the design changes, update the body as well.
+3. Set the state back to `se:wait-input` (or `se:wait-output` for an output).
+
+The cockpit shows every comment written after the person's latest answer at the top of the item, as "Reply to
+your note", and marks the item "reply" in the queue. Do not write plain confirmations ("done", "thanks"): they cost
+the person's attention and say nothing the state does not say.
+
+## Estimates
+
+Put your own estimate of the build time into the body's front matter, in minutes:
+
+```
+---
+id: AB1.2
+estimate_min: 45
+---
+```
+
+Always give your own guess. Every open item carries `estimate_min`, also a plan card: an item without it is a
+problem in the cockpit, and it is never counted as zero minutes.
+
+The person's cockpit calibrates the estimates with the file `.se/calibration.yaml` in the repository. Do not open
+that file: it biases your estimates (DEC-U72). Only the integrator appends to it, one entry per blessed design output,
+with mechanical numbers from the labels.
+
+## Workers
+
+Start a build only while fewer items than the person's worker limit (by default 4) are in `se:build`. Take the
+buffer items in plan order: the cockpit marks the first blessed one "next".
+
+## Blocked
+
+An issue is blocked while GitHub reports open blockers for it, whatever its Buffer state. The cockpit reads
+`issue_dependencies_summary.blocked_by` from the open list, at each poll. Set the order with GitHub's "blocked by"
+issue dependencies. When the last blocker closes, the issue becomes startable.
+
+## The writer check
+
+Before you write an issue (create it, change its body, or set a state label), run the cockpit's own item checks
+on the issue as it will be after the write:
+
+```
+node flow.html check issue.json [--comments comments.json]
+```
+
+- `issue.json`: GitHub's issue JSON (title, state, labels, body) after your write. `comments.json`: its comments,
+  with your new one; needed for `se:input-blessed`, `se:sent-back` and `se:output-blessed`. `-` reads standard input.
+  `node flow.html check --issue <n>` checks an issue as it is on GitHub.
+- Exit 0: write. Exit 1: do not write; each line names a problem. Exit 2: the input is not an issue.
+
+## Title
+
+Write the title as `<id> <short title>`, for example `AB1.2 Read the settings file`. The id is letters, then
+digits, with optional `.digits` parts. The cockpit sorts the plan by group (the id before the first dot), then by
+id, in natural order. If the title has no id, put `id: <id>` in YAML front matter at the top of the body.
+
+## Body
+
+The body is the work item's document in Markdown. It starts with the versions list:
+
+```
+## Versions
+
+| Version | Date | Event | What changed |
+|---|---|---|---|
+| v1 | 2026-12-14 | Initial version | Design input written. |
+| v2 | 2026-12-15 | Changed after send-back | One tab instead of two. |
+| v3 | 2026-12-16 | Design implemented | Built; the Design output section is new. |
+```
+
+- It comes first in the body, before everything else (after the front matter).
+- Four columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, What changed.
+- One short sentence per row in "What changed".
+- Three events: `Initial version` (the first design input), `Changed after send-back` (a rework), `Design
+  implemented` (the build; the Design output section is new).
+- Add a row each time you change the body for the person. The cockpit shows the list open at the top of the item,
+  newest first, and merges the person's own answers into it. It never folds it, and it shows no diff.
+
+Then the cockpit reads two sections:
+
+- A heading `## For the person`, before any `## Design output` heading: the executive summary of the design input. Write
+  3 to 6 plain lines that say exactly what the person blesses: what will be done or shown, the main choice and what
+  was rejected, any risk taken.
+- A heading `## Design output`, and under it `### For the person`: the executive summary of the design output, in
+  the same form. The cockpit reads only this heading.
+
+Write the body BLUF (bottom line up front), with progressive disclosure:
+
+1. First the bottom line and `## For the person`. For a design output, `## Design output` with its `### For the person` comes
+   first in what the person reads; the cockpit puts it on top by itself.
+2. Then the details, each as its own level-2 section (`## Decisions`, `## Tests`, and so on).
+
+The cockpit shows the body itself, in two fold groups: "Design input" and "Design output". In the input group it keeps
+open: the text before the first heading, the title (`#`), `## For the person` and `## Bottom line`. It folds every other
+level-2 section; the person opens one with a tap. For a design output, the "Design output" group comes first and is open,
+with its `### For the person` open and its other `###` sections folded; the "Design input" group is folded below it. So plain Markdown headings are enough. Where you want a fold inside a
+section, `<details><summary>…</summary>…</details>` works too: it is the only raw HTML the cockpit keeps. It loads
+no image: an image shows as a link.
+
+Without the summary, the cockpit offers only "Send back". Keep the body under 65,536 characters (GitHub's limit
+for an issue body); split the work item if it does not fit.
+
+## The work item template
+
+A body whose front matter has `template: work-item` is a work item; so is a body with the chapter `## Overview`,
+and the check then asks for the line. The cockpit reads no "For the person" in a work item: it
+generates the Bottom line itself. Write no summary, do not argue choices the plan made, and do not type what the
+cockpit can read. The template's rows and values are `TEMPLATE` in se-flow's `src/template/checks.js`; its source is SE's
+`se/process/templates/work-item/work-item.cue`. The writer check refuses a body that breaks the rules below.
+
+- **Front matter (the metadata):** `template: work-item`, `kind`, `element`, `serves`, `where`, `guidance` (the
+  guidance items the worker follows), the four run flags `design_api`, `design_trivial`, `implementation_api`,
+  `implementation_trivial` (`true` or `false`) and `estimate_min`. Optional: `blocked_by`, `refs`, `inherited`, and
+  the model tier of each phase, `design_model` and `implementation_model` (`haiku`, `sonnet` or `opus`; without
+  one, the runner's rule picks it: Design opus, Implementation sonnet, one tier lower where the phase is trivial).
+  A missing `template_version` is the latest; only `template_version: 1` keeps the old point tables, until
+  PS2.12. Everything that links goes here, never into prose.
+- **Four chapters**, as `##` headings, in this order: `Overview` (the planner), `Design`, `Implementation` and
+  `Field report` (the worker). A chapter is due from a state on: the Overview always, the Design from
+  `se:wait-input`, the other two from `se:wait-output`. No other `##` section, except `## Versions`. Never write
+  `## Bottom line`: the cockpit generates that chapter.
+- **Each chapter** is free text, then its rows, then one line at its end: `Bottom line: <one sentence>`. The
+  Overview has a line `Outcome: <one sentence>`.
+- **Question rows**, one table per chapter, with the header `| ID | Question | Met | ! | Evidence |`. Every question
+  of the template is a row, with its ID. Met is `yes`, `partly`, `no` or `n/a`; each Met but `yes` needs its
+  explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
+  `!` marks an important row; leave it empty otherwise. The Field report has the header
+  `| ID | Question | ! | Answer |`, and every row has an answer.
+- **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
+  the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
+  deviation; it goes in the chapter's text.
+- **Open points** (`### Open points` in Design and Implementation), with the header
+  `| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |`: only what the card cannot do itself and
+  the outside must address. Every open point is a failure, of the plan or of the worker: what the worker can do, it
+  does, reports in the Field report, and goes on. Before an open point, the worker asks: can I do it with the tools
+  of this run (install a tool, write a file, tie a test, make a small choice)? Is it inside my area of work? Only
+  where both answers are no is it an open point. Point says what it is; Problem says why it is a problem, for a
+  reader who does not know the card; Proposal says what is done when the person blesses the line. Needs is
+  `decision` (the person's choice), `mechanism` (a part outside the module that does not exist, such as a collector),
+  `access` (the run was refused a token, network or machine) or `design` (the Design is wrong). Why not you says who
+  else must act, and the check holds it to the need: a decision names the options as `<a> or <b>`; a mechanism names
+  the path outside `where` in backticks (a path inside `where` is refused); access quotes the refusal (a tool the
+  run can install is no access); design names the wrong row of the card (such as `D3`) or the issue. A bug of the
+  card's own work is no open point: fix it. A remark, or what a check or monitor already reports, is no open point
+  either. Where a deviation needs outside work, the Point is only its ID (`DV2`), never its text again. The worker
+  leaves Disposition empty; the integrator writes the issue that takes it (`#12`, `owner/repo#12`), or `person`
+  where it finds none. IDs are `OP1`, `OP2`, ...
+- **Facts:** D2, D4 and D5 state facts, `yes` or `no`, grey and not counted unless marked `!`. D4 and D5 agree with
+  the run flags `implementation_trivial` and `implementation_api`. A phase is trivial when nothing is left open, no
+  interface or contract is new or changed, and it is no spike; changed texts, new files and new dependencies the
+  design names are trivial. The check refuses `implementation_trivial: true` with open points in the Design, a
+  changed contract (D2 `yes`) or kind `spike`.
+- **Trace (TR1):** `serves` names facets with a 6.5 sentence (`ch6/i2/trace65.json`); O2 names their units. Write
+  a card only through `tools/card_write.py`; `se/process/templates/work-item/work-agent.md` has the rules.
+- **IDs are stable.** Every ID is unique in the body. Keep a row's ID when you edit it: the person's answer names
+  the line by its ID, and the cockpit shows that answer on the line again after your edit.
+
+The Bottom line lists, for the review that waits (the Design review: Overview and Design; the Implementation
+review: Implementation and Field report), every open point and deviation, every question that is not green and
+every row marked `!`, most critical first. Colours: Met `yes` green, `partly` yellow, `no` red, `n/a` grey (not
+counted). A fact (D2, D4, D5) is grey. A deviation is grey. An open point is yellow with an issue, red while its disposition is empty or
+`person`: the design review has no integrator, so its open points always come to the person. `!` makes a row
+red. The person blesses or sends back each line; a red line not blessed, or a line sent
+back, keeps Bless greyed out. The answer comment then carries `"lines":{"<ID>":"bless"|"send-back"}` and the
+person's text per line in `"notes":{"<ID>":"..."}`; the comment lists the same lines in words. Act on each line
+the person sent back.
+
+## Who writes what
+
+- The agent creates the issue, writes the body, and sets `se:design`, `se:wait-input`, `se:build` and
+  `se:wait-output`.
+- The integrator blesses a design output that went to plan (DEC-U76, DEC-U89): it sets `se:output-blessed` and writes
+  one comment that starts with `Blessed by the integrator (DEC-U76): `, then one line why. That comment has no
+  `se:answer` marker. The cockpit does not show the item: it is done. The integrator closes the issue when its design
+  output is blessed and merged.
+- The cockpit writes the answer comments and sets `se:input-blessed`, `se:output-blessed` and `se:sent-back`.
+- An agent never writes an answer comment, and never sets an answer state label itself.
+- Change the body only while the item is yours (`se:design` or `se:build`). A body change after `se:wait-input` or
+  `se:wait-output` makes the person's answer refer to an older text.
+
+## The answer comment
+
+The cockpit writes exactly one comment per answer. Its first line is a machine line in an HTML comment:
+
+```
+<!-- se:answer {"v":1,"tab":"input","act":"bless-with-changes","body_sha256":"<64 hex digits>"} -->
+**Blessed with changes** (design input)
+
+<the person's text>
+```
+
+- `v`: the format version, now `1`.
+- `tab`: `input` (the design input) or `output` (the design output).
+- `act`: `bless`, `bless-with-changes` or `send-back`. Each row under "Waiting for you" has four buttons, also when it is
+  folded: Bless, Send back, Park, Comment. Comment opens a comment bubble. Bless with text in
+  the bubble writes `bless-with-changes`; with an empty bubble, `bless`. Send back needs text in the bubble. A button on a
+  folded row reads the issue first; `body_sha256` is then the hash of that read.
+- `body_sha256`: the SHA-256, in lowercase hex, of the issue body (UTF-8) that the person read.
+- `part_sha256` (a work item only): the SHA-256 of the part the answer covers, as `blessedPart` cuts it: for `input`
+  the front matter, Overview and Design; for `output` the Implementation and Field report. Writing outside that
+  part (Versions rows, later chapters, a session's footer) leaves the answer standing.
+- The text after the first two lines is the person's words. It is present for `bless-with-changes` and
+  `send-back`, and absent for `bless`.
+
+An answer from any GitHub login counts. The cockpit shows who wrote it, and the GitHub App it came through, if any.
+
+## How an agent reads the answer and moves on
+
+1. Find the issues of your items with `se:input-blessed`, `se:sent-back` or `se:output-blessed`.
+2. Read the issue's comments and take the newest one whose body starts with `<!-- se:answer `. Parse the JSON.
+3. Compare `part_sha256`, where the answer has it, with the SHA-256 of the part it covers in the current body;
+   otherwise `body_sha256` with the SHA-256 of the current body. If they differ, the person answered another
+   version: put the issue back to `se:wait-input` or `se:wait-output` and say so in a comment.
+4. Act on `tab` and `act`:
+   - `input` and `bless`: remove `se:input-blessed`, add `se:build`, build.
+   - `input` and `bless-with-changes`: apply the person's text to the design input, then go on as for `bless`.
+   - `output` and `bless` or `bless-with-changes`: apply any changes, merge the work; the integrator closes the
+     issue.
+   - `send-back` (either tab): read the person's text, remove `se:sent-back`, add `se:design` (design input) or
+     `se:build` (design output), rework, then set the wait label again.
+5. Read with conditional requests: send `If-None-Match` with the last `ETag`; a `304` costs no rate.
+
+## Example: a design input that waits for the person
+
+Title: `AB1.2 Read the settings file`
+
+Labels: `se:package`, `se:iter-2`, `se:wait-input`
+
+Body:
+
+```
+---
+id: AB1.2
+estimate_min: 45
+---
+## Versions
+
+| Version | Date | Event | What changed |
+|---|---|---|---|
+| v1 | 2026-12-14 | Initial version | Design input written. |
+
+# AB1.2 Read the settings file
+
+## For the person
+
+1. **What you get:** the tool reads its settings from one file, `settings.yaml`, at the project root.
+2. **Main choice:** YAML, because people edit it by hand. JSON was rejected: no comments.
+3. **Risk:** an unknown key is an error, so an old file can stop the tool once.
+
+## Decisions
+
+| # | Decision | Reason | Rejected |
+|---|---|---|---|
+| D1 | YAML | edited by hand | JSON |
+
+## Tests
+
+- T1: a file with an unknown key gives one error that names the key.
+```
+
+## Example: a design output that waits for the person
+
+Title: `AB1.2 Read the settings file`
+
+Labels: `se:package`, `se:iter-2`, `se:wait-output`
+
+Body: the design input as above, with one more row in the versions list:
+
+```
+| v2 | 2026-12-15 | Design implemented | Built; the Design output section is new. |
+```
+
+and then, at the end:
+
+```
+## Design output
+
+### For the person
+
+1. **What you bless:** the settings reader, with its tests; all tests pass.
+2. **Differs from the design input:** none.
+3. **Open point:** the error text is in English only.
+
+### Details
+
+Files changed, test results and findings for later items.
+```
+</script>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
+  --accent: #0969da; --ok: #1a7f37; --warn: #9a6700; --bad: #d1242f; --wait: #8250df;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
+    --accent: #4493f8; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --wait: #ab7df8;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+header h1 { font-size: 17px; margin: 0; }
+header .where { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header .spacer { flex: 1; }
+header .version { color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+header .version[data-newer] { color: var(--accent); text-decoration: underline; cursor: pointer; }
+.conn { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; }
+.conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.conn[data-state="ok"]::before { background: var(--ok); }
+.conn[data-state="error"]::before { background: var(--bad); }
+.conn[data-state="empty"]::before, .conn[data-state="warn"]::before { background: var(--warn); }
+#menu { position: relative; }
+#menu > summary { list-style: none; cursor: pointer; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
+#menu > summary::-webkit-details-marker { display: none; }
+#menu .menu-body { position: absolute; right: 0; top: 110%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; min-width: 240px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+#menu button, #menu a[data-docs] { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--fg); padding: 6px 8px; border-radius: 4px; font: inherit; cursor: pointer; text-decoration: none; box-sizing: border-box; }
+#menu button:hover, #menu a[data-docs]:hover { background: var(--panel); }
+main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
+#banner:not(:empty) { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 6px; background: var(--panel); }
+details.queue { margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; }
+details.queue > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 16px; }
+details.queue .count { display: inline-block; min-width: 1.8em; text-align: center; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
+details.queue[data-queue="waiting"] .count { color: var(--wait); border-color: var(--wait); }
+details.queue .qtime:not(:empty) { display: inline-block; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-weight: normal; font-size: 14px; }
+details.queue .sep { color: var(--muted); font-weight: normal; }
+.items { border-top: 1px solid var(--line); }
+.flow { display: inline-flex; gap: 4px; white-space: nowrap; font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.flow > span { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.flow > span.zero { opacity: .45; }
+.flow > span.shares { border: 0; padding: 0; display: inline-flex; gap: 2px; }
+.flow .shares > span { border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+.flow .shares > .g { color: var(--ok); } .flow .shares > .y { color: var(--warn); } .flow .shares > .r { color: var(--bad); }
+.flow .shares > .zero { opacity: .45; }
+.versions { margin: 6px 0 8px; }
+.versions-head { margin: 4px 0; font-weight: 600; }
+.versions ul { margin: 0; padding-left: 18px; }
+.version-row[data-kind="person"] { color: var(--accent); }
+.replies { border: 1px solid var(--accent); border-radius: 6px; padding: 6px 12px; margin-bottom: 10px; }
+.replies-head { margin: 4px 0; font-weight: 600; color: var(--accent); }
+.reply { border-top: 1px solid var(--line); padding: 4px 0; overflow-wrap: anywhere; }
+.reply-meta { margin: 2px 0; color: var(--muted); }
+.answer-quote { white-space: pre-wrap; margin: 4px 0 8px; padding-left: 10px; border-left: 3px solid var(--muted); }
+.part-head { margin: 0; padding: 8px 14px 4px; font-weight: 600; border-top: 1px solid var(--line); cursor: pointer; }
+details.part > summary.part-head { list-style: none; display: flex; gap: 8px; align-items: baseline; }
+details.part > summary.part-head::-webkit-details-marker { display: none; }
+details.part > summary.part-head::before { content: '\25B8' / ''; color: var(--muted); }
+details.part[open] > summary.part-head::before { content: '\25BE' / ''; }
+details.item { border-bottom: 1px solid var(--line); }
+details.item:last-child { border-bottom: 0; }
+details.item > summary { cursor: pointer; padding: 8px 14px; display: flex; gap: 10px; align-items: baseline; }
+details.item > summary { list-style: none; }
+details.item > summary::-webkit-details-marker { display: none; }
+details.item > summary::before { content: '\25B8'; color: var(--muted); }
+details.item[open] > summary::before { content: '\25BE'; }
+details.item .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+details.item .title { flex: 1; }
+details.item .tag:empty { display: none; }
+details.item .tag { font-size: 14px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.panel { padding: 4px 14px 14px 40px; }
+.summary { border-left: 3px solid var(--wait); padding: 2px 12px; background: var(--panel); border-radius: 4px; }
+.summary h1, .summary h2, .summary h3, .summary h4 { font-size: 15px; }
+.summary .none { color: var(--bad); }
+.answer-text { width: 100%; min-height: 70px; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.buttons button, dialog button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+.buttons button[data-act="bless"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.buttons button[data-act="send-back"] { border-color: var(--bad); color: var(--bad); }
+.buttons button:disabled { opacity: .5; cursor: not-allowed; }
+.msg:not(:empty) { margin-top: 8px; color: var(--bad); }
+.msg.ok { color: var(--ok); }
+.meta { color: var(--muted); }
+#footer { color: var(--muted); font-size: 14px; margin-top: 18px; }
+details.side-list { margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; }
+details.side-list > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 16px; }
+details.side-list .count { display: inline-block; min-width: 1.8em; text-align: center; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
+details.side-list ul { margin: 0; padding: 0 14px 12px 34px; overflow-wrap: anywhere; }
+details.side-list li { margin: 4px 0; }
+#blocked-list .count { color: var(--warn); border-color: var(--warn); }
+#problems-list .count { color: var(--bad); border-color: var(--bad); }
+#problems { color: var(--bad); }
+dialog { max-width: 680px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 18px 22px; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+.dlg-x { position: sticky; top: 0; height: 0; z-index: 3; }
+.dlg-x button { position: absolute; right: -10px; top: -8px; width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; border-radius: 50%; }
+dialog h2 { margin-top: 0; font-size: 19px; }
+dialog ol li { margin: 4px 0; }
+dialog label { display: block; margin: 10px 0 2px; font-weight: 600; }
+dialog input, dialog select, dialog textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+dialog .err:not(:empty) { color: var(--bad); margin: 8px 0; }
+code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); padding: 0 4px; border-radius: 4px; }
+#tabs { display: flex; gap: 4px; max-width: 980px; margin: 0 auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); }
+#tabs button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 6px 12px; cursor: pointer; }
+#tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+#banner button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+#plan-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 10px; }
+#plan-filters label { display: inline-flex; gap: 4px; align-items: center; }
+.plan-list { border: 1px solid var(--line); border-radius: 8px; }
+.plan-row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto auto; gap: 4px 12px; padding: 7px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.plan-row:last-child { border-bottom: 0; }
+.plan-row .pid { font-weight: 600; overflow-wrap: anywhere; }
+.plan-row a { color: var(--fg); overflow-wrap: anywhere; }
+.plan-row .state { color: var(--muted); white-space: nowrap; }
+.plan-row[data-cat="waiting"] .state { color: var(--wait); }
+.plan-row[data-cat="blocked"] .state { color: var(--warn); }
+.plan-row[data-cat="done"] .state { color: var(--ok); }
+.plan-row[data-cat="problem"] .state { color: var(--bad); }
+details.item .repo { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
+.repo-error button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
+details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+#agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
+nav.chapters { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+nav.chapters button { text-align: left; }
+nav.chapters button[aria-current="true"] { border-color: var(--accent); font-weight: 600; }
+dialog h3 { font-size: 17px; }
+.ticket { border-left: 3px solid var(--wait); padding: 2px 12px; background: var(--panel); border-radius: 4px; overflow-wrap: anywhere; }
+.ticket h1 { font-size: 17px; margin: 8px 0; }
+.ticket h2, .ticket h3, .ticket h4 { font-size: 15px; margin: 10px 0 4px; }
+.ticket .markdown-heading a:not([href]) { display: none; }
+.ticket details.fold { border-top: 1px solid var(--line); padding: 4px 0; }
+.ticket details.fold > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.ticket details.fold > .section-body { padding-left: 12px; }
+.ticket .table-wrap { overflow-x: auto; max-width: 100%; }
+.ticket table { border-collapse: collapse; margin: 6px 0; }
+.ticket th, .ticket td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.ticket pre { overflow-x: auto; max-width: 100%; }
+.ticket a.image-link { color: var(--accent); }
+.ticket .summary { border-left: 0; padding: 0; background: none; }
+.ticket > details.group { border-top: 0; }
+.ticket > details.group + details.group { border-top: 1px solid var(--line); }
+.ticket > details.group > summary { font-size: 16px; }
+details.item > summary { position: relative; flex-wrap: wrap; align-items: center; cursor: default; }
+details.item > summary::before { content: '\25B8' / ''; color: var(--muted); cursor: pointer; }
+details.item[open] > summary::before { content: '\25BE' / ''; }
+details.item > summary > a.num { color: var(--muted); text-decoration: none; }
+details.item > summary > a.num:hover, details.item > summary > a.num:focus-visible { color: var(--accent); text-decoration: underline; }
+details.item .fold-btn { flex: 1 1 16em; min-width: 0; display: flex; gap: 10px; align-items: baseline; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+details.item .fold-btn:focus-visible, .row-acts button:focus-visible, .bubble button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-acts { margin-top: 0; gap: 6px; }
+.row-acts:empty { display: none; }
+.row-acts button { padding: 2px 10px; font-size: 14px; }
+.row-acts button[data-act="comment"][aria-expanded="true"] { border-color: var(--wait); color: var(--wait); }
+details.item > summary > .msg { flex-basis: 100%; }
+details.item > summary > .msg:empty { display: none; }
+.bubble { flex-basis: 100%; margin: 4px 0 2px; padding: 8px 10px; border: 1px solid var(--wait); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+.bubble[hidden] { display: none; }
+.bubble .bubble-head { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.bubble .answer-text { min-height: 80px; }
+.bubble .bubble-ask { margin: 4px 0; color: var(--bad); font-size: 14px; }
+.bubble .bubble-ask:empty { display: none; }
+.bubble .bubble-close { font: inherit; font-size: 14px; padding: 2px 10px; margin-top: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+@media (min-width: 1360px) {
+  .bubble { position: absolute; left: calc(100% + 18px); top: 0; width: min(300px, calc((100vw - 980px) / 2 - 8px)); margin: 0; z-index: 1; }
+  .bubble::before { content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--wait); border-bottom: 1px solid var(--wait); transform: rotate(45deg); }
+}
+.ticket details.chapter.bottom-line { border-top: 0; }
+.sbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 4px 0 8px; }
+.sbar > span.g, .dot.g { background: var(--ok); }
+.sbar > span.y, .dot.y { background: var(--warn); }
+.sbar > span.r, .dot.r { background: var(--bad); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); align-self: center; }
+.ticket .lines { border: 1px solid var(--line); border-radius: 6px; margin: 4px 0 8px; }
+.ticket details.grey-lines > summary { color: var(--muted); font-size: 14px; cursor: pointer; margin: 0 0 6px; }
+.ticket details.ln + details.ln { border-top: 1px solid var(--line); }
+.ticket details.ln > summary { position: relative; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 4px 8px; cursor: default; }
+.ticket details.ln > summary::-webkit-details-marker { display: none; }
+.ticket details.ln .fold-btn { flex: 1 1 16em; min-width: 0; display: flex; gap: 8px; align-items: baseline; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+.ticket details.ln .fold-btn::before { content: '\25B8' / ''; color: var(--muted); }
+.ticket details.ln[open] .fold-btn::before { content: '\25BE' / ''; }
+.ticket details.ln .fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ticket details.ln .lid { font-weight: 600; white-space: nowrap; }
+.ticket details.ln .last-answer { flex-basis: 100%; order: 3; color: var(--accent); font-size: 14px; }
+.ticket details.ln > .detail { padding: 0 8px 6px 26px; }
+.ticket details.ln > .detail .parts-head { margin: 4px 0 0; font-weight: 600; }
+.ticket details.ln > .detail ul.parts { margin: 2px 0 4px; padding-left: 20px; }
+.ticket details.ln > .detail ul.parts.missing li::marker { color: var(--bad); }
+.ticket details.ln .row-acts button[data-act="bless"] { background: var(--bg); color: var(--ok); border-color: var(--ok); }
+.ticket details.ln .row-acts button[data-act="bless"][aria-pressed="true"] { background: var(--ok); color: #fff; }
+.ticket details.ln .row-acts button[data-act="send-back"][aria-pressed="true"] { background: var(--bad); color: #fff; }
+.row-acts button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.ticket dl.meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
+.ticket dl.meta-list dt { color: var(--muted); }
+.ticket dl.meta-list dd { margin: 0; }
+details.item .title, details.item .tag { overflow-wrap: anywhere; }
+.sw-bar { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.sw-top { margin: 0 0 6px; color: var(--muted); }
+.sw-top b { color: var(--fg); }
+#sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
+.sw-card { position: relative; }
+.sw-card[hidden] { display: none; }
+.sw-head h2 { font-size: 18px; line-height: 1.25; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.sw-head .meta { margin: 0; }
+.sw-body .ln.wait > summary { outline: 2px solid var(--bad); outline-offset: 1px; border-radius: 6px; }
+#sw-acts button[data-act="comment"][aria-expanded="true"] { border-color: var(--wait); color: var(--wait); }
+#sw-reason { position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 2; padding: 8px 10px; border: 1px solid var(--wait); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+#sw-reason::before { content: ''; position: absolute; top: -7px; left: var(--tail, 24px); width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--wait); border-top: 1px solid var(--wait); transform: rotate(45deg); }
+#sw-reason label { display: block; color: var(--muted); font-size: 14px; }
+#sw-reason textarea { font-size: 16px; min-height: 80px; }
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  header .where { order: 5; flex-basis: 100%; white-space: normal; }
+  main { padding: 8px 12px 32px; }
+  #tabs { padding: 6px 12px 0; }
+  details.item > summary { flex-wrap: wrap; }
+  details.item .title { min-width: 10em; }
+  details.item .tag, details.item .repo { white-space: normal; }
+  .panel { padding: 4px 12px 12px 12px; }
+  .plan-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .plan-row a { grid-column: 1 / -1; grid-row: 2; }
+  .plan-row .flow { grid-column: 1 / -1; grid-row: 3; }
+  details.item > summary .flow { flex-basis: 100%; justify-content: flex-end; }
+  details.item .fold-btn { flex-wrap: wrap; flex-basis: 100%; }
+  .row-acts { flex-basis: 100%; justify-content: flex-end; }
+  dialog { padding: 14px 14px; width: calc(100% - 16px); }
+  #menu .menu-body { min-width: 0; width: min(300px, calc(100vw - 24px)); }
+}
+</style>
 <!--LOADER-->
 </head>
-<body>
-<main></main>
+<body data-conn="idle" data-polls="0">
+<header>
+  <a id="version" class="version"></a>
+  <span class="where" id="where"></span>
+  <span class="spacer"></span>
+  <details id="menu">
+    <summary>Menu</summary>
+    <div class="menu-body">
+      <button type="button" data-action="help">Help</button>
+      <button type="button" data-action="settings">Settings</button>
+      <button type="button" data-action="refresh">Read everything again</button>
+      <button type="button" data-action="forget">Forget token</button>
+      <a href="#docs" data-docs>The flow, drawn</a>
+    </div>
+  </details>
+</header>
+<nav id="tabs" role="tablist" aria-label="Views">
+  <button type="button" role="tab" data-tab="mvp" aria-selected="true">MVP</button>
+  <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
+  <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
+</nav>
+<main>
+  <div id="banner" role="status"></div>
+  <div id="repo-errors"></div>
+  <div id="view-queues">
+    <div id="q-list">
+      <div id="queues"></div>
+      <details id="blocked-list" class="side-list"><summary>Blocked <span class="count">0</span></summary><ul id="blocked"></ul></details>
+      <details id="problems-list" class="side-list"><summary>Problems <span class="count">0</span></summary><ul id="problems"></ul></details>
+      <div id="footer" data-blocked="0"><span id="footer-text"></span></div>
+    </div>
+  </div>
+  <div id="swipe" hidden>
+    <div id="sw-bar" class="sw-bar">
+      <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
+      <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
+        <button type="button" data-act="send-back" title="Send back needs a comment (Left arrow)">Send back</button><button type="button" data-act="park">Park</button><button type="button" data-act="comment" aria-expanded="false" aria-controls="sw-reason">Comment</button><button type="button" data-act="bless" title="Bless with a comment = bless with these changes (Right arrow)">Bless</button>
+      </div>
+      <p id="sw-msg" class="msg" role="status"></p>
+      <div id="sw-reason" role="group" aria-labelledby="sw-reason-head" hidden>
+        <label id="sw-reason-head" for="sw-text">Your comment</label>
+        <textarea id="sw-text" class="answer-text" rows="3" placeholder="Bless with text = bless with these changes. Send back needs the reason here."></textarea>
+      </div>
+    </div>
+    <div id="sw-card" class="sw-card" data-card="">
+      <div class="sw-head"><p class="meta" id="sw-meta"></p><h2 id="sw-title"></h2></div>
+      <div class="sw-body" id="sw-body"></div>
+    </div>
+    <p id="sw-empty" class="meta" hidden>Nothing waits for you.</p>
+  </div>
+  <div id="plan" hidden>
+    <div id="plan-filters" role="group" aria-label="Show states">
+      <label><input type="checkbox" value="waiting" checked> waits for you</label>
+      <label><input type="checkbox" value="working" checked> worked on</label>
+      <label><input type="checkbox" value="ready" checked> ready</label>
+      <label><input type="checkbox" value="answered" checked> answered</label>
+      <label><input type="checkbox" value="blocked" checked> blocked</label>
+      <label><input type="checkbox" value="problem" checked> problem</label>
+    </div>
+    <div class="plan-list" id="plan-list"></div>
+  </div>
+</main>
+
+<dialog id="help" aria-labelledby="help-title">
+  <div class="dlg-x"><button type="button" data-action="close" aria-label="Close help" title="Close (Esc)">×</button></div>
+  <h2 id="help-title">Help</h2>
+  <p class="err" id="help-err"></p>
+  <nav class="chapters" aria-label="Help chapters">
+    <button type="button" data-chapter="token">1. First use and the token</button>
+    <button type="button" data-chapter="browser">2. Open it in a normal browser</button>
+    <button type="button" data-chapter="pages">3. Serve it with GitHub Pages</button>
+    <button type="button" data-chapter="queues">4. The queues, the plan and the buttons</button>
+    <button type="button" data-chapter="problems">5. Problems and what each message means</button>
+    <button type="button" data-chapter="repos">6. Several repositories</button>
+    <button type="button" data-chapter="cache">7. The cache</button>
+    <button type="button" data-chapter="agents">8. For agents: the issue format</button>
+  </nav>
+
+  <section data-chapter-body="token">
+    <h3>1. First use and the token</h3>
+    <p>The cockpit talks only to GitHub. It needs a token that lets it read and write the issues of your project
+       repository. You make the token once. It takes about two minutes.</p>
+    <ol>
+      <li>On GitHub, open <b>Settings</b>, then <b>Developer settings</b>, then <b>Personal access tokens</b>, then
+          <b>Fine-grained tokens</b>. Or open
+          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">github.com/settings/personal-access-tokens/new</a>.</li>
+      <li>Click <b>Generate new token</b>. Give it a name, for example <code>se-flow</code>.</li>
+      <li>Set an <b>Expiration</b>. 30 or 90 days is good. A short time limits the harm if the token leaks.</li>
+      <li><b>Resource owner:</b> the owner of the project repository.</li>
+      <li><b>Repository access:</b> <b>All repositories</b>, or <b>Only select repositories</b> and then the project
+          repository. Fewer repositories limit the harm if the token leaks.</li>
+      <li><b>Repository permissions:</b> set <b>Issues</b> to <b>Read and write</b>, and <b>Contents</b> to
+          <b>Read-only</b>. <b>Metadata</b> is <b>Read-only</b>; GitHub sets it for you. Contents lets the page read
+          the estimate calibration and see a newer cockpit in Git; without it, the times are not calibrated. No other repository permission is needed.</li>
+      <li><b>Account permissions:</b> none. "Issue fields" and "Issue types" are not needed.</li>
+      <li>Click <b>Generate token</b> and copy it. It starts with <code>github_pat_</code>. GitHub shows it only once.</li>
+      <li>Paste it below, with the repository as <code>owner/name</code>, and click <b>Save</b>.</li>
+    </ol>
+    <p><b>Where the token is kept.</b> In this browser's local storage, on this computer only, under the key
+       <code>se-flow.token</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
+       Other HTML files that you open from disk in this browser can read the same storage. Open only files you trust,
+       or serve the page with GitHub Pages (chapter 3), where it has its own storage.</p>
+    <p><b>How to remove it.</b> In the menu, click <b>Forget token</b>; that removes it from this browser.
+       To make it useless everywhere, <b>Revoke</b> it on GitHub:
+       <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">github.com/settings/personal-access-tokens</a>,
+       open the token, click <b>Revoke</b>.</p>
+    <p><b>Any repository, any person.</b> The cockpit works for any repository whose agents write their issues in
+       SE's issue protocol. A colleague with the file and their own token works the same queue; each answer shows
+       who wrote it.</p>
+    <form id="help-form" method="dialog">
+      <label for="f-repo">Repositories (one owner/name per line)</label>
+      <textarea id="f-repo" data-dictate="off" rows="3" autocomplete="off" spellcheck="false" placeholder="owner/name"></textarea>
+      <label for="f-token">Token</label>
+      <input id="f-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+      <div class="row">
+        <button type="button" id="f-save">Save</button>
+      </div>
+    </form>
+  </section>
+
+  <section data-chapter-body="browser" hidden>
+    <h3>2. Open it in a normal browser</h3>
+    <p>Open <code>flow.html</code> in a normal browser: Chrome, Edge, Firefox or Safari. Double-click the file,
+       or drag it into a browser window.</p>
+    <p>Do not use a file preview inside another app, for example the Claude app, a mail app or a chat app. Such a
+       preview often blocks the network. The page then shows "No connection", although your computer is online.</p>
+    <p>The page needs the network only to reach <code>api.github.com</code>. If a company network or a browser
+       extension blocks that address, the page shows "No connection" too.</p>
+  </section>
+
+  <section data-chapter-body="pages" hidden>
+    <h3>3. Serve it with GitHub Pages</h3>
+    <p><b>The SE address.</b> SE publishes this page to <code>https://mb-89.github.io/SE/cockpit/</code> on each
+       change in <code>main</code>. Open that address on your phone, set up the token there (chapter 1), and work
+       on the MVP tab.</p>
+    <p><b>Your own copy.</b> You can also serve the page from a GitHub repository of your own. Then you open it with an https address, also on
+       your phone. The page holds no data: publishing it publishes no plan and no token.</p>
+    <ol>
+      <li>Put <code>flow.html</code> into a repository of yours, at the top or in a folder such as
+          <code>docs</code>. Commit and push it.</li>
+      <li>On GitHub, open the repository's <b>Settings</b>, then <b>Pages</b>.</li>
+      <li>Under <b>Build and deployment</b>, choose <b>Deploy from a branch</b>. Choose the <b>branch</b> and the
+          <b>folder</b> (<code>/ (root)</code> or <code>/docs</code>), then <b>Save</b>.</li>
+      <li>After a minute, GitHub shows the address, for example
+          <code>https://owner.github.io/repository/flow.html</code>. Open that https address.</li>
+      <li>Set up the token there (chapter 1). The token stays in that browser, for that address only.</li>
+    </ol>
+    <p>The Pages repository can be another one than the project. A Pages site of a public repository is public;
+       that is fine, because the file holds no data.</p>
+  </section>
+
+  <section data-chapter-body="queues" hidden>
+    <h3>4. The queues, the plan and the buttons</h3>
+    <ul>
+      <li><b>The lights at the top:</b> one light per repository and chapter, and no other. Green: GitHub
+          answered. Grey: the page asks. Red: an error. Yellow: the repository has no SE packages, or GitHub asked
+          the page to wait, or the page cannot reach GitHub. Point at a light to read why. On a reload, the saved
+          state shows at once; the lights stay grey until GitHub has confirmed it.
+          Then the queues fill one item at a time: first "Waiting for you", then "Being worked on", then the
+          Buffer. An empty queue shows its count 0 and nothing else.</li>
+      <li><b>The head of a queue:</b> its count and one time pill, for example "12 · 3 h 20 min". The time is in
+          minutes, hours and minutes, or days and hours.</li>
+      <li><b>The version</b> at the left of the lights: the version of this file. An asterisk (*) means a newer se-flow is
+          released; click the version to open its release, then take the new file. A question mark (?) means the page could not
+          compare itself with Git; point at it for the reason.</li>
+      <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
+          "Not read yet: n". The next poll reads the rest.</li>
+      <li><b>Every heading folds:</b> click a heading to fold or open it: a queue, a group in a queue (for example
+          "Parked"), Blocked, Problems, and a repository in the Plan. The groups in the queues are open at each
+          start; the page stores nothing about a fold.</li>
+      <li><b>Waiting for you:</b> "MVPs" comes first: the items of most value, ten by default (the setting "MVPs";
+          0 turns the group off), design inputs and outputs mixed. The value of an item is the number of open cards
+          that wait on it, directly or through other cards, by <code>blocked_by</code> in their front matter. Ties go to
+          the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer an MVP, the item of
+          next value fills the list from the bottom. An MVP is not listed again below.
+          "Design inputs: bless the plan" holds what an agent wants to build. "Design outputs: bless the result"
+          holds finished work. In an open item, the design input and the design output are each one fold group;
+          the design input of a finished item, which you blessed before, is folded below the design output. "Parked" holds what you set aside. Its count is what the agents wait for, parked items included;
+          its time is the build time these items hold.</li>
+      <li><b>Done work never shows:</b> a blessed design output (by you or by the integrator) and a closed issue are not
+          shown, counted or checked. There is no Done count.</li>
+      <li><b>Being worked on:</b> packages an agent designs or builds now.</li>
+      <li><b>Buffer:</b> work a free worker can start now, in plan order: blessed inputs (the first is marked
+          "next"), sent-back work, and ready packages. A big buffer means you can step away. Open a row there to
+          see your answer, the replies and the ticket, read only.</li>
+      <li><b>Blocked</b> (a list below the queues): packages with an open blocker, also blessed or sent-back ones.
+          Its heading shows the count. The list is folded at each start; click the heading to open it. A new
+          dependency link shows at the next poll.</li>
+      <li><b>Problems</b> (a list below Blocked): items with an error, with the count in the heading. It is also
+          folded at each start; click the heading to open it. Chapter 5 tells what each problem means.</li>
+      <li><b>After you answer:</b> after Bless, Send back or Park, the item folds to its row and leaves its list at
+          once. The rows below move up, and the next row takes its place on the screen, so you go on without
+          scrolling back. A parked item goes to "Parked".</li>
+      <li><b>Reply to your note:</b> when an agent answers your send back or your note, its comments show at the
+          top of the item, newest first, and the queue marks the item "reply".</li>
+      <li><b>Versions</b> at the top of an open item: each change of the ticket with its date and one sentence,
+          and your own answers ("Your action"), newest first.</li>
+      <li><b>BUF03</b> at the right of a row: done, this item frees 3 packages (those whose only open blocker
+          it is). <b>DEP31</b>: 31 open packages depend on it, directly or through others. Always two digits; 99
+          means 99 or more. Zero is dimmed. High numbers mark the items that matter most for the flow.</li>
+      <li><b>Times</b>: each row shows its estimate times the calibration factor, rounded to 5 minutes. The time
+          next to a queue's count is the sum of its rows' times, in every queue. From one day on, the time shows
+          days and hours, so the sum can differ from the rows by under an hour. The factor comes from the file
+          <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
+      <li><b>Plan</b> (the tab at the top): every open package of the iteration that is not done, in plan order, with its state.
+          Tick the states you want to see.</li>
+    </ul>
+    <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
+       Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
+    <ul>
+      <li><b>Bless</b>: yes, for a design input and a design output alike. With text in the comment bubble, it is a yes with
+          those changes; with an empty bubble, a plain yes.</li>
+      <li><b>Send back</b>: no. Type why in the comment bubble. With an empty bubble, nothing is written: the bubble
+          opens and asks for the reason.</li>
+      <li><b>Park</b>: not now. The item goes to "Parked", for when you understand it better. The label
+          <code>se:parked</code> keeps your phone and your desktop in step; no comment is written, and the agents
+          see no change. <b>Unpark</b> puts it back. An answer to a parked item ends the park.</li>
+      <li><b>Comment</b>: opens the comment bubble at the right of the row, with the cursor in it, as a PDF reader
+          shows a note. On a narrow screen, the bubble is under the row. Escape or Close closes it; the text stays
+          until you answer.</li>
+    </ul>
+    <p>The keyboard: Tab goes to each button; Enter or Space presses it. The first button of a row opens and
+       folds it. A button on a folded row reads the issue first, so you can answer without opening the row.</p>
+    <p><b>A work item</b> (its body says <code>template: work-item</code>) opens on its <b>Bottom line</b>: a status
+       bar with the share of green, yellow and red lines, the yellow and red lines that need your answer, most
+       critical first (the grey ones, such as deviations, are behind their count: tap it to see them), and
+       each chapter's bottom line with a link to the chapter. The chapters Overview, Design, Implementation and Field
+       report are folded below. Each line has Bless, Send back and Comment; click a pressed answer again to take it
+       back. A red line you have not blessed, or a line you sent back, greys out the Bless of the item; point at it to
+       read which lines wait. With no line answered and nothing red, Bless blesses every line. Your answer per line
+       goes with the answer of the item, and shows on that line again after the agent edits it.</p>
+    <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
+       nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
+       after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
+    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
+       That is the first card in the MVPs order over every waiting card that is not parked; the parked ones come
+       last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
+       scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
+       answers: up and down only scroll. Each button writes the same answer as the button of a queue row.
+       <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
+       comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
+       while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
+       bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
+       links, so the phone spends little of the rate limit. <b>Queues</b> and <b>Plan</b> show everything else.</p>
+  </section>
+
+  <section data-chapter-body="problems" hidden>
+    <h3>5. Problems and what each message means</h3>
+    <ul>
+      <li><b>No connection to GitHub (…):</b> the page cannot reach <code>api.github.com</code>. The text in
+          brackets is the browser's reason. Most often the page is open in an app's file preview; see chapter 2.
+          The page tries again by itself.</li>
+      <li><b>Polling is paused:</b> GitHub asked the page to wait (a rate limit). The page goes on by itself after
+          the time it names.</li>
+      <li><b>GitHub refused the token (401):</b> the token is wrong, expired or revoked. Make a new one (chapter 1).</li>
+      <li><b>GitHub refused the request (403):</b> the token lacks a permission. Check "Issues: Read and write".</li>
+      <li><b>owner/name: not found, or the token cannot see it (404):</b> the repository name is wrong, or the
+          token does not cover it. Only that repository stops; the others still work (chapter 6).</li>
+      <li><b>owner/name: GitHub refused the access (403):</b> the token covers the repository, but without
+          "Issues: Read and write". Only that repository stops.</li>
+      <li><b>A yellow light, "No SE packages in owner/name":</b> the repository has no issue with the label
+          <code>se:package</code>. Most often the repository setting is wrong. Open <b>Settings</b> in the menu.</li>
+      <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
+      <li><b>Problems</b> (the folded list below the queues; click its heading to open it) names the issue and what is wrong:
+        <ul>
+          <li><b>two state labels:</b> the issue has two of the <code>se:</code> state labels. Remove one on GitHub.</li>
+          <li><b>has no estimate_min in its front matter:</b> every open item carries its estimate. The item is not
+              offered and never counts as zero minutes. The agent that owns it adds the estimate.</li>
+          <li><b>state se:sent-back has no answer comment</b> (or <code>se:input-blessed</code>): the label says that someone answered, but the issue has no answer comment
+              from the cockpit. Most often the label was set by hand. Set the label that fits the real state, for
+              example <code>se:design</code>, or answer the item again in the cockpit.</li>
+          <li><b>does not fit the newest answer comment:</b> the label and the newest answer disagree, for example
+              <code>se:sent-back</code> after a bless. Set the label that fits the answer.</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section data-chapter-body="repos" hidden>
+    <h3>6. Several repositories</h3>
+    <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
+       their items in one set of queues. Each item names its repository; the Plan tab has one group per repository.</p>
+    <ul>
+      <li>Give the repositories one per line, as <code>owner/name</code>: in the first-use form, or in
+          <b>Settings</b> in the menu.</li>
+      <li>One token covers all of them: in chapter 1, choose <b>All repositories</b>, or select each repository.
+          Each needs <b>Issues: Read and write</b>.</li>
+      <li>The page asks each repository with its own ETag, every 10 seconds (a setting). With several
+          repositories, the asks are spread evenly over those 10 seconds, not sent all at once. A repository without
+          changes costs no rate.</li>
+      <li>If one repository fails (not found, or no access), a line names that repository and the reason. The
+          other repositories still work.</li>
+      <li>Keep test repositories out of the list; they belong in test runs only.</li>
+    </ul>
+  </section>
+
+  <section data-chapter-body="cache" hidden>
+    <h3>7. The cache</h3>
+    <p>The page keeps the last read in this browser (IndexedDB): each card and its comments whole, as GitHub sent
+       them, the dependency links, and the ETag of each request. Nothing is cut and nothing the page computed is
+       kept.</p>
+    <ul>
+      <li>On a reload, the page shows the saved state at once. The lights stay grey until GitHub has confirmed it.
+          Then it asks each repository once, with its ETag. Nothing changed: GitHub answers 304, which costs no
+          rate.</li>
+      <li>On a change, the page reads only the changed issues, and their comments and links.</li>
+      <li>The calibration file and the open list are asked with their ETags too; a 304 keeps the saved copy.</li>
+      <li>Offline, the saved state shows with the reason at the top. The page tries again by itself.</li>
+      <li>A new version of the page uses the same cache: at each start it checks every card afresh from its saved
+          copy, with no request. Each card is checked by the template version it names.</li>
+      <li>A card the page has not read in full counts as not read yet, never as a problem.</li>
+      <li>Another repository list or another token makes the cache unfit; the page then reads everything once and
+          keeps it again.</li>
+      <li><b>Clear cache</b> in Settings deletes the cache and reads everything again.</li>
+    </ul>
+  </section>
+
+  <section data-chapter-body="agents" hidden>
+    <h3>8. For agents: the issue format</h3>
+    <p><b>This chapter is for agents, not for you.</b> Give it to an agent whose issues should show in this
+       cockpit. The same text sits at the top of the HTML file, in
+       <code>&lt;script type="text/llms.txt" id="for-agents"&gt;</code>, where agents look for it.</p>
+    <pre id="agents-text"></pre>
+  </section>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
+  <label for="s-repo">Repositories (one owner/name per line)</label>
+  <textarea id="s-repo" data-dictate="off" rows="4" autocomplete="off" spellcheck="false"></textarea>
+  <p class="err" id="s-err"></p>
+  <button type="button" id="s-clear">Clear cache</button>
+  <label for="s-workers">Workers: at most this many packages in se:build at once</label>
+  <input id="s-workers" type="number" min="1" step="1">
+  <label for="s-mvps">MVPs: this many items of most value at the top of "Waiting for you" (0: none)</label>
+  <input id="s-mvps" type="number" min="0" step="1">
+  <label for="s-iter">Iteration</label>
+  <select id="s-iter"></select>
+  <label for="s-interval">Poll every (seconds, at least 2)</label>
+  <input id="s-interval" type="number" min="2" step="1">
+  <div class="row">
+    <button type="button" data-action="close">Close</button>
+    <button type="button" id="s-save">Save</button>
+  </div>
+</dialog>
 </body>
 </html>
