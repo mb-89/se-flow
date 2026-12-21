@@ -148,18 +148,21 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
 
-test('R9.d: setup names the relay and its doorbell: where to click, the setting and the secret; done when both are there', async () => {
+test('R9.d: setup names the relay and its doorbell: the session, the bound task, the variable and the secret; done when both are there', async () => {
   const bare = seProject([]);
+  const gh = (vars, secrets) => ({ labels: async () => [], addLabel: async () => {}, variables: async () => vars.map((name) => ({ name })), secrets: async () => secrets.map((name) => ({ name })) });
   let relay = (await setup.walk({ root: bare, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'todo');
+  assert.strictEqual(relay.status, 'unknown', 'without a token setup cannot read them');
   const said = relay.says.join(' ');
-  for (const w of ['claude.ai/code/routines', 'as its source', 'titled relay o/r', 'node flow.html how relay', 'haiku', 'hourly', 'Bind a scheduled task of the same name to that session', '"+", then "API"', 'Generate token', 'integrator_fire_url', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
-  const wired = seProject(['integrator_fire_url: https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire']);
-  const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [], secrets: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_TOKEN' }] };
-  relay = (await setup.walk({ root: wired, repo: 'o/r', gh })).find((s) => s.id === 'relay');
+  for (const w of ['claude.ai/code/routines', 'as its source', 'titled relay o/r', 'node flow.html how relay', 'haiku', 'hourly', 'Bind a scheduled task of the same name to that session', '"+", then "API"', 'Generate token', 'repository variable FLOW_INTEGRATOR_FIRE_URL', 'FLOW_INTEGRATOR_FIRE_TOKEN']) assert.ok(said.includes(w), w);
+  relay = (await setup.walk({ root: bare, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], ['FLOW_INTEGRATOR_FIRE_TOKEN']) })).find((s) => s.id === 'relay');
   assert.strictEqual(relay.status, 'ok');
-  const noSecret = Object.assign({}, gh, { secrets: async () => [] });
-  relay = (await setup.walk({ root: wired, repo: 'o/r', gh: noSecret })).find((s) => s.id === 'relay');
+  relay = (await setup.walk({ root: bare, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], []) })).find((s) => s.id === 'relay');
   assert.strictEqual(relay.status, 'todo');
-  assert.match(relay.says[0], /the secret FLOW_INTEGRATOR_FIRE_TOKEN is missing/);
+  assert.match(relay.says[0], /^Missing: the secret FLOW_INTEGRATOR_FIRE_TOKEN\./);
+  // A URL in the source is named: it belongs to the installation.
+  const inSource = seProject(['integrator_fire_url: https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire']);
+  relay = (await setup.walk({ root: inSource, repo: 'o/r', gh: gh(['FLOW_INTEGRATOR_FIRE_URL'], ['FLOW_INTEGRATOR_FIRE_TOKEN']) })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
+  assert.match(relay.says[0], /move it to the repository variable FLOW_INTEGRATOR_FIRE_URL/);
 });

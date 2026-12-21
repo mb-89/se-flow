@@ -113,21 +113,27 @@ async function walk({ root, repo, gh, write = false }) {
   // relay <owner>/<name>, with the repository as its source. A scheduled task of the same name, bound to that session,
   // wakes it hourly; the task's API trigger is the doorbell the runner's hand-in and the repository's events ring.
   const relay = step('relay', 'The relay and its doorbell');
-  const url = values.integrator_fire_url;
+  // The fire URL belongs to the installation, not to the source (the person, 21 Dec): the repository variable
+  // FLOW_INTEGRATOR_FIRE_URL, so a fork or a clone does not carry it. Its token is the secret.
+  const urlVar = names ? names.has('FLOW_INTEGRATOR_FIRE_URL') : null;
   const fireToken = names ? names.has('FLOW_INTEGRATOR_FIRE_TOKEN') : null;
+  const inSection = !!values.integrator_fire_url;
   const relayHow = [
     `Start the relay: in claude.ai/code, a new cloud session with the repository ${repo || '<owner>/<name>'} as its source (without it the session cannot reach GitHub), the model haiku, titled relay ${repo || '<owner>/<name>'}, told to run node flow.html how relay.`,
     `Bind a scheduled task of the same name to that session, hourly (a few minutes past the hour), so it wakes the relay: ask the relay session to create it for its own session. A task that starts a fresh session on each run cannot be the relay: such a session has no session tools and no GitHub access.`,
     'Add the doorbell: in claude.ai/code/routines open the task, "Edit", and in the Trigger row click "+", then "API". Copy the "Fire URL", click "Generate token" and copy the token at once: it is shown once.',
-    'Write the Fire URL as integrator_fire_url in the project\'s section (se.yaml components.flow, or flow.yaml); it is no secret. Store the token as the repository secret FLOW_INTEGRATOR_FIRE_TOKEN (Settings, Secrets and variables, Actions, "New repository secret").',
+    'In the repository, Settings, Secrets and variables, Actions: store the Fire URL as the repository variable FLOW_INTEGRATOR_FIRE_URL ("Variables", "New repository variable"), and the token as the repository secret FLOW_INTEGRATOR_FIRE_TOKEN ("Secrets", "New repository secret"). The URL belongs to this installation, so it is no setting in the source.',
     'Without them nothing rings: the hourly timer and the integrator\'s look every integrator_check_min catch up.',
   ];
-  if (url && fireToken) relay.says.push(`integrator_fire_url is set and the secret FLOW_INTEGRATOR_FIRE_TOKEN is there: the runner's hand-in and the pull request events ring the relay.`);
+  if (inSection) relay.says.push(`integrator_fire_url is in the project's section; move it to the repository variable FLOW_INTEGRATOR_FIRE_URL, so a fork or a clone does not carry it.`);
+  if (urlVar && fireToken) relay.says.push('The repository variable FLOW_INTEGRATOR_FIRE_URL and the secret FLOW_INTEGRATOR_FIRE_TOKEN are there: the runner\'s hand-in and the repository\'s events ring the relay.');
+  else if (names === null) { relay.status = 'unknown'; relay.says.push('Setup cannot read the repository variables and secrets (a token with admin rights reads them): check FLOW_INTEGRATOR_FIRE_URL and FLOW_INTEGRATOR_FIRE_TOKEN by hand.', ...relayHow); }
   else {
-    relay.status = url && fireToken === null ? 'unknown' : 'todo';
-    if (url) relay.says.push(fireToken === null ? 'integrator_fire_url is set; setup cannot read the secrets (a token with admin rights reads them): check FLOW_INTEGRATOR_FIRE_TOKEN by hand.' : 'integrator_fire_url is set, but the secret FLOW_INTEGRATOR_FIRE_TOKEN is missing.');
-    relay.says.push(...relayHow);
+    relay.status = 'todo';
+    const missing = [!urlVar && 'the variable FLOW_INTEGRATOR_FIRE_URL', !fireToken && 'the secret FLOW_INTEGRATOR_FIRE_TOKEN'].filter(Boolean);
+    relay.says.push(`Missing: ${missing.join(' and ')}.`, ...relayHow);
   }
+  if (inSection && relay.status === 'ok') relay.status = 'todo';
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
