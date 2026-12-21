@@ -142,6 +142,7 @@ package flow
 		probe: #Dispatch | null
 	}
 	unread?: [...#Ref]
+	partial?: true
 }
 
 #Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}
@@ -176,6 +177,7 @@ package flow
 		holds:    bool
 		why:      string | null
 	}]
+	unread?: [...#Ref]
 }
 
 // `why <card> --json`
@@ -189,6 +191,8 @@ package flow
 	of?:   int
 	ahead?: [...string]
 	key?: string
+	unread?: [...#Ref]
+	partial?: true
 }
 
 // `how <role> --json`

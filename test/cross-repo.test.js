@@ -116,9 +116,10 @@ test('R3.b: the consumer\'s card leaves the wait by itself when the blocker clos
 });
 
 test('R3.a: an issue of another repository that cannot be read still blocks, and the answer names it', async () => {
-  const answers = world();
-  delete answers['GET repos/mb-89/se-flow/issues/10'];
-  const r = await github.read('mb-89/SE', github.fixtureApi({ responses: answers }));
+  const api = github.fixtureApi({ responses: world() });
+  const refuse = (more) => async (m, p) => { if (p === 'repos/mb-89/se-flow/issues/10') throw Object.assign(new Error('GitHub answers'), more); return api(m, p); };
+  await assert.rejects(github.read('mb-89/SE', refuse({ status: 403, passing: true })), /GitHub answers/, 'a used-up limit says nothing of the issue');
+  const r = await github.read('mb-89/SE', refuse({ status: 404 }));
   assert.deepStrictEqual(r.unread, ['mb-89/se-flow#10']);
   assert.strictEqual(r.plan.card('mb-89/se-flow#10').kind, 'issue');
   assert.strictEqual(pull.why(1, { role: 'agent', plan: r.plan, settings: values }).held.id, 'no_blocker');

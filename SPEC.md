@@ -117,14 +117,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the
-  filter or tier that keeps a card from being pulled; `settings` every value and where it comes from. (UC8)
+  filter or tier that keeps a card from being pulled; `settings` every value and where it comes from. `moves` and `why`
+  read the card and the blockers it waits on; `why` reads the plan only for the place of a card that nothing holds. (UC8)
 - b. Every answer that refuses names what to do instead. (UC8)
+- c. An answer says when it could not read something it needs: no settings file, a trace, a card of another repository, or
+  GitHub's rate limit with the time it ends. It says so in the plain answer, in `--json` and in the page. (UC8)
 
 **R9 One file.** The tool shall be one HTML file:
 - a. The file is the page, the logic, the help, the settings, the roles and the setup. `node flow.html` runs it; a
   browser shows it. No second file travels with it. (UC9)
 - b. A builder makes the file from the sources; nobody edits it by hand. (UC9)
-- c. The tool reads its settings from its own section of a project file, or from a whole file of its own. (UC9)
+- c. The tool reads its settings from its own section of a project file, or from a whole file of its own. It looks for
+  them from the current folder up to the top of the Git tree. (UC9)
 - d. `setup` walks the person through GitHub (labels, the workflow) and the Claude sign-in for the runner, and
   checks each step. (UC9)
 

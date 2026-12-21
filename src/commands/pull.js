@@ -67,8 +67,7 @@ module.exports = {
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    if (src.unread && src.unread.length) answer.unread = src.unread;
-    if (src.partial) answer.partial = true;
+    Object.assign(answer, source.gaps(src));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
@@ -80,12 +79,14 @@ module.exports = {
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
+      for (const l of source.incomplete(src)) console.log(l);
       return 0;
     }
     const list = o.all ? r.order : [r.next];
     console.log(list.map(line).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
+    for (const l of source.incomplete(src)) console.log(l);
     return 0;
   },
 };

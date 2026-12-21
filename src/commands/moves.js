@@ -10,13 +10,12 @@ module.exports = {
     const o = args.parse(argv, ['as', 'repo', 'fixture', 'dir', 'json'], ['json']);
     const n = args.number(o._[0]);
     const { values } = project.load(o.dir);
-    const { plan } = await source.cardsFor(o);
-    const c = plan.card(n);
-    if (!c) throw new Error(`${typeof n === "number" ? "#" + n : n} is no open card or milestone of the repository; expected an open issue labelled as a card; remedy: check the number and --repo`);
+    const src = await source.cardFor(o, n);
+    const { plan, card: c, linked } = src;
     const role = o.as || null;
-    const list = engine.moves(c, role, { plan, settings: values, role: role || 'agent' });
+    const list = engine.moves(c, role, { plan, planLinked: linked, settings: values, role: role || 'agent' });
     if (o.json) {
-      console.log(JSON.stringify({ number: n, title: c.title, state: c.state, marks: c.marks, moves: list }, null, 2));
+      console.log(JSON.stringify({ number: c.number, title: c.title, state: c.state, marks: c.marks, moves: list, ...source.gaps(src) }, null, 2));
       return 0;
     }
     console.log(`${plan.short(c.ref)} ${c.title}: ${c.state == null ? 'in no state (two state labels)' : c.state}`);
@@ -24,6 +23,7 @@ module.exports = {
     for (const m of list) {
       console.log(`  ${m.act}: -> ${m.to}, by ${m.by.join(', ')}${m.guard ? `; guard "${m.guard}" ${m.holds ? 'holds' : 'does not hold: ' + m.why}` : ''}${m.git ? `; Git: ${m.git}` : ''}`);
     }
+    for (const l of source.incomplete(src)) console.log(l);
     return 0;
   },
 };

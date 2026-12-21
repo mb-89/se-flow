@@ -80,7 +80,7 @@ test('R8.b: a command that refuses says the cause, the expectation and the remed
     [['pull'], /no role named; expected --as <role>; remedy: pull --as agent/],
     [['pull', '--as', 'agent', '--fixture', fixture, '--bogus'], /the option --bogus is unknown/],
     [['moves', 'x', '--fixture', fixture], /"x" is no card number/],
-    [['moves', '999', '--fixture', fixture], /#999 is no open card/],
+    [['moves', '999', '--fixture', fixture], /#999 is no card or milestone of mb-89\/se; .*remedy: check the number/],
     [['how', 'boss'], /no role "boss"/],
     [['pull', '--as', 'agent'], /no repository named.*remedy: add --repo/],
   ]) {

@@ -19,13 +19,15 @@ const nap = (s) => new Promise((r) => setTimeout(r, s * 1000));
 // The longest wait for a rate limit: a job on GitHub Actions waits out the hour, a person at a terminal does not.
 const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3600 : 60);
 
-// Seconds until a rate limit opens again, or null where the answer is no rate limit.
+// A rate limit: { s, known }, the seconds until it opens again and whether the answer names them; null where the answer
+// is no rate limit.
 function limited(r, text) {
   if (r.status !== 403 && r.status !== 429) return null;
   const get = (n) => (r.headers && r.headers.get ? r.headers.get(n) : null);
-  if (get('retry-after')) return Number(get('retry-after')) || 0;
-  if (get('x-ratelimit-remaining') === '0') return Math.max(0, Number(get('x-ratelimit-reset')) - Math.floor(Date.now() / 1000)) + 1;
-  return r.status === 429 || /rate limit/i.test(text) ? BACKOFF_S[2] : null;
+  const s = get('retry-after') ? Number(get('retry-after'))
+    : get('x-ratelimit-remaining') === '0' && get('x-ratelimit-reset') ? Math.max(0, Number(get('x-ratelimit-reset')) - Math.floor(Date.now() / 1000)) + 1 : NaN;
+  if (s >= 0) return { s, known: true };
+  return r.status === 429 || /rate limit/i.test(text) ? { s: BACKOFF_S[2], known: false } : null;
 }
 
 function lost(who, x) {
@@ -38,11 +40,14 @@ function lost(who, x) {
 function refused(who, r, text) {
   let why = text;
   try { const j = JSON.parse(text); why = typeof j.message === 'string' ? j.message : text; } catch (e) { /* plain text */ }
-  const opens = limited(r, text);
+  const limit = limited(r, text);
+  const opens = limit && limit.s;
   const passing = opens != null || r.status === 408 || r.status >= 500;
-  const remedy = opens != null ? `the rate limit is used up; wait ${Math.ceil(opens / 60)} min` : passing ? 'run it again later'
+  const remedy = limit ? `run it again ${limit.known ? 'then' : 'later'} (all sessions of one user share the limit)` : passing ? 'run it again later'
     : JUDGED.includes(r.status) ? 'fix what the answer names' : 'check the token\'s rights and the name or number';
-  const e = new Error(`${who} answers ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
+  const cause = !limit ? 'answers' : limit.known ? `is over the rate limit until ${new Date(Date.now() + limit.s * 1000).toISOString().slice(11, 16)} UTC, ${Math.ceil(limit.s / 60)} min from now, and answers`
+    : 'is over the rate limit, does not say until when, and answers';
+  const e = new Error(`${who} ${cause} ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
   return Object.assign(e, { status: r.status, passing, opens, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
 }
 
@@ -80,17 +85,22 @@ function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method
 }
 
 // GitHub's REST API: api(method, path, body) -> the parsed answer; `path` has no leading slash. `token` is the text, or
-// a function that gives it. `cache` (get, set) makes each GET conditional. `api.stats` counts the requests, the ones
-// answered from the saved copy (304), and the time.
+// a function that gives it. `cache` (get, set) makes each GET conditional. `keep` { mark, holds? }: a saved answer with
+// the same mark, for which holds(answer) is true, is given with no request; then keep.used is set. `api.stats` counts the
+// requests, the ones answered from the saved copy (304), and the time.
 // Labels and comments are safe to repeat: a label is there once, and a comment twice does no harm. A Git commit no
 // branch names yet does none either.
 const REPEATS = /\/issues\/\d+\/(labels|comments)$|\/git\/commits$/;
 function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
   const counted = (u, i) => { stats.requests += 1; return fetchImpl(u, i); };
-  async function api(method, path, body) {
+  async function api(method, path, body, keep) {
     const t0 = Date.now();
     const saved = method === 'GET' && cache ? cache.get(path) : null;
+    if (saved && keep && saved.mark === keep.mark && (!keep.holds || keep.holds(saved.data))) {
+      keep.used = true;
+      return saved.data;
+    }
     const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'se-flow' };
     if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -99,11 +109,12 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
         { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), wait, say });
       if (r.status === 304 && saved) {
         stats.notModified += 1;
+        if (keep && saved.mark !== keep.mark) cache.set(path, saved.etag, saved.data, keep.mark);
         return saved.data;
       }
       const data = r.text.trim() ? JSON.parse(r.text) : null;
       const etag = cache && method === 'GET' ? r.headers.get('etag') : null;
-      if (etag) cache.set(path, etag, data);
+      if (etag) cache.set(path, etag, data, keep && keep.mark);
       return data;
     } finally {
       stats.ms += Date.now() - t0;

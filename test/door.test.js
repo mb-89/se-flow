@@ -50,6 +50,16 @@ test('R7.e: an answer that judges the content is no fault of the platform; a ref
   assert.deepStrictEqual(soon.waits, [30], 'the limit says that nothing was done');
 });
 
+test('R8.c: a refusal by the rate limit says so, with the time it ends, or that GitHub does not say', async () => {
+  const said = async (headers) => { let got; await over(answer(403, '{"message":"API rate limit exceeded for user ID 1."}', headers)).api('GET', 'x').catch((e) => { got = e.message; }); return got; };
+  const end = Math.floor(Date.now() / 1000) + 1500;
+  const clock = [0, 1, 2].map((s) => new Date((end + s) * 1000).toISOString().slice(11, 16)).join('|');
+  const known = await said({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(end) });
+  assert.match(known, new RegExp(`is over the rate limit until (${clock}) UTC, 2[56] min from now, and answers 403: API rate limit exceeded .*remedy: run it again then`));
+  assert.match(await said({}), /over the rate limit, does not say until when, and answers 403: .*remedy: run it again later/);
+  assert.doesNotMatch(await said({}), /token/, 'the token is good');
+});
+
 test('R7.e: a connection that gives no sign ends at the time limit', async (t) => {
   const silent = net.createServer(() => {});
   await new Promise((r) => silent.listen(0, '127.0.0.1', r));

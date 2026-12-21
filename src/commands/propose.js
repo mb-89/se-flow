@@ -28,7 +28,7 @@ module.exports = {
       }
       r = propose({ plan: src.plan, settings });
     }
-    if (failed.size) r.unread = [...failed];
+    Object.assign(r, source.gaps({ ...src, unread: src.unread.concat([...failed]) }));
     if (src.save) src.save();
     if (o.json) {
       console.log(JSON.stringify(Object.assign({ repo: src.repo }, r), null, 2));
@@ -38,6 +38,8 @@ module.exports = {
     lines.push(...r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
+    for (const l of source.incomplete(src)) console.log(l);
+    if (failed.size) console.log(`Not complete: could not read the comments of ${[...failed].join(', ')}, so a run may have stopped there. Remedy: run it again later.`);
     return 0;
   },
 };

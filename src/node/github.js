@@ -5,7 +5,9 @@
 //   the card pull is about to give (a run may have stopped on it);
 // - the issues of other repositories that block a card, or wait on one, with their own links (card #12);
 // - each answer is kept in a saved copy (src/node/cache.js); the next run asks with If-None-Match, and GitHub's
-//   "304 Not Modified" costs no request of the rate limit, which the page shares.
+//   "304 Not Modified" costs no request of the rate limit, which the page shares;
+// - the blockers and the comments of a card that the list shows unchanged come from the saved copy with no request.
+// One card (`readCard`) costs its issue, its comments and the chain of its open blockers, never the lists.
 // Token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. Requests go through the one door (door.js).
 // Tests use a recorded fixture, never the network.
 const def = require('../definition.js');
@@ -33,11 +35,20 @@ function token(env) {
 const restApi = (token, opts = {}) => door.github({ token, cache: opts.cache, fetchImpl: opts.fetch });
 
 // A door that answers from a recording: { responses: { "GET <path>": answer } }. Paths match without regard to case,
-// as GitHub's do (refs are in lower case, src/ref.js).
+// as GitHub's do (refs are in lower case, src/ref.js). An issue of a recorded list answers for itself; one that no
+// list of its repository holds is a 404.
 function fixtureApi(fixture) {
   const lower = new Map(Object.keys(fixture.responses).map((k) => [k.toLowerCase(), k]));
+  const listed = (one, all) => all.map((k) => fixture.responses[k].find((i) => i.number === Number(one[2]))).find(Boolean);
   return async function api(method, path) {
     const key = lower.get((method + ' ' + path).toLowerCase());
+    const one = !key && method === 'GET' && /^(repos\/[^/]+\/[^/]+\/issues)\/(\d+)$/i.exec(path);
+    const lists = one ? [...lower.keys()].filter((k) => k.startsWith(`get ${one[1].toLowerCase()}?`)).map((k) => lower.get(k)) : [];
+    if (lists.length) {
+      const i = listed(one, lists);
+      if (i) return i;
+      throw Object.assign(new Error(`the recording answers 404 to ${method} ${path}; expected an open card or milestone; remedy: check the number`), { status: 404 });
+    }
     if (!key) throw new Error(`the fixture holds no answer to ${method} ${path}; expected a recording of every request; remedy: record the fixture again (test/fixtures/record.js)`);
     return fixture.responses[key];
   };
@@ -46,17 +57,18 @@ function fixtureApi(fixture) {
 // A door that records what another door answers, into `into.responses`.
 function recording(api, into) {
   into.responses = into.responses || {};
-  return async function rec(method, path) {
-    const a = await api(method, path);
+  return async function rec(method, path, body, keep) {
+    const a = await api(method, path, body, keep);
     into.responses[method + ' ' + path] = a;
     return a;
   };
 }
 
-async function paged(api, path) {
+// `keep` (door.js): when a saved answer is good without a request.
+async function paged(api, path, keep) {
   const out = [];
   for (let page = 1; ; page++) {
-    const batch = (await api('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=${PAGE}&page=${page}`)) || [];
+    const batch = (await api('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=${PAGE}&page=${page}`, undefined, keep)) || [];
     out.push(...batch);
     if (batch.length < PAGE) return out;
   }
@@ -76,45 +88,121 @@ async function pool(items, size, fn) {
   return out;
 }
 
-const doneState = def.states.find((s) => s.closed).id;
 const readsComments = new Set(['sent-back', 'input-blessed']);
 // At most this many issues of other repositories are read for one plan; a plan that reaches more says so (`partial`).
 const FOREIGN = 60;
 
 const openRefs = (list, home) => list.filter((b) => b.state === 'open').map((b) => R.make(R.repoOfIssue(b) || home, b.number));
 const issuePath = (r) => `repos/${R.repoOf(r)}/issues/${R.numberOf(r)}`;
+const linksOf = (i) => i.issue_dependencies_summary || {};
+// An unchanged issue: the same time of change and the same counts. No time: nobody can say, so the answer is asked.
+const markOf = (i, ...counts) => (i.updated_at ? [i.updated_at, ...counts].join(' ') : null);
+
+function named(repo) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw new Error(`the repository "${repo}" is no owner/name; expected like mb-89/SE; remedy: --repo <owner>/<name>`);
+  return repo.toLowerCase();
+}
+
+const blockersOf = async (api, r, keep) => openRefs(await paged(api, `${issuePath(r)}/dependencies/blocked_by`, keep), R.repoOf(r));
+
+// A card from its issue `i`, with what the issue does not hold: its open blockers, and its comments where a guard reads
+// them. `keep(i)` says when the saved blockers are good (door.js).
+async function cardOf(api, i, repo, keep) {
+  const r = R.make(repo, i.number);
+  const open = i.state !== 'closed';
+  const more = { repo };
+  if (open && linksOf(i).blocked_by > 0) more.blockedBy = await blockersOf(api, r, keep && keep(i));
+  if (readsComments.has(card.stateOf(card.labelsOf(i), open))) {
+    const mark = markOf(i, i.comments);
+    more.comments = i.comments ? await paged(api, `${issuePath(r)}/comments`, mark && { mark }) : [];
+  }
+  return card.fromIssue(i, more);
+}
+
+// An issue read by its ref: { i, c }. One this token cannot read still blocks: it is an open issue that is no card, and
+// `unread` names it. A limit or a lost connection says nothing of the issue, so it ends the read.
+async function one(api, r, unread) {
+  let i;
+  try {
+    i = await api('GET', issuePath(r));
+  } catch (e) {
+    if (e.passing) throw e;
+    unread.push(r);
+    i = { number: R.numberOf(r), state: 'open', title: '', labels: [] };
+  }
+  return { i, c: await cardOf(api, i, R.repoOf(r)) };
+}
+
+// One card or milestone (a number of `repo`, or a ref) and every open blocker it waits on, directly or through others:
+// what its guards and its filters read, and nothing else of the plan. `linked`: an open issue waits on it.
+async function readCard(repo, api, x, { role } = {}) {
+  const home = named(repo);
+  const r = R.ref(x, home);
+  const none = () => new Error(`${R.short(r, home)} is no card or milestone of ${R.repoOf(r)}; expected an issue labelled as one; remedy: check the number and --repo`);
+  let i;
+  try {
+    i = await api('GET', issuePath(r));
+  } catch (e) {
+    throw e.status === 404 ? none() : e;
+  }
+  const c = await cardOf(api, i, R.repoOf(r));
+  if (i.pull_request || c.kind === 'issue') throw none();
+  // Whether a run stopped on the card holds only the runner back.
+  if (role === 'runner') await comments(repo, api, c);
+  const cards = new Map([[r, c]]);
+  const unread = [];
+  for (let todo = c.blockedBy; todo.length;) {
+    const got = await pool(todo, POOL, (b) => one(api, b, unread));
+    for (const g of got) cards.set(g.c.ref, g.c);
+    todo = [...new Set(got.flatMap((g) => g.c.blockedBy))].filter((b) => !cards.has(b));
+  }
+  return { repo, api, card: c, linked: linksOf(i).blocking > 0, plan: plan.build([...cards.values()], { repo: home }), unread: unread.sort() };
+}
 
 // The open cards and milestones of a repository, as card.js makes them, and the plan over them. The plan crosses
 // repositories (card #12): a blocker in another repository is read with its own blockers, a card of another
 // repository that waits on one of ours is read with the cards that wait on it, so the urgent path, the cards behind
 // and the depth follow them.
 async function read(repo, api) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw new Error(`the repository "${repo}" is no owner/name; expected like mb-89/SE; remedy: --repo <owner>/<name>`);
-  const home = repo.toLowerCase();
+  const home = named(repo);
   const byNumber = new Map();
   const lists = await Promise.all([def.github.card, def.github.milestone].map((label) => paged(api, `repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}`)));
   for (const i of lists.flat()) if (!i.pull_request) byNumber.set(i.number, i);
   const issues = [...byNumber.values()].sort((a, b) => a.number - b.number);
-  const cards = await pool(issues, POOL, async (i) => {
-    const more = { repo: home };
-    const state = card.stateOf(card.labelsOf(i), i.state !== 'closed');
-    if (((i.issue_dependencies_summary || {}).blocked_by || 0) > 0) {
-      more.blockedBy = openRefs(await paged(api, `repos/${repo}/issues/${i.number}/dependencies/blocked_by`), home);
-    }
-    if (readsComments.has(state)) more.comments = i.comments ? await paged(api, `repos/${repo}/issues/${i.number}/comments`) : [];
-    return card.fromIssue(i, more);
-  });
+  // The saved blockers of an unchanged card are good while each open one is in the lists: a closed one has left them. A
+  // new link changes the counts of the card, not its time. A milestone is asked: a plan exchanges cards between two.
+  const listed = new Set(issues.map((i) => R.make(home, i.number)));
+  const kept = new Map();
+  const cards = await pool(issues, POOL, (i) => cardOf(api, i, home, () => {
+    const mark = card.labelsOf(i).includes(def.github.card) && markOf(i, linksOf(i).blocked_by, linksOf(i).total_blocked_by);
+    if (!mark) return null;
+    const keep = { mark, holds: (list) => openRefs(list, home).every((b) => listed.has(b)) };
+    kept.set(R.make(home, i.number), keep);
+    return keep;
+  }));
   const known = new Map(cards.map((c) => [c.ref, c]));
 
   // The cards of other repositories that wait on ours: a card whose summary counts more open dependents than the
   // home cards that name it has one elsewhere (or an issue that is no card); only then are its dependents read.
-  const waits = new Map();
-  for (const c of cards) for (const b of c.blockedBy) waits.set(b, (waits.get(b) || 0) + 1);
+  const waitsOf = () => {
+    const out = new Map();
+    for (const c of cards) for (const b of c.blockedBy) out.set(b, (out.get(b) || 0) + 1);
+    return out;
+  };
+  let waits = waitsOf();
+  // One blocker exchanged for another changes no count of the card, but the old one counts fewer cards than name it:
+  // those that came from the saved copy are asked.
+  const left = new Set(issues.map((i) => [R.make(home, i.number), linksOf(i).blocking]).filter(([r, n]) => n < (waits.get(r) || 0)).map(([r]) => r));
+  const old = cards.filter((c) => (kept.get(c.ref) || {}).used && c.blockedBy.some((b) => left.has(b)));
+  if (old.length) {
+    await pool(old, POOL, async (c) => { c.blockedBy = card.sortRefs(await blockersOf(api, c.ref)); });
+    waits = waitsOf();
+  }
   const todo = new Set();
   const dependents = new Map();
-  const counted = issues.filter((i) => ((i.issue_dependencies_summary || {}).blocking || 0) > (waits.get(R.make(home, i.number)) || 0));
+  const counted = issues.filter((i) => linksOf(i).blocking > (waits.get(R.make(home, i.number)) || 0));
   await pool(counted, POOL, async (i) => {
-    const refs = openRefs(await paged(api, `repos/${repo}/issues/${i.number}/dependencies/blocking`), home);
+    const refs = openRefs(await paged(api, `${issuePath(R.make(home, i.number))}/dependencies/blocking`), home);
     dependents.set(R.make(home, i.number), refs);
     for (const r of refs) if (!known.has(r)) todo.add(r);
   });
@@ -132,21 +220,9 @@ async function read(repo, api) {
       batch.length = Math.max(0, FOREIGN - foreign.length);
     }
     const read = await pool(batch, POOL, async (r) => {
-      let i;
-      try {
-        i = await api('GET', issuePath(r));
-      } catch (e) {
-        // An issue this token cannot read still blocks: it is an open issue that is no card, and the answer says so.
-        unread.push(r);
-        return { c: card.fromIssue({ number: R.numberOf(r), state: 'open', title: '', labels: [] }, { repo: R.repoOf(r) }), after: [] };
-      }
-      const sum = i.issue_dependencies_summary || {};
-      const more = { repo: R.repoOf(r) };
-      if (i.state !== 'closed' && (sum.blocked_by || 0) > 0) more.blockedBy = openRefs(await paged(api, `${issuePath(r)}/dependencies/blocked_by`), R.repoOf(r));
-      const after = i.state !== 'closed' && (sum.blocking || 0) > 0 ? openRefs(await paged(api, `${issuePath(r)}/dependencies/blocking`), R.repoOf(r)) : [];
-      // A session worker may take a card of another repository (card #12): its guards read its comments too.
-      if (readsComments.has(card.stateOf(card.labelsOf(i), i.state !== 'closed'))) more.comments = i.comments ? await paged(api, `${issuePath(r)}/comments`) : [];
-      return { c: card.fromIssue(i, more), after };
+      const { i, c } = await one(api, r, unread);
+      const after = c.open && linksOf(i).blocking > 0 ? openRefs(await paged(api, `${issuePath(r)}/dependencies/blocking`), R.repoOf(r)) : [];
+      return { c, after };
     });
     for (const { c, after } of read) {
       known.set(c.ref, c);
@@ -184,4 +260,4 @@ async function comments(repo, api, c) {
   return c;
 }
 
-module.exports = { token, restApi, fixtureApi, recording, read, comments, pool, POOL };
+module.exports = { token, restApi, fixtureApi, recording, read, readCard, comments, pool, POOL, FOREIGN };
