@@ -182,9 +182,8 @@ const ACTS = {
       const problems = versions.check(card.body, body);
       if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
     }
+    // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
-    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     let branch = null;
     if (card.state === 'build') {
       // Pushing the build opens its pull request; one that is open already stays.
@@ -197,6 +196,8 @@ const ACTS = {
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nMerge it after the person blesses the design output on the issue. Do not merge it before.` },
       });
     }
+    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     steps.push(comment(n, `Handed in (${t.to}).`));
     return { from: card.state, to: t.to, steps, branch };
   },

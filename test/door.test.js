@@ -65,9 +65,27 @@ test('R7.e: no module of the tool calls GitHub or the Claude API past the door',
   const look = (dir) => {
     for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, f.name);
-      if (f.isDirectory()) { if (f.name !== 'page') look(p); } else if (/require\('[^']*https\.js'\)|require\('https'\)|[^.\w]fetch\(/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(src, p));
+      if (f.isDirectory()) { if (f.name !== 'page') look(p); } else if (/require\('[^']*https\.js'\)|require\('https'\)|[^.\w]fetch\(|'gh', \['api'/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(src, p));
     }
   };
   look(src);
   assert.deepStrictEqual(found.sort(), ['node/door.js', 'node/https.js']);
+});
+
+test('R7.e: check --issue reads the issue and every page of its comments through the door', async () => {
+  const kept = https.fetch;
+  const token = process.env.GH_TOKEN;
+  const log = console.log;
+  const asked = [];
+  const said = [];
+  https.fetch = async (url) => { asked.push(url.replace(/^.*\/repos\//, '')); return answer(200, JSON.stringify(/comments/.test(url) ? (/page=1$/.test(url) ? Array(100).fill({ body: 'x' }) : []) : { number: 5, state: 'open', labels: [], title: 'T', body: '' })); };
+  process.env.GH_TOKEN = 't';
+  console.log = (t) => said.push(t);
+  try { await require('../src/commands/check.js').run(['--issue', '5', '--repo', 'a/b', '--json']); } finally {
+    https.fetch = kept;
+    console.log = log;
+    if (token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = token;
+  }
+  assert.deepStrictEqual(asked, ['a/b/issues/5', 'a/b/issues/5/comments?per_page=100&page=1', 'a/b/issues/5/comments?per_page=100&page=2']);
+  assert.strictEqual(JSON.parse(said[0]).number, 5);
 });
