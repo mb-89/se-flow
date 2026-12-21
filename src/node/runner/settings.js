@@ -44,4 +44,7 @@ function load(env = process.env, project = {}) {
   return out;
 }
 
-module.exports = { DECIDED, TIERS, PRICE, BATCH_FACTOR, MAX_TOKENS, load, envName, flowValue };
+// The word a Versions row names for a model (se-flow #27): its tier (haiku, sonnet, opus), or the id itself.
+const tierName = (model) => Object.keys(TIERS).find((t) => TIERS[t] === model) || model;
+
+module.exports = { DECIDED, TIERS, tierName, PRICE, BATCH_FACTOR, MAX_TOKENS, load, envName, flowValue };

@@ -2,6 +2,8 @@
 // request per card, all at once, at half the price. The tool checks each answer, and a refused one goes again with
 // its problems, at most `batch_rounds` rounds. A card that passes is pushed; one that fails every round goes back
 // to its queue. A batch can outlive the job: the state is `<out>/batch.json`, and `resume` goes on with it.
+const versions = require('../../template/versions.js');
+const { tierName } = require('./settings.js');
 const fs = require('fs');
 const path = require('path');
 const engine = require('./batch.js');
@@ -116,7 +118,9 @@ async function sweep(o) {
       row.note = item.parsed.report.split('\n')[0];
       if (!dryRun) {
         try {
-          await deps.push(repo, number, item.parsed.body, { phase: item.phase, base: settings.runner_base, note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
+          // Every card update names its model (se-flow #27): the sweep's row in ## Versions.
+          const body = versions.stamp(item.card.body, item.parsed.body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: tierName(settings.batch_model), what: row.note.slice(0, 160) });
+          await deps.push(repo, number, body, { phase: item.phase, base: settings.runner_base, note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
           row.result = 'refused';
           row.note = e.message;

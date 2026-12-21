@@ -16,7 +16,8 @@ const { verdict, costLine } = require('./verdict.js');
 const chain = require('./chain.js');
 const git = require('./git.js');
 const agent = require('./agent.js');
-const { TIERS } = require('./settings.js');
+const { TIERS, tierName } = require('./settings.js');
+const versions = require('../../template/versions.js');
 const { WORKFLOWS } = require('./workflows.js');
 
 const PROC = def.procedures.runner;
@@ -141,6 +142,13 @@ const steps = {
   },
 };
 
+// The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
+// runner started it on.
+function modelOfRun(result, c) {
+  const said = tierName(result && result.model);
+  return versions.MODEL.test(String(said || '')) ? said : tierName(c.model);
+}
+
 // The cards that go in one batch go to the sweep, which claims them and waits for the batch (sweep.js).
 async function toBatch(ctx) {
   const numbers = ctx.decisions.filter((d) => d.door === 'batch').map((d) => d.entry.card.number);
@@ -264,7 +272,9 @@ async function handIn(ctx) {
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
-      await ctx.deps.push(ctx.repo, c.number, body, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
+      // Every card update names its model (se-flow #27): the runner's row in ## Versions.
+      const stamped = versions.stamp(read(path.join(ctx.work, 'in', 'card.md'), 4 * 65536), body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
+      await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
       outputsOf({ chain: 'true' });
       return 0;
