@@ -21,15 +21,18 @@ const SESSION_ALLOW = [
   ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
   'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',
   // Auto mode drops broad interpreter rules such as Bash(node:*) and keeps narrow ones (SE #2958): the flow tool's own.
+  // A command that starts with a variable assignment matches no rule (SE #2959), so the flow command has no prefix.
   'Bash(node /tmp/flow.html:*)',
-  'Bash(NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt node /tmp/flow.html:*)',
   'Bash(node:*)',
-  'Bash(NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt node:*)',
   'Bash(npm:*)',
   'Bash(git:*)',
   'Bash(gh api:*)',
   'Bash(sh RUNME.cmd:*)',
 ];
+
+// The environment .claude/settings.json gives every session: node takes the proxy and its CAs from it, so the flow
+// command needs no prefix (SE #2959).
+const SESSION_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' };
 
 // The agent files that start the integrator and a worker; each only starts its role's `how` (SE #2955).
 const AGENTS = { integrator: 'how integrator', worker: 'how agent' };
@@ -142,12 +145,19 @@ async function walk({ root, repo, gh, write = false }) {
     try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (e) { text = ''; }
     if (!text) { sessions.status = 'todo'; sessions.says.push(`${file} is missing: copy it from SE (https://github.com/mb-89/SE/blob/main/${file}) and put this repository's name in it.`); } else if (!text.includes(how)) { sessions.status = 'todo'; sessions.says.push(`${file} does not run ${how}; it only starts the role, and se-flow's ${how} is the procedure.`); }
   }
-  let allowed = [];
-  try { allowed = ((JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).permissions || {}).allow) || []; } catch (e) { allowed = []; }
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')) || {}; } catch (e) { cfg = {}; }
+  const allowed = (cfg.permissions || {}).allow || [];
   const missing = SESSION_ALLOW.filter((t) => !allowed.includes(t));
   if (missing.length) {
     sessions.status = 'todo';
     sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it, or each call asks.`);
+  }
+  const env = cfg.env || {};
+  const unset = Object.entries(SESSION_ENV).filter(([k, v]) => env[k] !== v).map(([k, v]) => `${k}=${v}`);
+  if (unset.length) {
+    sessions.status = 'todo';
+    sessions.says.push(`.claude/settings.json's env does not set ${unset.join(', ')}; add them, so node reaches GitHub through the proxy and the flow command needs no prefix.`);
   }
   if (sessions.status === 'ok') sessions.says.push('The agent files and .claude/settings.json are in place.');
   sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its source, the agent integrator, on Opus, effort high, in Auto mode (in Accept edits every create_session asks). It runs until you close it.`);
@@ -168,4 +178,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_ALLOW, AGENTS };
+module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_ALLOW, SESSION_ENV, AGENTS };

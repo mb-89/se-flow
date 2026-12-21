@@ -98,9 +98,10 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    even in a child of a session the person started, and workers asked the person for tools outside the allow list.
    In Auto mode a child session starts sessions without a question (21:33, and 14 Dec). Auto mode drops broad
    interpreter rules such as `Bash(node:*)`, so its classifier refused a child's `node /tmp/flow.html ...`
-   ("Undermining Oversight"). The narrow rules lift that: the allow list holds `Bash(node /tmp/flow.html:*)`, with and
-   without the proxy prefix (SE #2958), and a session runs each flow command alone, in exactly that form, with no
-   `export`, `cd` or `&&` around it. Evidence: an Auto-mode child worker (SE#2759, 21:50) ran the flow tool unasked
+   ("Undermining Oversight"). The narrow rule lifts that: the allow list holds `Bash(node /tmp/flow.html:*)` (SE #2958),
+   and a session runs each flow command alone, as `node /tmp/flow.html <command>`, with no prefix and no `export`,
+   `cd` or `&&` around it. A command that starts with a variable assignment matched no rule, so the proxy variables
+   are in `.claude/settings.json`'s `env` (SE #2959). Evidence: an Auto-mode child worker (SE#2759, 21:50) ran the flow tool unasked
    after SE #2958. Not yet tested: a child integrator.
 3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
    (`node flow.html propose --json`), by the rules of `flow.json`:

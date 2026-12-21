@@ -76,7 +76,8 @@ nothing until you add `--write`.
    - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
      `integrator`, Opus, effort high, Auto mode. Every session runs in Auto mode, the workers too: the integrator
      starts them with it. In Accept edits every session start asks you. Auto mode keeps only narrow allow rules, so
-     the list holds `Bash(node /tmp/flow.html:*)`, and a session runs each flow command alone in that form.
+     the list holds `Bash(node /tmp/flow.html:*)`, and a session runs each flow command alone in that form, with no
+     prefix; the file's `env` gives node the proxy (`setup` checks both).
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained

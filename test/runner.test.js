@@ -707,10 +707,14 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');
   fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node /tmp/flow.html how agent');
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
+  const noEnv = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
+  assert.match(noEnv.says.join(' '), /env does not set NODE_USE_ENV_PROXY=1, NODE_EXTRA_CA_CERTS=\/root\/\.ccr\/ca-bundle\.crt/);
+  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ env: setup.SESSION_ENV, permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
   const done = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
   assert.strictEqual(done.status, 'ok', done.says.join(' '));
   assert.ok(!setup.SESSION_ALLOW.some((t) => /create_trigger/.test(t)), 'no session makes a scheduled task');
   assert.ok(setup.SESSION_ALLOW.includes('Bash(node /tmp/flow.html:*)'), 'Auto mode keeps only narrow rules');
+  assert.ok(!setup.SESSION_ALLOW.some((t) => /^Bash\([A-Z_]+=/.test(t)), 'a command that starts with an assignment matches no rule');
   assert.deepStrictEqual(made, []);
 });
 
