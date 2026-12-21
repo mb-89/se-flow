@@ -22,7 +22,7 @@ const steps = {
   'loop-runner': {
     s: () => '',
     has_integrator: () => `${flow} pull --as agent --json names them in "repos", blockers in other repositories included`,
-    start_integrator: (v) => `${flow} how integrator, one per repository; it takes cards sent back ${v.sent_back_limit} times`,
+    start_integrator: (v) => `${v.integrators_per_repo} per repository; each runs ${flow} how integrator; they take cards sent back ${v.sent_back_limit} times`,
     free_slot: (v) => `max_workers is ${v.max_workers}`,
     low_review: (v) => `${flow} pull --as person --json gives them as waiting; review_floor is ${v.review_floor}`,
     deeper: (v) => `pull with --deeper: depth ${v.depth} + 1`,
@@ -41,7 +41,8 @@ const steps = {
     watchdog: (v) => `lease is ${v.lease}: a card still suspect from the last pass goes back to its queue`,
     switch: () => '',
     idle: () => '',
-    pull: () => `${flow} pull --as runner --all --json`,
+    // The card is picked as late as possible (card #12): at the claim, right before the agent starts.
+    pull: (v) => `${flow} pull --as runner --all --json, in the repository it runs in, at the claim right before the agent starts; only a run by hand that names a card is bound earlier; runner_runs (${v.runner_runs}) runs go at once, one per slot`,
     any: () => '',
     chain_ends: () => '',
     box: (v) => `box_preference is ${v.box_preference}`,

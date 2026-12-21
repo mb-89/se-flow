@@ -105,10 +105,25 @@ test('R7.a: with no card the chain ends', async () => {
   assert.deepStrictEqual(writes, []);
 });
 
-test('R7.b: one run goes and one waits: the workflow has one concurrency group that cancels nothing', () => {
+test('R7.b: in each slot one run goes and one waits: the concurrency group is the slot\'s and cancels nothing', () => {
   const text = workflows.runner('flow.html');
-  assert.match(text, /concurrency:\n {6}group: flow-runner\n {6}cancel-in-progress: false/);
+  assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.slot \|\| '0' \}\}\n {6}cancel-in-progress: false/);
+  assert.match(text, /--slot "\$\{\{ inputs.slot \|\| '0' \}\}"/);
   assert.strictEqual(runner.steps.one_waits(), 'no');
+});
+
+test('R7.b: runner_runs runs go at once: the chain keeps its slot, and the fallback start starts the other slots (card #12)', async () => {
+  const writes = [];
+  const gh = { runs: async () => [], dispatch: async (wf, ref, inputs) => { writes.push(inputs); } };
+  await chain.next(gh, { workflow: 'w', runId: '1', ref: 'main', failed: false, slot: '2', runs: 3 });
+  assert.deepStrictEqual(writes, [{ chained: 'true', slot: '2' }]);
+  writes.length = 0;
+  const r = await chain.next(gh, { workflow: 'w', runId: '1', ref: 'main', failed: false, chain: false, fallback: true, slot: '0', runs: 3 });
+  assert.deepStrictEqual(writes, [{ slot: '1' }, { slot: '2' }]);
+  assert.deepStrictEqual([r.go, r.started], [false, [1, 2]]);
+  writes.length = 0;
+  await chain.next(gh, { workflow: 'w', runId: '1', ref: 'main', failed: false, chain: false, fallback: true, runs: 1 });
+  assert.deepStrictEqual(writes, [], 'runner_runs 1: one slot, nothing more to start');
 });
 
 // ---------- R7.c: the chain ----------
@@ -125,7 +140,7 @@ test('R7.c: the step next starts the next run unless the limit is reached', asyn
   const { gh, writes } = stubs();
   const ctx = ctxOf('chain', {}, { gh, runId: '9', failed: false });
   await runner.steps.next(ctx);
-  assert.deepStrictEqual(writes, [['dispatch', 'flow-runner.yml', { chained: 'true' }]]);
+  assert.deepStrictEqual(writes, [['dispatch', 'flow-runner.yml', { chained: 'true', slot: '0' }]]);
   gh.runs = async () => [{ id: 9, status: 'in_progress' }, { id: 8, status: 'completed', conclusion: 'failure' }, { id: 7, status: 'completed', conclusion: 'failure' }];
   writes.length = 0;
   await runner.steps.next({ ...ctx, failed: true });
