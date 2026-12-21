@@ -6,28 +6,25 @@ const flowDef = require('../definition.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
-// carries labels: flow.json's label mapping reads them when it has one; until then a label "<prefix>:<id>" or "<id>"
-// names the state <id>. SE's older names are aliases of the same state, for good (SE CP1.7).
+// carries labels: flow.json's label mapping reads them. Without a mapping, a label "<prefix>:<id>" or "<id>" names the
+// state <id>, and SE's older names are aliases of the same state (SE CP1.7).
 // A card with no state label is in the queue: ready, or the backlog. Only the Overview is due.
 const NO_STATE = 'ready';
 const STATE_IDS = flowDef.states.map((s) => s.id);
 const ALIASES = { 'output-blessed': 'done', accepted: 'done' };
 const END = flowDef.states.filter((s) => s.end).map((s) => s.id);
+// flow.json's mapping (card A2): each state lists its labels, the first one written, the others older names of the
+// same state. As { label: stateId }, or null where flow.json has none.
 function labelMap() {
-  const m = flowDef.labels || (flowDef.mapping && flowDef.mapping.labels);
-  if (!m || typeof m !== 'object') return null;
-  if (Array.isArray(m)) return Object.fromEntries(m.map((x) => [x.label, x.state]));
+  if (!flowDef.states.some((s) => Array.isArray(s.labels))) return null;
+  const m = {};
+  for (const s of flowDef.states) for (const l of s.labels || []) m[l] = s.id;
   return m;
 }
-// The state id a label names, or null.
+// The state id a label names, or null. With flow.json's mapping, only its labels name states.
 function stateOfLabel(name) {
   const map = labelMap();
-  if (map) {
-    if (Object.prototype.hasOwnProperty.call(map, name)) return map[name];
-    // A mapping by state id: { "design": "se:design" }.
-    const id = Object.keys(map).find((k) => map[k] === name && STATE_IDS.includes(k));
-    if (id) return id;
-  }
+  if (map) return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
   const bare = String(name).replace(/^[\w.-]+:/, '');
   if (STATE_IDS.includes(bare)) return bare;
   return ALIASES[bare] || null;
@@ -104,9 +101,8 @@ function problems(issue, comments, trace) {
 }
 // ---------- The work item template ----------
 // A body whose front matter says `template: work-item` is a work item: four chapters of rows, and the Bottom line
-// chapter the page generates. The template is SE's work item template (se/process/templates/work-item/work-item.cue),
-// with flow.json's state ids in `due`. Card A3 moves it to src/template/ as a file of its own.
-const TEMPLATE = {"name":"work-item","version":2,"met":["yes","partly","no","n/a"],"needs":["decision","mechanism","access","design"],"partly":["Met:","Missing:"],"trivial":"nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial","why_not":{"decision":"the options the person chooses from, as \"<a> or <b>\"","mechanism":"the path outside `where` that must change, in backticks","access":"what the run was refused, quoted; a tool you can install, you install","design":"the row of this card that is wrong, such as D3, or the issue"},"legacy":{"criticality":["to do","risk","breaking"],"until":"PS2.12"},"metadata":[{"key":"kind","label":"Kind","required":true},{"key":"element","label":"Element","required":true},{"key":"serves","label":"Serves","required":true},{"key":"blocked_by","label":"Blocked by","required":false},{"key":"where","label":"Where","required":true},{"key":"refs","label":"References","required":false},{"key":"inherited","label":"Inherited open points","required":false},{"key":"guidance","label":"Guidance","required":true},{"key":"design_api","label":"Design: can it run in an API session?","required":true},{"key":"design_trivial","label":"Design: is it trivial?","required":true},{"key":"implementation_api","label":"Implementation: can it run in an API session?","required":true},{"key":"implementation_trivial","label":"Implementation: is it trivial?","required":true},{"key":"design_model","label":"Design: model tier","required":false},{"key":"implementation_model","label":"Implementation: model tier","required":false},{"key":"estimate_min","label":"Estimate (minutes)","required":true},{"key":"template_version","label":"Template version","required":false}],"chapters":[{"name":"Overview","writer":"planner","review":"design","due":["backlog","ready","design","wait-input","input-blessed","build","wait-output","sent-back","done"],"shape":"checklist","questions":[{"id":"O1","question":"Is it one thing?","evidence":"one sentence of about 10 words, with no \"and\""},{"id":"O2","question":"Which checks show it is done?","evidence":"test phrases, each with the unit of a 6.5 verification sentence of a facet in `serves` (such as F56.c)"},{"id":"O3","question":"Do the run flags follow the criteria?","evidence":"the criterion behind each flag"}]},{"name":"Design","writer":"worker","review":"design","due":["wait-input","input-blessed","build","wait-output","done"],"shape":"checklist","questions":[{"id":"D1","question":"Are all interfaces named?","evidence":"links to the elements, contracts and message types"},{"id":"D2","question":"Does it change a contract?","evidence":"no, or the contract","fact":true},{"id":"D3","question":"Which traps could sink the implementation?","evidence":"each trap and how the design avoids it"},{"id":"D4","question":"Will the implementation be trivial?","evidence":"what is open, new or a spike; or nothing","fact":true,"flag":"implementation_trivial"},{"id":"D5","question":"Can the implementation run in an API session?","evidence":"what it needs from the person, or nothing","fact":true,"flag":"implementation_api"},{"id":"D6","question":"Is there a mockup?","evidence":"the link to the mockup","kinds":["page"]},{"id":"D7","question":"Does the module state only things about itself?","evidence":"each statement and what collects it, or the open point for a missing collector"}],"points":[{"name":"Open points","prefix":"OP","shape":"open points"}]},{"name":"Implementation","writer":"worker","review":"implementation","due":["wait-output","done"],"shape":"checklist","questions":[{"id":"M1","question":"Does a real session reach the new part, not only a test?","evidence":"the command and its output"}],"points":[{"name":"Deviations","prefix":"DV","shape":"deviations"},{"name":"Open points","prefix":"OP","shape":"open points"}]},{"name":"Field report","writer":"worker","review":"implementation","due":["wait-output","done"],"shape":"field report","questions":[{"id":"F1","question":"Where did your time go?","evidence":"work, overhead and lost minutes, each loss named"},{"id":"F2","question":"What did you decide without a person, and how sure are you?","evidence":"each decision and high, medium or low"},{"id":"F3","question":"Was the autonomy right for this package?","evidence":"yes or no, and why"},{"id":"F4","question":"What went badly, each with its moment in the log?","evidence":"each problem and its moment"},{"id":"F5","question":"What took the longest, and why?","evidence":"the step and the cause"},{"id":"F6","question":"Which tool did you wish for, and where does it belong?","evidence":"the tool and its place"},{"id":"F7","question":"Which rule, prompt or tool made a bad output, and what change stops it?","evidence":"the cause and the change"},{"id":"F8","question":"Start, stop, keep, more, less.","evidence":"one line each, or none"},{"id":"F9","question":"Anything else?","evidence":"free text, or none"}]}],"other":["Versions"]};
+// chapter the page generates. The template is src/template/work-item.js (card A3): it exists once.
+const TEMPLATE = require('./work-item.js');
 // The front matter as plain values: `key: value`, `key: [a, "b"]`, true, false and numbers. Enough for the metadata.
 function frontOf(body) {
   const text = String(body || '').replace(/\r\n/g, '\n');
@@ -438,7 +434,7 @@ function lineAnswers(comments) {
 // footer a session's GitHub access appends) is not blessed and leaves the bless standing. card_runner.py has the
 // same function, blessed_part; both tests hold the same hashes of work-item.md.
 const SESSION_FOOTER = /\n+-{3,}\n_Generated by \[Claude Code\]\(https:\/\/claude\.ai\/code\)_\s*$/;
-const BLESSED_PARTS = { input: ['Overview', 'Design'], output: ['Implementation', 'Field report'] };
+const BLESSED_PARTS = TEMPLATE.blessed;
 function blessedPart(body, tab) {
   let b = String(body || '').replace(/\r\n/g, '\n');
   while (SESSION_FOOTER.test(b)) b = b.replace(SESSION_FOOTER, '');

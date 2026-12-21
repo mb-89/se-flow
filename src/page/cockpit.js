@@ -1,0 +1,2085 @@
+// The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
+// or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
+// Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
+// (write.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+'use strict';
+const SEChecks = require('./page-checks.js');
+const ORDER = require('./order.js');
+const WRITE = require('./write.js');
+const STORE = require('./store.js');
+const VERSION = require('../version.js');
+const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
+
+function startCockpit() {
+  // ---------- Settings and storage ----------
+  const KEY = { token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps' };
+  // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
+  const OLD_TOKEN = 'se-cockpit.token';
+  // The page's own version: se-flow's (package.json). A newer version on se-flow's main gets an asterisk (SE DEC-U69).
+  const PAGE_VERSION = VERSION.version;
+  const SOURCE = { repo: 'mb-89/se-flow', ref: 'main', path: 'package.json' };
+  // The estimate calibration, in Git in each repository (DEC-U72). The page reads it; the integrator writes it.
+  const CALIBRATION = '.se/calibration.yaml';
+  // At most this many packages in se:build at once (the person's setting, default 4).
+  const DEFAULT_WORKERS = 4;
+  function maxWorkers() { return Math.max(1, Number(load(KEY.workers)) || DEFAULT_WORKERS); }
+  // The number of MVPs at the top of "Waiting for you" (CP1.12; the person's setting, default 10, 0 for none).
+  const DEFAULT_MVPS = 10;
+  function mvpCount() { const v = load(KEY.mvps); const n = Math.floor(Number(v)); return v == null || v === '' || !(n >= 0) ? DEFAULT_MVPS : n; }
+  // Suggested on first use only; the person can give any repository.
+  const DEFAULT_REPO = 'mb-89/SE';
+  function load(k) {
+    try {
+      const v = localStorage.getItem(k);
+      if (v == null && k === KEY.token && localStorage.getItem(OLD_TOKEN)) { localStorage.setItem(k, localStorage.getItem(OLD_TOKEN)); return localStorage.getItem(k); }
+      return v;
+    } catch (e) { return null; }
+  }
+  function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
+  // The repositories, one owner/name per line. An older single setting is still read.
+  function parseRepos(text) {
+    const out = [];
+    for (const line of String(text || '').split(/[\n,]+/)) { const r = line.trim(); if (r && !out.includes(r)) out.push(r); }
+    return out;
+  }
+  function repos() { return parseRepos(load(KEY.repos) || load(KEY.oldRepo)).filter((r) => REPO_RE.test(r)); }
+
+  const DEFAULT_API = 'https://api.github.com';
+  // Each repository is asked every 10 s by default; with several, the asks are spread evenly over that time.
+  const DEFAULT_POLL_S = 10;
+  const { STATES, ANSWERED } = SEChecks;
+  const AFTER = { input: { 'bless': LABEL['input-blessed'], 'bless-with-changes': LABEL['input-blessed'], 'send-back': LABEL['sent-back'] },
+                  output: { 'bless': LABEL['done'], 'bless-with-changes': LABEL['done'], 'send-back': LABEL['sent-back'] } };
+
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  // The view to open: MVP, unless the address names another (#view=queues or #view=plan).
+  const START_VIEW = ['mvp', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
+  let api = DEFAULT_API;
+  let apiRefused = false;
+  let pollFloorMs = 2000;
+  if (hash.has('api')) {
+    let ok = false;
+    try { const u = new URL(hash.get('api')); ok = u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost') && u.pathname === '/'; } catch (e) { ok = false; }
+    if (ok) { api = hash.get('api').replace(/\/$/, ''); pollFloorMs = 100; } else { apiRefused = true; }
+    // Only with a local test server: the repository and branch of the version check, as owner/name@ref.
+    const src = /^([\w.-]+\/[\w.-]+)@(.+)$/.exec(hash.get('src') || '');
+    if (ok && src) { SOURCE.repo = src[1]; SOURCE.ref = src[2]; }
+  }
+  function pollMs() {
+    if (pollFloorMs < 2000 && hash.has('poll')) return Math.max(pollFloorMs, Number(hash.get('poll')) || DEFAULT_POLL_S * 1000);
+    const s = Number(load(KEY.interval)) || DEFAULT_POLL_S;
+    return Math.max(2, s) * 1000;
+  }
+
+  // ---------- Elements ----------
+  const $ = (s, r) => (r || document).querySelector(s);
+  const el = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) { if (k === 'class') e.className = attrs[k]; else if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  };
+  // The connection state of the whole page (idle, live, paused, offline, error) is on <body data-conn>. It shows only
+  // in the light of each repository (CP1.6): the page has no second light.
+  const statusEl = document.body;
+  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); }
+  let emptyRepos = [];
+  const banner = $('#banner');
+  // Three collapsible queues, each in parts. A part with a heading hides while it is empty. classify() names the part.
+  // The head of a queue: its name, its count and one time pill (DEC-U69).
+  const QUEUES = [
+    { id: 'waiting', name: 'Waiting for you',
+      parts: [{ id: 'mvps', head: 'MVPs' },
+              { id: 'input', head: 'Design inputs: bless the plan' },
+              { id: 'output', head: 'Design outputs: bless the result' },
+              { id: 'parked', head: 'Parked' }] },
+    { id: 'working', name: 'Being worked on', parts: [{ id: 'all', head: null }] },
+    { id: 'buffer', name: 'Buffer',
+      parts: [{ id: 'blessed', head: 'Blessed, waiting for a free worker' },
+              { id: 'sent-back', head: 'Sent back, for rework' },
+              { id: 'ready', head: 'Ready to design' }] },
+  ];
+  const qEls = {};
+  for (const q of QUEUES) {
+    const d = el('details', { class: 'queue', 'data-queue': q.id });
+    d.open = true;
+    const sep = el('span', { class: 'sep', text: ' · ' });
+    sep.hidden = true;
+    d.append(el('summary', {}, q.name + ' ', el('span', { class: 'count', text: '0' }), sep, el('span', { class: 'qtime' })));
+    for (const pt of q.parts) {
+      // A part with a heading is a fold group, open at each start (CP1.6). The draw never opens or folds it.
+      const box = el(pt.head ? 'details' : 'div', { class: 'part', 'data-part': pt.id });
+      if (pt.head) { box.open = true; box.append(el('summary', { class: 'part-head', text: pt.head })); }
+      box.append(el('div', { class: 'items' }));
+      d.append(box);
+    }
+    $('#queues').append(d);
+    qEls[q.id] = d;
+  }
+
+  // ---------- State ----------
+  // Each issue is keyed "owner/name#number"; i._repo holds its repository.
+  const issues = new Map();        // key -> issue JSON from the list
+  const itemEls = new Map();       // key -> <details>
+  const opened = new Map();        // key -> {etag, issue} of the copy the person reads
+  const proof = new Map();         // key -> {ok, why, etag, updated}
+  const repoState = new Map();     // repo -> {headEtag, pages, error, read, conn}
+  let me = null;                   // token user
+  let polls = 0;
+  let timer = null;
+  let pausedUntil = 0;
+  let running = false;
+  let loading = false;             // a full read runs: the queues fill item by item
+  let partial = false;             // the last full read stopped on an error: what loaded is shown, with the error
+
+  class HttpError extends Error { constructor(status, msg, headers) { super(msg); this.status = status; this.headers = headers; } }
+
+  // One GitHub call. ETags are kept by the caller; the browser cache is bypassed.
+  async function gh(path, o = {}) {
+    if (apiRefused) throw new HttpError(0, 'API address refused');
+    const token = load(KEY.token);
+    const headers = { 'Accept': o.raw ? 'application/vnd.github.raw+json' : o.media || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    // anon: a read of a public repository without the token, for one the token does not reach.
+    if (!o.anon) headers['Authorization'] = 'Bearer ' + token;
+    if (o.etag) headers['If-None-Match'] = o.etag;
+    if (o.body !== undefined) headers['Content-Type'] = 'application/json';
+    let r;
+    try {
+      r = await fetch(api + path, { method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch (e) { throw new HttpError(-1, 'network: ' + e.message); }
+    if (r.status === 304) return { status: 304, etag: r.headers.get('ETag') || o.etag };
+    if (!r.ok) {
+      let msg = r.statusText;
+      try { msg = (await r.json()).message || msg; } catch (e) { /* no body */ }
+      throw new HttpError(r.status, msg, r.headers);
+    }
+    const data = r.status === 204 ? null : o.raw ? await r.text() : await r.json();
+    return { status: r.status, etag: r.headers.get('ETag'), data, link: r.headers.get('Link') };
+  }
+  function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }
+  function repoPath(repo) { return '/repos/' + repo.split('/').map(encodeURIComponent).join('/'); }
+  const keyOf = (repo, n) => repo + '#' + n;
+  function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
+
+  // ---------- Classification ----------
+  const baseLabels = (i) => SEChecks.canon(i.labels.map((l) => (typeof l === 'string' ? l : l.name)));
+  // An answer moves its item at once: the page shows the new state label until a poll confirms it.
+  const overrides = new Map();     // key -> {remove, add}
+  function labelsOf(i) {
+    const ls = baseLabels(i);
+    const o = overrides.get(i._key);
+    if (!o) return ls;
+    const rm = [].concat(o.remove || []), ad = [].concat(o.add || []);
+    return ls.filter((l) => !rm.includes(l)).concat(ad.filter((l) => !ls.includes(l)));
+  }
+  function stateOf(i) { const s = labelsOf(i).filter((l) => STATES.includes(l)); return s; }
+  // The iterations of a repository's packages; with live, only those of a package that is not parked.
+  function iterations(repo, live) {
+    const set = new Set();
+    for (const i of issues.values()) {
+      if (repo && i._repo !== repo) continue;
+      if (live && labelsOf(i).includes(PARKED)) continue;
+      for (const l of labelsOf(i)) { const m = (l.startsWith(ITER) && /^\d+$/.test(l.slice(ITER.length)) ? [l, l.slice(ITER.length)] : null); if (m) set.add(Number(m[1])); }
+    }
+    return [...set].sort((a, b) => a - b);
+  }
+  // The iteration shown for a repository: the setting, or else the newest one of that repository. A card parked for a
+  // later iteration does not make that iteration the newest.
+  function currentIter(repo) {
+    const s = load(KEY.iter);
+    if (s === 'all') return null;
+    if (s && /^\d+$/.test(s)) return Number(s);
+    const its = iterations(repo, true);
+    return its.length ? its[its.length - 1] : null;
+  }
+  function inIter(i, it) { return it == null || labelsOf(i).includes(ITER + it); }
+  // The queue and part of an item. The item checks are the shared ones (src/template/checks.js), as `check` runs them.
+  function classify(i) {
+    if (i.state === 'closed') return { q: 'done' };
+    const s = stateOf(i);
+    const st = s.length === 1 ? s[0] : null;
+    // A blessed design output is done: not checked and never shown, by the integrator (DEC-U76) or by the person (CP1.4).
+    if (st === LABEL['done']) return { q: 'done' };
+    // A card in the backlog is in no queue of the page: no worker may start it. The plan shows it.
+    if (LABEL['backlog'] && st === LABEL['backlog']) return { q: 'done' };
+    const why = problemsOf(i);
+    // A cut copy with no verdict that fits is not judged: the card is not read yet, never a problem (CP1.17).
+    if (!why) return { q: 'pending' };
+    if (why.length) return { q: 'problem', why: why.join('; ') };
+    if (st === LABEL['wait-input'] || st === LABEL['wait-output']) {
+      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : st === LABEL['wait-input'] ? 'input' : 'output' };
+    }
+    if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st, part: 'all' };
+    // The buffer is work a free worker can start now (DEC-U70): an open blocker puts any item under Blocked.
+    const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
+    if (ANSWERED[st]) {
+      const p = proof.get(i._key);
+      // Its answer comment is not read yet (the start reads it a moment later): the item is not shown until then.
+      if (!p) return { q: 'pending' };
+      if (!p.ok) return { q: 'problem', why: 'state ' + st + ' ' + p.why };
+      return blocked > 0 ? { q: 'blocked' } : { q: 'buffer', st, part: st === LABEL['input-blessed'] ? 'blessed' : 'sent-back' };
+    }
+    return blocked > 0 ? { q: 'blocked' } : { q: 'buffer', st: null, part: 'ready' };
+  }
+  const STATE_WORDS = { [LABEL['design']]: 'designing', [LABEL['wait-input']]: 'design input', [LABEL['input-blessed']]: 'input blessed', [LABEL['build']]: 'building', [LABEL['wait-output']]: 'built', [LABEL['sent-back']]: 'sent back', null: 'ready' };
+
+  // ---------- The answer of an answered item (D14): who wrote it is shown, not judged ----------
+  const { parseAnswer } = SEChecks;
+  // Comments: read with ETags for answered items (who answered) and waiting items (agent replies after the
+  // person's latest answer). A read happens only when the issue changed; a 304 is free.
+  const ccache = new Map();        // key -> {etag, updated, comments}
+  const notes = new Map();         // key -> replies after the person's latest answer, newest first
+  async function commentsOf(i, force) {
+    const old = ccache.get(i._key);
+    if (old && old.updated === i.updated_at && !force) return old.comments;
+    const base = repoPath(i._repo) + '/issues/' + i.number + '/comments?per_page=100';
+    const media = 'application/vnd.github.full+json';
+    const r = await gh(base, { etag: old && old.etag, media });
+    let comments;
+    if (r.status === 304) { comments = old.comments; } else {
+      comments = r.data;
+      const m = /<([^>]+)>;\s*rel="last"/.exec(r.link || '');
+      if (m) { const u = new URL(m[1]); const r2 = await gh(u.pathname + u.search, { media }); comments = comments.concat(r2.data); }
+    }
+    ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
+    return comments;
+  }
+  // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
+  function needsComments(i) {
+    const s = stateOf(i);
+    if (overrides.has(i._key) || i.state !== 'open' || s.length !== 1 || s[0] === LABEL['done']) return false;
+    return s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output'] || !!ANSWERED[s[0]];
+  }
+  async function commentTask(i, force) {
+    const s = stateOf(i);
+    const comments = await commentsOf(i, force);
+    const answers = comments.filter((c) => parseAnswer(c.body));
+    if (ANSWERED[s[0]]) {
+      const j = SEChecks.judge(comments, s[0]);
+      proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
+    } else {
+      // An agent's reply: every non-answer comment after the person's latest answer.
+      const last = answers.length ? comments.lastIndexOf(answers[answers.length - 1]) : -1;
+      notes.set(i._key, last < 0 ? [] : comments.slice(last + 1).filter((c) => !parseAnswer(c.body)).reverse());
+    }
+  }
+
+  // ---------- Reading and polling (D4) ----------
+  function merge(repo, list) {
+    const st = rs(repo);
+    for (const i of list) {
+      if (i.pull_request) continue;
+      i._repo = repo;
+      i._key = keyOf(repo, i.number);
+      issues.set(i._key, i);
+      // Fresh data after the write ends the local move: GitHub's labels rule from now on, even if an agent has
+      // already moved the item on.
+      const o = overrides.get(i._key);
+      if (o && o.done) overrides.delete(i._key);
+    }
+  }
+  const HEAD = (repo) => repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=all&sort=updated&direction=desc&per_page=1';
+  // An error that belongs to one repository: the others go on.
+  const repoError = (e) => e.status === 404 || (e.status === 403 && !(e.headers && (e.headers.get('Retry-After') || e.headers.get('X-RateLimit-Remaining') === '0')));
+  function repoErrorText(e) {
+    if (e.status === 404) return 'not found, or the token cannot see it (404).';
+    return 'GitHub refused the access (403: ' + e.message + '). Check that the token covers this repository with "Issues: Read and write".';
+  }
+  // One list of a repository, page by page. Each page is drawn at once. GitHub renders the bodies of a page before it
+  // answers, so open items come in small pages: the first rows show sooner. Closed items only count; they come last,
+  // 100 to a page. A page costs one point of the rate.
+  const PAGE_SIZE = { open: 25, closed: 100 };
+  async function readList(repo, state, label) {
+    let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE + (label ? ',' + label : '')) + '&state=' + state + '&per_page=' + (label ? 100 : PAGE_SIZE[state]);
+    while (p) {
+      const r = await gh(p, { media: 'application/vnd.github.full+json' });
+      merge(repo, r.data);
+      rs(repo).conn = 'ok';
+      renderSoon();
+      p = nextLink(r.link);
+    }
+  }
+  // The connection: one head probe. Its ETag is the base of the polls; a change after it shows in the next poll.
+  async function probe(repo) {
+    const st = rs(repo);
+    try {
+      const h = await gh(HEAD(repo), { etag: st.headEtag });
+      st.conn = 'ok';
+      connected();
+      if (h.status !== 304) { st.headEtag = h.etag; return true; }
+      return false;
+    } catch (e) {
+      if (!repoError(e)) throw e;
+      st.error = repoErrorText(e); st.conn = 'error';
+      return false;
+    } finally { connected(); drawWhere(); }
+  }
+  async function readRepo(repo) {
+    const st = rs(repo);
+    for (const k of [...issues.keys()]) if (issues.get(k)._repo === repo) issues.delete(k);
+    st.pages = null;
+    if (!st.headEtag) { await probe(repo); if (st.error) return; }
+    // Open packages only: done work is out of sight (CP1.3).
+    await Promise.all([LABEL['wait-input'], LABEL['wait-output']].map((l) => readList(repo, 'open', l)));
+    await readList(repo, 'open');
+    await openList(repo);
+    await readCalibration(repo);
+    st.read = true;
+    st.error = null;
+  }
+  // The open list with its own ETag, page by page (DEC-U70). A new dependency link does not change an issue's update
+  // time, but it changes the list: so each poll asks the list. A 304 is free. On a change, the list replaces the
+  // repository's items: an item that left it (closed, or no package any more) goes. Returns true on a change.
+  async function openList(repo, full) {
+    const st = rs(repo);
+    const old = st.pages || [];
+    const pages = [];
+    let changed = false;
+    let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=open&per_page=100';
+    for (let n = 0; p; n++) {
+      const prev = old[n];
+      const r = await gh(p, { etag: !full && prev && prev.etag });
+      if (r.status === 304) {
+        pages.push(prev);
+        p = n + 1 < old.length ? old[n + 1].path : null;
+        continue;
+      }
+      changed = true;
+      merge(repo, r.data);
+      pages.push({ path: p, etag: r.etag, keys: r.data.filter((i) => !i.pull_request).map((i) => keyOf(repo, i.number)) });
+      p = nextLink(r.link);
+    }
+    if (pages.length !== old.length) changed = true;
+    st.pages = pages;
+    if (changed) {
+      const open = new Set(pages.flatMap((x) => x.keys));
+      for (const [k, i] of [...issues]) if (i._repo === repo && !open.has(k)) issues.delete(k);
+    }
+    return changed;
+  }
+  // A start draws as it reads (DEC-U43: the person sees the connection and the queues fill, one item at a time).
+  // 1. Connection: the token user and one head probe per repository, all at once. The marks show within a second.
+  // 2. The packages that wait for the person, then all open packages, then the closed ones; a draw after each page.
+  // 3. Comments, links and events per item, a few at once, in the order of the queues: "Waiting for you" first,
+  //    then "Being worked on", then the buffer. Each item is drawn as it comes.
+  async function fullRead() {
+    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traceFiles.clear();
+    loading = true;
+    document.body.dataset.loading = '1';
+    drawWhere();
+    try {
+      const list = repos();
+      const u = gh('/user').then((r) => { me = r.data.login; connected(); const block = writeBlock(); if (block) setBanner(block, 'login'); });
+      await Promise.all([u, ...list.map((repo) => probe(repo))]);
+      const ok = list.filter((repo) => !rs(repo).error);
+      const each = async (state, labels) => Promise.all(ok.map(async (repo) => {
+        try { await Promise.all((labels || [null]).map((l) => readList(repo, state, l))); } catch (e) { if (!repoError(e)) throw e; rs(repo).error = repoErrorText(e); rs(repo).conn = 'error'; }
+      }));
+      // "Waiting for you" first: its two labels, both at once. Then all open items. Done work is not read.
+      await each('open', [LABEL['wait-input'], LABEL['wait-output']]);
+      await each('open');
+      // The poll's open list (its ETag is the base of the polls) and the calibration file.
+      await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([openList(repo), readCalibration(repo)])));
+      for (const repo of ok) if (!rs(repo).error) rs(repo).read = true;
+      await fillDetails(true);
+    } finally {
+      loading = false;
+      delete document.body.dataset.loading;
+    }
+  }
+  async function poll() {
+    timer = null;
+    if (running) return schedule();
+    if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
+    running = true;
+    try {
+      await retryLabels();
+      let changed = false;
+      let last = 304;
+      // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
+      const list = repos();
+      const turn = list.length ? [list[rr++ % list.length]] : [];
+      for (const repo of turn) {
+        const st = rs(repo);
+        try {
+          if (!st.read) { await readRepo(repo); changed = true; continue; }
+          if (await openList(repo)) { last = 200; changed = true; }
+          if (st.error) { st.error = null; changed = true; }
+        } catch (e) {
+          if (!repoError(e)) throw e;
+          const t = repoErrorText(e);
+          if (st.error !== t) { st.error = t; changed = true; }
+        }
+      }
+      polls += 1;
+      statusEl.dataset.polls = String(polls);
+      statusEl.dataset.lastStatus = String(last);
+      if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
+      setLive();
+    } catch (e) { handleError(e); }
+    finally { running = false; }
+    schedule();
+  }
+  let rr = 0;
+  function tickMs() { return pollMs() / Math.max(1, repos().length); }
+  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused) timer = setTimeout(poll, ms != null ? ms : tickMs()); }
+  function setLive() {
+    if (banner.dataset.kind === 'paused' || banner.dataset.kind === 'offline') setBanner('');
+    setConn('live');
+    info();
+  }
+  function setBanner(text, kind, chapter) {
+    banner.textContent = text;
+    banner.dataset.kind = kind || '';
+    if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
+  }
+  function handleError(e) {
+    if (e.status === 401) { setConn('error'); stop(); showHelp('GitHub refused the token (401). Make a new one, or check the repository.', 'token'); return; }
+    if (e.status === 403 || e.status === 429) {
+      const h = e.headers;
+      let wait = 60;
+      const ra = h && h.get('Retry-After');
+      if (ra) wait = Number(ra) || 60;
+      else if (h && h.get('X-RateLimit-Remaining') === '0') wait = Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000));
+      if (h && (ra || h.get('X-RateLimit-Remaining') === '0')) {
+        pausedUntil = Date.now() + wait * 1000;
+        setConn('paused');
+        setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message + ').', 'paused');
+        return;
+      }
+      setConn('error');
+      setBanner('GitHub refused the request (403): ' + e.message + '. Check the token\'s permissions in the help.', 'error');
+      return;
+    }
+    if (e.status === 404) { setConn('error'); setBanner('Not found on GitHub: ' + e.message + '.', 'error', 'problems'); return; }
+    if (e.status === -1) {
+      setConn('offline');
+      setBanner('No connection to GitHub (' + e.message.replace(/^network: /, '') + '). The page tries again.', 'offline', 'browser');
+      return;
+    }
+    setConn('error');
+    setBanner('GitHub answered ' + e.status + ': ' + e.message, 'error');
+  }
+  function stop() { if (timer) clearTimeout(timer); timer = null; }
+  function info() {
+    statusEl.dataset.intervalMs = String(pollMs());
+  }
+
+  // ---------- Rendering ----------
+  // The row line (CP1.5): a fold button (WAI-ARIA disclosure: aria-expanded, aria-controls), the answer buttons and
+  // the comment bubble. The summary itself is out of the tab order and has no role; the fold button does its work.
+  // The buttons and the bubble stay in the row line, so they show also when the row is folded.
+  let rowSeq = 0;
+  function itemEl(i) {
+    let d = itemEls.get(i._key);
+    if (!d) {
+      const id = ++rowSeq;
+      d = el('details', { class: 'item', 'data-item': String(i.number), 'data-key': i._key, 'data-repo': i._repo });
+      const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': 'false', 'aria-controls': 'panel-' + id },
+        el('span', { class: 'title' }), el('span', { class: 'repo' }), el('span', { class: 'tag' }), el('span', { class: 'flow' }));
+      const ta = el('textarea', { class: 'answer-text', id: 'comment-' + id, rows: '4',
+        placeholder: 'Bless with text = bless with these changes. Send back needs the reason here.' });
+      const bubble = el('div', { class: 'bubble', id: 'bubble-' + id, role: 'group', 'aria-labelledby': 'bubble-head-' + id },
+        el('label', { class: 'bubble-head', id: 'bubble-head-' + id, for: 'comment-' + id, text: 'Your comment' }), ta,
+        el('p', { class: 'bubble-ask', 'aria-live': 'polite' }), el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
+      bubble.hidden = true;
+      const num = el('a', { class: 'num', target: '_blank', rel: 'noopener noreferrer' });
+      const sm = el('summary', { tabindex: '-1', role: 'none' }, num, fold, el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer' }), bubble,
+        el('div', { class: 'msg', role: 'status' }));
+      d.append(sm, el('div', { class: 'panel', id: 'panel-' + id }));
+      // A click on a button, the bubble or the message never folds the row by itself; the fold button folds it.
+      sm.addEventListener('click', (e) => {
+        // Space or Enter typed in the bubble makes the browser click the summary; that click never folds the row.
+        if (e.target === sm && !bubble.contains(document.activeElement)) return;
+        // The item's number is a link to GitHub: it opens the issue and never folds the row.
+        if (e.target.closest('a.num')) return;
+        e.preventDefault();
+        if (e.target.closest('.fold-btn')) d.open = !d.open;
+      });
+      // Space and Enter in the bubble type text; they never fold the row. Escape closes the bubble.
+      for (const t of ['keydown', 'keyup', 'keypress']) bubble.addEventListener(t, (e) => {
+        e.stopPropagation();
+        if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); closeBubble(d, true); }
+      });
+      $('.bubble-close', bubble).addEventListener('click', () => closeBubble(d, true));
+      d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) openPanel(d.dataset.key); });
+      itemEls.set(i._key, d);
+    }
+    $('.repo', d).textContent = i._repo;
+    fillFlow($('.flow', d), i);
+    const num = $('a.num', d);
+    num.textContent = '#' + i.number;
+    num.href = i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number;
+    num.title = 'Open #' + i.number + ' on GitHub';
+    $('.title', d).textContent = i.title;
+    return d;
+  }
+  function render() {
+    const list = repos();
+    drawWhere();
+    const buckets = { waiting: [], working: [], buffer: [] };
+    let pending = 0;
+    const problems = [], blockedList = [];
+    // One queue over all repositories, in plan order: the order of the setting, then group and package id.
+    const order = [...issues.values()].sort(planCmp(list));
+    for (const i of order) {
+      if (!list.includes(i._repo) || !inIter(i, currentIter(i._repo))) continue;
+      const c = classify(i);
+      if (c.q === 'done') continue;
+      if (c.q === 'blocked') blockedList.push(i);
+      else if (c.q === 'problem') problems.push([i, c.why]);
+      else if (c.q === 'pending') pending += 1;
+      else buckets[c.q].push([i, c]);
+    }
+    // MVPs first (CP1.12): the waiting items of most value, not parked, leave their own part.
+    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked').map(([i]) => i)).slice(0, mvpCount());
+    const mvpSet = new Set(mvps.map((i) => i._key));
+    // The swipe deck (CP1.13): every waiting item, the unparked ones by value, then the parked ones.
+    swDeck = reviewOrder(buckets.waiting.map(([i]) => i));
+    buckets.waiting = mvps.map((i) => buckets.waiting.find(([x]) => x === i)).map(([i, c]) => [i, Object.assign({}, c, { part: 'mvps' })])
+      .concat(buckets.waiting.filter(([i]) => !mvpSet.has(i._key)));
+    const shown = new Set();
+    for (const q of QUEUES) {
+      for (const pt of q.parts) {
+        const partEl = $('.part[data-part="' + pt.id + '"]', qEls[q.id]);
+        const box = $('.items', partEl);
+        const plist = buckets[q.id].filter(([, c]) => c.part === pt.id);
+        const rows = [];
+        plist.forEach(([i, c], idx) => {
+          const d = itemEl(i);
+          // The state word only where no part heading says it: "Being worked on" has no parts.
+          const tag = [];
+          if (pt.id === 'blessed' && idx === 0) tag.push('next');
+          const nts = notes.get(i._key);
+          if (q.id === 'waiting' && nts && nts.length) tag.push('reply');
+          if (q.id === 'working') tag.push(STATE_WORDS[c.st] + (i.assignee ? ' · ' + i.assignee.login : ''));
+          const pr = proof.get(i._key);
+          if (q.id === 'buffer' && pr && pr.by) tag.push('by ' + pr.by + (pr.via ? ' via ' + pr.via : ''));
+          // A card the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud
+          // session or the integrator takes it, else the person (20 Dec).
+          if (q.id === 'buffer' && (i.labels || []).some((l) => (l && l.name || l) === WITH_PERSON)) tag.push('for a session or you');
+          const m = rowMin(i);
+          if (m != null) tag.push(fmtMin(m));
+          $('.tag', d).textContent = tag.join(' · ');
+          // A row that moves to another queue arrives folded, also when an agent or a poll moved it.
+          // Its panel is drawn again for the new queue on the next open: a ticket to answer in "Waiting for you",
+          // the answer and the ticket read only elsewhere. A stale panel never stays.
+          if (d.dataset.inQueue && d.dataset.inQueue !== q.id) {
+            d.open = false;
+            const pn = $('.panel', d);
+            pn.textContent = '';
+            delete pn.dataset.loaded;
+            opened.delete(i._key);
+          }
+          d.dataset.inQueue = q.id;
+          d.dataset.part = pt.id;
+          d.dataset.state = c.st || '';
+          // The answer buttons: only under "Waiting for you". A row that moves between parts gets them drawn again.
+          drawActs(d, q.id === 'waiting');
+          if (box.children[idx] !== d) box.insertBefore(d, box.children[idx] || null);
+          rows.push(d);
+          shown.add(i._key);
+          if (d.open && q.id !== 'waiting') fillInfo(i, d);
+        });
+        // Exactly the rows of this part, in order: a row of another state never stays behind.
+        for (const child of [...box.children]) if (!rows.includes(child)) child.remove();
+        if (pt.head) partEl.hidden = plist.length === 0;
+      }
+      $('.count', qEls[q.id]).textContent = String(buckets[q.id].length);
+    }
+    for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
+    // Times: each header is the sum of the times its rows show (CP1.9), all parts and states included. An empty
+    // queue shows no time.
+    const times = {};
+    for (const q of QUEUES) {
+      const ms = buckets[q.id].map(([i]) => rowMin(i)).filter((m) => m != null);
+      times[q.id] = ms.length ? fmtMin(ms.reduce((t, m) => t + m, 0)) : '';
+    }
+    for (const q of QUEUES) { $('.qtime', qEls[q.id]).textContent = times[q.id]; $('.sep', qEls[q.id]).hidden = !times[q.id]; }
+    const foot = $('#footer');
+    foot.dataset.blocked = String(blockedList.length);
+    foot.dataset.pending = String(pending);
+    $('#footer-text').textContent = pending ? 'Not read yet: ' + pending : '';
+    // Blocked and Problems: each its own list with its count (CP1.4). The draw never opens or closes them:
+    // they start folded at each start, and only the person's click opens one.
+    const link = (iss) => el('a', { href: iss.html_url, target: '_blank', rel: 'noopener noreferrer', text: iss._repo + ' #' + iss.number });
+    $('#blocked-list .count').textContent = String(blockedList.length);
+    const bl = $('#blocked');
+    bl.textContent = '';
+    for (const iss of blockedList) {
+      const n = (iss.issue_dependencies_summary || {}).blocked_by || 0;
+      bl.append(el('li', { 'data-blocked-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ' (' + n + ' open ' + (n === 1 ? 'blocker' : 'blockers') + ')'));
+    }
+    $('#problems-list .count').textContent = String(problems.length);
+    const pl = $('#problems');
+    pl.textContent = '';
+    for (const [iss, why] of problems) pl.append(el('li', { 'data-problem-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + why + '.'));
+    renderPlan();
+    // One line per repository that failed. A repository without SE packages only turns its light yellow.
+    const errs = $('#repo-errors');
+    errs.textContent = '';
+    const empty = [];
+    for (const repo of list) {
+      const st = rs(repo);
+      if (st.error) errs.append(el('p', { class: 'repo-error', 'data-repo': repo }, el('b', { text: repo }), ': ' + st.error + ' The other repositories still work. ', el('button', { type: 'button', 'data-help': 'repos', text: 'Help: several repositories' })));
+      else if (st.read && ![...issues.values()].some((i) => i._repo === repo)) empty.push(repo);
+    }
+    // A repository without SE packages turns its light yellow (CP1.6); no banner.
+    if (empty.join('\n') !== emptyRepos.join('\n')) { emptyRepos = empty; drawWhere(); }
+    // "Ready": the full read of this start is drawn. While it runs, the queues fill item by item.
+    if (!loading && !partial) document.body.dataset.ready = '1';
+    drawSwipe();
+    info();
+  }
+  // Draws coalesce: many answers in one moment give one draw.
+  let renderTimer = null;
+  function renderSoon() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 0); }
+  // The connection mark: green when GitHub answered with the token, before any queue is read.
+  function connected() { if (statusEl.dataset.conn === 'idle') setConn('live'); }
+  // One light per repository and chapter, and no other (CP1.6): grey while asked, green when GitHub answered, red on
+  // an error of that repository or of the whole page, yellow when GitHub asks the page to wait, cannot be reached, or
+  // the repository has no SE packages.
+  function drawWhere() {
+    const list = repos();
+    const w = $('#where');
+    if (!w) return;
+    w.textContent = '';
+    const page = statusEl.dataset.conn;
+    for (const repo of list) {
+      const st = rs(repo);
+      const it = list.length === 1 ? currentIter(repo) : undefined;
+      const empty = !st.error && emptyRepos.includes(repo);
+      const state = st.error || page === 'error' ? 'error' : page === 'paused' || page === 'offline' ? 'warn' : empty ? 'empty' : st.conn || 'checking';
+      const title = st.error ? repo + ': ' + st.error : page === 'paused' ? repo + ': GitHub asked the page to wait.'
+        : page === 'offline' ? repo + ': no connection to GitHub.' : empty ? 'No SE packages in ' + repo + '. Is this the right repository?' : repo;
+      w.append(el('span', { class: 'conn', 'data-repo': repo, 'data-state': state, title, 'aria-label': title },
+        repo + (it === undefined ? '' : it != null ? ' · iteration ' + it : ' · all iterations')));
+    }
+  }
+  function fillInfo(i, d) {
+    const p = $('.panel', d);
+    p.textContent = '';
+    p.append(el('p', { class: 'meta', text: 'State: ' + (STATE_WORDS[stateOf(i)[0] || null] || 'ready') + (i.assignee ? ' · held by ' + i.assignee.login : '') + ' · last change ' + new Date(i.updated_at).toLocaleString() }),
+      el('a', { class: 'full', href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the issue on GitHub' }));
+    p.dataset.loaded = '1';
+    // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
+    commentsOf(i).then((comments) => {
+      if (!d.open || $('.panel', d) !== p) return;
+      const ans = comments.filter((c) => parseAnswer(c.body));
+      const a = ans[ans.length - 1];
+      if (a) {
+        const pa = parseAnswer(a.body) || {};
+        const words = (HUMAN[pa.tab] && HUMAN[pa.tab][pa.act]) || 'Answered';
+        const text = (a.body || '').replace(/^<!--[^\n]*-{2}>\n?[^\n]*\n?/, '').trim();
+        p.append(el('section', { class: 'your-answer', 'data-your-answer': '1' },
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.created_at).toLocaleString() }),
+          text ? el('p', { class: 'answer-quote', text }) : ''));
+        const after = comments.slice(comments.lastIndexOf(a) + 1).filter((c) => !parseAnswer(c.body));
+        if (after.length) { notes.set(i._key, after.slice().reverse()); const r = repliesEl(i._key); if (r) p.append(r); }
+      }
+      // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
+      return (i.body_html ? Promise.resolve(i.body_html) : gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }).then((r) => (i.body_html = r.data.body_html)))
+        .then((html) => { if (html && d.open && $('.panel', d) === p) p.append(buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments)); });
+    }).catch((e) => handleError(e));
+  }
+
+  // ---------- The plan order and the review order: src/page/order.js ----------
+  const { packageId, natural, planCmp } = ORDER;
+  // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
+  // Card A2's src/pull.js replaces it.
+  function reviewOrder(cards) {
+    return ORDER.reviewOrder(cards, { all: [...issues.values()], repos: repos(), parked: (i) => labelsOf(i).includes(PARKED), done: (i) => stateOf(i).includes(LABEL['done']) });
+  }
+  function planState(i) {
+    if (i.state === 'closed') return ['done', 'done'];
+    const s = stateOf(i);
+    if (s.length > 1) return ['problem', 'two state labels'];
+    const st = s[0] || null;
+    if (st === LABEL['wait-input']) return ['waiting', 'waits for you: design input'];
+    if (st === LABEL['wait-output']) return ['waiting', 'waits for you: output'];
+    if (st === LABEL['design']) return ['working', 'designing'];
+    if (st === LABEL['build']) return ['working', 'building'];
+    if (st === LABEL['input-blessed']) return ['answered', 'input blessed'];
+    if (st === LABEL['sent-back']) return ['answered', 'sent back'];
+    if (st === LABEL['done']) return ['done', 'done'];
+    if (LABEL['backlog'] && st === LABEL['backlog']) return ['ready', 'backlog'];
+    const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
+    return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
+  }
+  // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+  const planFolded = new Set();
+  function renderPlan() {
+    const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
+    const list = $('#plan-list');
+    list.textContent = '';
+    // Grouped by repository, in the order of the setting.
+    for (const repo of repos()) {
+      const it = currentIter(repo);
+      const rows = [];
+      // Done work never shows: a closed issue or a blessed design output (CP1.4).
+      for (const i of issues.values()) if (i._repo === repo && inIter(i, it) && planState(i)[0] !== 'done') rows.push({ i, id: packageId(i) });
+      const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
+      group.open = !planFolded.has(repo);
+      group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
+      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + rows.length + (rows.length === 1 ? ' package' : ' packages') })));
+      const box = el('div', { class: 'plan-list' });
+      group.append(box);
+      list.append(group);
+      planRows(rows, box, show);
+    }
+  }
+  function planRows(rows, list, show) {
+    rows.sort((a, b) => {
+      if (a.id && b.id) {
+        const g = natural(a.id.split('.')[0], b.id.split('.')[0]);
+        return g || natural(a.id, b.id) || a.i.number - b.i.number;
+      }
+      if (a.id || b.id) return a.id ? -1 : 1;
+      return a.i.number - b.i.number;
+    });
+    let shown = 0;
+    for (const { i, id } of rows) {
+      const [cat, word] = planState(i);
+      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-cat': cat },
+        el('span', { class: 'pid', text: id || '#' + i.number }),
+        el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
+        el('span', { class: 'state', text: word }), fillFlow(el('span', { class: 'flow' }), i));
+      row.hidden = !show.has(cat);
+      if (!row.hidden) shown += 1;
+      list.append(row);
+    }
+    return shown;
+  }
+
+  // ---------- Sanitizer (D5) ----------
+  const KEEP = new Set(['P', 'BR', 'HR', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'CODE', 'PRE', 'BLOCKQUOTE', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'DEL', 'S', 'SUP', 'SUB', 'DIV', 'SPAN', 'KBD', 'DL', 'DT', 'DD', 'DETAILS', 'SUMMARY']);
+  const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'TEMPLATE', 'LINK', 'META', 'BASE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'SOURCE', 'IMG', 'PICTURE', 'CANVAS', 'FRAME', 'FRAMESET']);
+  function clean(node) {
+    const frag = document.createDocumentFragment();
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { frag.append(document.createTextNode(c.nodeValue)); continue; }
+      if (c.nodeType !== 1) continue;
+      const t = c.tagName.toUpperCase();
+      if (t === 'IMG') {
+        // No image loads without a click: an https image becomes a link to it.
+        const src = c.getAttribute('src') || '';
+        const label = '[image' + (c.getAttribute('alt') ? ': ' + c.getAttribute('alt') : '') + ']';
+        if (/^https:\/\//i.test(src)) frag.append(el('a', { class: 'image-link', href: src, target: '_blank', rel: 'noopener noreferrer', text: label }));
+        else frag.append(document.createTextNode(label));
+        continue;
+      }
+      if (DROP.has(t)) continue;
+      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(w); continue; }
+      if (!KEEP.has(t)) { frag.append(clean(c)); continue; }
+      const e = document.createElement(t.toLowerCase());
+      if (t === 'A') {
+        const href = c.getAttribute('href') || '';
+        if (/^https:\/\//i.test(href)) { e.setAttribute('href', href); e.setAttribute('target', '_blank'); e.setAttribute('rel', 'noopener noreferrer'); }
+      }
+      e.append(clean(c));
+      frag.append(e);
+    }
+    return frag;
+  }
+
+  // ---------- Summary extraction (D6) ----------
+  function headingOf(n) {
+    if (n.nodeType !== 1) return null;
+    let h = /^H[1-6]$/.test(n.tagName) ? n : null;
+    if (!h && n.classList.contains('markdown-heading')) h = n.querySelector('h1,h2,h3,h4,h5,h6');
+    return h ? { level: Number(h.tagName[1]), text: h.textContent.trim().replace(/:$/, '').toLowerCase() } : null;
+  }
+  function extractSummary(bodyHtml, tab) {
+    const doc = new DOMParser().parseFromString('<div id="r">' + (bodyHtml || '') + '</div>', 'text/html');
+    const nodes = [...doc.getElementById('r').childNodes].filter((n) => n.nodeType === 1);
+    let outputAt = -1, outputLevel = 0;
+    for (let k = 0; k < nodes.length; k++) { const h = headingOf(nodes[k]); if (h && h.text === 'design output') { outputAt = k; outputLevel = h.level; break; } }
+    let from = tab === 'output' ? outputAt + 1 : 0;
+    let to = tab === 'output' ? nodes.length : (outputAt < 0 ? nodes.length : outputAt);
+    if (tab === 'output' && outputAt < 0) return null;
+    if (tab === 'output') {
+      for (let k = from; k < nodes.length; k++) { const h = headingOf(nodes[k]); if (h && h.level <= outputLevel) { to = k; break; } }
+    }
+    for (let k = from; k < to; k++) {
+      const h = headingOf(nodes[k]);
+      if (h && h.text === 'for the person') {
+        const box = doc.createElement('div');
+        for (let j = k + 1; j < to; j++) { const h2 = headingOf(nodes[j]); if (h2 && h2.level <= h.level) break; box.append(nodes[j].cloneNode(true)); }
+        return box;
+      }
+      if (!h && nodes[k].tagName === 'P' && /^for the person:/i.test(nodes[k].textContent.trim())) {
+        const box = doc.createElement('div');
+        const p = nodes[k].cloneNode(true);
+        box.append(p);
+        if (nodes[k + 1] && /^(UL|OL)$/.test(nodes[k + 1].tagName)) box.append(nodes[k + 1].cloneNode(true));
+        return box;
+      }
+    }
+    return null;
+  }
+
+  // ---------- The ticket: bottom line first, the rest folded ----------
+  // The body is split at its level 1 and 2 headings. Open: the text before the first heading, the title (level 1),
+  // "For the person" and "Bottom line". Every other section is folded and opens on a tap. For a design output, the
+  // "Design output" section comes first, with its own "For the person" open; the design input is folded below it.
+  const OPEN = ['for the person', 'bottom line', 'bluf'];
+  function splitSections(nodes, maxLevel) {
+    const out = [{ title: null, level: 0, head: null, nodes: [] }];
+    for (const n of nodes) {
+      const h = n.nodeType === 1 ? headingOf(n) : null;
+      if (h && h.level <= maxLevel) out.push({ title: h.text, label: (n.textContent || '').trim(), level: h.level, head: n, nodes: [] });
+      else out[out.length - 1].nodes.push(n);
+    }
+    return out.filter((x) => x.head || x.nodes.some((n) => n.nodeType === 1 || n.nodeValue.trim()));
+  }
+  function frontMatter(sec) { return sec.level === 2 && /^[\w-]+:\s/.test(sec.label); }
+  // Wrap a parsed node for clean(). The wrapper stays in the inert parsed document: a node moved into the page
+  // would load its images and run its handlers before clean() removes them.
+  function inert(n) { const w = n.ownerDocument.createElement('div'); w.append(n.cloneNode(true)); return w; }
+  function render1(sec, open, mark) {
+    const body = el('div', { class: mark ? 'section-body summary' : 'section-body' });
+    for (const n of sec.nodes) body.append(clean(inert(n)));
+    if (open) {
+      const box = el('section', { class: 'open-section', 'data-section': sec.label || 'top' });
+      if (sec.head) box.append(clean(inert(sec.head)));
+      box.append(body);
+      return box;
+    }
+    const d = el('details', { class: 'fold', 'data-section': sec.label });
+    d.append(el('summary', { text: sec.label }), body);
+    return d;
+  }
+  function renderInput(sections, markSummary) {
+    const frag = document.createDocumentFragment();
+    let marked = false;
+    for (let k = 0; k < sections.length; k++) {
+      const sec = sections[k];
+      if (frontMatter(sec)) { frag.append(render1(Object.assign({}, sec, { label: 'Front matter' }), false)); continue; }
+      if (sec.level === 0 && sec.nodes.every((n) => n.nodeType !== 1 || n.tagName === 'HR')) continue;
+      const open = sec.level <= 1 || OPEN.includes(sec.title);
+      const mark = markSummary && !marked && sec.title === 'for the person';
+      if (mark) marked = true;
+      frag.append(render1(sec, open, mark));
+    }
+    return frag;
+  }
+  // ---------- The versions list (DEC-U51) ----------
+  // The body's "## Versions" table (Version, Date, Event, What changed), merged with the person's own answers from
+  // the answer comments, newest first. Never folded; no diff view.
+  function firstSentence(t) {
+    const x = String(t || '').replace(/\s+/g, ' ').trim();
+    const m = /^(.+?[.!?])(\s|$)/.exec(x);
+    return m ? m[1] : x.slice(0, 120);
+  }
+  function versionsEl(sec, comments) {
+    const agent = [];
+    for (const n of sec.nodes) {
+      if (n.nodeType !== 1) continue;
+      for (const tr of n.querySelectorAll('tr')) {
+        const td = [...tr.querySelectorAll('td')].map((c) => c.textContent.trim());
+        if (td.length >= 4) agent.push({ kind: 'agent', v: td[0], date: td[1], event: td[2], what: td[3] });
+      }
+    }
+    const mine = [];
+    for (const c of comments || []) {
+      const a = parseAnswer(c.body);
+      if (!a || a.bad || !HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
+      const note = String(c.body).split('\n').slice(2).join(' ').trim();
+      mine.push({ kind: 'person', date: String(c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(note) });
+    }
+    // Time order: an answer goes after the version it answered (the k-th answer after the k-th version), unless
+    // its date is earlier than that version's date.
+    const rows = [];
+    let k = 0;
+    agent.forEach((r, idx) => {
+      while (k < mine.length && mine[k].date < r.date) rows.push(mine[k++]);
+      rows.push(r);
+      const next = agent[idx + 1];
+      if (k < mine.length && k <= idx && (!next || mine[k].date <= next.date)) rows.push(mine[k++]);
+    });
+    while (k < mine.length) rows.push(mine[k++]);
+    const box = el('section', { class: 'versions', 'data-section': 'Versions' });
+    box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
+    const ul = el('ul');
+    for (const r of rows.reverse()) {
+      ul.append(el('li', { class: 'version-row', 'data-kind': r.kind },
+        el('b', { text: r.kind === 'person' ? 'Your action' : r.v }), ' · ' + r.date + ' · ' + r.event + (r.what ? ' — ' + r.what : '')));
+    }
+    box.append(ul);
+    return box;
+  }
+  function buildTicket(bodyHtml, tab, comments) {
+    const doc = new DOMParser().parseFromString('<div id="r">' + (bodyHtml || '') + '</div>', 'text/html');
+    const nodes = [...doc.getElementById('r').childNodes];
+    const all = splitSections(nodes, 2);
+    const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
+    const sections = all.filter((x, k) => k !== vAt);
+    const ticket = el('div', { class: 'ticket' });
+    if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
+    const at = sections.findIndex((x) => x.level === 2 && x.title === 'design output');
+    // Two fold groups (CP1.5): the design input and the design output. Their sections fold inside them, as before.
+    const group = (id, name, open) => {
+      const d = el('details', { class: 'group fold', 'data-group': id, 'data-section': id === 'output' ? 'Design output' : 'Design input' });
+      d.open = open;
+      const inner = el('div', { class: 'section-body' });
+      d.append(el('summary', { text: name }), inner);
+      ticket.append(d);
+      return inner;
+    };
+    if (tab !== 'output' || at < 0) { group('input', 'Design input', true).append(renderInput(sections, true)); return ticket; }
+    // The design output first and open: "For the person" open, the rest folded. The design input is folded below it.
+    const out = sections[at];
+    const top = group('output', 'Design output', true);
+    const subs = splitSections(out.nodes, 3);
+    let marked = false;
+    for (const sub of subs) {
+      const open = sub.level === 0 || OPEN.includes(sub.title);
+      const mark = !marked && sub.title === 'for the person';
+      if (mark) marked = true;
+      top.append(render1(sub, open, mark));
+    }
+    group('input', 'Design input (blessed before)', false).append(renderInput(sections.filter((x, k) => k !== at), false));
+    return ticket;
+  }
+
+  // ---------- The work item view (PS2.10) ----------
+  // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
+  // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
+  // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
+  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them.
+  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs }
+  const REVIEW = { input: 'design', output: 'implementation' };
+  const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
+  const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
+  const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
+  function linesOf(k) { if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set() }); return lineState.get(k); }
+  // The lines of an issue's review and the lines that keep Bless greyed out.
+  function wiLines(issue) {
+    const b = SEChecks.bottomLine(SEChecks.workItem(issue.body), REVIEW[tabOf(issue)]);
+    return b.lines;
+  }
+  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k).ans); }
+  function lineDetail(l) {
+    const box = el('div', { class: 'detail' });
+    if (l.kind === 'point') {
+      if (l.shape === 'deviations') {
+        box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'open points') {
+        box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
+        box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
+      }
+      else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
+    } else {
+      box.append(el('p', { class: 'meta', text: l.question + (l.kind === 'question' ? ' · Met: ' + (MET_WORD[l.met] || l.met) : '') + (l.important ? ' · important (!)' : '') }));
+      const parts = l.met === 'partly' ? SEChecks.partsOf(l.evidence) : null;
+      if (!parts) box.append(el('p', { text: l.evidence }));
+      else {
+        if (parts.before) box.append(el('p', { text: parts.before }));
+        for (const [name, list, cls] of [['Met', parts.met, 'met'], ['Missing', parts.missing, 'missing']]) {
+          box.append(el('p', { class: 'parts-head', text: name + ':' }));
+          box.append(el('ul', { class: 'parts ' + cls }, ...list.map((x) => el('li', { text: x }))));
+        }
+      }
+    }
+    return box;
+  }
+  function lineRow(k, d, l, last) {
+    const st = linesOf(k);
+    const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
+    ln.open = st.open.has(l.id);
+    const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
+    const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': String(ln.open), 'aria-controls': 'ln-' + id },
+      el('span', { class: 'dot ' + l.colour, role: 'img', 'aria-label': COLOUR_WORD[l.colour] }), el('span', { class: 'lid', text: l.id }),
+      el('span', { class: 'ltext', text: l.kind === 'point' ? l.text : l.question }));
+    const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the item.' });
+    ta.value = st.notes[l.id] || '';
+    ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
+    const bubble = el('div', { class: 'bubble', role: 'group', 'aria-label': 'Comment on ' + l.id },
+      el('label', { class: 'bubble-head', for: 'ln-text-' + id, text: 'Your comment on ' + l.id }), ta, el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
+    bubble.hidden = !(l.id in st.notes);
+    const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
+    for (const [act, label] of [['bless', 'Bless'], ['send-back', 'Send back'], ['comment', 'Comment']]) {
+      const b = el('button', { type: 'button', 'data-act': act, text: label });
+      if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
+      else b.setAttribute('aria-pressed', String(st.ans[l.id] === act));
+      acts.append(b);
+    }
+    const showBubble = (on, focus) => {
+      bubble.hidden = !on;
+      $('[data-act="comment"]', acts).setAttribute('aria-expanded', String(on));
+      if (on) { if (!(l.id in st.notes)) st.notes[l.id] = ''; if (focus) ta.focus(); }
+      else if (!st.notes[l.id]) delete st.notes[l.id];
+    };
+    acts.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-act]');
+      if (!b) return;
+      if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
+      // A second click on a pressed answer takes it back.
+      if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
+      for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
+      drawActs(d, true);
+    });
+    $('.bubble-close', bubble).addEventListener('click', () => { showBubble(false); $('[data-act="comment"]', acts).focus(); });
+    for (const t of ['keydown', 'keyup', 'keypress']) bubble.addEventListener(t, (e) => {
+      e.stopPropagation();
+      if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); showBubble(false); $('[data-act="comment"]', acts).focus(); }
+    });
+    const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, acts, bubble);
+    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: 'Your last answer: ' + (LINE_ACT[last.act] || last.act) + (last.note ? ' — ' + last.note : '') }), acts);
+    sm.addEventListener('click', (e) => {
+      if (e.target === sm && !bubble.contains(document.activeElement)) return;
+      e.preventDefault();
+      if (e.target.closest('.fold-btn')) ln.open = !ln.open;
+    });
+    ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); if (ln.open) st.open.add(l.id); else st.open.delete(l.id); });
+    const det = lineDetail(l);
+    det.id = 'ln-' + id;
+    ln.append(sm, det);
+    return ln;
+  }
+  function buildWorkItem(k, d, issue, comments) {
+    const w = SEChecks.workItem(issue.body);
+    const tab = tabOf(issue);
+    const b = SEChecks.bottomLine(w, REVIEW[tab]);
+    const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
+    const all = splitSections([...doc.getElementById('r').childNodes], 2);
+    const ticket = el('div', { class: 'ticket work-item' });
+    const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
+    if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
+    const base = 'wi-' + d.dataset.key.replace(/[^\w-]/g, '_') + '-';
+    const slug = (n) => base + n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const chapter = (name, open, cls) => {
+      const c = el('details', { class: 'chapter fold' + (cls ? ' ' + cls : ''), 'data-chapter': name, 'data-section': name, id: slug(name) });
+      c.open = open;
+      const body = el('div', { class: 'section-body' });
+      c.append(el('summary', { text: name }), body);
+      ticket.append(c);
+      return body;
+    };
+    // The Bottom line: status bar, the lines to answer, the chapter bottom lines.
+    const top = chapter('Bottom line', true, 'bottom-line');
+    const s = b.shares;
+    const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
+    for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
+    top.append(el('p', { class: 'meta', text: (tab === 'output' ? 'Implementation' : 'Design') + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
+    const last = SEChecks.lineAnswers(comments);
+    // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
+    // away (CP1.15). What a bless names and what it waits for stay as they are.
+    const shown = b.lines.filter((l) => l.colour === 'y' || l.colour === 'r');
+    const rest = b.lines.filter((l) => !shown.includes(l));
+    if (shown.length) {
+      const box = el('div', { class: 'lines' });
+      for (const l of shown) box.append(lineRow(k, d, l, last[l.id]));
+      top.append(box);
+    } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
+    if (rest.length) {
+      const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
+      const box = el('div', { class: 'lines' });
+      for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
+      top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
+    }
+    const ul = el('ul', { class: 'bls' });
+    for (const x of b.bottoms) {
+      const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });
+      a.addEventListener('click', (e) => { e.preventDefault(); const t = document.getElementById(slug(x.chapter)); if (t) { t.open = true; t.scrollIntoView({ block: 'start', behavior: 'smooth' }); $('summary', t).focus({ preventScroll: true }); } });
+      ul.append(el('li', {}, a, ': ', x.text != null ? x.text : el('span', { class: 'meta', text: 'not yet' })));
+    }
+    top.append(ul);
+    // The four chapters, folded. The Overview starts with the metadata of the front matter.
+    for (const def of SEChecks.TEMPLATE.chapters) {
+      const body = chapter(def.name, false);
+      if (def === SEChecks.TEMPLATE.chapters[0]) {
+        const dl = el('dl', { class: 'meta-list' });
+        for (const f of SEChecks.TEMPLATE.metadata) {
+          const v = w.front[f.key];
+          if (v == null || v === '') continue;
+          // An issue (#12, owner/repo#12) links to GitHub: everything that links is metadata.
+          const dd = el('dd');
+          (Array.isArray(v) ? v : [v]).forEach((x, j) => {
+            if (j) dd.append(', ');
+            const m = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/.exec(String(x).trim());
+            if (m) dd.append(el('a', { href: 'https://github.com/' + (m[1] || d.dataset.repo) + '/issues/' + m[2], target: '_blank', rel: 'noopener noreferrer', text: String(x).trim() }));
+            else dd.append(x === true ? 'yes' : x === false ? 'no' : String(x));
+          });
+          dl.append(el('dt', { text: f.label }), dd);
+        }
+        body.append(dl);
+      }
+      const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
+      if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
+      for (const n of sec.nodes) body.append(clean(inert(n)));
+    }
+    return ticket;
+  }
+
+  // ---------- The saved state (IndexedDB, CP1.17) ----------
+  // The last read stays in this browser: each card and its comments whole, as GitHub sent them, with their ETags,
+  // and the dependency links, the calibration and the trace. Nothing is cut and nothing computed is kept. A start
+  // draws it at once and judges every card afresh, with no request; then it asks each repository with If-None-Match.
+  // A 304 keeps the saved data and costs no rate; only a card whose ETag changed is read again. The saved state has
+  // no page version: a new page judges the same whole cards with its own checks, and each card is checked by the
+  // template version it names. Its shape has a number; an older shape is migrated here, in the browser.
+  // Another repository list or another token makes it unfit; "Clear cache" deletes it.
+  const SHAPE = 2;                 // 1: the localStorage state of pages 1.18 to 1.25, with cut bodies
+  const STATE_DB = 'se-flow-state';
+  const OLD_KEY = 'se-flow.cache';
+  const { stateDo } = STORE.open(STATE_DB);
+  // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
+  const readInFull = (i) => !i._cut && typeof i.body === 'string';
+  function problemsOf(i) {
+    if (!readInFull(i)) return null;
+    return SEChecks.problems({ state: i.state, labels: labelsOf(i), body: i.body }, null, traceOf(i._repo));
+  }
+  // A card as GitHub sent it, with the page's two keys; what the page computed (its shares) is not kept.
+  function wholeIssue(i) {
+    const out = {};
+    for (const k of Object.keys(i)) if (k === '_repo' || k === '_key' || k === '_cut' || !k.startsWith('_')) out[k] = i[k];
+    return out;
+  }
+  let saveTimer = null;
+  function saveSoon() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      saveTimer = null;
+      const tag = (await sha256Hex(load(KEY.token) || '')).slice(0, 12);
+      const snap = {
+        shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
+        issues: [...issues.values()].map(wholeIssue),
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, pages: st.pages, read: true }]),
+        ccache: [...ccache],
+        deps: [...deps],
+        calFiles: [...calFiles],
+        traceFiles: [...traceFiles],
+        // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
+        opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
+      };
+      try {
+        await stateDo('readwrite', (st) => st.put(snap, 'snap'));
+        store(OLD_KEY, null);
+        document.body.dataset.cache = 'saved';
+      } catch (e) { /* full or blocked: no saved state */ }
+    }, 200);
+  }
+  // An older shape, migrated in the browser: shape 1 kept only the front matter of each body, so those cards are
+  // marked cut and read in full by their list (a few requests), never judged cut.
+  function migrate(snap) {
+    if (!snap) return null;
+    if (snap.shape === SHAPE) return snap;
+    if (snap.shape == null && Array.isArray(snap.issues)) {
+      for (const i of snap.issues) i._cut = true;
+      return Object.assign(snap, { shape: SHAPE });
+    }
+    return null;
+  }
+  async function loadSnap() {
+    let snap = null;
+    try { snap = await stateDo('readonly', (st) => st.get('snap')); } catch (e) { snap = null; }
+    if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
+    return migrate(snap);
+  }
+  function restore(snap) {
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); proof.clear(); notes.clear(); calFiles.clear(); traceFiles.clear();
+    me = snap.me;
+    for (const i of snap.issues) issues.set(i._key, i);
+    for (const [k, v] of snap.repoState) repoState.set(k, v);
+    for (const [k, v] of snap.ccache) ccache.set(k, v);
+    for (const [k, v] of snap.deps) deps.set(k, v);
+    for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
+    for (const [k, v] of snap.traceFiles || []) traceFiles.set(k, v);
+    for (const [k, v] of snap.opened || []) opened.set(k, v);
+    computeFlow();
+    calibrate();
+    // Answers and replies come from the cached comments; no request.
+    for (const i of issues.values()) {
+      const s = stateOf(i);
+      const c = ccache.get(i._key);
+      if (!c || i.state !== 'open' || s.length !== 1) continue;
+      const answers = c.comments.filter((x) => parseAnswer(x.body));
+      if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) {
+        const last = answers.length ? c.comments.lastIndexOf(answers[answers.length - 1]) : -1;
+        notes.set(i._key, last < 0 ? [] : c.comments.slice(last + 1).filter((x) => !parseAnswer(x.body)).reverse());
+      }
+    }
+  }
+  // One open-list ask per repository, with its saved ETags; on a change, comments and links of the changed issues
+  // only. The calibration file is asked with its ETag too.
+  async function revalidate() {
+    let changed = false;
+    // All repositories at once: the connection marks show first.
+    await Promise.all(repos().map(async (repo) => {
+      const st = rs(repo);
+      const had = st.error;
+      try {
+        if (await openList(repo)) { renderSoon(); changed = true; }
+        st.conn = 'ok'; st.error = null;
+        connected();
+        await readCalibration(repo);
+        // A card not read in full (a cut body of an older shape): its list is read in full once.
+        if ([...issues.values()].some((i) => i._repo === repo && i.state === 'open' && !readInFull(i))) {
+          await openList(repo, true);
+          renderSoon(); changed = true;
+        }
+      } catch (e) {
+        if (!repoError(e)) throw e;
+        st.error = repoErrorText(e); st.conn = 'error';
+      } finally { drawWhere(); }
+      if (st.error && st.error !== had) changed = true;
+    }));
+    await fillDetails(false);
+    render();
+    if (changed) saveSoon();
+  }
+  async function clearCache() {
+    store(OLD_KEY, null);
+    try { await stateDo('readwrite', (st) => st.delete('snap')); } catch (e) { /* not there */ }
+    delete document.body.dataset.cache;
+  }
+  // ---------- Flow tags: BUFnn and DEPnn ----------
+  // From the blocked-by links. BUF: open packages whose only open blocker is this one (done, they become free).
+  // DEP n: open packages that depend on this one, directly or through others. The links of an issue are read only
+  // when it has blockers, and again only when the issue changed.
+  const deps = new Map();          // key -> {updated, etag, blockers: [{key, state}]}
+  let flow = new Map();            // key -> {buf, dep}
+  function repoOfUrl(u) { const p = String(u || '').split('/'); return p.slice(-2).join('/'); }
+  // A new link does not change the update time, but it changes the counts: both are part of the mark.
+  const depMark = (i) => { const sum = i.issue_dependencies_summary || {}; return i.updated_at + '|' + sum.total_blocked_by + '|' + sum.blocked_by; };
+  function needsDeps(i) {
+    const sum = i.issue_dependencies_summary || {};
+    if (i.state !== 'open' || !(sum.total_blocked_by > 0)) return false;
+    const old = deps.get(i._key);
+    return !(old && old.updated === depMark(i));
+  }
+  async function depTask(i) {
+    const old = deps.get(i._key);
+    const r = await gh(repoPath(i._repo) + '/issues/' + i.number + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
+    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state }));
+    deps.set(i._key, { updated: depMark(i), etag: r.etag, blockers });
+    computeFlow();
+  }
+  function computeFlow() {
+    const isOpen = (b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; };
+    const dependents = new Map();
+    const openBlockers = new Map();
+    for (const [k, d] of deps) {
+      const ob = d.blockers.filter(isOpen).map((b) => b.key);
+      openBlockers.set(k, ob);
+      for (const b of ob) { if (!dependents.has(b)) dependents.set(b, []); dependents.get(b).push(k); }
+    }
+    flow = new Map();
+    for (const k of dependents.keys()) {
+      const direct = dependents.get(k);
+      const buf = direct.filter((y) => openBlockers.get(y).length === 1).length;
+      const seen = new Set();
+      const stack = direct.slice();
+      while (stack.length) { const y = stack.pop(); if (seen.has(y)) continue; seen.add(y); stack.push(...(dependents.get(y) || [])); }
+      flow.set(k, { buf, dep: seen.size });
+    }
+  }
+  // The shares of green, yellow and red lines of a waiting work item (PS2.10), from the body of the list read. The
+  // saved state keeps only the front matter, so it keeps the shares with it.
+  function sharesOf(i) {
+    if (i._shares) return i._shares;
+    if (!readInFull(i)) return null;
+    const st = stateOf(i)[0];
+    if ((st !== LABEL['wait-input'] && st !== LABEL['wait-output']) || !SEChecks.isWorkItem(i.body)) return null;
+    const w = SEChecks.workItem(i.body);
+    if (!w.order.length) return null;
+    i._shares = SEChecks.bottomLine(w, st === LABEL['wait-output'] ? 'implementation' : 'design').shares;
+    return i._shares;
+  }
+  function fillFlow(span, i) {
+    const f = flow.get(i._key) || { buf: 0, dep: 0 };
+    span.textContent = '';
+    const sh = sharesOf(i);
+    if (sh) {
+      const pct = (c) => el('span', { class: c + (sh[c] ? '' : ' zero'), text: sh[c] + '%' });
+      span.append(el('span', { class: 'shares', title: sh.g + '% green, ' + sh.y + '% yellow, ' + sh.r + '% red' }, pct('g'), ' ', pct('y'), ' ', pct('r')), ' ');
+    }
+    // Like the status band's cells (DEC-U61): label and two digits, 99 means 99 or more.
+    const two = (n) => String(Math.min(99, n)).padStart(2, '0');
+    span.append(el('span', { class: 'buf' + (f.buf ? '' : ' zero'), title: 'Done, this frees ' + f.buf + ' package(s)', text: 'BUF' + two(f.buf) }), ' ',
+      el('span', { class: 'dep' + (f.dep ? '' : ' zero'), title: f.dep + ' open package(s) depend on this', text: 'DEP' + two(f.dep) }));
+    return span;
+  }
+
+  // ---------- Replies to the person's note ----------
+  function repliesEl(k) {
+    const list = notes.get(k);
+    if (!list || !list.length) return null;
+    const box = el('section', { class: 'replies' });
+    box.append(el('p', { class: 'replies-head', text: 'Reply to your note (' + list.length + ', newest first)' }));
+    for (const c of list) {
+      const app = c.performed_via_github_app;
+      const who = ((c.user && c.user.login) || 'unknown') + (app ? ' via ' + (app.slug || app.name || 'an app') : '');
+      const doc = new DOMParser().parseFromString('<div id="r">' + (c.body_html || '') + '</div>', 'text/html');
+      const body = el('div', { class: 'reply-body' });
+      body.append(clean(doc.getElementById('r')));
+      box.append(el('div', { class: 'reply' }, el('p', { class: 'reply-meta', text: who + ' · ' + new Date(c.created_at).toLocaleString() }), body));
+    }
+    return box;
+  }
+
+  // ---------- Estimates and the calibration in Git (DEC-U72) ----------
+  // Each body carries `estimate_min: <n>` in its front matter: the agent's own guess. The factor is the median of
+  // real/estimate over the entries of `.se/calibration.yaml` in the repositories, once there are 3 or more; else 1.
+  // The integrator writes the entries; the page only reads the file, with its ETag. Agents do not read it.
+  function estimateOf(i) { return SEChecks.estimateOf(i.body); }
+  // A row's minutes: the estimate times the calibration factor, rounded to 5 minutes (CP1.9). A header sums these
+  // values, so the person's sum of the rows and the header agree. No estimate: null, never zero.
+  function rowMin(i) {
+    const e = estimateOf(i);
+    return e == null ? null : Math.round(Math.max(0, e * factor().f) / 5) * 5;
+  }
+  // Minutes; hours and minutes; or days and hours (DEC-U69).
+  function fmtMin(x) {
+    const m = Math.round(Math.max(0, x) / 5) * 5;
+    if (m === 0) return 'under 5 min';
+    if (m < 60) return m + ' min';
+    if (m < 24 * 60) return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+    const h = Math.round(m / 60);
+    return Math.floor(h / 24) + ' d' + (h % 24 ? ' ' + (h % 24) + ' h' : '');
+  }
+  const calFiles = new Map();      // repo -> {etag, builds: [{item, est, real}]}
+  let calib = { f: 1, n: 0 };
+  function factor() { return calib; }
+  // The file's entries: "- item: owner/name#n", "estimate_min: n", "real_min: n". Comments and other keys are skipped.
+  function parseCalibration(text) {
+    const out = [];
+    let cur = null;
+    for (const line of String(text || '').split('\n')) {
+      const m = /^\s*(-\s+)?(item|estimate_min|real_min):\s*(.*?)\s*$/.exec(line.replace(/(^|\s)#.*$/, ''));
+      if (!m) continue;
+      if (m[1]) { cur = {}; out.push(cur); }
+      if (cur) cur[m[2]] = m[3].replace(/^["']|["']$/g, '');
+    }
+    return out.map((x) => ({ item: x.item || '', est: Number(x.estimate_min), real: Number(x.real_min) })).filter((x) => x.est > 0 && x.real > 0);
+  }
+  // The trace of a repository (TR1); none where it has no such file.
+  const TRACE = 'ch6/i2/trace65.json';
+  const traceFiles = new Map();    // repo -> {etag, trace}
+  const traceOf = (repo) => (traceFiles.get(repo) || {}).trace || null;
+  async function readTrace(repo) {
+    const old = traceFiles.get(repo);
+    try {
+      const r = await gh(repoPath(repo) + '/contents/' + TRACE.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
+      if (r.status !== 304) {
+        traceFiles.set(repo, { etag: r.etag, trace: JSON.parse(r.data) });
+        renderSoon();
+      }
+    } catch (e) {
+      if (!(e.status === 404 || repoError(e) || e instanceof SyntaxError)) throw e;
+      if (traceFiles.delete(repo)) renderSoon();
+    }
+  }
+  async function readCalibration(repo) {
+    await readTrace(repo);
+    const old = calFiles.get(repo);
+    try {
+      const r = await gh(repoPath(repo) + '/contents/' + CALIBRATION.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
+      if (r.status !== 304) calFiles.set(repo, { etag: r.etag, builds: parseCalibration(r.data) });
+    } catch (e) {
+      // No file, or the token cannot read files: the estimates stay as they are (factor 1).
+      if (!(e.status === 404 || repoError(e))) throw e;
+      calFiles.delete(repo);
+    }
+    calibrate();
+  }
+  function calibrate() {
+    const seen = new Map();
+    for (const f of calFiles.values()) for (const x of f.builds) seen.set(x.item || seen.size, x);
+    const ratios = [...seen.values()].map((x) => x.real / x.est).sort((a, b) => a - b);
+    const n = ratios.length;
+    const med = n ? (n % 2 ? ratios[(n - 1) / 2] : (ratios[n / 2 - 1] + ratios[n / 2]) / 2) : 1;
+    const f = n >= 3 ? med : 1;
+    // A new factor changes every row and header at once, also when no item changed (CP1.9).
+    if (f !== calib.f) renderSoon();
+    calib = { f, n };
+  }
+
+  // ---------- Details per item, in the order of the queues ----------
+  // Rank: 0 "Waiting for you", 1 "Being worked on", 2 the buffer and other open items, 3 done items.
+  function rank(i) {
+    if (i.state !== 'open') return 3;
+    const s = stateOf(i);
+    const st = s.length === 1 ? s[0] : null;
+    if (st === LABEL['wait-input'] || st === LABEL['wait-output']) return 0;
+    if (st === LABEL['design'] || st === LABEL['build']) return 1;
+    return st === LABEL['done'] ? 3 : 2;
+  }
+  // At most this many detail requests at once. The rate limit handling of gh() stays as it is: a refused request
+  // stops the rest, and the page pauses as GitHub asks.
+  const POOL = 5;
+  function detailTasks(force) {
+    const tasks = [];
+    const order = [...issues.values()].sort(planCmp(repos()));
+    for (const i of order) {
+      const s = stateOf(i);
+      const answered = i.state === 'open' && s.length === 1 && ANSWERED[s[0]];
+      const waiting = i.state === 'open' && s.length === 1 && (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']);
+      if (!answered && !overrides.has(i._key)) proof.delete(i._key);
+      if (!waiting) notes.delete(i._key);
+      if (!(i.state === 'open' && (i.issue_dependencies_summary || {}).total_blocked_by > 0)) deps.delete(i._key);
+      const r = rank(i);
+      // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links:
+      // a phone spends little of the rate limit. Queues reads the rest when it opens.
+      const sw = swipeOn();
+      if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
+      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+    }
+    // A stable sort: in plan order inside each rank, so the rows fill from the top.
+    return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
+  }
+  async function fillDetails(force) {
+    computeFlow();
+    calibrate();
+    const tasks = detailTasks(force);
+    let next = 0;
+    let failure = null;
+    const worker = async () => {
+      while (!failure && next < tasks.length) {
+        const t = tasks[next++];
+        try { await t.run(); } catch (e) { failure = failure || e; return; }
+        renderSoon();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(POOL, tasks.length) }, worker));
+    computeFlow();
+    if (failure) throw failure;
+  }
+
+  // ---------- The waiting item ----------
+  function tabOf(i) { const st = stateOf(i)[0]; return st === LABEL['wait-output'] || st === LABEL['done'] ? 'output' : 'input'; }
+  function writeBlock() {
+    if (!me) return 'The token user is not known yet.';
+    return null;
+  }
+  async function openPanel(k) {
+    const d = itemEls.get(k);
+    const i = issues.get(k);
+    if (!d || !i) return;
+    if (d.closest('[data-queue]') !== qEls.waiting) { fillInfo(i, d); return; }
+    const p = $('.panel', d);
+    if (p.dataset.loaded === '1' && opened.has(k)) return;
+    p.textContent = 'Loading…';
+    try {
+      const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
+      opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
+      drawPanel(k);
+    } catch (e) { p.textContent = 'Could not read the issue: ' + e.message; handleError(e); }
+  }
+  function drawPanel(k, note, text) {
+    const d = itemEls.get(k);
+    const o = opened.get(k);
+    if (!d || !o) return;
+    const p = $('.panel', d);
+    const ta = $('.answer-text', d);
+    if (text != null) ta.value = text;
+    const tab = tabOf(o.issue);
+    p.textContent = '';
+    // A work item (PS2.10) needs no written summary: the page generates its Bottom line.
+    const wi = SEChecks.isWorkItem(o.issue.body);
+    const box = wi ? null : extractSummary(o.issue.body_html, tab);
+    const cc = ccache.get(k);
+    const sum = wi ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments);
+    const replies = repliesEl(k);
+    if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.' }));
+    // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
+    d.dataset.noSummary = wi || box ? '' : '1';
+    drawActs(d, true);
+    const what = wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan');
+    p.append(el('p', { class: 'meta', text: o.repo + ' · ' + what }), replies || '', sum);
+    const msg = $('.msg', d);
+    const block = writeBlock();
+    if (block) msg.textContent = block;
+    if (note) msg.textContent = note;
+    p.dataset.loaded = '1';
+  }
+  // ---------- The answer buttons and the comment bubble (CP1.5) ----------
+  // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
+  // They are drawn again only when what they show changes, so a poll never takes the focus away.
+  function drawActs(d, show) {
+    const bar = $('.row-acts', d);
+    if (!show) {
+      if (bar.dataset.sig) { bar.textContent = ''; delete bar.dataset.sig; closeBubble(d, false); }
+      return;
+    }
+    const k = d.dataset.key;
+    const i = issues.get(k);
+    const o = opened.get(k);
+    const tab = tabOf(o ? o.issue : i || {});
+    const parked = d.dataset.part === 'parked';
+    const noSum = d.dataset.noSummary === '1';
+    const block = writeBlock();
+    // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
+    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(k, o.issue) : [];
+    const sig = [tab, parked, noSum, !!block, waits.join(',')].join('|');
+    if (bar.dataset.sig === sig) return;
+    const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    bar.dataset.sig = sig;
+    bar.textContent = '';
+    const ta = $('.answer-text', d);
+    const msg = $('.msg', d);
+    const acts = [];
+    if (!noSum) acts.push(['bless', 'Bless']);
+    acts.push(['send-back', 'Send back'], parked ? ['unpark', 'Unpark'] : ['park', 'Park'], ['comment', 'Comment']);
+    for (const [act, label] of acts) {
+      const b = el('button', { type: 'button', 'data-act': act, text: label });
+      if (act === 'comment') {
+        b.setAttribute('aria-expanded', String(!$('.bubble', d).hidden));
+        b.setAttribute('aria-controls', $('.bubble', d).id);
+        b.addEventListener('click', () => ($('.bubble', d).hidden ? openBubble(d) : closeBubble(d, true)));
+      } else {
+        if (block) b.disabled = true;
+        // A greyed-out Bless keeps its tooltip: aria-disabled, not disabled, so the person reads which lines wait.
+        if (act === 'bless' && waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = 'Waits for ' + waits.join(', ') + ': unanswered or sent back'; }
+        b.addEventListener('click', () => {
+          if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title + '. Bless or send back each of them in the Bottom line.'; return; }
+          return act === 'park' || act === 'unpark' ? parkItem(k, act === 'park', msg, bar) : answer(k, act, ta, msg, bar);
+        });
+      }
+      bar.append(b);
+    }
+    const again = had && ($('[data-act="' + had + '"]', bar) || $('[data-act="comment"]', bar));
+    if (again) again.focus();
+  }
+  function openBubble(d, ask) {
+    const bubble = $('.bubble', d);
+    bubble.hidden = false;
+    $('.bubble-ask', bubble).textContent = ask || '';
+    const cb = $('.row-acts [data-act="comment"]', d);
+    if (cb) cb.setAttribute('aria-expanded', 'true');
+    $('.answer-text', bubble).focus();
+  }
+  function closeBubble(d, focusBack) {
+    const bubble = $('.bubble', d);
+    if (bubble.hidden) return;
+    bubble.hidden = true;
+    $('.bubble-ask', bubble).textContent = '';
+    const cb = $('.row-acts [data-act="comment"]', d);
+    if (cb) { cb.setAttribute('aria-expanded', 'false'); if (focusBack) cb.focus(); }
+  }
+  // A button on a folded row reads the issue first, if it is not read yet: the answer needs the body and its ETag.
+  async function ensureRead(k, msg) {
+    if (opened.has(k)) return opened.get(k);
+    const i = issues.get(k);
+    if (!i) return null;
+    msg.textContent = 'Reading the issue…';
+    const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
+    const o = { etag: r.etag, issue: r.data, repo: i._repo };
+    opened.set(k, o);
+    msg.textContent = '';
+    return o;
+  }
+  // After a row leaves its place, the focus goes to the row that now has that place, so the keyboard stays there.
+  function focusAfter(rowsBefore, d0, hadFocus) {
+    if (!hadFocus) return;
+    const idx = rowsBefore.indexOf(d0);
+    const now = [...qEls.waiting.querySelectorAll('details.item')];
+    const later = rowsBefore.slice(idx + 1).find((x) => now.includes(x) && x !== d0);
+    const t = later ? $('.fold-btn', later) : $(':scope > summary', qEls.waiting);
+    if (t) t.focus({ preventScroll: true });
+  }
+  async function sha256Hex(s) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
+    return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
+                  output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
+  // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
+  async function answer(k, act, ta, msg, buttons, ui) {
+    msg.className = 'msg';
+    const block = writeBlock();
+    if (block) { msg.textContent = block; return; }
+    const d0 = itemEls.get(k);
+    const text = ta.value.trim();
+    // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
+    const ls = lineState.get(k);
+    const notes = ls ? Object.keys(ls.notes).filter((id) => ls.notes[id].trim()) : [];
+    const lineSent = !!ls && Object.values(ls.ans).includes('send-back');
+    if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
+    // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
+    if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
+      msg.textContent = '';
+      if (ui) ui.ask('A send back needs a reason: type it, or send back a line, then Send back again.');
+      else if (d0) openBubble(d0, 'Type the reason for the send back, then press Send back again.');
+      return;
+    }
+    let o;
+    try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; }
+    if (!o) return;
+    const n = o.issue.number;
+    const rp = repoPath(o.repo);
+    const tab = tabOf(o.issue);
+    const wi = SEChecks.isWorkItem(o.issue.body);
+    // A work item: Bless only when no line waits; the answer names each line (D2, D3).
+    let lines = null, lineNotes = null;
+    if (wi) {
+      const all = wiLines(o.issue);
+      const ans = ls ? ls.ans : {};
+      if (act !== 'send-back') {
+        const waits = SEChecks.blockers(all, ans);
+        if (waits.length) {
+          if (ui) ui.refused(waits);
+          else if (d0) { d0.open = true; drawActs(d0, true); }
+          msg.textContent = 'Waits for ' + waits.join(', ') + ': unanswered or sent back. Bless or send back each of them in the Bottom line.';
+          return;
+        }
+      }
+      lines = {};
+      for (const l of all) if (act !== 'send-back' || ans[l.id]) lines[l.id] = ans[l.id] || 'bless';
+      lineNotes = {};
+      for (const l of all) if (ls && (ls.notes[l.id] || '').trim()) lineNotes[l.id] = ls.notes[l.id].trim();
+    }
+    if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
+      if (d0) { d0.dataset.noSummary = '1'; drawActs(d0, true); }
+      msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
+      return;
+    }
+    const waitLabel = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
+    for (const b of buttons.children) b.disabled = true;
+    msg.textContent = 'Checking that the issue did not change…';
+    // Move the item at once to the queue of its new state; put it back if the write fails.
+    const typed = ta.value;
+    let written = false;
+    // An answer ends a park: the label goes with the wait label.
+    const ov = { remove: [waitLabel, PARKED], add: [AFTER[tab][act]], done: false };
+    // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
+    // so the person does not scroll back up after each answer.
+    const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
+    const hadFocus = d0 && d0.contains(document.activeElement);
+    const y0 = d0 ? Math.max(0, d0.getBoundingClientRect().top) : 0;
+    let next = d0 ? (d0.nextElementSibling || d0.closest('.part').nextElementSibling) : null;
+    while (next && (next.hidden || next.classList.contains('q-empty'))) next = next.nextElementSibling;
+    if (d0 && !next) next = qEls.working;
+    if (d0) { d0.open = false; closeBubble(d0, false); }
+    overrides.set(k, ov);
+    proof.set(k, { ok: true, by: me, via: null, updated: null, comments: [] });
+    render();
+    if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
+    if (!ui) focusAfter(rowsBefore, d0, hadFocus);
+    const putBack = (note) => {
+      overrides.delete(k);
+      proof.delete(k);
+      render();
+      if (ui) { opened.set(k, o); ui.back(k, note, typed); return; }
+      // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
+      opened.set(k, o);
+      drawPanel(k, note, typed);
+      for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
+      const d = itemEls.get(k);
+      if (d) d.open = true;
+    };
+    try {
+      // D8: read again with the ETag; write only on 304.
+      const r = await gh(rp + '/issues/' + n, { etag: o.etag, media: 'application/vnd.github.full+json' });
+      if (r.status !== 304) {
+        o.etag = r.etag; o.issue = r.data;
+        putBack('The issue changed after you opened it. Nothing was written. Read the new version below, then answer again.');
+        return;
+      }
+      const hash = await sha256Hex(o.issue.body);
+      const rec = { v: 1, tab, act, body_sha256: hash };
+      // A work item's bless covers its tab's chapters, not the whole body (21 Dec).
+      if (wi) rec.part_sha256 = await sha256Hex(SEChecks.blessedPart(o.issue.body, tab));
+      if (lines) { rec.lines = lines; if (Object.keys(lineNotes).length) rec.notes = lineNotes; }
+      const line = '<!-- se:answer ' + JSON.stringify(rec) + ' --' + '>';
+      const part = wi ? (tab === 'output' ? 'implementation' : 'design') : (tab === 'output' ? 'design output' : 'design input');
+      const perLine = lines ? Object.keys(lines).map((id) => '- ' + id + ': ' + LINE_ACT[lines[id]] + (lineNotes[id] ? '. ' + lineNotes[id] : '')).join('\n') : '';
+      const body = line + '\n**' + HUMAN[tab][act] + '** (' + part + ')' + (text ? '\n\n' + text : '') + (perLine ? '\n\n' + perLine : '') + '\n';
+      const parked = baseLabels(issues.get(k) || o.issue).includes(PARKED);
+      try {
+        await write({ rp, n, comment: body, remove: parked ? [waitLabel, PARKED] : [waitLabel], add: [AFTER[tab][act]] });
+      } catch (e) { if (e.recordWritten) written = true; throw e; }
+      written = true;
+      lineState.delete(k);
+      // The answer is written: the comment text is used up.
+      if (ta.value === typed) ta.value = '';
+      if (msg.textContent.startsWith('Checking')) msg.textContent = '';
+      // The next poll confirms the new state and ends the local move.
+      ov.done = true;
+    } catch (e) {
+      putBack(written
+        ? 'Your answer comment was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.'
+        : 'Not written: ' + e.message + '. The item is back in your queue.');
+      handleError(e);
+    }
+  }
+  // D9: the comment is the record; labels follow and are retried. All writes go through write(plan): src/page/write.js.
+  const writer = WRITE.makeWriter(gh);
+  const write = writer.write;
+  const retryLabels = writer.retry;
+  // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
+  // The row moves at once; a failed write puts it back with the reason.
+  async function parkItem(k, on, msg, buttons) {
+    const i = issues.get(k);
+    const d0 = itemEls.get(k);
+    if (!i) return;
+    for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
+    // Park folds the row and moves it to "Parked"; the rows below move up. The comment text stays for later.
+    const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
+    const hadFocus = d0 && d0.contains(document.activeElement);
+    if (d0) { d0.open = false; closeBubble(d0, false); }
+    const ov = on ? { remove: [], add: [PARKED], done: false } : { remove: [PARKED], add: [], done: false };
+    overrides.set(k, ov);
+    render();
+    focusAfter(rowsBefore, d0, hadFocus && on);
+    const n = i.number;
+    const rp = repoPath(i._repo);
+    try {
+      await write({ rp, n, comment: null, remove: on ? [] : [PARKED], add: on ? [PARKED] : [], retry: false });
+      ov.done = true;
+      // The label changed the issue. The copy the person reads stays the base of an answer while its body is the same.
+      const o = opened.get(k);
+      if (o) {
+        const r = await gh(rp + '/issues/' + n, { media: 'application/vnd.github.full+json' });
+        if (r.data && r.data.body === o.issue.body) { o.etag = r.etag; o.issue = r.data; }
+      }
+    } catch (e) {
+      overrides.delete(k);
+      render();
+      for (const b of buttons.children) b.disabled = false;
+      msg.textContent = 'Not written: ' + e.message + '.';
+      handleError(e);
+    }
+  }
+
+  // ---------- Swipe (CP1.13): a mode of Queues, one waiting card at a time, made for the phone ----------
+  // The buttons float under the header: Send back, Park, Comment and Bless, each through the function the row's button
+  // calls, so the record is the same. No move of a finger or the mouse answers: up and down scroll the page, as on any
+  // page (the person, after a scroll parked a card). Comment opens a speech bubble over the card; a second tap closes it.
+  let view = 'mvp';                // the first tab: the one card that matters now (CP1.16)
+  const swipeOn = () => view === 'mvp';
+  let swShown = null;              // the card the page last scrolled to the top for
+  let swDeck = [];                 // the waiting items in swipe order (render)
+  let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
+  let swTop = null;                // the key on screen: it stays while the person reads, until it is answered
+  let swDrawn = '';                // what the card shows, so a poll does not draw it again
+  let swReadFor = '';              // the keys read last
+  const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
+  const swEl = { card: $('#sw-card'), body: $('#sw-body'), msg: $('#sw-msg'), text: $('#sw-text'), acts: $('#sw-acts'), reason: $('#sw-reason') };
+  function swOrder() {
+    const keys = swDeck.map((i) => i._key);
+    return keys.filter((k) => !swSkip.includes(k)).concat(swSkip.filter((k) => keys.includes(k)));
+  }
+  function drawSwipe() {
+    if (!swipeOn()) return;
+    const order = swOrder();
+    // While the first read fills the queue, the top follows the order; then it stays while the person reads.
+    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swComment(false); swEl.text.value = ''; swEl.msg.textContent = ''; }
+    const at = swTop ? order.indexOf(swTop) : -1;
+    const next = order.filter((k) => k !== swTop)[0];
+    const keys = [swTop, next].filter(Boolean);
+    swKeys = keys;
+    $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
+    const i = swTop && issues.get(swTop);
+    const parked = !!i && labelsOf(i).includes(PARKED);
+    const unparked = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)).length;
+    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : 'MVPs';
+    $('#sw-prog').textContent = !i ? '' : (at + 1) + ' of ' + order.length + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
+    swEl.card.hidden = !i;
+    $('#sw-empty').hidden = !!i;
+    $('#sw-bar').hidden = !i;
+    if (!i) { swEl.card.dataset.card = ''; swDrawn = ''; return; }
+    swEl.card.dataset.card = String(i.number);
+    swEl.card.dataset.key = swTop;
+    const o = opened.get(swTop);
+    const cc = ccache.get(swTop);
+    const sig = [swTop, o ? o.etag + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
+    if (sig !== swDrawn) {
+      swDrawn = sig;
+      const d = itemEls.get(swTop);
+      const tab = tabOf(o ? o.issue : i);
+      const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
+      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (parked ? ' · parked' : '');
+      $('#sw-title').textContent = i.title;
+      swEl.body.textContent = '';
+      // A new card starts at the top of the page.
+      if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
+      if (!o || !d) swEl.body.append(el('p', { class: 'meta', text: 'Loading…' }));
+      else {
+        swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
+        if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
+      }
+    }
+    swActs();
+    // Read once the first read is done: while the queue fills, the top changes, and each change would cost a read.
+    if (document.body.dataset.ready && keys.join() !== swReadFor) { swReadFor = keys.join(); swRead(keys); }
+  }
+  // Bless is greyed out while a line waits, as the row's Bless is (PS2.10).
+  function swActs() {
+    const o = swTop && opened.get(swTop);
+    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
+    const b = $('[data-act="bless"]', swEl.acts);
+    if (waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = 'Waits for ' + waits.join(', ') + ': unanswered or sent back'; }
+    else { b.removeAttribute('aria-disabled'); b.title = ''; }
+    for (const x of swEl.acts.children) x.disabled = !!writeBlock();
+  }
+  // The card on screen and the next one: the issue once (for its HTML and the ETag the answer checks), and its comments
+  // with their ETag. A card read already costs nothing until it changes.
+  async function swRead(keys) {
+    try {
+      for (const k of keys) {
+        const i = issues.get(k);
+        if (!i) continue;
+        const o = opened.get(k);
+        if (!o || o.issue.updated_at !== i.updated_at) {
+          const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { etag: o && o.etag, media: 'application/vnd.github.full+json' });
+          if (r.status !== 304) opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
+        }
+        if (needsComments(i)) await commentTask(i, false);
+        if (k === swTop) drawSwipe();
+      }
+    } catch (e) { handleError(e); }
+  }
+  const swUi = {
+    ask(text) { swComment(true); swEl.msg.textContent = text; swEl.text.focus(); },
+    refused(waits) {
+      swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
+      for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
+    },
+    back(k, note, typed) { swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
+  };
+  // The comment's speech bubble: open or closed; its tail points at the Comment button.
+  function swComment(open) {
+    const b = $('[data-act="comment"]', swEl.acts);
+    swEl.reason.hidden = !open;
+    b.setAttribute('aria-expanded', String(open));
+    if (open) swEl.reason.style.setProperty('--tail', Math.max(8, b.offsetLeft + b.offsetWidth / 2 - 6) + 'px');
+  }
+  function swAct(act) {
+    const k = swTop;
+    const i = k && issues.get(k);
+    if (!i) return;
+    swEl.msg.textContent = '';
+    if (act === 'bless') {
+      const b = $('[data-act="bless"]', swEl.acts);
+      if (b.getAttribute('aria-disabled') === 'true') { const o = opened.get(k); swUi.refused(wiBlockers(k, o.issue)); return; }
+    }
+    if (act === 'comment') {
+      swComment(swEl.reason.hidden);
+      if (!swEl.reason.hidden) swEl.text.focus();
+      return;
+    }
+    if (act === 'park') {
+      if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
+      swTop = null;
+      return parkItem(k, true, swEl.msg, swEl.acts);
+    }
+    return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
+  }
+  swEl.acts.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b) swAct(b.dataset.act); });
+  // A line answered on the card changes what Bless waits for.
+  swEl.body.addEventListener('click', (e) => {
+    const ln = e.target.closest('.ln');
+    if (ln && e.target.closest('button[data-act]')) { ln.classList.remove('wait'); setTimeout(swActs, 0); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!swipeOn() || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.target.closest && e.target.closest('textarea, input, select')) return;
+    // Up and down stay the page's scroll keys; Park is its button.
+    const a = { ArrowRight: 'bless', ArrowLeft: 'send-back' }[e.key];
+    if (a) { e.preventDefault(); swAct(a); }
+  });
+  // The views: MVP (the one card that matters now), Queues and Plan.
+  function showView(name) {
+    view = name;
+    for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
+    $('#view-queues').hidden = name !== 'queues';
+    $('#swipe').hidden = name !== 'mvp';
+    $('#plan').hidden = name !== 'plan';
+    document.body.dataset.swipe = swipeOn() ? '1' : '';
+    if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
+  }
+  // The floating answer bar sits under the sticky header, whatever its height.
+  const headEl = $('header');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--head-h', headEl.offsetHeight + 'px')).observe(headEl);
+  showView(START_VIEW);
+
+  // ---------- Dialogs and menu ----------
+  const help = $('#help');
+  const settings = $('#settings');
+  const CHAPTERS = { cache: 'the cache', token: 'first use and the token', browser: 'open it in a normal browser', pages: 'serve it with GitHub Pages', queues: 'the queues and the buttons', problems: 'problems and messages', repos: 'several repositories', agents: 'for agents' };
+  // The chapter for agents shows the same text as the agent block at the top of the file.
+  $('#agents-text').textContent = document.getElementById('for-agents').textContent.trim();
+  function showChapter(c) {
+    for (const sct of help.querySelectorAll('[data-chapter-body]')) sct.hidden = sct.dataset.chapterBody !== c;
+    for (const b of help.querySelectorAll('[data-chapter]')) b.setAttribute('aria-current', String(b.dataset.chapter === c));
+  }
+  help.querySelector('nav.chapters').addEventListener('click', (ev) => { const b = ev.target.closest('[data-chapter]'); if (b) showChapter(b.dataset.chapter); });
+  function showHelp(err, chapter) {
+    showChapter(chapter || 'token');
+    $('#help-err').textContent = err || '';
+    $('#f-repo').value = repos().join('\n') || DEFAULT_REPO;
+    $('#f-token').value = '';
+    if (!help.open) help.showModal();
+  }
+  for (const dlg of [help, settings]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
+  $('#f-save').addEventListener('click', async () => {
+    const list = parseRepos($('#f-repo').value);
+    const tok = $('#f-token').value.trim();
+    const bad = list.filter((r) => !REPO_RE.test(r));
+    if (!list.length || bad.length) { $('#help-err').textContent = 'Give each repository as owner/name, one per line' + (bad.length ? ' (not: ' + bad.join(', ') + ')' : '') + '.'; return; }
+    if (!tok && !load(KEY.token)) { $('#help-err').textContent = 'Paste the token.'; return; }
+    store(KEY.repos, list.join('\n'));
+    store(KEY.oldRepo, null);
+    if (tok) store(KEY.token, tok);
+    help.close();
+    await start();
+  });
+  function showSettings() {
+    $('#s-repo').value = repos().join('\n');
+    $('#s-interval').value = String(Number(load(KEY.interval)) || DEFAULT_POLL_S);
+    $('#s-workers').value = String(maxWorkers());
+    $('#s-mvps').value = String(mvpCount());
+    const sel = $('#s-iter');
+    sel.textContent = '';
+    sel.append(el('option', { value: '', text: 'The newest iteration' }), el('option', { value: 'all', text: 'All iterations' }));
+    for (const n of iterations(null)) sel.append(el('option', { value: String(n), text: 'Iteration ' + n }));
+    sel.value = load(KEY.iter) || '';
+    settings.showModal();
+  }
+  $('#s-clear').addEventListener('click', async () => {
+    await clearCache();
+    settings.close();
+    await start();
+  });
+  $('#s-save').addEventListener('click', async () => {
+    const list = parseRepos($('#s-repo').value);
+    const bad = list.filter((r) => !REPO_RE.test(r));
+    if (bad.length) { $('#s-err').textContent = 'Give each repository as owner/name, one per line (not: ' + bad.join(', ') + ').'; return; }
+    $('#s-err').textContent = '';
+    const changed = list.join('\n') !== repos().join('\n');
+    store(KEY.repos, list.join('\n'));
+    store(KEY.oldRepo, null);
+    store(KEY.iter, $('#s-iter').value);
+    store(KEY.interval, String(Math.max(2, Number($('#s-interval').value) || DEFAULT_POLL_S)));
+    store(KEY.workers, String(Math.max(1, Math.floor(Number($('#s-workers').value)) || DEFAULT_WORKERS)));
+    { const n = Math.floor(Number($('#s-mvps').value)); store(KEY.mvps, $('#s-mvps').value !== '' && n >= 0 ? String(n) : String(DEFAULT_MVPS)); }
+    settings.close();
+    if (changed) await start(); else { render(); for (const n of opened.keys()) drawPanel(n); schedule(); }
+  });
+  $('#menu').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-action]');
+    if (!b) return;
+    $('#menu').open = false;
+    const a = b.dataset.action;
+    if (a === 'help') showHelp();
+    else if (a === 'settings') showSettings();
+    else if (a === 'refresh') start(true);
+    else if (a === 'forget') {
+      store(KEY.token, null);
+      clearCache();
+      stop(); me = null;
+      for (const q of QUEUES) $('.items', qEls[q.id]).textContent = '';
+      issues.clear(); itemEls.clear(); opened.clear(); proof.clear(); repoState.clear();
+      $('#plan-list').textContent = ''; emptyRepos = []; $('#repo-errors').textContent = '';
+      setConn('idle');
+      showHelp('The token is removed from this browser. To make it useless everywhere, revoke it on GitHub.');
+    }
+  });
+  document.addEventListener('click', (ev) => {
+    if ($('#menu').open && !ev.target.closest('#menu')) $('#menu').open = false;
+    const h = ev.target.closest('[data-help]');
+    if (h) { if (help.open) showChapter(h.dataset.help); else showHelp('', h.dataset.help); return; }
+  });
+  // Tabs: both views show the same data; switching reads nothing.
+  $('#tabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tab]');
+    if (!b) return;
+    const was = swipeOn();
+    showView(b.dataset.tab);
+    // MVP read the comments of two cards only: Queues and Plan read the rest now, with ETags.
+    if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+  });
+  $('#plan-filters').addEventListener('change', () => renderPlan());
+
+  // ---------- The version mark (DEC-U69) ----------
+  // The page shows its version. If cockpit.html in Git has a newer one, the version gets an asterisk; a click downloads
+  // that file. Asked once per start, with its ETag. A failure shows a question mark with the reason in its title.
+  const versionEl = $('#version');
+  versionEl.textContent = 'v' + PAGE_VERSION;
+  const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let k = 0; k < Math.max(x.length, y.length); k++) { if ((x[k] || 0) !== (y[k] || 0)) return (x[k] || 0) > (y[k] || 0); } return false; };
+  let sourceEtag = null;
+  async function checkSource() {
+    const src = repoPath(SOURCE.repo) + '/contents/' + SOURCE.path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(SOURCE.ref);
+    try {
+      let r;
+      // A token without Contents, or for other repositories only, is refused: SE's repository is public, so the page
+      // reads the file again without the token.
+      try { r = await gh(src, { raw: true, etag: sourceEtag }); } catch (e) {
+        if (![401, 403, 404].includes(e.status)) throw e;
+        r = await gh(src, { raw: true, etag: sourceEtag, anon: true });
+      }
+      if (r.status === 304) return;
+      sourceEtag = r.etag;
+      let m = null;
+      try { const v = JSON.parse(r.data || '{}').version; if (/^\d+(\.\d+)*$/.test(String(v))) m = [null, String(v)]; } catch (e) { m = null; }
+      delete versionEl.dataset.unknown;
+      if (m && newer(m[1], PAGE_VERSION)) {
+        versionEl.textContent = 'v' + PAGE_VERSION + ' *';
+        versionEl.dataset.newer = '1';
+        versionEl.title = 'Version ' + m[1] + ' is in Git (' + SOURCE.repo + ', ' + SOURCE.ref + '). Click to see its releases.';
+        versionEl.href = 'https://github.com/' + SOURCE.repo + '/releases';
+        versionEl.target = '_blank';
+        versionEl.rel = 'noopener noreferrer';
+      } else {
+        versionEl.textContent = 'v' + PAGE_VERSION;
+        delete versionEl.dataset.newer;
+        versionEl.removeAttribute('href'); versionEl.removeAttribute('target'); versionEl.removeAttribute('title');
+      }
+    } catch (e) {
+      // Offline, or the file is not readable: say so, never a plain version that looks checked.
+      versionEl.textContent = 'v' + PAGE_VERSION + ' ?';
+      versionEl.dataset.unknown = '1';
+      versionEl.title = 'Not compared with Git (' + SOURCE.repo + ', ' + SOURCE.path + '): ' + (e && e.message || e) + '.';
+    }
+  }
+
+  // ---------- Start ----------
+  async function start(fresh) {
+    stop();
+    // "Ready" means: the queues show the data of this start.
+    delete document.body.dataset.ready;
+    setConn('idle');
+    if (apiRefused) {
+      setConn('error');
+      setBanner('The API address in the page link was refused: only GitHub or a local test server is allowed. Nothing was sent.', 'error');
+      return;
+    }
+    if (!load(KEY.token) || !repos().length) { showHelp(); return; }
+    setBanner('');
+    checkSource();
+    try {
+      // From the cache first, if it fits this page version, these repositories and this token.
+      const tag = (await sha256Hex(load(KEY.token))).slice(0, 12);
+      const snap = await loadSnap();
+      if (!fresh && snap && snap.repos === repos().join('\n') && snap.tokenTag === tag) {
+        restore(snap);
+        // Drawn at once. Until GitHub confirms it, the lights stay grey: that is the only sign of an old state.
+        render();
+        await revalidate();
+        setLive();
+        schedule();
+        return;
+      }
+      partial = false;
+      try { await fullRead(); } catch (e) { partial = true; throw e; }
+      render();
+      saveSoon();
+      setLive();
+    } catch (e) {
+      // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".
+      render();
+      handleError(e);
+      if (e.status === 401) return;
+    }
+    schedule();
+  }
+  start();
+}
+
+module.exports = { startCockpit };
