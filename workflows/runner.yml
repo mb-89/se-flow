@@ -1,12 +1,6 @@
-# The runner of se-flow (SPEC R7), written by `node flow.html setup`. Do not edit it by hand: run setup again.
-#
-# One agent on API credits works one card per run, with no session. A run that hands a card in, stops on it or
-# dies starts the next run at once (the job `next`); the hourly start is only a fallback, and a run by hand works
-# too. At most one run goes and one waits. After failed_in_a_row failed runs in a row the chain stops until the
-# hourly start. The hourly run works a card only while runner_switch is `on` (the project's section, or FLOW_RUNNER_SWITCH).
-# Without a sign-in to the Claude API every run is a dry run: it says which card it would claim, and writes nothing.
-# The settings are in the project's section (se.yaml components.flow, or flow.yaml); a repository variable FLOW_<NAME>
-# overrides one. The steps and the settings: `node flow.html help`, `node flow.html settings`.
+# The runner of se-flow (SPEC R7): one agent on API credits works one card per run.
+# Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
+# in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-runner
 
 on:
@@ -20,7 +14,7 @@ on:
         type: string
       dry_run:
         description: "Say which card it would claim, on which box and price; write nothing"
-        required: true
+        required: false
         default: false
         type: boolean
       chained:
@@ -29,7 +23,7 @@ on:
         default: false
         type: boolean
       slot:
-        description: "The run's slot, 0 to runner_runs - 1: in each slot one run goes and one waits"
+        description: "The run's slot (runner_runs): in each slot one run goes and one waits"
         required: false
         default: "0"
         type: string
@@ -37,54 +31,29 @@ on:
 permissions:
   contents: write
   issues: write
-  pull-requests: write # a build ends in a pull request
-  actions: write # the chain starts the next run, and the sweep
-  id-token: write # GitHub's identity token, for the sign-in without a stored key
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+  id-token: write
 
 env:
   FLOW: .flow-tool/flow.html
-  # The project's checkout, where the settings and the trace are.
   FLOW_PROJECT: tree
-  FLOW_BOX_PREFERENCE: ${{ vars.FLOW_BOX_PREFERENCE }}
-  FLOW_BATCH: ${{ vars.FLOW_BATCH }}
-  FLOW_PRICE_URGENT_BEHIND: ${{ vars.FLOW_PRICE_URGENT_BEHIND }}
-  FLOW_FAILED_IN_A_ROW: ${{ vars.FLOW_FAILED_IN_A_ROW }}
-  FLOW_RUNNER_RUNS: ${{ vars.FLOW_RUNNER_RUNS }}
-  FLOW_RUNNER_BUDGET_USD: ${{ vars.FLOW_RUNNER_BUDGET_USD }}
-  FLOW_BATCH_BUDGET_USD: ${{ vars.FLOW_BATCH_BUDGET_USD }}
-  FLOW_INTEGRATOR_FIRE_URL: ${{ vars.FLOW_INTEGRATOR_FIRE_URL }}
-  FLOW_RUNNER_EFFORT: ${{ vars.FLOW_RUNNER_EFFORT }}
-  FLOW_RUNNER_BASE: ${{ vars.FLOW_RUNNER_BASE }}
-  FLOW_RUNNER_CHECK: ${{ vars.FLOW_RUNNER_CHECK }}
-  FLOW_RUNNER_SWITCH: ${{ vars.FLOW_RUNNER_SWITCH }}
-  FLOW_LOOP_FREE_WORKERS: ${{ vars.FLOW_LOOP_FREE_WORKERS }}
-  FLOW_HEARTBEAT_S: ${{ vars.FLOW_HEARTBEAT_S }}
-  FLOW_BATCH_ROUNDS: ${{ vars.FLOW_BATCH_ROUNDS }}
-  FLOW_BATCH_POLL_S: ${{ vars.FLOW_BATCH_POLL_S }}
-  FLOW_BATCH_WAIT_MIN: ${{ vars.FLOW_BATCH_WAIT_MIN }}
-  FLOW_BATCH_MODEL: ${{ vars.FLOW_BATCH_MODEL }}
-  FLOW_BATCH_EFFORT: ${{ vars.FLOW_BATCH_EFFORT }}
-  FLOW_TRACE: ${{ vars.FLOW_TRACE }}
-  FLOW_AGENT_SETUP: ${{ vars.FLOW_AGENT_SETUP }}
 
 jobs:
   run:
-    # runner_runs runs at once, one per slot (card #12): in a slot a second start waits, and GitHub drops a third.
     concurrency:
       group: flow-runner-${{ inputs.slot || '0' }}
       cancel-in-progress: false
-    runs-on: ubuntu-26.04
-    timeout-minutes: 350
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
     outputs:
-      chain: ${{ steps.handin.outputs.chain }}
-    env:
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      WORK: ${{ github.workspace }}/tree/.flow-runner
+      chain: ${{ steps.run.outputs.chain }}
     steps:
-      # The tool lives outside the agent's checkout, so the agent cannot change it. No checkout keeps the token.
+      # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ vars.FLOW_RUNNER_BASE || 'main' }}
           path: tree
           fetch-depth: 0
           persist-credentials: false
@@ -96,102 +65,26 @@ jobs:
           mkdir -p "$(dirname "$FLOW")"
           curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
           node "$FLOW" help > /dev/null
-      - name: Sign in to the Claude API
-        id: signin
-        env:
-          # The four identifiers are no secrets: read from the variables, and from the secrets where stored there.
-          RULE: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID || secrets.ANTHROPIC_FEDERATION_RULE_ID }}
-          ORGANIZATION: ${{ vars.ANTHROPIC_ORGANIZATION_ID || secrets.ANTHROPIC_ORGANIZATION_ID }}
-          SERVICE_ACCOUNT: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID || secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          WORKSPACE: ${{ vars.ANTHROPIC_WORKSPACE_ID || secrets.ANTHROPIC_WORKSPACE_ID }}
-          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          if [ -n "$RULE" ] && [ -n "$ORGANIZATION" ]; then
-            mkdir -p "$RUNNER_TEMP/identity"
-            token_file="$RUNNER_TEMP/identity/token"
-            cat > "$RUNNER_TEMP/identity/fetch.sh" <<'FETCH'
-          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
-            | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>process.stdout.write(JSON.parse(s).value))' > "$1.new" \
-            && mv "$1.new" "$1"
-          FETCH
-            sh "$RUNNER_TEMP/identity/fetch.sh" "$token_file"
-            # The API takes each identity token once, so every sign-in needs a new one in the file.
-            nohup sh -c "while sleep 15; do sh '$RUNNER_TEMP/identity/fetch.sh' '$token_file'; done" \
-              > /dev/null 2>&1 &
-            {
-              echo "ANTHROPIC_FEDERATION_RULE_ID=$RULE"
-              echo "ANTHROPIC_ORGANIZATION_ID=$ORGANIZATION"
-              echo "ANTHROPIC_IDENTITY_TOKEN_FILE=$token_file"
-              [ -z "$SERVICE_ACCOUNT" ] || echo "ANTHROPIC_SERVICE_ACCOUNT_ID=$SERVICE_ACCOUNT"
-              [ -z "$WORKSPACE" ] || echo "ANTHROPIC_WORKSPACE_ID=$WORKSPACE"
-            } >> "$GITHUB_ENV"
-            echo "way=identity" >> "$GITHUB_OUTPUT"
-          elif [ -n "$KEY" ]; then
-            echo "ANTHROPIC_API_KEY=$KEY" >> "$GITHUB_ENV"
-            echo "way=key" >> "$GITHUB_OUTPUT"
-          else
-            echo "way=none" >> "$GITHUB_OUTPUT"
-          fi
-          # The batch door signs in with the key where there is one (beside the identity token under its own name),
-          # else by the identity, as the run does.
-          if [ -n "$KEY" ]; then echo "FLOW_BATCH_KEY=$KEY" >> "$GITHUB_ENV"; fi
-          if [ -n "$KEY" ] || { [ -n "$RULE" ] && [ -n "$ORGANIZATION" ]; }; then echo "key=yes" >> "$GITHUB_OUTPUT"; fi
-      - name: Pick a card (watchdog, pull --as runner, box and price, claim)
-        id: pick
+      - name: Run
+        id: run
         env:
           GH_TOKEN: ${{ github.token }}
-          WANTED: ${{ inputs.card }}
-          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-          WAY: ${{ steps.signin.outputs.way }}
-          KEY: ${{ steps.signin.outputs.key }}
-        run: |
-          case "$WANTED" in ""|*[!0-9]*) [ -z "$WANTED" ] || { echo "card must be a number, not '$WANTED'" >&2; exit 2; } ;; esac
-          mode=
-          if [ "$WAY" = none ] || [ "$DRY" = true ]; then mode=--dry-run; fi
-          node "$FLOW" run --stage pick --event "${{ github.event_name }}" --chained "${{ inputs.chained }}" \
-            --card "$WANTED" --tree tree --work "$WORK" --run-url "$RUN_URL" --ref "${{ github.ref_name }}" \
-            --batch-key "${KEY:-no}" $mode
-      - name: Install Claude Code
-        if: steps.pick.outputs.card
-        run: npm install --global --no-fund --no-audit @anthropic-ai/claude-code
-      # The heartbeat renews the card's lease while this job lives. Its token goes in on standard input.
-      - name: Keep the claim alive
-        if: steps.pick.outputs.card
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$WORK/out"
-          printf '%s\n' "$GH_TOKEN" | env -u GH_TOKEN -u GITHUB_TOKEN nohup node "$FLOW" run --stage heartbeat \
-            --card "${{ steps.pick.outputs.card }}" --work "$WORK" --run-url "$RUN_URL" \
-            > "$RUNNER_TEMP/heartbeat.log" 2>&1 &
-      # The agent's step holds the API sign-in and no GitHub token; it commits and never pushes.
-      - name: Work the card
-        if: steps.pick.outputs.card
-        timeout-minutes: 300
-        run: |
-          if [ -n "${ANTHROPIC_IDENTITY_TOKEN_FILE:-}" ]; then sh "$RUNNER_TEMP/identity/fetch.sh" "$ANTHROPIC_IDENTITY_TOKEN_FILE"; fi
-          node "$FLOW" run --stage work --tree "$GITHUB_WORKSPACE/tree" --work "$WORK" --run-url "$RUN_URL"
-      - name: Hand in
-        id: handin
-        if: always() && steps.pick.outputs.card
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # The integrator's doorbell (se-flow #27): only this step sees the token, never the agent's.
+          VARS: ${{ toJSON(vars) }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
           FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
-        run: node "$FLOW" run --stage hand-in --tree tree --work "$WORK" --run-url "$RUN_URL"
+        run: node "$FLOW" run --job runner
 
-  # The chain: the next run of the same slot starts now, also after a job that died, whose own steps never ran. The
-  # fallback start also starts the other slots (runner_runs).
-  next:
+  # After the run, also after a job that died: the chain, and the other slots.
+  after:
     needs: run
-    if: ${{ always() && (needs.run.outputs.chain == 'true' || needs.run.result == 'failure' || github.event_name == 'schedule') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -200,10 +93,16 @@ jobs:
           mkdir -p "$(dirname "$FLOW")"
           curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
           node "$FLOW" help > /dev/null
-      - name: Start the next run
+      - name: After the run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          node "$FLOW" run --stage next --run-id "${{ github.run_id }}" --ref "${{ github.ref_name }}" \
-            --failed "${{ needs.run.result == 'failure' }}" --chain "${{ needs.run.outputs.chain == 'true' }}" \
-            --slot "${{ inputs.slot || '0' }}" --event "${{ github.event_name }}"
+          VARS: ${{ toJSON(vars) }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
+          FLOW_INTEGRATOR_FIRE_TOKEN: ${{ secrets.FLOW_INTEGRATOR_FIRE_TOKEN }}
+          RESULT: ${{ needs.run.result }}
+          CHAIN: ${{ needs.run.outputs.chain }}
+        run: node "$FLOW" run --job after --result "$RESULT" --chain "${CHAIN:-false}"

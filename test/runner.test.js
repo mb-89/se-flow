@@ -106,9 +106,9 @@ test('R7.a: with no card the chain ends', async () => {
 });
 
 test('R7.b: in each slot one run goes and one waits: the concurrency group is the slot\'s and cancels nothing', () => {
-  const text = workflows.runner('flow.html');
+  const text = workflows.runner();
   assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.slot \|\| '0' \}\}\n {6}cancel-in-progress: false/);
-  assert.match(text, /--slot "\$\{\{ inputs.slot \|\| '0' \}\}"/);
+  assert.match(text, /slot:\n {8}description: /);
   assert.strictEqual(runner.steps.one_waits(), 'no');
 });
 
@@ -610,8 +610,7 @@ test('R7.d: with the identity alone, the cards that are not urgent go to the bat
   assert.deepStrictEqual([withIdentity[0].door, withIdentity[0].price], ['batch', 'half']);
   const none = box.choose([e], { ...S, box_preference: 'api', batch: 'on', batch_key: 'no' });
   assert.match(none[0].why, /neither the secret ANTHROPIC_API_KEY nor the identity/);
-  const text = workflows.runner();
-  assert.match(text, /if \[ -n "\$KEY" \] \|\| \{ \[ -n "\$RULE" \] && \[ -n "\$ORGANIZATION" \]; \}; then echo "key=yes"/);
+
 });
 
 // ---------- R9: the workflows and setup ----------
@@ -619,22 +618,47 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
-  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'doorbell.yml'), 'utf8'), workflows.doorbell());
+  assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'the doorbell folds into the events workflow');
 });
 
-test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the timeouts', () => {
+test('R7: the runner workflow keeps SE\'s decided values: the hourly start, the job limits; the agent\'s limit is the tool\'s', async () => {
   const text = workflows.runner();
   assert.match(text, /cron: "17 \* \* \* \*"/);
-  assert.match(text, /timeout-minutes: 350/);
-  assert.match(text, /timeout-minutes: 300/);
-  assert.match(text, /timeout-minutes: 10/);
+  assert.match(text, /timeout-minutes: 360/);
   assert.match(text, /FLOW: \.flow-tool\/flow.html/);
-  assert.match(text, /node "\$FLOW" run --stage pick/);
+  assert.match(text, /run: node "\$FLOW" run --job runner/);
   assert.strictEqual(S.runner_budget_usd, 50, "the person, 21 Dec");
   assert.strictEqual(S.failed_in_a_row, def.settings.find((s) => s.id === 'failed_in_a_row').value);
-  // The agent's step holds no GitHub token.
-  const work = text.slice(text.indexOf('- name: Work the card'), text.indexOf('- name: Hand in'));
-  assert.doesNotMatch(work, /GH_TOKEN|github\.token/);
+  // The agent's time limit (work_minutes) is kept by the tool: the agent is stopped when it passes.
+  const event = require('../src/node/runner/event.js');
+  const { EventEmitter } = require('node:events');
+  let killed = '';
+  const child = Object.assign(new EventEmitter(), { kill: (sig) => { killed = sig; } });
+  event.withDeadline(0.0001, () => child)('claude', [], {});
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(killed, 'SIGTERM');
+});
+
+test('R7: the job signs in as the workflow did: the identity token from GitHub into a file, renewed; a key moves aside for the batch', async () => {
+  const event = require('../src/node/runner/event.js');
+  const env = { ANTHROPIC_FEDERATION_RULE_ID: 'r', ANTHROPIC_ORGANIZATION_ID: 'o', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://gh/token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'req', ANTHROPIC_API_KEY: 'k', VARS: '{"FLOW_RUNNER_SWITCH":"on","ANTHROPIC_WORKSPACE_ID":"w"}' };
+  assert.deepStrictEqual(event.applyVars(env).sort(), ['ANTHROPIC_WORKSPACE_ID', 'FLOW_RUNNER_SWITCH']);
+  assert.deepStrictEqual([env.FLOW_RUNNER_SWITCH, env.ANTHROPIC_WORKSPACE_ID], ['on', 'w']);
+  let n = 0;
+  const urls = [];
+  const fetchImpl = async (url, init) => { urls.push([url, init.headers.Authorization]); n += 1; return { ok: true, status: 200, text: async () => JSON.stringify({ value: `jwt-${n}` }) }; };
+  const dir = tmp();
+  const signed = await event.signIn(env, { fetchImpl, every: 10, dir });
+  assert.strictEqual(signed.way, 'identity');
+  assert.deepStrictEqual(urls[0], ['https://gh/token?x=1&audience=https%3A%2F%2Fapi.anthropic.com', 'bearer req']);
+  assert.strictEqual(fs.readFileSync(env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8'), 'jwt-1');
+  await new Promise((r) => setTimeout(r, 40));
+  signed.stop();
+  assert.ok(n > 1 && fs.readFileSync(env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8') !== 'jwt-1', 'a fresh token keeps coming');
+  assert.deepStrictEqual([env.ANTHROPIC_API_KEY, env.FLOW_BATCH_KEY], [undefined, 'k'], 'the agent signs in with the identity, the batch with the key');
+  assert.strictEqual((await event.signIn({ ANTHROPIC_API_KEY: 'k' })).way, 'key');
+  assert.strictEqual((await event.signIn({})).way, 'none');
+  assert.throws(() => event.applyVars({ VARS: '{' }), /VARS is no JSON .*remedy: run setup again/);
 });
 
 test('R9.c: a setting comes from its repository variable; a bad number is refused with the remedy', () => {

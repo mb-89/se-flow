@@ -6,10 +6,12 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
-// The process's environment without GitHub's tokens.
+// The process's environment without the job's tokens.
 function agentEnv(env = process.env) {
   const out = { ...env };
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'FLOW_BATCH_KEY']) delete out[k];
+  // The job's own sign-ins stay with the job: GitHub's tokens, the identity token request (the job refreshes the
+  // identity token's file), the batch's key and the doorbell's token.
+  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'FLOW_BATCH_KEY', 'FLOW_INTEGRATOR_FIRE_TOKEN']) delete out[k];
   return out;
 }
 
