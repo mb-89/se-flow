@@ -200,22 +200,28 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
   the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
   deviation; it goes in the chapter's text.
+- **Choices** (`### Choices` in Design and Implementation), with the header `| ID | Choice | Instead of | Why |`: each
+  choice the worker made that the person could have made. "Instead of" says what the person can have in its place. A
+  choice is a row, never only text. IDs are `CH1`, `CH2`, ...
 - **Open points** (`### Open points` in Design and Implementation), with the header
   `| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |`: only what the card cannot do itself and
-  the outside must address. Every open point is a failure, of the plan or of the worker: what the worker can do, it
-  does, reports in the Field report, and goes on. Before an open point, the worker asks: can I do it with the tools
-  of this run (install a tool, write a file, tie a test, make a small choice)? Is it inside my area of work? Only
-  where both answers are no is it an open point. Point says what it is; Problem says why it is a problem, for a
+  the outside must address. A question to the person is a good hand-in: it needs `decision`, names its options and
+  proposes one. Before any other open point, the worker asks: can I do it with the tools of this run (install a tool,
+  write a file, tie a test)? Is it inside my area of work? Only where both answers are no is it an open point. Point says what it is; Problem says why it is a problem, for a
   reader who does not know the card; Proposal says what is done when the person blesses the line. Needs is
   `decision` (the person's choice), `mechanism` (a part outside the module that does not exist, such as a collector),
   `access` (the run was refused a token, network or machine) or `design` (the Design is wrong). Why not you says who
-  else must act, and the check holds it to the need: a decision names the options as `<a> or <b>`; a mechanism names
+  else must act, and the check holds it to the need: a decision names the options as `<a> or <b>`, in any cell of its
+  row, and needs no Problem; a mechanism names
   the path outside `where` in backticks (a path inside `where` is refused); access quotes the refusal (a tool the
   run can install is no access); design names the wrong row of the card (such as `D3`) or the issue. A bug of the
   card's own work is no open point: fix it. A remark, or what a check or monitor already reports, is no open point
   either. Where a deviation needs outside work, the Point is only its ID (`DV2`), never its text again. The worker
   leaves Disposition empty; the integrator writes the issue that takes it (`#12`, `owner/repo#12`), or `person`
   where it finds none. IDs are `OP1`, `OP2`, ...
+- **A hand-in drops no point.** Each choice, deviation and open point of the card before, and of each hand-in the check
+  refused, is there again, or a row of Choices or Deviations names it (`OP2: <what became of it>`). The same holds for
+  a requirement in `serves`. A line the person answered may go. A refused hand-in leaves its points in a comment.
 - **Facts:** D2, D4 and D5 state facts, `yes` or `no`, grey and not counted unless marked `!`. D4 and D5 agree with
   the run flags `implementation_trivial` and `implementation_api`. A phase is trivial when nothing is left open, no
   interface or contract is new or changed, and it is no spike; changed texts, new files and new dependencies the
@@ -227,9 +233,10 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   the line by its ID, and the cockpit shows that answer on the line again after your edit.
 
 The Bottom line lists, for the review that waits (the Design review: Overview and Design; the Implementation
-review: Implementation and Field report), every open point and deviation, every question that is not green and
-every row marked `!`, most critical first. Colours: Met `yes` green, `partly` yellow, `no` red, `n/a` grey (not
-counted). A fact (D2, D4, D5) is grey. A deviation is grey. An open point is yellow with an issue, red while its disposition is empty or
+review: Implementation and Field report), every open point, choice and deviation, every question that is not green and
+every row marked `!`. The questions to the person come first, then the most critical. Colours: Met `yes` green,
+`partly` yellow, `no` red, `n/a` grey (not counted). A fact (D2, D4, D5) is grey. A deviation is grey. A choice is
+yellow: Bless does not wait for it. An open point is yellow with an issue, red while its disposition is empty or
 `person`: the design review has no integrator, so its open points always come to the person. `!` makes a row
 red. The person blesses or sends back each line; a red line not blessed, or a line sent
 back, keeps Bless greyed out. The answer comment then carries `"lines":{"<ID>":"bless"|"send-back"}` and the
@@ -269,7 +276,8 @@ The cockpit writes exactly one comment per answer. Its first line is a machine l
 - `body_sha256`: the SHA-256, in lowercase hex, of the issue body (UTF-8) that the person read.
 - `part_sha256` (a work item only): the SHA-256 of the part the answer covers, as `blessedPart` cuts it: for `input`
   the front matter, Overview and Design; for `output` the Implementation and Field report. Writing outside that
-  part (Versions rows, later chapters, a session's footer) leaves the answer standing.
+  part (Versions rows, later chapters, a session's footer) leaves the answer standing. A chapter goes on to the next
+  `## ` heading; a line in a code fence, an HTML comment or an HTML block is no heading.
 - The text after the first two lines is the person's words. It is present for `bless-with-changes` and
   `send-back`, and absent for `bless`.
 
@@ -279,8 +287,8 @@ An answer from any GitHub login counts. The cockpit shows who wrote it, and the 
 
 1. Find the issues of your items with `se:input-blessed`, `se:sent-back` or `se:output-blessed`.
 2. Read the issue's comments and take the newest one whose body starts with `<!-- se:answer `. Parse the JSON.
-3. Compare `part_sha256`, where the answer has it, with the SHA-256 of the part it covers in the current body;
-   otherwise `body_sha256` with the SHA-256 of the current body. If they differ, the person answered another
+3. The answer stands when `body_sha256` is the SHA-256 of the current body, or when `part_sha256`, where the answer
+   has it, is the SHA-256 of the part it covers in the current body. If neither fits, the person answered another
    version: put the issue back to `se:wait-input` or `se:wait-output` and say so in a comment.
 4. Act on `tab` and `act`:
    - `input` and `bless`: remove `se:input-blessed`, add `se:build`, build.

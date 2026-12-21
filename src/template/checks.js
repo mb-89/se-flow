@@ -3,6 +3,7 @@
 // its comments: no page, no network, no node built-ins. Ported from SE's cockpit (`<script id="item-checks">`).
 'use strict';
 const flowDef = require('../definition.js');
+const B = require('../body.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
@@ -39,9 +40,8 @@ const OLD_INTEGRATOR = 'Accepted by the integrator (DEC-U76)';
 // The states an integrator's bless fits: an output it blessed, and an input whose bless it carries over.
 const INTEGRATOR_STATES = ['input-blessed', 'done'];
 function estimateOf(body) {
-  const fm = /^---\s*\n([\s\S]*?)\n---/.exec(body || '');
-  const m = fm && /^estimate_min:\s*(\d+(?:\.\d+)?)\s*$/m.exec(fm[1]);
-  return m ? Number(m[1]) : null;
+  const n = B.front(body).fields.estimate_min;
+  return typeof n === 'number' && n >= 0 ? n : null;
 }
 // The person's answer comment starts with `<!-- se:answer {json} --` and `>`. The marker keeps SE's name, so SE's records
 // stay readable.
@@ -90,87 +90,55 @@ function problems(issue, comments, trace) {
 // A body whose front matter says `template: work-item` is a work item: four chapters of rows, and the Bottom line
 // chapter the page generates. The template is src/template/work-item.js (card A3): it exists once.
 const TEMPLATE = require('./work-item.js');
-// The front matter as plain values: `key: value`, `key: [a, "b"]`, true, false and numbers. Enough for the metadata.
-function frontOf(body) {
-  const text = String(body || '').replace(/\r\n/g, '\n');
-  const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(\n|$)/.exec(text);
-  const fields = {};
-  if (!m) return { fields, rest: text };
-  const unq = (s) => { s = s.trim(); const q = /^"(.*)"$/.exec(s) || /^'(.*)'$/.exec(s); return q ? q[1] : s; };
-  const scalar = (s) => { const u = unq(s); if (u !== s.trim()) return u; if (u === 'true') return true; if (u === 'false') return false; if (/^-?\d+(\.\d+)?$/.test(u)) return Number(u); return u; };
-  for (const line of m[1].split('\n')) {
-    const kv = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-    if (!kv) continue;
-    const v = kv[2].trim();
-    if (/^\[.*\]$/.test(v)) fields[kv[1]] = (v.slice(1, -1).match(/("[^"]*"|'[^']*'|[^,]+)/g) || []).map((x) => scalar(x)).filter((x) => x !== '');
-    else fields[kv[1]] = scalar(v);
-  }
-  return { fields, rest: text.slice(m[0].length) };
-}
 // A work item says `template: work-item`. A body with the chapter `## Overview` is one too: the card runner takes a
 // card as in the template by that chapter alone, so the two never differ. The check then asks for the line.
 const templateOf = (fields) => String(fields.template || '').split('@')[0];
 function isWorkItem(body) {
-  const { fields, rest } = frontOf(body);
-  return templateOf(fields) === TEMPLATE.name || /^## Overview\s*$/m.test(rest);
-}
-// The cells of one table line: the outer pipes off, split at each pipe that is not escaped.
-function cellsOf(line) {
-  let s = line.trim();
-  if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+  return templateOf(B.front(body).fields) === TEMPLATE.name || !!B.chapter(body, TEMPLATE.chapters[0].name);
 }
 const norm = (s) => String(s || '').trim().toLowerCase();
-// The shape of a table by its header: a checklist, a field report, deviations, open points, or the point table of
-// template version 1 (PS2.11; it goes with PS2.12).
+// The shape of a table by its header: one the template names, or the point table of template version 1 (PS2.11; it
+// goes with PS2.12).
 function shapeOf(head) {
   const h = head.map(norm);
-  if (h.join('|') === 'id|question|met|!|evidence') return 'checklist';
-  if (h.join('|') === 'id|question|!|answer') return 'field report';
-  if (h.join('|') === 'id|deviation|why') return 'deviations';
-  if (h.join('|') === 'id|point|problem|needs|why not you|proposal|disposition') return 'open points';
+  const known = Object.keys(TEMPLATE.heads).find((s) => norm(TEMPLATE.heads[s].join('|')) === h.join('|'));
+  if (known) return known;
   if (TEMPLATE.legacy && h.length === 4 && h[0] === 'id' && h[2] === 'criticality' && h[3] === 'disposition') return 'legacy points';
   return null;
 }
-const POINT_SHAPES = ['deviations', 'open points', 'legacy points'];
-const HEADS = { checklist: 'ID | Question | Met | ! | Evidence', 'field report': 'ID | Question | ! | Answer', deviations: 'ID | Deviation | Why', 'open points': 'ID | Point | Problem | Needs | Why not you | Proposal | Disposition' };
+const POINT_SHAPES = ['choices', 'deviations', 'open points', 'legacy points'];
+const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
 // The work item of a body: its metadata, its chapters with rows, points and bottom lines, and its other sections.
 // Each row keeps its body order (seq), so the Bottom line can list it stably.
-const FOOTER = /\n+---[ \t]*\n+_Generated by \[Claude Code\]\([^)\n]*\)_\s*$/;
 function workItem(body) {
-  const { fields, rest } = frontOf(body);
   // A session's GitHub tools add their footer at the end of what they write; it is no part of the last chapter.
-  const lines = rest.replace(FOOTER, '').split('\n');
-  const w = { front: fields, chapters: {}, order: [], extra: [], tables: [] };
-  let ch = null, sub = null, fence = false, seq = 0;
+  const text = B.withoutFooter(body);
+  const lines = B.lines(text);
+  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [] };
+  let ch = null, sub = null, seq = 0;
   for (let k = 0; k < lines.length; k++) {
-    const line = lines[k];
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; if (ch) ch.last = line; continue; }
-    if (fence) continue;
-    const h2 = /^##\s+(.+?)\s*#*\s*$/.exec(line);
-    if (h2 && !/^###/.test(line)) {
-      const name = h2[1].trim();
-      const def = TEMPLATE.chapters.find((c) => norm(c.name) === norm(name));
-      if (!def) { if (!TEMPLATE.other.some((o) => norm(o) === norm(name))) w.extra.push(name); ch = null; continue; }
+    const { text: line, inert, level, name } = lines[k];
+    if (inert) { if (ch) ch.last = ''; continue; }
+    if (level === 2) {
+      const def = TEMPLATE.chapters.find((c) => B.same(c.name, name));
+      if (!def) { if (!TEMPLATE.other.some((o) => B.same(o, name))) w.extra.push(name); ch = null; continue; }
       ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [] };
       w.chapters[def.name] = ch;
       w.order.push(def.name);
       sub = null;
       continue;
     }
-    if (/^#\s/.test(line)) { ch = null; continue; }
+    if (level === 1) { ch = null; continue; }
     if (!ch) continue;
-    const h3 = /^###\s+(.+?)\s*#*\s*$/.exec(line);
-    if (h3) { sub = h3[1].trim(); ch.last = line; continue; }
-    if (/^\s*\|/.test(line)) {
+    if (level === 3) { sub = name; ch.last = line; continue; }
+    if (B.isRow(line)) {
       const block = [];
-      while (k < lines.length && /^\s*\|/.test(lines[k])) block.push(lines[k++]);
+      while (k < lines.length && !lines[k].inert && B.isRow(lines[k].text)) block.push(lines[k++].text);
       k--;
       ch.last = block[block.length - 1];
-      const head = cellsOf(block[0]);
+      const head = B.cells(block[0]);
       const shape = shapeOf(head);
-      const rows = block.slice(1).filter((l) => !/^\s*\|?\s*:?-{2,}/.test(l)).map(cellsOf);
+      const rows = block.slice(1).filter((l) => !B.isRule(l)).map(B.cells);
       w.tables.push({ chapter: ch.name, under: sub, shape, head });
       if (shape === 'checklist' || shape === 'field report') {
         for (const c of rows) {
@@ -185,8 +153,9 @@ function workItem(body) {
         }
       } else if (POINT_SHAPES.includes(shape)) {
         for (const c of rows) {
-          const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', list: sub, chapter: ch.name, seq: seq++ };
+          const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', cells: c, list: sub, chapter: ch.name, seq: seq++ };
           if (shape === 'deviations') x.why = c[2] || '';
+          else if (shape === 'choices') { x.instead = c[2] || ''; x.why = c[3] || ''; }
           else if (shape === 'open points') { x.problem = c[2] || ''; x.needs = norm(c[3]); x.whyNot = c[4] || ''; x.proposal = c[5] || ''; x.disp = (c[6] || '').trim(); }
           else { x.crit = norm(c[2]); x.disp = (c[3] || '').trim(); }
           ch.points.push(x);
@@ -239,6 +208,9 @@ const UNITS = /\b(?:IF|[FCQ])\d+(?:\.[a-z])?\b/g;
 const NEW_SENTENCE = /new 6\.5 sentence:/i;
 const INSTALL = /\b(install|pip|npm|apt(-get)?|brew|go get)\b/i;
 const REFUSED = /\b(refused|denied|blocked|forbidden|401|403|404|407)\b/i;
+// The words that name options. They may stand in any cell the worker writes of the row: a question is not refused for
+// the place of its options.
+const OPTIONS = /\b(or|vs|versus|instead of|rather than|whether)\b|\bbetween\b.+\band\b|\boptions:/i;
 // The problems of one open point's "Why not you" (20 Dec): the answer to "can you do it yourself?", checked per need.
 function whyNotProblems(p, w) {
   const out = [];
@@ -246,6 +218,11 @@ function whyNotProblems(p, w) {
   const why = p.whyNot.trim();
   // A need's own problem: what the need asks first, the cell as it is, and the cell as it would pass.
   const need = (t) => { const x = TEMPLATE.why_not[p.needs]; say('needs ' + p.needs + ': ' + t + '; it holds | ' + why + ' |; a cell that passes: | ' + x.example + ' |'); };
+  if (p.needs === 'decision') {
+    // A question to the person is a good hand-in: only one with no options is refused, and the refusal keeps it.
+    if (![p.text, p.whyNot, p.proposal].some((x) => OPTIONS.test(x))) need('keep the question, and name the options the person chooses from, as "<a> or <b>"');
+    return out;
+  }
   if (!why) { say('"Why not you" is empty: say why you cannot do it yourself; what you can do, you do and report in the Field report'); return out; }
   if (p.needs === 'mechanism') {
     const paths = [...why.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim()).filter((x) => /[\/.]/.test(x));
@@ -258,8 +235,6 @@ function whyNotProblems(p, w) {
     if (!named.length && !/#\d+/.test(why)) need('name the row of this card that is wrong (such as D3), or the issue');
   } else if (p.needs === 'access') {
     if (INSTALL.test(why) && !REFUSED.test(why)) need('to install something, install it yourself and report it in the Field report; an access point quotes what refused the run');
-  } else if (p.needs === 'decision') {
-    if (!/\bor\b/i.test(why)) need('name the options first, as "<a> or <b>", and the reason after; a choice you can make, you make and report in F2');
   }
   return out;
 }
@@ -338,8 +313,11 @@ function workItemProblems(body, st) {
       if (!p.text.trim()) out.push('point ' + p.id + ' says nothing');
       if (p.shape === 'deviations') {
         if (!p.why.trim()) out.push('deviation ' + p.id + ' has no why');
+      } else if (p.shape === 'choices') {
+        if (!p.instead.trim()) out.push('choice ' + p.id + ' names no other option: say in "Instead of" what the person can have in its place');
+        if (!p.why.trim()) out.push('choice ' + p.id + ' has no why');
       } else if (p.shape === 'open points') {
-        if (!p.problem.trim()) out.push('open point ' + p.id + ' has no problem: say why it is a problem');
+        if (!p.problem.trim() && p.needs !== 'decision') out.push('open point ' + p.id + ' has no problem: say why it is a problem');
         if (!p.proposal.trim()) out.push('open point ' + p.id + ' has no proposal: say what is done when the person blesses it');
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
@@ -361,7 +339,7 @@ function workItemProblems(body, st) {
     const d2 = design.rows.find((r) => r.id === 'D2');
     if (d2 && d2.met === 'yes') why.push('D2 changes a contract');
     if (norm(kind) === 'spike') why.push('it is a spike');
-    if (why.length) out.push('implementation_trivial is true, but ' + why.join(' and ') + '; trivial means: ' + TEMPLATE.trivial);
+    if (why.length) out.push('implementation_trivial is true, but ' + why.join(' and ') + '; trivial means: ' + TEMPLATE.trivial + '; remedy: write false, and keep the rows as they are');
   }
   const seen = new Set();
   for (const n of w.order) for (const x of [...w.chapters[n].rows, ...w.chapters[n].points]) {
@@ -377,6 +355,8 @@ function colourOf(x) {
     // A deviation is the worker's record and counts no colour; an open point is yellow once an issue takes it,
     // red while it waits for the integrator or the person (PS2.11).
     if (x.shape === 'deviations') return 'n';
+    // A choice the worker made is yellow: the person sees it and may overturn it; Bless does not wait for it.
+    if (x.shape === 'choices') return 'y';
     if (x.shape === 'open points') return ISSUE.test(x.disp || '') ? 'y' : 'r';
     const c = TEMPLATE.legacy ? TEMPLATE.legacy.criticality : [];
     if (!x.disp || norm(x.disp) === 'none' || x.crit === c[c.length - 1]) return 'r';
@@ -387,6 +367,8 @@ function colourOf(x) {
   return { yes: 'g', partly: 'y', no: 'r' }[x.met] || 'n';
 }
 const RANK = { r: 0, y: 1, g: 2, n: 3 };
+// A question that waits for the person comes before every other line.
+const isQuestion = (x) => x.kind === 'point' && x.needs === 'decision' && colourOf(x) === 'r';
 // The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
@@ -398,13 +380,15 @@ function bottomLine(w, review) {
   }
   all.sort((a, b) => a.seq - b.seq);
   const lines = all.filter((l) => l.kind === 'point' || l.important || l.colour === 'y' || l.colour === 'r')
-    .sort((a, b) => RANK[a.colour] - RANK[b.colour] || a.seq - b.seq);
+    .sort((a, b) => isQuestion(b) - isQuestion(a) || RANK[a.colour] - RANK[b.colour] || a.seq - b.seq);
   const counted = all.filter((l) => l.colour !== 'n');
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
   const g = n ? share('g') : 100, y = share('y');
   const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
-  return { lines, shares: { g, y, r: 100 - g - y }, bottoms };
+  // What the person decides here: the questions, and the choices the worker made in place of one.
+  const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
+  return { lines, questions, choices, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
@@ -418,31 +402,10 @@ function lineAnswers(comments) {
   }
   return out;
 }
-// The part of a work item that a bless covers (21 Dec): the input tab blesses the front matter, Overview and
-// Design; the output tab the Implementation and Field report. Later writing (Versions rows, new chapters, the
-// footer a session's GitHub access appends) is not blessed and leaves the bless standing. card_runner.py has the
-// same function, blessed_part; both tests hold the same hashes of work-item.md.
-const SESSION_FOOTER = /\n+-{3,}\n_Generated by \[Claude Code\]\(https:\/\/claude\.ai\/code\)_\s*$/;
-const BLESSED_PARTS = TEMPLATE.blessed;
-function blessedPart(body, tab) {
-  let b = String(body || '').replace(/\r\n/g, '\n');
-  while (SESSION_FOOTER.test(b)) b = b.replace(SESSION_FOOTER, '');
-  const out = [];
-  const front = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.exec(b);
-  if (tab === 'input' && front) out.push(front[0].trim());
-  const heads = [...b.matchAll(/^## (.+?)[ \t]*$/gm)];
-  for (const name of BLESSED_PARTS[tab] || []) {
-    const i = heads.findIndex((h) => h[1] === name);
-    if (i < 0) continue;
-    const end = i + 1 < heads.length ? heads[i + 1].index : b.length;
-    out.push(b.slice(heads[i].index, end).replace(/\s+$/, ''));
-  }
-  return out.join('\n\n');
-}
 // The order of the swipe deck: the cards that are not parked in the given order, then the parked ones in it.
 function swipeOrder(items, isParked, order) {
   return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
 }
 module.exports = { STATE_IDS, ANSWERED, ANSWER_MARK, INTEGRATOR, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  parseAnswer, isIntegratorBless, isRecord, judge, problems, frontOf, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
-  bottomLine, blockers, lineAnswers, partsOf, blessedPart, swipeOrder };
+  parseAnswer, isIntegratorBless, isRecord, judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
+  bottomLine, blockers, lineAnswers, listOf, partsOf, swipeOrder };

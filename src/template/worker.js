@@ -33,13 +33,21 @@ which guidance you follow (\`guidance\`).
 5. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 
+## What the person decides
+
+- A question that is the person's is a good hand-in: an open point that needs \`decision\`, with its options and, as
+  its Proposal, the one you would take. The person sees it first, and one tap answers it.
+- A choice you make yourself is a row of \`### Choices\`: what you chose, the other option in "Instead of", and why. The
+  person sees each row and can overturn it. Write no choice only in the text.
+- Never delete a point to pass a check. The push compares: a point of a refused hand-in, or of the card before, that
+  is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`.
+
 ## Done means done
 
-A card is done when its outcome works, not when you have written down what is missing. Every open point is a
-failure. Before you write one, answer in order; the first yes ends it, and you do the work:
+A card is done when its outcome works, not when you have written down what is missing. Before you write an open point
+that is no question to the person, answer in order; the first yes ends it, and you do the work:
 
-1. Can you do it yourself with the tools of this run? A missing tool you install; a missing file or test you write;
-   a small choice the Design leaves open you make and name in F2.
+1. Can you do it yourself with the tools of this run? A missing tool you install; a missing file or test you write.
 2. Is it inside \`where\`, or a file next to it that the work needs?
 3. Only now: who else must act, and why not you? That is the open point's "Why not you". It names first what its
    need asks for; the reason may follow, after a colon:

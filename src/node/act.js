@@ -11,6 +11,7 @@
 const fs = require('fs');
 const acts = require('../acts.js');
 const template = require('../template/index.js');
+const kept = require('../template/kept.js');
 const github = require('./github-write.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
@@ -96,7 +97,17 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
-  const plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
+  let plan;
+  try {
+    plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
+  } catch (e) {
+    // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
+    const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';
+    if (text && !notes.some((c) => String(c.body || '').includes(text))) {
+      await request('POST', `issues/${number}/comments`, { body: text }).catch((x) => { e.message += `\nIts points are not kept on the card (${x.message}): keep them in the next push`; });
+    }
+    throw e;
+  }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });

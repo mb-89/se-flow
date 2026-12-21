@@ -3,7 +3,7 @@
 // (`design_model`, `implementation_model`); without one, the rule of tierOf picks it. A stop below the top tier
 // raises the card one tier by the label `<prefix>model-<tier>`, and the next run takes it again.
 // Shared: runs in node and in the browser.
-const card = require('./card.js');
+const B = require('./body.js');
 
 // The model tiers, weakest first: the only place a model id is written; everything else reads it from here.
 const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
@@ -11,7 +11,7 @@ const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'c
 const ORDER = Object.keys(TIERS);
 
 // The value of one key of a body's front matter, in lower case, or "".
-const frontValue = (body, key) => String(card.front(body)[key] || '').toLowerCase();
+const frontValue = (body, key) => String(B.front(body).fields[key] || '').toLowerCase();
 
 // The prefix of the card's labels ("se:", "flow:"): the one its own labels use, so a project keeps its names.
 function prefixOf(card) {

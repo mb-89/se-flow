@@ -16,6 +16,7 @@ const git = require('./git.js');
 const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
+const B = require('../../body.js');
 
 const PROC = def.procedures.runner;
 
@@ -28,9 +29,8 @@ const { trusted } = require('../../card.js');
 
 // The card's id for its branch: `id:` of its front matter, else its number.
 function idOf(card) {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(card.body || '');
-  const found = m && /^id:\s*(\S+)\s*$/m.exec(m[1]);
-  return found && SAFE_ID.test(found[1]) ? found[1] : String(card.number);
+  const id = String(B.front(card.body).fields.id || '');
+  return SAFE_ID.test(id) ? id : String(card.number);
 }
 
 // The comments the agent reads: only what the repository's owner, members and the runner wrote.
@@ -61,7 +61,7 @@ Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deli
 Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.
 
 Changes for this run:
-- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)}\`. A new card you need goes into your report.
+- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`. A new card you need goes into your report.
 - ${git}
 - Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters.
 - Write your report into \`${outputs}/report.md\`: Markdown, bottom line first, at most 300 words. It is posted on the card as it is.
@@ -187,7 +187,9 @@ async function claim(ctx, entry) {
       c.start = phase === 'build' ? git.prepare(ctx.tree, c.branch, ctx.token) : c.baseCommit;
     }
     fs.writeFileSync(path.join(inputs, 'card.md'), card.body || '');
-    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(ctx.gh ? await ctx.gh.comments(c.number) : []));
+    const comments = ctx.gh ? await ctx.gh.comments(c.number) : [];
+    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(comments));
+    fs.writeFileSync(path.join(inputs, 'comments.json'), JSON.stringify(comments.filter(trusted)));
     // The agent's copy of the file the runner runs (se-flow's dev file), in its work folder, which git leaves out.
     const own = path.join(ctx.work, 'flow.html');
     if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);
@@ -238,8 +240,8 @@ async function work(ctx, spawnImpl) {
 // change hands that in instead of a commit ("nothing needed changing" is a real outcome); the template's
 // placeholders <...> are no text.
 function checkedAndFound(body) {
-  const m = /^## Implementation[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(body || '');
-  return !!m && /\S/.test(m[1].replace(/<[^>\n]*>/g, ''));
+  const c = B.chapter(body, 'Implementation');
+  return !!c && /\S/.test(c.inner.replace(/<[^>\n]*>/g, ''));
 }
 
 async function handInCard(ctx) {

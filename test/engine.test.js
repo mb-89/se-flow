@@ -7,6 +7,7 @@ const pull = require('../src/pull.js');
 const roles = require('../src/roles.js');
 const sha256 = require('../src/sha256.js');
 const card = require('../src/card.js');
+const bless = require('../src/template/bless.js');
 const { mk, world } = require('./helpers.js');
 
 const bothWays = (what, names, table) => {
@@ -61,7 +62,7 @@ test('R1.a: a sent-back card goes back to the phase it was sent back from (SE re
 
 test('R1.a: a build is pulled only when a bless fits its body', () => {
   const body = '---\nid: A\n---\n## Overview\n\nO\n\n## Design\n\nD\n';
-  const fit = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(card.blessedPart(body, 'input')) })} --\x3e`;
+  const fit = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(body, 'input')) })} --\x3e`;
   assert.strictEqual(engine.act(mk(1, ['se:input-blessed'], { body, comments: [{ body: fit, author_association: 'OWNER' }] }), 'pull', 'runner').to, 'build');
   assert.throws(() => engine.act(mk(1, ['se:input-blessed'], { body: body + 'changed', comments: [{ body: fit, author_association: 'OWNER' }] }), 'pull', 'runner'), /no bless comment fits its body as it stands/);
   assert.throws(() => engine.act(mk(1, ['se:input-blessed'], { body }), 'pull', 'runner'), /its comments are not read/);

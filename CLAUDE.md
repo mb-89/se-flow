@@ -28,6 +28,8 @@ card.
   urgent, withPerson }, blockedBy: [refs], blocking: [refs], milestone, updatedAt, repo, ref }`. `state` is a state id
   of `flow.json`, read from the labels by the mapping in `flow.json`. A ref is `owner/name#n` in lower case
   (`src/ref.js`): blockers and milestones may be in other repositories.
+- The text of a card's body: `src/body.js` reads its headings, chapters, front matter and tables. No other module matches
+  them with a pattern of its own: a line in a code fence is no heading.
 - A refusal: an `Error` whose message has the cause, what was expected, and `remedy: ...`.
 - A command: a module in `src/commands/` that exports `{ name, run(args) }` and returns the exit code; add one
   line to `src/commands/index.js`. `--json` gives the answer as JSON for agents and tools.

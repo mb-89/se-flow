@@ -1,6 +1,7 @@
 // The order of the page (SE cockpit, CP1.12): the plan order and the review order of the waiting cards. Pure
 // functions of the issues the page holds, each keyed "owner/name#number" in i._key, its repository in i._repo.
 'use strict';
+const B = require('../body.js');
 const C = require('../template/checks.js');
 const keyOf = (repo, n) => repo + '#' + n;
 
@@ -9,8 +10,8 @@ const keyOf = (repo, n) => repo + '#' + n;
 function packageId(i) {
   const m = /^([A-Z][A-Za-z]*\d+(?:\.\d+)*)\b/.exec(i.title || '');
   if (m) return m[1];
-  const f = /^---\s*\n[\s\S]*?^id:\s*([A-Za-z]+\d+(?:\.\d+)*)\s*$/m.exec(i.body || '');
-  return f ? f[1] : null;
+  const id = String(B.front(i.body).fields.id || '');
+  return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
 }
 function natural(a, b) {
   const ta = a.match(/\d+|\D+/g) || [], tb = b.match(/\d+|\D+/g) || [];
@@ -39,7 +40,7 @@ function planCmp(list) {
 // A pure function of the issue list: the page reads nothing more for it.
 function blockersOf(i, all) {
   const out = [];
-  const bb = C.frontOf(i.body).fields.blocked_by;
+  const bb = B.front(i.body).fields.blocked_by;
   for (const e of [].concat(bb == null || bb === '' ? [] : bb)) {
     const s = String(e).trim();
     let m = /^#?(\d+)$/.exec(s);

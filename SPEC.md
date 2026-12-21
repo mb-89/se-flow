@@ -19,7 +19,7 @@ sessions work through the plan, path to the urgent tool first.
 **S2 An agent asks.** An agent is told: "run the loop". It knows nothing else. It runs `node flow.html how loop-runner`
 and gets its steps. It starts one integrator, then workers. Each worker runs `node flow.html pull --as agent`, gets one
 card and the chapters to deliver, and pushes them back with `node flow.html push`. A push that misses a chapter is
-refused with every gap at once.
+refused with every gap at once. A question that only the person can answer is no gap.
 
 **S3 A project without SE.** A developer has a small library with GitHub issues and no SE. They copy `flow.html` into
 the repository, run `node flow.html setup`, and follow its steps for GitHub and Claude. The page shows their
@@ -80,6 +80,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from main, with the blessed text as
   its first commit; pushing the build opens the pull request. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
+- d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
+  question with no options is refused. A choice the worker made in place of a question is a row of its own (`Choices`),
+  with the other option. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
+  keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
+  names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
+  answered, and for the requirements in `serves`. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, marks urgent, plans and backlogs. (UC5, UC2)
@@ -87,6 +93,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - c. After an output's bless, the integrator merges the pull request once CI passes. (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
   GitHub again for cards that have not changed. (UC5, UC2)
+- e. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
+  in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.

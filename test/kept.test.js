@@ -1,0 +1,171 @@
+// A check never pays for leaving something out (SPEC R4.d, R5.e): a question to the person passes, a choice is a row,
+// and a hand-in keeps the points of the one the check refused. The checks are the real ones; GitHub is recorded.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const acts = require('../src/acts.js');
+const act = require('../src/node/act.js');
+const C = require('../src/template/checks.js');
+const kept = require('../src/template/kept.js');
+const engine = require('../src/node/runner/batch.js');
+const sweeper = require('../src/node/runner/sweep.js');
+const { make } = require('../src/node/runner/deps.js');
+const settings = require('../src/node/runner/settings.js').load({});
+const { fake, issue, body: FULL } = require('./fixtures/acts/github.js');
+
+const L = acts.labelOf;
+const OPS = '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n';
+const CHS = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n';
+const ASK = '| OP1 | Rename `guard/check`? | | decision | Rename it now or keep the old name: each caller sees it. | Rename it now. | |\n';
+const ASK2 = '| OP2 | Where do old logs go? | | decision | Delete them or keep them for a week. | Keep them. | |\n';
+const NO_OPTIONS = '| OP1 | Rename `guard/check`? | It is a contract. | decision | PS3.1 left this decision to the person. | Rename it. | |\n';
+
+// The sample card up to its Design, with `lists` in place of its open points; `top` is the card before the Design.
+const cut = FULL.slice(0, FULL.indexOf('\n## Implementation'));
+const design = (lists) => cut.slice(0, cut.indexOf('### Open points')) + lists + '\nBottom line: one table of IDs.\n';
+const top = FULL.slice(0, FULL.indexOf('## Design'));
+const V = '\n## Versions\n\n| Version | Date | Event | Model | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-21 | Design | opus | Design |\n';
+const problems = (body, st = 'wait-input') => C.problems({ open: true, state: st, labels: [], body }, null);
+const owner = (body) => ({ body, author_association: 'OWNER', user: { login: 'me' } });
+
+test('R4.d: a question with its options passes, wherever its row names them; one with no options is refused and kept', () => {
+  assert.deepStrictEqual(problems(design(OPS + ASK)), []);
+  for (const [point, why, proposal] of [['Rename it or not?', '', 'Rename it.'], ['The name', 'Between `auto` and an opt-in.', 'auto'], ['The name', 'The person asked.', 'Keep it instead of a rename.']]) {
+    assert.deepStrictEqual(problems(design(`${OPS}| OP1 | ${point} | | decision | ${why} | ${proposal} | |\n`)), []);
+  }
+  const p = problems(design(OPS + NO_OPTIONS));
+  assert.strictEqual(p.length, 1, p.join('\n'));
+  assert.match(p[0], /OP1.*keep the question, and name the options/);
+  assert.doesNotMatch(p[0], /you make/, 'the refusal does not offer to decide it alone');
+  const trivial = problems(design(OPS + ASK).replace('implementation_trivial: false', 'implementation_trivial: true').replace('| no | ! | OP1 is open. |', '| yes | | Nothing. |'));
+  assert.match(trivial.join('\n'), /open points.*remedy: write false, and keep the rows/);
+});
+
+test('R4.d: a choice in place of a question is a row: what was chosen, the other option, and why', () => {
+  assert.deepStrictEqual(problems(design(CHS + '| CH1 | Keep the old name. | Rename it now. | No caller asks for it. |\n')), []);
+  const p = problems(design(CHS + '| CH1 | Keep the old name. | | |\n'));
+  assert.ok(p.some((x) => /choice CH1 names no other option/.test(x)) && p.some((x) => /choice CH1 has no why/.test(x)), p.join('\n'));
+});
+
+test('R5.e: the Bottom line puts the questions to the person first and shows each choice; Bless does not wait for a choice', () => {
+  const b = C.bottomLine(C.workItem(design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK)), 'design');
+  assert.deepStrictEqual(b.lines.map((l) => l.id + ':' + l.colour), ['OP1:r', 'D4:r', 'CH1:y']);
+  assert.deepStrictEqual([b.questions.map((q) => q.id), b.choices.map((c) => c.id)], [['OP1'], ['CH1']]);
+  assert.deepStrictEqual(C.blockers(b.lines, {}), ['OP1', 'D4']);
+});
+
+test('R4.d: the next hand-in keeps each point of a refused one, or a row names what became of it', () => {
+  const card = { body: top };
+  const comments = [owner(kept.record([design(OPS + NO_OPTIONS + ASK2)]))];
+  const gone = (body) => kept.gaps(card, body, { comments });
+  assert.deepStrictEqual(gone(design(OPS + ASK + ASK2)), [], 'both kept, one reworded');
+  assert.strictEqual(gone(design('')).length, 2, 'both gone');
+  assert.match(gone(design(''))[0], /point OP1 \("Rename `guard\/check`\?"\) was in a hand-in the check refused and is gone: keep it, or answer it in a row of ### Choices/);
+  // The point left over takes the ID of the deleted one: the deleted one is still missed.
+  assert.match(gone(design(OPS + ASK2.replace('OP2', 'OP1'))).join('\n'), /^point OP1 \("Rename/);
+  assert.deepStrictEqual(gone(design(CHS + '| CH1 | OP1: the old name stays. | A rename. | No caller asks. |\n\n' + OPS + ASK2)), [], 'a choice names it');
+  assert.strictEqual(gone(design(OPS + ASK2.replace('Delete them', 'After OP1, delete them'))).length, 1, 'another question that names it is no answer');
+  // A hand-in that passed ends the memory of the ones before it; a stranger's comment is none.
+  assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [...comments, owner('Handed in (wait-input).')] }), []);
+  assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [{ ...comments[0], author_association: 'NONE' }] }), []);
+  // A row that says only "none" is no point: it may go.
+  assert.strictEqual(kept.record([design(OPS + '| OP1 | None. | - | | n/a | | |\n')]), '');
+});
+
+test('R4.d: a redo keeps the points and the requirements of the card, except a line the person answered', () => {
+  const card = { body: design(OPS + ASK + ASK2) };
+  const answer = owner('<!-- se:answer ' + JSON.stringify({ v: 1, tab: 'input', act: 'send-back', lines: { OP1: 'bless' } }) + ' --' + '>\n**Sent back**');
+  assert.deepStrictEqual(kept.gaps(card, design(OPS + ASK2), { comments: [answer] }), []);
+  assert.match(kept.gaps(card, design(OPS + ASK2), {}).join('\n'), /^point OP1 .* was on the card and is gone/);
+  assert.match(kept.gaps(card, design(OPS + ASK2), { comments: [answer, owner('Handed in (wait-input).')] }).join('\n'), /^point OP1 /, 'an answer to an earlier hand-in is none to this one');
+  assert.match(kept.gaps(card, card.body.replace('serves: [Q5]', 'serves: [Q6]'), {}).join('\n'), /^`serves` held Q5 and does not any more/);
+});
+
+test('R4.d: a refused push leaves its points on the card, once, and the push after it cannot drop them', async () => {
+  const comments = [];
+  const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: top }), 'GET issues/7/comments?per_page=100&page=1': () => comments, 'POST issues/7/comments': (b) => { comments.push(owner(b.body)); return {}; } });
+  const push = (body, more) => act.run(7, 'push', { role: 'agent', body: body + V, ...more }, { request: gh.request, repo: gh.repo });
+  await assert.rejects(push(design(OPS + NO_OPTIONS), { dry: true }), /1 gap/);
+  assert.deepStrictEqual(gh.writes(), [], 'a dry run writes nothing');
+  await assert.rejects(push(design(OPS + NO_OPTIONS)), /name the options/);
+  await assert.rejects(push(design(OPS + NO_OPTIONS)), /name the options/);
+  assert.strictEqual(comments.length, 1);
+  assert.match(comments[0].body, /^The check refused a hand-in with the points below[^\n]*\n\n## Design\n\n### Open points\n\n\| ID \| Point \|/);
+  await assert.rejects(push(design('')), /point OP1 .* is gone/);
+  assert.strictEqual(comments.length, 1);
+  assert.strictEqual((await push(design(OPS + ASK))).to, 'wait-input');
+  // A push refused only for its Versions row leaves its points too.
+  comments.length = 0;
+  await assert.rejects(act.run(7, 'push', { role: 'agent', body: design(OPS + ASK) }, { request: gh.request, repo: gh.repo }), /names no model/);
+  assert.match(comments[0].body, /\| OP1 \|/);
+});
+
+test('R4.d: the sweep asks for a point a later round dropped, and the card it puts back keeps the points of every round', async () => {
+  const card = acts.cardOf(issue(7, [L('ready')], { body: top }));
+  const answers = [design(OPS + NO_OPTIONS), design(''), design('')].map((b) => `<card>\n${b}\n</card>\n<report>Done.</report>`);
+  const asked = [];
+  const released = [];
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
+  const door = { name: 'batch', submit: async (rs) => { asked.push(rs[0]); return { ids: rs.map((r) => r.id) }; }, wait: async () => true };
+  door.results = async (b) => b.ids.map((id) => ({ id: engine.customId(id, asked.length), text: answers[asked.length - 1], cost: 0 }));
+  const real = engine.standardDoor;
+  engine.standardDoor = () => door;
+  try {
+    const deps = Object.assign(make({ request: async () => [] }), {
+      readCards: async () => [card], pull: async () => ({ entries: [{ card, phase: 'design', chapters: ['Design'] }] }), watchdog: async () => [],
+      claim: async () => {}, release: async (repo, n, o) => { released.push(o.note); },
+    });
+    const o = { repo: 'o/r', deps, settings, out, door: 'standard', clientImpl: {}, gh: null };
+    const r = await sweeper.sweep({ ...o, numbers: [7] });
+    assert.deepStrictEqual(r.rows.map((x) => x.result), ['not done']);
+    // The run died in round 2, and the batch it left gives no answer: the points of round 1 are in the state only.
+    const id = engine.itemId('c7', card.body);
+    engine.saveState(path.join(out, 'batch.json'), { cards: { 7: { phase: 'design', chapters: ['Design'] } }, batches: [{ door: 'batch', round: 2, id: 'b2', items: { [id]: { tail: [{ role: 'assistant', content: answers[0] }, { role: 'user', content: 'Fix it.' }], cost: 0, rounds: 1 } } }] });
+    door.results = async () => [{ id: engine.customId(id, 2), text: '', cost: 0, error: 'invalid: no' }];
+    assert.deepStrictEqual((await sweeper.sweep({ ...o, resume: true })).rows.map((x) => x.result), ['not done']);
+  } finally { engine.standardDoor = real; }
+  assert.match(asked[0].system, /A question that is the person's is a good hand-in[\s\S]*\| D7 \| Does the module/, 'the batch gets the worker\'s text and the template');
+  assert.match(asked[1].messages.at(-1).content, /OP1.*name the options/);
+  assert.match(asked[2].messages.at(-1).content, /point OP1 .* is gone/);
+  // The last answer has no point; the record holds the one of the first round, in the resumed sweep too.
+  assert.strictEqual(released.length, 2);
+  for (const note of released) assert.strictEqual(kept.gaps(card, design(''), { comments: [owner(note)] }).length, 1, note);
+});
+
+test('R5.e: pull --as person names the questions first, then the choices', async () => {
+  const pull = require('../src/commands/pull.js');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-')), 'cards.json');
+  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-shaped.json'), 'utf8'));
+  // A card that waits for the person asks a question and names a choice.
+  for (const a of Object.values(recorded.responses)) for (const i of Array.isArray(a) ? a : []) if (i.number === 206) i.body = design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK);
+  fs.writeFileSync(file, JSON.stringify(recorded));
+  const said = [];
+  const log = console.log;
+  console.log = (t) => said.push(t);
+  try {
+    await pull.run(['--as', 'person', '--fixture', file, '--all']);
+    await pull.run(['--as', 'person', '--fixture', file, '--all', '--json']);
+  } finally { console.log = log; }
+  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\./);
+  const next = JSON.parse(said[1]).order.find((x) => x.card.number === 206);
+  assert.deepStrictEqual([next.questions.map((q) => q.id), next.choices.map((c) => c.instead)], [['OP1'], ['Rename it.']]);
+});
+
+test('R4.d: check --was names what the hand-in dropped, so a worker without GitHub sees it before the push', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
+  const file = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
+  const args = ['--state', 'wait-input', '--was', file('was.md', top), '--comments', file('comments.json', JSON.stringify([owner(kept.record([design(OPS + ASK)]))]))];
+  const said = [];
+  const log = console.log;
+  console.log = (t) => said.push(t);
+  try {
+    const check = require('../src/commands/check.js');
+    assert.strictEqual(check.run([file('kept.md', design(OPS + ASK)), ...args]), 0, said.join('\n'));
+    assert.strictEqual(check.run([file('gone.md', design('')), ...args]), 1);
+  } finally { console.log = log; }
+  assert.match(said.join('\n'), /^point OP1 .* is gone/);
+});

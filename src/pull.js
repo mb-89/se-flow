@@ -3,7 +3,8 @@
 // each one function in a table keyed by flow.json's names (R1.c). Shared: runs in node and in the browser.
 const def = require('./definition.js');
 const engine = require('./engine.js');
-const card = require('./card.js');
+const B = require('./body.js');
+const bless = require('./template/bless.js');
 const R = require('./ref.js');
 
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
@@ -32,7 +33,7 @@ const filters = {
     if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= limit) {
       return `it was sent back ${c.sentBack[tab]} times in its ${move.to}; a session or the integrator takes it`;
     }
-    if (move.to === 'build' && /\.github\/workflows/.test(card.front(c.body).where || '')) {
+    if (move.to === 'build' && /\.github\/workflows/.test(B.front(c.body).fields.where || '')) {
       return 'it is a build of a workflow file, which the runner may not push; a session takes it';
     }
     return null;
@@ -63,7 +64,7 @@ const terms = {
   // Minutes to read the part to bless, at 200 words a minute: the design's part for an input, the build's for an
   // output; the whole body where the card has no such chapters.
   read: (c) => {
-    const part = card.blessedPart(c.body, c.state === 'wait-output' ? 'output' : 'input') || c.body;
+    const part = bless.blessedPart(c.body, c.state === 'wait-output' ? 'output' : 'input') || c.body;
     return Math.max(1, Math.ceil((part.match(/\S+/g) || []).length / 200));
   },
 };

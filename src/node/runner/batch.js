@@ -177,11 +177,13 @@ function listDoor(folder, { waitMin = 0, pollS = 60, sleep, clock = Date.now } =
 const loadState = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null);
 const defaultRetry = (rid, problems) => 'The check refused the answer:\n' + problems.map((p) => `- ${p}`).join('\n') + '\nFix each problem and answer again.';
 
+const answersOf = (messages) => messages.filter((m) => m.role === 'assistant').map((m) => m.content);
 const saveState = (file, state) => fs.writeFileSync(file, JSON.stringify(state, null, 1));
 
 // Sends the requests at once, urgent ones to doors.standard, the others to doors.batch; checks each answer with
-// `check(id, text) -> problems`; sends the refused ones again, at most `rounds` rounds. `done(outcome)` is
-// called once for each item, as soon as its outcome is final; `false` means that the caller could not finish it.
+// `check(id, text, earlier) -> problems`, where `earlier` holds its refused answers; sends the refused ones again, at
+// most `rounds` rounds. `done(outcome)` is called once for each item, as soon as its outcome is final; `false` means
+// that the caller could not finish it.
 // The state in `statePath` names each lasting door's batches, each with the items whose newest answer is in it. An
 // item leaves a batch only when the next round's batch holds it, or when it is done, so a run that dies at any point
 // loses no answer. With `state`, the earlier run's batches are read again instead of sent; a request whose input
@@ -260,7 +262,7 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
           if (!RETRIED.includes(a.error.split(':')[0])) o.error = a.error;
         } else {
           o.text = a.text;
-          o.problems = await check(r.id, a.text);
+          o.problems = await check(r.id, a.text, answersOf(messages));
         }
         if (!o.problems.length || o.error || n === rounds) await finish(entry, r);
         else following.push([r, a.error ? messages : messages.concat([{ role: 'assistant', content: a.text }, { role: 'user', content: retry(r.id, o.problems) }])]);
@@ -278,4 +280,4 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   return requests.map((r) => outcomes.get(r.id)).concat([...outcomes].filter(([k]) => !byId.has(k)).map(([, o]) => o));
 }
 
-module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, loadState, saveState, RETRIED };
+module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, answersOf, loadState, saveState, RETRIED };

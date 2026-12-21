@@ -1125,7 +1125,7 @@
     {
       "cmd": "pull --as <role>",
       "who": "person, agent, runner",
-      "says": "The next card for that role and the chapters to deliver, or why there is none.",
+      "says": "The next card for that role and the chapters to deliver, or why there is none. For a review: its questions to the person first, then the choices the worker made.",
       "json": true
     },
     {
@@ -1166,7 +1166,7 @@
     {
       "cmd": "push <card> <file>",
       "who": "person, agent, runner",
-      "says": "Checks the chapters of the target state; refused with every gap.",
+      "says": "Checks the chapters of the target state; refused with every gap, and with every point of a refused hand-in or of the card before that is gone without an answer. A refused push leaves its points on the card.",
       "json": true
     },
     {

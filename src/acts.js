@@ -14,7 +14,7 @@
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
-//   push        { role, body, base? }                                             the hand-in; a build opens its pull request
+//   push        { role, body, comments, base? }                                   the hand-in; a build opens its pull request
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
@@ -22,10 +22,12 @@
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
+const B = require('./body.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -70,7 +72,7 @@ function transition(state, act, role, to) {
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 // The card's id: `id:` of the front matter, else the title's first word, else its number.
 function idOf(card) {
-  const f = template.front(card.body).fields;
+  const f = B.front(card.body).fields;
   if (f.id != null && SAFE_ID.test(String(f.id))) return String(f.id);
   const w = String(card.title || '').split(' ')[0];
   return SAFE_ID.test(w) && /\d/.test(w) ? w : String(card.number);
@@ -90,8 +92,11 @@ const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) 
 const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
 const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
 
-function mustHaveNoGaps(body, state, kind, comments) {
-  const gaps = template.gaps(body, state, { kind, comments });
+// What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
+// { comments, earlier }. The sweep asks the same before it pushes.
+const handInGaps = (card, body, to, opts) => template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }).concat(kept.gaps(card, body, opts));
+
+function mustHaveNoGaps(gaps, state) {
   if (gaps.length) {
     const e = refuse(`the card has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
       'fix each gap, then run it again; node flow.html template <kind> shows the template');
@@ -110,13 +115,13 @@ const ACTS = {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = numbersOf(o.plan)[0] || null;
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
-    mustHaveNoGaps(o.body, t.to, kind);
-    const title = o.title || (/^# (.+)$/m.exec(template.front(o.body).rest) || [])[1] || '';
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
+    const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
     // A milestone depends on the cards it names; a planned card is one a milestone depends on.
     if (kind === 'milestone') {
-      for (const b of numbersOf(template.front(o.body).fields.blocked_by)) {
+      for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
         steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
         steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: `{b${b}.id}` } });
       }
@@ -176,11 +181,11 @@ const ACTS = {
     // Model cell with the tier of the card's phase, so the agent writes no model name.
     const phase = card.state === 'design' ? 'design' : 'build';
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
-    mustHaveNoGaps(body, t.to, template.kindOf(card.body));
+    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     const n = card.number;
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
-      if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
+      if (problems.length) throw Object.assign(refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again'), { gaps: problems });
     }
     // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
@@ -323,4 +328,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };

@@ -1,0 +1,79 @@
+// What a hand-in keeps (SPEC R4.d): the cheapest way past a check must never be to delete what it checks. The points
+// (choices, deviations, open points) of the card as it stood and of every hand-in the check refused since the last one
+// that passed must be in the next hand-in, or a row must name what became of them. The same holds for the requirements
+// in `serves`. Shared: no node built-ins.
+//
+//   gaps(card, body, { comments, earlier })  the points that are gone without an answer. earlier: the refused bodies of
+//                                            this run, which no comment holds yet
+//   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none
+'use strict';
+const { trusted } = require('../card.js');
+const template = require('./index.js');
+const C = require('./checks.js');
+
+const { TEMPLATE } = C;
+const HEAD = 'The check refused a hand-in with the points below. The next hand-in keeps each one, or names it in a row of its Choices.';
+const HANDED_IN = /^Handed in \(/;
+
+// A row that says only "none" is no point.
+const NONE = /^(none|n\/a|[-\u2013\u2014]*)\.?$/i;
+const pointsOf = (body) => Object.values(C.workItem(body).chapters).flatMap((c) => c.points)
+  .filter((p) => TEMPLATE.heads[p.shape] && p.cells.slice(1).some((x) => !NONE.test(x)));
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// Whether a row of `now` says what became of the thing `id`. An open point that names another one is no answer to it.
+function answered(now, id, shape) {
+  const name = new RegExp('(?<![\\w.])' + id.replace(/[^\w]/g, '\\$&') + '(?![\\w]|\\.\\w)');
+  return now.some((x) => (x.shape !== 'open points' || shape !== 'open points') && name.test(x.cells.slice(1).join(' | ')));
+}
+
+// The points of `before` that `now` neither holds nor answers. A point is the same by its text, else by its ID; each
+// row of `now` stands for one point, so a point that takes the ID of a deleted one does not hide it.
+function gone(before, now) {
+  const left = now.slice();
+  const take = (f) => { const i = left.findIndex(f); if (i >= 0) left.splice(i, 1); return i >= 0; };
+  return before.filter((p) => !take((x) => x.shape === p.shape && same(x.text, p.text)))
+    .filter((p) => !take((x) => x.shape === p.shape && x.id === p.id))
+    .filter((p) => !answered(now, p.id, p.shape));
+}
+
+// The trusted comments since the last hand-in that passed: the person's answers to it, and the refused ones after it.
+function since(comments) {
+  const all = (comments || []).filter(trusted);
+  return all.slice(all.findLastIndex((c) => HANDED_IN.test(c.body)) + 1);
+}
+
+const HOW = 'keep it, or answer it in a row of ### Choices, which the person can overturn: ';
+function gaps(card, body, { comments = [], earlier = [] } = {}) {
+  if (!C.isWorkItem(card.body)) return [];
+  const now = pointsOf(body);
+  const news = since(comments);
+  // A line the person answered is the person's to close. An answer to an earlier hand-in says nothing of this one.
+  const said = C.lineAnswers(news);
+  const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(HEAD));
+  const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
+    .concat([...refused, ...earlier].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
+  const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and is gone: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
+  const serves = (b) => C.listOf(C.workItem(b).front.serves || []).map(String);
+  for (const f of serves(card.body)) {
+    if (!serves(body).includes(f) && !answered(now, f)) out.push(`\`serves\` held ${f} and does not any more: ${HOW}| CH<n> | ${f}: <what you chose> | <the other option> | <why> |`);
+  }
+  return [...new Set(out)];
+}
+
+function record(bodies) {
+  const last = pointsOf(bodies[bodies.length - 1] || '');
+  const points = bodies.slice(0, -1).reduce((all, b) => all.concat(gone(pointsOf(b), all)), last);
+  if (!points.length) return '';
+  const out = [HEAD];
+  for (const ch of TEMPLATE.chapters) {
+    const lists = (ch.points || []).map((l) => [l, points.filter((p) => p.chapter === ch.name && p.shape === l.shape)]).filter(([, rows]) => rows.length);
+    if (lists.length) out.push(`## ${ch.name}`);
+    for (const [l, rows] of lists) {
+      out.push(`### ${l.name}`, template.table(TEMPLATE.heads[l.shape], rows.map((p) => TEMPLATE.heads[l.shape].map((h, i) => (p.cells[i] || '').replace(/\|/g, '\\|')))).join('\n'));
+    }
+  }
+  return out.join('\n\n');
+}
+
+module.exports = { gaps, record };
