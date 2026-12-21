@@ -93,7 +93,7 @@ while they are all the person's own. Because the dev file runs each merge with t
 Each repository links to its own issues: SE's link is `…/se-flow/dev/#repos=mb-89/SE`, OBS's is
 `…/se-flow/dev/#repos=mb-89/obs` (the person, 21 Dec). The person blesses each repository's cards from its own link;
 the integrators and workers follow blockers into other repositories by themselves. `setup` writes the repository's
-link into its README, so every repository gets the same schema without a hand edit.
+link at the bottom of its README (the person, 21 Dec), so every repository gets the same schema without a hand edit.
 
 ## Versions
 
