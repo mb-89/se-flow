@@ -117,8 +117,20 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
    update. No file holds a schedule. `flow-doorbell.yml` goes.
 
+7. **The definition in CUE** (the person, 21 Dec). Processes, steps and their order are written in CUE where
+   possible, not in prose or in code. `flow.cue` becomes the one definition of the flow: the states and moves, the
+   roles, the settings, and each step as SIPOC (supplier, input, process, output, customer). CUE validates it, so
+   se-flow writes no validator of its own; for example, every input of a step is the output of an earlier step, and
+   every move has one owner. From it come, generated and never written by hand: `flow.json`, which the tool reads;
+   the three thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
+   behaviour stays in `flow.html`. `contract/flow.cue` stays the contract toward the projects and takes its types
+   from the same definition.
+
 The steps, each its own pull request: this plan; the tool's proposal (3); the worker's claim (4); the thin files and
-the rings (5, 6); the integrator's and the relay's procedures and `how` (1, 2).
+the rings (5, 6); the integrator's and the relay's procedures and `how` (1, 2); the definition in CUE (7).
+
+Beyond se-flow, for SE after iteration 1 (the person decides; not decided yet): parse SE's Markdown into CUE,
+validate it with CUE and render diagrams from it. It touches SE's rule "Markdown first".
 
 ## Hosting
 
