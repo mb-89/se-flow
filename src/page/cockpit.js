@@ -12,9 +12,11 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
+  // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
+  // for. The page finds that itself: per repository, the first token GitHub lets in, remembered in KEY.tokenFor.
   // The page's own version: se-flow's (package.json). A newer version on se-flow's main gets an asterisk (SE DEC-U69).
   const PAGE_VERSION = VERSION.version;
   const SOURCE = { repo: 'mb-89/se-flow', ref: 'main', path: 'package.json' };
@@ -26,14 +28,34 @@ function startCockpit() {
   // The number of MVPs at the top of "Waiting for you" (CP1.12; the person's setting, default 10, 0 for none).
   const DEFAULT_MVPS = 10;
   function mvpCount() { const v = load(KEY.mvps); const n = Math.floor(Number(v)); return v == null || v === '' || !(n >= 0) ? DEFAULT_MVPS : n; }
-  function load(k) {
-    try {
-      const v = localStorage.getItem(k);
-      if (v == null && k === KEY.token && localStorage.getItem(OLD_TOKEN)) { localStorage.setItem(k, localStorage.getItem(OLD_TOKEN)); return localStorage.getItem(k); }
-      return v;
-    } catch (e) { return null; }
-  }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  const loadJson = (k, empty) => { try { const v = JSON.parse(load(k) || 'null'); return v == null ? empty : v; } catch (e) { return empty; } };
+  // The list of tokens. The old single token (this page's, or SE's cockpit's) is read as its first entry, once.
+  function tokens() {
+    let list = loadJson(KEY.tokens, []).filter((t) => typeof t === 'string' && t);
+    const own = load(KEY.token);
+    const theirs = load(KEY.tokens) == null ? load(OLD_TOKEN) : null;
+    const old = own || theirs;
+    if (old) {
+      if (!list.includes(old)) list = [old].concat(list);
+      store(KEY.tokens, JSON.stringify(list));
+      store(KEY.token, null);
+    }
+    return list;
+  }
+  function setTokens(list) {
+    // An empty list stays stored, so the old single token is not taken over again.
+    store(KEY.tokens, JSON.stringify(list));
+    // A repository whose token went keeps no mapping.
+    const map = tokenMap();
+    for (const r of Object.keys(map)) if (!list.includes(map[r])) delete map[r];
+    setTokenMap(map);
+  }
+  const tokenMap = () => loadJson(KEY.tokenFor, {});
+  const setTokenMap = (m) => store(KEY.tokenFor, Object.keys(m).length ? JSON.stringify(m) : null);
+  // The last four characters, the only part of a token the page shows.
+  const tail = (t) => '…' + String(t).slice(-4);
   const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
   // The repositories, one owner/name per line. An older single setting is still read.
   function parseRepos(text) {
@@ -140,13 +162,50 @@ function startCockpit() {
 
   class HttpError extends Error { constructor(status, msg, headers) { super(msg); this.status = status; this.headers = headers; } }
 
-  // One GitHub call. ETags are kept by the caller; the browser cache is bypassed.
+  // A refusal that a rate limit gives: a wait, never a token that does not fit.
+  const rateLimited = (e) => e.status === 429 || (e.status === 403 && !!(e.headers && (e.headers.get('Retry-After') || e.headers.get('X-RateLimit-Remaining') === '0')));
+  // One GitHub call, with the token of its repository (PLAN.md "Hosting"). A repository without a token yet: each
+  // token in order, until GitHub lets one in; that one is remembered for it. A remembered token that GitHub refuses
+  // (401, 403) is dropped for that repository, and the others are tried. GitHub answers 404 for a private repository
+  // a token cannot see, so while searching, a 404 tries the next token too. No token fits: the last refusal, with
+  // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
+  // (/contents/) needs a permission the cockpit's token need not have: it is read with the repository's token (or
+  // the first one) alone, and its refusal never changes which token serves the repository.
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
-    const token = load(KEY.token);
+    if (o.anon) return ghWith(path, o, null);
+    const list = tokens();
+    const m = /^\/repos\/([^/]+\/[^/?]+)/.exec(path);
+    const repo = m ? decodeURIComponent(m[1]) : null;
+    const map = tokenMap();
+    const known = repo && list.includes(map[repo]) ? map[repo] : null;
+    if (repo && /^\/repos\/[^/]+\/[^/]+\/contents\//.test(path)) return ghWith(path, o, known || list[0] || null);
+    if (known) {
+      try { return await ghWith(path, o, known); } catch (e) {
+        if (!(e.status === 401 || e.status === 403) || rateLimited(e)) throw e;
+        const now = tokenMap();
+        if (now[repo] === known) { delete now[repo]; setTokenMap(now); }
+      }
+    }
+    let last = new HttpError(401, 'no token: paste one in the help');
+    for (const t of list.filter((x) => x !== known)) {
+      try {
+        const r = await ghWith(path, o, t);
+        if (repo) { const now = tokenMap(); if (now[repo] !== t) { now[repo] = t; setTokenMap(now); } }
+        return r;
+      } catch (e) {
+        if (rateLimited(e) || !(e.status === 401 || e.status === 403 || (repo && e.status === 404))) throw e;
+        last = e;
+      }
+    }
+    if (repo && known && last.status === 401) last = new HttpError(403, 'the token that served it was refused, and no other fits', last.headers);
+    last.noToken = !!repo;
+    throw last;
+  }
+  async function ghWith(path, o, token) {
     const headers = { 'Accept': o.raw ? 'application/vnd.github.raw+json' : o.media || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
-    // anon: a read of a public repository without the token, for one the token does not reach.
-    if (!o.anon) headers['Authorization'] = 'Bearer ' + token;
+    // No token: a read of a public repository, for one no token reaches.
+    if (token) headers['Authorization'] = 'Bearer ' + token;
     if (o.etag) headers['If-None-Match'] = o.etag;
     if (o.body !== undefined) headers['Content-Type'] = 'application/json';
     let r;
@@ -286,10 +345,12 @@ function startCockpit() {
   }
   const HEAD = (repo) => repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=all&sort=updated&direction=desc&per_page=1';
   // An error that belongs to one repository: the others go on.
-  const repoError = (e) => e.status === 404 || (e.status === 403 && !(e.headers && (e.headers.get('Retry-After') || e.headers.get('X-RateLimit-Remaining') === '0')));
+  const repoError = (e) => e.status === 404 || (e.status === 403 && !rateLimited(e)) || (e.status === 401 && !!e.noToken && tokens().length > 1);
   function repoErrorText(e) {
-    if (e.status === 404) return 'not found, or the token cannot see it (404).';
-    return 'GitHub refused the access (403: ' + e.message + '). Check that the token covers this repository with "Issues: Read and write".';
+    const remedy = ' Remedy: add a token in the help that covers this repository, with "Issues: Read and write".';
+    if (e.status === 404) return 'not found, or no token reaches it (404).' + remedy;
+    if (e.status === 401) return 'no token reaches it: GitHub refused each one (401).' + remedy;
+    return 'no token reaches it: GitHub refused the access (403: ' + e.message + ').' + remedy;
   }
   // One list of a repository, page by page. Each page is drawn at once. GitHub renders the bodies of a page before it
   // answers, so open items come in small pages: the first rows show sooner. Closed items only count; they come last,
@@ -1149,7 +1210,7 @@ function startCockpit() {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
       saveTimer = null;
-      const tag = (await sha256Hex(load(KEY.token) || '')).slice(0, 12);
+      const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
         issues: [...issues.values()].map(wholeIssue),
@@ -1922,9 +1983,10 @@ function startCockpit() {
     const tok = $('#f-token').value.trim();
     const bad = list.filter((r) => !REPO_RE.test(r));
     if (!list.length || bad.length) { $('#help-err').textContent = 'Give each repository as owner/name, one per line' + (bad.length ? ' (not: ' + bad.join(', ') + ')' : '') + '.'; return; }
-    if (!tok && !load(KEY.token)) { $('#help-err').textContent = 'Paste the token.'; return; }
+    if (!tok && !tokens().length) { $('#help-err').textContent = 'Paste the token.'; return; }
     if (!LINK_REPOS) { store(KEY.repos, list.join('\n')); store(KEY.oldRepo, null); }
-    if (tok) store(KEY.token, tok);
+    // Pasted tokens join the list, each once; they never say which repository they are for.
+    if (tok) setTokens(tokens().concat(tok.split(/\s+/).filter((t) => t && !tokens().includes(t))));
     help.close();
     await start();
   });
@@ -1932,6 +1994,7 @@ function startCockpit() {
     $('#s-repo').value = repos().join('\n');
     $('#s-repo').readOnly = !!LINK_REPOS;
     $('#s-repo-link').hidden = !LINK_REPOS;
+    drawTokens();
     $('#s-interval').value = String(Number(load(KEY.interval)) || DEFAULT_POLL_S);
     $('#s-workers').value = String(maxWorkers());
     $('#s-mvps').value = String(mvpCount());
@@ -1942,6 +2005,20 @@ function startCockpit() {
     sel.value = load(KEY.iter) || '';
     settings.showModal();
   }
+  // The tokens in the settings: each by its last four characters, with the repositories it serves, and Remove.
+  function drawTokens() {
+    const box = $('#s-tokens');
+    box.textContent = '';
+    const map = tokenMap();
+    for (const t of tokens()) {
+      const served = Object.keys(map).filter((r) => map[r] === t).sort();
+      const b = el('button', { type: 'button', 'data-remove-token': tail(t), text: 'Remove' });
+      b.addEventListener('click', () => { setTokens(tokens().filter((x) => x !== t)); drawTokens(); tokensChanged = true; });
+      box.append(el('div', { class: 'token-row', 'data-token': tail(t) }, el('code', { text: tail(t) }), ' ', el('span', { class: 'meta', text: served.length ? served.join(', ') : 'serves no repository yet' }), ' ', b));
+    }
+    if (!box.children.length) box.append(el('p', { class: 'meta', text: 'No token. Add one in the help.' }));
+  }
+  let tokensChanged = false;
   $('#s-clear').addEventListener('click', async () => {
     await clearCache();
     settings.close();
@@ -1959,7 +2036,7 @@ function startCockpit() {
     store(KEY.workers, String(Math.max(1, Math.floor(Number($('#s-workers').value)) || DEFAULT_WORKERS)));
     { const n = Math.floor(Number($('#s-mvps').value)); store(KEY.mvps, $('#s-mvps').value !== '' && n >= 0 ? String(n) : String(DEFAULT_MVPS)); }
     settings.close();
-    if (changed) await start(); else { render(); for (const n of opened.keys()) drawPanel(n); schedule(); }
+    if (changed || tokensChanged) { tokensChanged = false; await start(); } else { render(); for (const n of opened.keys()) drawPanel(n); schedule(); }
   });
   $('#menu').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-action]');
@@ -1970,7 +2047,7 @@ function startCockpit() {
     else if (a === 'settings') showSettings();
     else if (a === 'refresh') start(true);
     else if (a === 'forget') {
-      store(KEY.token, null);
+      setTokens([]);
       clearCache();
       stop(); me = null;
       for (const q of QUEUES) $('.items', qEls[q.id]).textContent = '';
@@ -2007,11 +2084,11 @@ function startCockpit() {
     const src = repoPath(SOURCE.repo) + '/contents/' + SOURCE.path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(SOURCE.ref);
     try {
       let r;
-      // A token without Contents, or for other repositories only, is refused: SE's repository is public, so the page
-      // reads the file again without the token.
-      try { r = await gh(src, { raw: true, etag: sourceEtag }); } catch (e) {
+      // se-flow's repository is public: the page reads the file without a token, so no token is tried or remembered
+      // for it. Where that is refused (a private copy), with the tokens.
+      try { r = await gh(src, { raw: true, etag: sourceEtag, anon: true }); } catch (e) {
         if (![401, 403, 404].includes(e.status)) throw e;
-        r = await gh(src, { raw: true, etag: sourceEtag, anon: true });
+        r = await gh(src, { raw: true, etag: sourceEtag });
       }
       if (r.status === 304) return;
       sourceEtag = r.etag;
@@ -2049,13 +2126,13 @@ function startCockpit() {
       setBanner('The API address in the page link was refused: only GitHub or a local test server is allowed. Nothing was sent.', 'error');
       return;
     }
-    if (!load(KEY.token) || !repos().length) { showHelp(); return; }
+    if (!tokens().length || !repos().length) { showHelp(); return; }
     setBanner('');
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
     try {
       // From the cache first, if it fits this page version, these repositories and this token.
-      const tag = (await sha256Hex(load(KEY.token))).slice(0, 12);
+      const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
       if (!fresh && snap && snap.repos === repos().join('\n') && snap.tokenTag === tag) {
         restore(snap);
