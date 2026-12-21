@@ -26,15 +26,15 @@ const STARTS = PROC.nodes.filter((n) => n.kind === 'end' && !PROC.edges.some((e)
 const WORDS = {
   claimed: 'Claimed by the runner',
   handedIn: 'Handed in by the runner',
-  stopped: 'Stopped by the runner',
+  // flow.json's stop words: the first is the runner's; pull reads them all (card A2).
+  stopped: def.github.stopped[0],
   released: 'Released by the runner',
   escalated: 'Escalated by the runner',
 };
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 
 // Only what the repository's owner, members and the runner wrote reaches the agent (flow.json's github, card A2).
-const gh = def.github || { trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], bots: ['github-actions[bot]'] };
-const trusted = (c) => gh.trusted.includes(c.author_association) || gh.bots.includes((c.user || {}).login);
+const { trusted } = require('../../card.js');
 
 // The card's id for its branch: `id:` of its front matter, else its number.
 function idOf(card) {

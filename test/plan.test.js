@@ -8,10 +8,10 @@ const graph = (g, labels) => Object.entries(g).map(([n, bs]) => mk(Number(n), (l
 
 test('R3.d: behind counts the open cards that wait on a card, also through others (SE card_batch T7)', () => {
   const p = plan.build(graph({ 1: [], 2: [1], 3: [2], 4: [3], 5: [4], 6: [2], 7: [] }));
-  assert.deepStrictEqual(p.behind(1).sort(), [2, 3, 4, 5, 6]);
-  assert.deepStrictEqual(p.behind(2).sort(), [3, 4, 5, 6]);
+  assert.deepStrictEqual(p.behind(1).sort(), ['#2', '#3', '#4', '#5', '#6']);
+  assert.deepStrictEqual(p.behind(2).sort(), ['#3', '#4', '#5', '#6']);
   assert.deepStrictEqual(p.behind(7), []);
-  assert.deepStrictEqual(plan.build(graph({ 1: [], 2: [1] })).card(1).blocking, [2]);
+  assert.deepStrictEqual(plan.build(graph({ 1: [], 2: [1] })).card(1).blocking, ['#2']);
 });
 
 test('R3.b: depth is the longest chain of open blockers; a cycle is endless (SE card_batch T8)', () => {
@@ -25,7 +25,7 @@ test('R3.b: a done or closed blocker holds nothing back; an unknown open issue d
   assert.strictEqual(p.depth(2), 0);
   assert.strictEqual(p.frontier(2), true);
   assert.strictEqual(p.frontier(3), false);
-  assert.deepStrictEqual(p.border, [2]);
+  assert.deepStrictEqual(p.border, ['#2']);
 });
 
 test('R2.c: a milestone is met when all it depends on is met; the current and the next are the first unmet', () => {
@@ -38,17 +38,17 @@ test('R2.c: a milestone is met when all it depends on is met; the current and th
   ];
   const p = plan.build(cards);
   assert.deepStrictEqual(p.milestones.map((m) => [m.number, m.met]), [[5, true], [10, false], [20, false], [30, false]]);
-  assert.strictEqual(p.current, 10);
-  assert.strictEqual(p.next, 20);
-  assert.deepStrictEqual([2, 3, 6].map((n) => [p.card(n).milestone, p.milestoneRank(n)]), [[10, 0], [20, 1], [30, 2]]);
+  assert.strictEqual(p.current, '#10');
+  assert.strictEqual(p.next, '#20');
+  assert.deepStrictEqual([2, 3, 6].map((n) => [p.card(n).milestone, p.milestoneRank(n)]), [['#10', 0], ['#20', 1], ['#30', 2]]);
   assert.strictEqual(p.milestoneRank(99), 2);
 });
 
 test('R2.c: a milestone after another runs later in plan order even with a lower number', () => {
   const p = plan.build([mk(1, [], { milestone: true, blockedBy: [2, 3] }), mk(2, [], { milestone: true, blockedBy: [4] }), mk(3, []), mk(4, [])]);
   assert.deepStrictEqual(p.milestones.map((m) => m.number), [2, 1]);
-  assert.strictEqual(p.card(4).milestone, 2);
-  assert.strictEqual(p.card(3).milestone, 1);
+  assert.strictEqual(p.card(4).milestone, '#2');
+  assert.strictEqual(p.card(3).milestone, '#1');
   assert.strictEqual(p.met(1), false);
 });
 

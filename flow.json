@@ -667,12 +667,14 @@
         },
         {
           "id": "has_integrator",
-          "label": "An integrator for this project?",
-          "kind": "decision"
+          "label": "An integrator for each repository with open cards on the plan, the urgent path included?",
+          "kind": "decision",
+          "new": true
         },
         {
           "id": "start_integrator",
-          "label": "Start one integrator session: it merges blessed outputs once CI passes, and takes cards sent back twice"
+          "label": "Start one integrator session for each repository that lacks one: it merges blessed outputs once CI passes, and takes cards sent back twice",
+          "new": true
         },
         {
           "id": "free_slot",
@@ -692,7 +694,8 @@
         },
         {
           "id": "pull",
-          "label": "pull --as agent"
+          "label": "pull --as agent, in each repository with work",
+          "new": true
         },
         {
           "id": "got_card",

@@ -13,8 +13,8 @@ test('R3.a: the reader asks only what pull needs: the labels\' issues, blockers 
   assert.strictEqual(asked.length, Object.keys(fixture.responses).length, 'every recorded answer is asked once, nothing more');
   assert.strictEqual(new Set(asked).size, asked.length);
   const c = r.plan.card(202);
-  assert.deepStrictEqual([c.state, c.blockedBy], ['ready', [201]]);
-  assert.deepStrictEqual(r.plan.card(201).blocking, [202]);
+  assert.deepStrictEqual([c.state, c.blockedBy], ['ready', ['mb-89/se#201']]);
+  assert.deepStrictEqual(r.plan.card(201).blocking, ['mb-89/se#202']);
   assert.ok(r.plan.card(204).comments.length === 1 && r.plan.card(204).answer.act === 'bless');
   assert.strictEqual(r.plan.card(201).comments, null, 'a ready card\'s comments are not read');
 });
@@ -100,7 +100,7 @@ test('R3.a: the next read asks with the saved ETags, and what has not changed co
   const r = await github.read('o/r', again);
   assert.deepStrictEqual([again.stats.requests, again.stats.notModified], [6, 5]);
   assert.deepStrictEqual(r.plan.card(5).blockedBy, [], 'the changed answer is read in full');
-  assert.deepStrictEqual(r.plan.card(4).blockedBy, [3], 'the saved one is used');
+  assert.deepStrictEqual(r.plan.card(4).blockedBy, ['o/r#3'], 'the saved one is used');
 });
 
 test('R3.a: the saved copy is a file per repository; FLOW_CACHE=off keeps none', () => {

@@ -96,8 +96,8 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
 
   const self = {
     settings: projectValues,
-    trusted: () => (def.github && def.github.trusted) || ['OWNER', 'MEMBER', 'COLLABORATOR'],
-    bots: () => (def.github && def.github.bots) || ['github-actions[bot]'],
+    trusted: () => def.github.trusted,
+    bots: () => def.github.bots,
 
     // The open cards; `fixture` names a recording of GitHub's answers (card A2's format) instead.
     async readCards(repo, { fixture } = {}) {

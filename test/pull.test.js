@@ -59,7 +59,7 @@ test('R3.c, R3.d: the sample of flow.json comes out in its own order', () => {
   const rated = rows.map((r, i) => {
     const move = { to: r.build ? 'build' : 'design' };
     const c = { number: 100 + i, marks: {}, state: r.rework ? 'sent-back' : 'ready', size: r.size };
-    const plan = { urgent: () => r.urgent === 1, milestoneRank: () => r.milestone, behind: () => new Array(r.behind), frontier: () => r.frontier === 1, planIndex: () => 0 };
+    const plan = { key: (n) => '#' + n, urgent: () => r.urgent === 1, milestoneRank: () => r.milestone, behind: () => new Array(r.behind), frontier: () => r.frontier === 1, planIndex: () => 0 };
     const x = pull.rate(c, Object.assign({}, ctx, { plan, queue: 'work' }), move);
     return Object.assign({ row: i }, x);
   });

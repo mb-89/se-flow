@@ -6,11 +6,11 @@ const zlib = require('zlib');
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const user = (u) => (u ? { login: u.login } : u);
-const ISSUE = ['number', 'title', 'state', 'body', 'comments', 'author_association', 'updated_at', 'issue_dependencies_summary', 'pull_request'];
+const ISSUE = ['number', 'repository_url', 'title', 'state', 'body', 'comments', 'author_association', 'updated_at', 'issue_dependencies_summary', 'pull_request'];
 
 function trimAnswer(key, a) {
   if (!Array.isArray(a)) return a;
-  if (/\/dependencies\//.test(key)) return a.map((b) => pick(b, ['number', 'state']));
+  if (/\/dependencies\//.test(key)) return a.map((b) => pick(b, ['number', 'state', 'repository_url']));
   if (/\/comments\?/.test(key)) return a.map((c) => Object.assign(pick(c, ['id', 'body', 'author_association', 'created_at']), { user: user(c.user) }));
   return a.map((i) => Object.assign(pick(i, ISSUE), { labels: (i.labels || []).map((l) => ({ name: l.name })), user: user(i.user) }));
 }
