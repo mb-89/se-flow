@@ -1,7 +1,7 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
-// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events, ring. By hand,
+// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events. By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
-// nothing. The stages: heartbeat (the job's renewal of its claim), ring (by hand), watchdog (the integrator's look
+// nothing. The stages: heartbeat (the job's renewal of its claim), watchdog (the integrator's look
 // ends the leases nobody renewed).
 // `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or
 // a list of cards with pull's recorded entries.
@@ -15,10 +15,11 @@ const rest = require('../node/runner/rest.js');
 const heartbeat = require('../node/runner/heartbeat.js');
 const event = require('../node/runner/event.js');
 
-const STAGES = ['all', 'heartbeat', 'ring', 'watchdog'];
+const STAGES = ['all', 'heartbeat', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
-// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing.
-const OLD_STAGES = ['pick', 'work', 'hand-in', 'next'];
+// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing; ring
+// rings nothing (there is no doorbell, PLAN.md "Limits of today").
+const OLD_STAGES = ['pick', 'work', 'hand-in', 'next', 'ring'];
 // The parts of the runner's job, each its own step of the workflow, and the nodes each walks.
 const PARTS = { claim: ['started', ['claim_lost', 'claim']], 'sign-in': ['signed_in', ['signed_in']], ack: ['acknowledged', ['acknowledged']], work: ['work', ['work']], 'hand-in': ['hand_in', ['hand_in']] };
 
@@ -27,7 +28,7 @@ function options(args) {
     args,
     options: {
       stage: { type: 'string', default: 'all' },
-      // The workflow's job (the thin workflow files, 21 Dec): runner, sweep, events, ring; the runner's part.
+      // The workflow's job (the thin workflow files, 21 Dec): runner, sweep, events; the runner's part.
       job: { type: 'string', default: '' },
       step: { type: 'string', default: '' },
       card: { type: 'string', default: '' },
@@ -45,8 +46,7 @@ function options(args) {
       failed: { type: 'string', default: '' },
       chain: { type: 'string', default: '' },
       slot: { type: 'string', default: '' },
-      // The ring's event, for --stage ring (the doorbell workflow): what happened, without text from outside.
-      'ring-event': { type: 'string', default: '' },
+      'ring-event': { type: 'string', default: '' }, // the older doorbell file's; read no more
       number: { type: 'string', default: '' },
       'batch-key': { type: 'string' },
       'agent-settings': { type: 'string', default: 'on' },
@@ -69,7 +69,7 @@ function context(v) {
     dryRun: v['dry-run'], repo: v.repo, settings,
     deps, wanted: v.card ? Number(v.card) : undefined, tree: v.tree, work: path.resolve(v.work || path.join(require('os').tmpdir(), 'flow-runner')),
     runUrl: v['run-url'], ref: v.ref, flowFile: path.resolve(process.argv[1] || 'flow.html'),
-    token: process.env.GH_TOKEN || '', fireToken: process.env.FLOW_INTEGRATOR_FIRE_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
+    token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
   };
   if (v.fixture) {
     const f = JSON.parse(fs.readFileSync(v.fixture, 'utf8'));
@@ -98,7 +98,7 @@ function print(ctx, v, code) {
   return code;
 }
 
-const JOBS = ['runner', 'sweep', 'events', 'ring'];
+const JOBS = ['runner', 'sweep', 'events'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
@@ -111,7 +111,6 @@ async function job(v) {
   v.ref = env.GITHUB_REF_NAME || v.ref;
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
-  if (v.job === 'ring') return ringJob(v);
   const signed = await event.signIn(env);
   try {
     if (v.job === 'sweep') return await sweepJob(v, inputs, signed);
@@ -166,22 +165,6 @@ async function runnerPart(v, inputs, signed) {
   return print(ctx, v, failed ? 1 : 0);
 }
 
-// The ring job: one ring at a time (the workflow's concurrency group flow-ring keeps one waiting and drops the rest),
-// then ring_cooldown_s of quiet before the next. RING is the ring the job before wrote: the tool's own words.
-async function ringJob(v) {
-  const env = process.env;
-  let what = null;
-  try { what = JSON.parse(env.RING || 'null'); } catch (e) { what = null; }
-  const ctx = context(Object.assign(v, { stage: 'ring' }));
-  if (!what || typeof what !== 'object') { ctx.say('Nothing to ring.'); return print(ctx, v, 0); }
-  const pick = (k) => (what[k] == null ? undefined : String(what[k]).slice(0, 500));
-  const r = await runner.ringDoorbell(ctx, { event: pick('event') || 'ring', number: /^\d+$/.test(String(what.number)) ? Number(what.number) : null, outcome: pick('outcome'), kind: pick('kind'), why: pick('why') });
-  print(ctx, v, 0);
-  // The quiet time follows a ring only.
-  if (r.rang) await new Promise((done) => setTimeout(done, Number(ctx.settings.ring_cooldown_s) * 1000));
-  return 0;
-}
-
 // The sweep's job: the run to resume comes from its artifact; a batch still out goes on in the next sweep.
 async function sweepJob(v, inputs, signed) {
   const env = process.env;
@@ -206,74 +189,23 @@ async function sweepJob(v, inputs, signed) {
   });
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
-  // The sweep's end rings the integrator (the ring job), with the kind when the API took no work.
-  if (!r.waiting && r.rows.length && env.GITHUB_OUTPUT && settingsOf.load(env, deps.settings()).integrator_fire_url) {
-    const done = r.rows.filter((x) => x.result === 'pushed').length;
-    fs.appendFileSync(env.GITHUB_OUTPUT, `ring=${JSON.stringify({ event: 'sweep', outcome: `${done} of ${r.rows.length} cards handed in`, kind: r.kind || '', why: r.why || '' })}\n`);
-  }
   if (r.waiting && gh) await gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { resume: String(env.GITHUB_RUN_ID || ''), door });
   return 0;
 }
 
-// A ring for the job's ring job (the output ring: one ring at a time, ring_cooldown_s apart); by hand, at once.
-async function ringLater(ctx, what) {
-  if (!process.env.GITHUB_OUTPUT || !ctx.settings.integrator_fire_url) return runner.ringDoorbell(ctx, what);
-  fs.appendFileSync(process.env.GITHUB_OUTPUT, `ring=${JSON.stringify(what)}\n`);
-  ctx.say(`The ring goes to the ring job: ${what.event}.`);
-  return null;
-}
-
-// Whether an issue event made work pullable, so the integrator should look now: a card blessed or sent back, out of
-// the backlog or unparked, a new card, or a closed one (it may block others). '' for any other event.
-function pullable(ev) {
-  const def = require('../definition.js');
-  const labels = require('../card.js').labelsOf(ev.issue || {});
-  if (!labels.includes(def.github.card)) return '';
-  const name = (ev.label || {}).name;
-  const stateOf = (id) => (def.states.find((x) => x.id === id) || {}).labels || [];
-  if (ev.action === 'labeled' && [...stateOf('input-blessed'), ...stateOf('sent-back')].includes(name)) return `${name} added`;
-  if (ev.action === 'labeled' && name === def.github.card) return 'a new card';
-  if (ev.action === 'unlabeled' && [def.marks.parked.label, ...stateOf('backlog')].includes(name)) return `${name} removed`;
-  if (ev.action === 'opened') return 'a new card';
-  if (ev.action === 'closed') return 'a card closed; it may block others';
-  return '';
-}
-
-// The events of the repository's issues and pull requests (the gate's workflow): an issue event goes to the gate,
-// and rings the integrator's doorbell when it made work pullable; a pull request's event, a review, and a person's comment on a card ring the integrator's doorbell.
+// The events of the repository's issues (the gate's workflow): each goes to the gate. Any other event asks nothing.
 async function events(v) {
-  const env = process.env;
-  const file = env.GITHUB_EVENT_PATH;
-  const ev = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  if (v.event === 'issues') {
-    const code = await require('./gate.js').run(['--event', file, '--repo', v.repo]);
-    const why = pullable(ev);
-    if (code === 0 && why) {
-      const ctx = context(Object.assign(v, { stage: 'ring' }));
-      await ringLater(ctx, { event: `issues ${ev.action}: ${why}`, number: (ev.issue || {}).number });
-      print(ctx, v, 0);
-    }
-    return code;
-  }
-  const ctx = context(Object.assign(v, { stage: 'ring' }));
-  if (v.event === 'pull_request' || v.event === 'pull_request_review') {
-    const pr = ev.pull_request || {};
-    await ringLater(ctx, { event: `${v.event} ${ev.action || ''}${pr.merged ? ' (merged)' : ''}`.trim(), number: pr.number });
-  } else if (v.event === 'issue_comment') {
-    const c = ev.comment || {};
-    const card = require('../card.js');
-    const def = require('../definition.js');
-    const isCard = !!ev.issue && (ev.issue.pull_request || card.labelsOf(ev.issue).includes(def.github.card));
-    if (isCard && card.trusted(c) && !def.github.bots.includes((c.user || {}).login)) {
-      await ringLater(ctx, { event: `issue_comment ${ev.action || 'created'} by a person`, number: ev.issue.number });
-    } else ctx.say('A comment that is not a person\'s on a card or a pull request: no ring.');
-  } else ctx.say(`The event ${v.event} asks nothing of the tool now.`);
+  const file = process.env.GITHUB_EVENT_PATH;
+  if (v.event === 'issues') return require('./gate.js').run(['--event', file, '--repo', v.repo]);
+  const ctx = context(v);
+  ctx.say(`The event ${v.event} asks nothing of the tool now.`);
   return print(ctx, v, 0);
 }
 
 // A stage of the older workflow files. Their hourly pick finds nothing to do now: the integrator starts each run.
 async function oldStage(ctx, v) {
   if (v.stage === 'next') { ctx.say('Nothing to start: the integrator starts each run now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'ring') { ctx.say('Nothing rings: there is no doorbell (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'pick') {
     if (!ctx.wanted) { ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
     ctx.path = [];
@@ -305,11 +237,6 @@ module.exports = {
       process.env.GH_TOKEN = token;
       const deps = real();
       return heartbeat.loop({ gh: rest.door(ctx.repo, token), deps, repo: ctx.repo, number: Number(v.card), log: path.join(ctx.work, 'out', 'progress.log'), runUrl: ctx.runUrl }, ctx.settings.heartbeat_s);
-    }
-    if (v.stage === 'ring') {
-      const n = /^\d+$/.test(v.number) ? Number(v.number) : null;
-      await runner.ringDoorbell(ctx, { event: v['ring-event'] || 'by hand', number: n });
-      return print(ctx, v, 0);
     }
     // The agent's stage of the older files holds no GitHub token.
     if (OLD_STAGES.includes(v.stage) && v.stage !== 'pick') return oldStage(ctx, v);

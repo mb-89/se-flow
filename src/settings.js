@@ -10,14 +10,12 @@ const yaml = require('./yaml.js');
 const RUNNER = [
   { id: 'runner_budget_usd', value: 50, does: 'The most one run may spend, in US dollars: a ceiling against a run that does not end. No agent is told it.' },
   { id: 'batch_budget_usd', value: 50, does: "The most one batch may spend, in US dollars: the sweep adds cards while the batch's estimate stays within it; the rest wait for the next sweep. No agent is told it." },
-  { id: 'integrator_fire_url', value: '', does: "The fire URL of the repository's relay task (its API trigger): the doorbell. Part of the repository's setup, not its source: set it as the repository variable FLOW_INTEGRATOR_FIRE_URL, never in flow.yaml. The runner's hand-in, the sweep's end and the repository's events ring it; its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN. Empty: nothing rings, and the integrator looks every integrator_check_min." },
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
-  { id: 'ring_cooldown_s', value: 240, does: "Seconds of quiet after a ring of the integrator's doorbell before the next: one ring at a time, so at most one ring every four minutes." },
   { id: 'heartbeat_s', value: 300, does: 'Seconds between two heartbeats of a working job.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
@@ -97,24 +95,30 @@ function check(id, value, dflt) {
 }
 
 // The settings, from the project's section (a map, or null for none). `from` names where the section is.
-// Answers { values, source: { id: 'default' | from } }.
+// Settings the tool read once and reads no more (the integrator starts each run, 21 Dec): a project's section may
+// still hold them; they are left out, and setup names them for removal.
+const RETIRED = ['runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s'];
+
+// Answers { values, source: { id: 'default' | from }, retired: [ids the section names and the tool reads no more] }.
 function resolve(section, from) {
   const dflt = defaults();
   const values = Object.assign({}, dflt);
   const source = {};
   for (const id of Object.keys(dflt)) source[id] = 'default';
-  if (section == null) return { values, source, from: null };
+  const retired = [];
+  if (section == null) return { values, source, from: null, retired };
   if (typeof section !== 'object' || Array.isArray(section)) {
     throw new Error(`the settings in ${from} are no map; expected key: value lines; remedy: write the settings as a map`);
   }
   for (const [id, v] of Object.entries(section)) {
+    if (RETIRED.includes(id)) { retired.push(id); continue; }
     if (!(id in dflt)) {
       throw new Error(`${from} names the setting "${id}"; expected one of ${Object.keys(dflt).join(', ')}; remedy: remove it or fix its name (node flow.html settings)`);
     }
     values[id] = check(id, v, dflt[id]);
     source[id] = from;
   }
-  return { values, source, from };
+  return { values, source, from, retired };
 }
 
 // The project's section from the texts of its files: se.yaml's `components.flow`, else flow.yaml, else none.
@@ -134,4 +138,4 @@ function fromFiles(files) {
   return resolve(null, null);
 }
 
-module.exports = { defaults, resolve, fromFiles, minutes, all, RUNNER, PROJECT };
+module.exports = { defaults, resolve, fromFiles, minutes, all, RUNNER, PROJECT, RETIRED };

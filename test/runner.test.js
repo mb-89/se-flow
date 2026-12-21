@@ -112,7 +112,7 @@ test('R7.b: a card the runner may not take now is not taken (claim-lost), and no
   assert.match(ctx.state.why, /^#1 is not the runner's to take now: nothing ready$/);
 });
 
-test('R7.c: a whole run: claimed, signed in, acknowledged (started), worked, handed in, rung', async () => {
+test('R7.c: a whole run: claimed, signed in, acknowledged (started), worked, handed in', async () => {
   const card1 = entry(1, 'design');
   const { ctx, writes } = runCtx([card1], { spawnImpl: (cmd, args) => {
     const out = args[args.indexOf('-p') + 1];
@@ -122,34 +122,29 @@ test('R7.c: a whole run: claimed, signed in, acknowledged (started), worked, han
     return fakeAgent()();
   } });
   assert.strictEqual(await runner.run(ctx), 0);
-  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'acknowledged', 'work', 'hand_in', 'ring']);
+  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'acknowledged', 'work', 'hand_in']);
   assert.deepStrictEqual(writes.map((w) => w[0]), ['claim', 'push']);
   assert.strictEqual(ctx.state.state, 'done');
   assert.match(ctx.lines.join('\n'), /The agent acknowledged on claude-opus-5-5\./);
 });
 
-test('R7.c: an API that takes no work releases the card with the kind api-closed: no step up, no with-person, a ring with the kind', async () => {
-  const rings = [];
-  const { ctx, writes } = runCtx([entry(1, 'design')], {
-    probe: async () => ({ ok: false, kind: 'api-closed', why: 'the API credits are used up' }),
-    fireToken: 'tok', fetch: async (url, init) => { rings.push(JSON.parse(init.body).text); return { status: 200, ok: true, text: async () => '{}' }; },
-  });
-  ctx.settings.integrator_fire_url = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
+test('R7.c: an API that takes no work releases the card with the kind api-closed: no step up, no with-person', async () => {
+  const { ctx, writes } = runCtx([entry(1, 'design')], { probe: async () => ({ ok: false, kind: 'api-closed', why: 'the API credits are used up' }) });
   assert.strictEqual(await runner.run(ctx), 0);
-  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'hand_in', 'ring']);
+  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'hand_in']);
   const release = writes.find((w) => w[0] === 'release');
   assert.strictEqual(release[2].withPerson, undefined);
   assert.strictEqual(release[2].addLabels, undefined);
   assert.ok(release[2].note.startsWith(`${def.github.api_closed}: the API credits are used up.`), release[2].note);
   assert.strictEqual(require('../src/api.js').kindOf(release[2].note), 'api-closed', 'the kind, machine-readable');
   assert.strictEqual(ctx.state.state, 'api-closed');
-  assert.match(rings[0], /outcome: released \(api-closed\)\nkind: api-closed\nwhy: the API credits are used up/);
+  assert.deepStrictEqual(ctx.outcome, { number: 1, outcome: 'released (api-closed)', why: 'the API credits are used up', kind: 'api-closed' });
 });
 
 test('R7.c: an agent that cannot start releases the card (setup), and a sign-in refused says sign-in-refused', async () => {
   const { ctx, writes } = runCtx([entry(1, 'design')], { installImpl: () => 'npm could not install Claude Code (exit 1)' });
   assert.strictEqual(await runner.run(ctx), 0);
-  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'acknowledged', 'hand_in', 'ring']);
+  assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'acknowledged', 'hand_in']);
   assert.match(writes.find((w) => w[0] === 'release')[2].note, /^Released by the runner \(setup\): npm could not install Claude Code/);
   const refused = runCtx([entry(1, 'design')], { probe: async () => ({ ok: false, kind: 'sign-in', why: 'the API refused the sign-in (401)' }) });
   await runner.run(refused.ctx);
@@ -166,14 +161,6 @@ test('R7.a: the runner workflow takes one card from the integrator: no schedule,
   assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}"/);
   assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.card \}\}\n {6}cancel-in-progress: false/);
   for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''} {8}env:[\\s\\S]*?run: node "\\$FLOW" run --job runner --step ${s.part}\\n`));
-});
-
-test('R6.a: one ring at a time: each workflow rings through its ring job in the concurrency group flow-ring, ring_cooldown_s apart', () => {
-  for (const [w, needs] of [[workflows.runner(), 'run'], [workflows.sweep(), 'sweep'], [workflows.gate(), 'events']]) {
-    assert.match(w, new RegExp(`  ring:\\n    needs: ${needs}\\n    if: \\$\\{\\{ always\\(\\) && needs.${needs}.outputs.ring != '' \\}\\}\\n    concurrency:\\n      group: flow-ring\\n      cancel-in-progress: false`));
-    assert.match(w, /RING: \$\{\{ needs\.\w+\.outputs\.ring \}\}\n {8}run: node "\$FLOW" run --job ring\n/);
-  }
-  assert.strictEqual(S.ring_cooldown_s, 240);
 });
 
 test('R7.d: a dry run on a recorded fixture says whether the runner would take the card, and writes nothing', () => {
@@ -233,48 +220,30 @@ function handInCtx(claim, result, files = {}) {
   fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: 'claude-opus-5-5', branch: 'work/X1', runUrl: 'RUN', ...claim }));
   if (result) fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result));
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
-  const outputs = path.join(ctx.work, 'outputs');
-  fs.writeFileSync(outputs, '');
-  ctx.settings.integrator_fire_url = 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire';
-  process.env.GITHUB_OUTPUT = outputs;
-  return { ctx, outputs: () => fs.readFileSync(outputs, 'utf8') };
+  return { ctx };
 }
 
-test('R7.a: a design handed in is pushed, and its ring goes to the ring job', async () => {
+test('R7.a: a design handed in is pushed, and its outcome is signed for watch', async () => {
   const { deps, writes } = stubs();
-  const { ctx, outputs } = handInCtx({}, { ended: true, is_error: false, cost_usd: 3.456, turns: 40, minutes: 12, model: 'm' }, { 'card.md': front('') + '\n## Design\n', 'report.md': 'Design written.' });
+  const { ctx } = handInCtx({}, { ended: true, is_error: false, cost_usd: 3.456, turns: 40, minutes: 12, model: 'm' }, { 'card.md': front('') + '\n## Design\n', 'report.md': 'Design written.' });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 0);
   assert.strictEqual(writes[0][0], 'push');
   assert.match(writes[0][3].note, /^Handed in by the runner \(design\)\.\n\nDesign written\./);
   assert.match(writes[0][3].note, /Cost: \$3\.46 of API credits, 40 turns, 12 min/);
-  assert.deepStrictEqual(JSON.parse(/^ring=(.*)$/m.exec(outputs())[1]), { event: 'hand-in', number: 1, outcome: 'handed in (design)', why: '', kind: '' });
-});
-
-test('R7.a: every hand-in rings the integrator\'s doorbell with its outcome; no claim, no ring', async () => {
-  const { deps } = stubs();
-  const { ctx } = handInCtx({}, { ended: true, is_error: false }, { 'card.md': front('') + '\n## Design\n', 'report.md': 'Done.' });
-  const rings = [];
-  Object.assign(ctx, { deps, fireToken: 'tok', settings: { ...ctx.settings, integrator_fire_url: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire' },
-    fetch: async (url, init) => { rings.push(JSON.parse(init.body).text); return { status: 200, ok: true, text: async () => '{}' }; } });
-  assert.strictEqual(await runner.handIn(ctx), 0);
-  assert.strictEqual(rings.length, 1);
-  assert.match(rings[0], /event: hand-in\ncard or pull request: #1\noutcome: handed in \(design\)/);
-  assert.ok(ctx.lines.includes("The integrator's doorbell rang."));
-  const none = ctxOf('by_hand', {});
-  Object.assign(none, { fetch: async () => assert.fail('no ring without a claim') });
-  assert.strictEqual(await runner.handIn(none), 0);
+  assert.deepStrictEqual(ctx.outcome, { number: 1, outcome: 'handed in (design)', why: '', kind: '' });
+  assert.strictEqual(ctx.state.state, 'done');
 });
 
 test('R7: a stop below the top tier raises the card one tier', async () => {
   const { deps, writes } = stubs();
-  const { ctx, outputs } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: false });
+  const { ctx } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: false });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 1);
   assert.strictEqual(writes[0][0], 'release');
   assert.deepStrictEqual(writes[0][2].addLabels, ['se:model-opus']);
   assert.match(writes[0][2].note, /^Escalated by the runner: .*no card\.md/);
-  assert.match(outputs(), /^ring=.*"outcome":"escalated to opus"/m);
+  assert.strictEqual(ctx.outcome.outcome, 'escalated to opus');
 });
 
 test('R7: a stop on the top tier goes to the person; a refused push is a stop', async () => {
@@ -288,12 +257,12 @@ test('R7: a stop on the top tier goes to the person; a refused push is a stop', 
 
 test('R7.d: a run without credits releases the card as api-closed: no step up, no with-person', async () => {
   const { deps, writes } = stubs();
-  const { ctx, outputs } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: true, result: 'Credit balance is too low' });
+  const { ctx } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: true, result: 'Credit balance is too low' });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 0);
   assert.ok(writes[0][2].note.startsWith('Released by the runner (api-closed): the API credits are used up'));
   assert.deepStrictEqual([writes[0][2].withPerson, writes[0][2].addLabels], [undefined, undefined]);
-  assert.match(outputs(), /"kind":"api-closed"/);
+  assert.strictEqual(ctx.outcome.kind, 'api-closed');
 });
 
 test('R4.a: a build that needed no change hands in what it checked; without that chapter it escalates', async () => {
@@ -650,7 +619,8 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
-  assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'the doorbell folds into the events workflow');
+  assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'there is no doorbell');
+  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
 });
 
 test('R7: the runner workflow keeps SE\'s job limit; the agent\'s limit is the tool\'s', async () => {
@@ -708,10 +678,10 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'old-workflows', 'labels', 'sign-in', 'pull-requests', 'dry-run', 'integrator']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'old-workflows', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
 });
 
-test('R9.d: setup checks the sign-in and the ring with a token, and makes the missing labels', async () => {
+test('R9.d: setup checks the sign-in, the agent files and the allow list, and makes the missing labels', async () => {
   const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.html'), 'x');
   const made = [];
@@ -727,8 +697,19 @@ test('R9.d: setup checks the sign-in and the ring with a token, and makes the mi
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
   assert.match(signIn.says[0], /^Signed in with GitHub's identity token\.$/);
-  assert.strictEqual(steps.find((s) => s.id === 'integrator').status, 'unknown');
-  assert.match(steps.find((s) => s.id === 'integrator').says.join(' '), /No doorbell: FLOW_INTEGRATOR_FIRE_URL is not set, so nothing rings and no ring job starts/);
+  const sessions = steps.find((s) => s.id === 'sessions');
+  assert.strictEqual(sessions.status, 'todo');
+  assert.match(sessions.says.join(' '), /\.claude\/agents\/integrator\.md is missing: copy it from SE/);
+  assert.match(sessions.says.join(' '), /\.claude\/settings\.json does not allow mcp__claude-code-remote__list_sessions, /);
+  assert.match(sessions.says.join(' '), /in Accept edits mode/);
+  // With the two agent files and the allow list, the step is done.
+  fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node /tmp/flow.html how agent');
+  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
+  const done = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
+  assert.strictEqual(done.status, 'ok', done.says.join(' '));
+  assert.ok(!setup.SESSION_ALLOW.some((t) => /create_trigger/.test(t)), 'no session makes a scheduled task');
   assert.deepStrictEqual(made, []);
 });
 

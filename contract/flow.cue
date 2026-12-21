@@ -200,7 +200,7 @@ package flow
 	moves: [...string]
 	marks: [...string]
 	named: [...string]
-	// The prompt the role is started with, and the one it gives the session it starts (integrator, relay).
+	// The prompts the role gives the sessions it starts (the integrator: the worker's).
 	prompts: [...{title: string, text: string}]
 }
 

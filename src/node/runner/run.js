@@ -16,7 +16,6 @@ const git = require('./git.js');
 const agent = require('./agent.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
-const doorbell = require('./doorbell.js');
 
 const PROC = def.procedures.runner;
 
@@ -146,7 +145,6 @@ const steps = {
   },
   work: (ctx) => work(ctx, ctx.spawnImpl),
   hand_in: (ctx) => handInCard(ctx),
-  ring: (ctx) => (ctx.outcome ? ringDoorbell(ctx, Object.assign({ event: 'hand-in' }, ctx.outcome)) : undefined),
 };
 
 // The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
@@ -294,24 +292,14 @@ async function handInCard(ctx) {
   return outcome(ctx, { number: c.number, outcome: 'stopped, with-person', why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
 }
 
-// The outcome of the hand-in: its sign, and the ring the job's ring job sends (the output ring).
+// The outcome of the hand-in: its sign, which `watch` reads; the card's comment is the lasting record.
 function outcome(ctx, o, code) {
   sign(ctx, o.state, `#${o.number} ${o.outcome}${o.why ? `: ${o.why}` : ''}`);
   ctx.outcome = { number: o.number, outcome: o.outcome, why: o.why || '', kind: o.kind || '' };
-  // Without the fire URL nothing rings: the job writes no ring, and the ring job does not start.
-  if (ctx.settings.integrator_fire_url) outputsOf({ ring: JSON.stringify(Object.assign({ event: 'hand-in' }, ctx.outcome)) });
   return code;
 }
 
 
-async function ringDoorbell(ctx, what) {
-  const r = await doorbell.ring({
-    url: ctx.settings.integrator_fire_url, token: ctx.fireToken || '', fetch: ctx.fetch || require('../https.js').fetch,
-    text: doorbell.payload(Object.assign({ repo: ctx.repo, link: ctx.runUrl }, what)),
-  });
-  ctx.say(r.rang ? `The integrator's doorbell rang${r.session ? `: ${r.session}` : ''}.` : r.why);
-  return r;
-}
 
 // A pull request that a workflow's token opens starts no workflow by itself: the runner starts the check the base
 // branch requires on the card's branch (SE's start_check). Answers the sentence for the report.
@@ -344,15 +332,7 @@ async function walk(ctx, from, stopAfter = []) {
   }
 }
 
-// The hand-in, then the ring (by hand, and in tests; the job's ring job rings for a workflow run).
-async function handIn(ctx) {
-  ctx.outcome = null;
-  const code = await handInCard(ctx);
-  await steps.ring(ctx);
-  return code;
-}
-
-// A whole run in one process (by hand): from the start to the ring. Answers the exit code: 1 when the run did not
+// A whole run in one process (by hand): from the start to the hand-in. Answers the exit code: 1 when the run did not
 // end with the card handed in or released.
 async function run(ctx) {
   ctx.path = [];
@@ -362,4 +342,4 @@ async function run(ctx) {
   return ctx.state && ['done', 'released', 'api-closed', 'sign-in-refused'].includes(ctx.state.state) ? 0 : ctx.dryRun ? 0 : 1;
 }
 
-module.exports = { steps, walk, run, work, agentSetup, handIn, handInCard, ringDoorbell, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };
+module.exports = { steps, walk, run, work, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };

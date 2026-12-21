@@ -32,7 +32,7 @@ test('R6.a: the loop runner starts session workers on the model pull names', () 
   assert.match(steps, /look for a running one titled integrator <owner>\/<name>: found means message it/);
 });
 
-test('R6.a: how integrator gives the integrator its steps: found by title, wakes itself every integrator_check_min, the start check, the even split, api-closed', () => {
+test('R6.a: how integrator gives the integrator its steps: started by the person, wakes itself every integrator_check_min, starts its workers, never ends itself', () => {
   assert.strictEqual(def.settings.find((s) => s.id === 'integrator_check_min').value, 30);
   const t = roles.text(roles.how('integrator', values, 'mb-89/SE'));
   for (const re of [
@@ -47,10 +47,23 @@ test('R6.a: how integrator gives the integrator its steps: found by title, wakes
     /create_session on the model propose names, with source_url https:\/\/github\.com\/mb-89\/SE/,
     /The start check: within start_check_min, each worker you started runs, or you know why not \(start_check_min is 3/,
     /node flow\.html start <card> --json waits/,
-    /End itself and cancel the wake; the relay starts a fresh one when work comes/,
-    /Sleep until the wake, .*Then go to 5\./,
-    /The worker's prompt \(give it to each worker session you start\):\n\n {4}You are a worker of se-flow for the repository mb-89\/SE, card #<n>/,
-    /node flow\.html claim <n> --repo mb-89\/SE/,
+    /Started by the person, or the project's agent, with the integrator agent: .*\.claude\/agents\/integrator\.md starts you; run in Accept edits mode/,
+    /Nothing to do\? .* yes: go to 13; no: go to 14\./,
+    /Say so in one line/,
+    /Sleep until the wake, .*Never end yourself and make no scheduled task: the person closes you.*Then go to 5\./,
+    /You start each worker session yourself: create_session .*Workers start no sessions/,
+    /The worker's prompt \(give it to each worker session you start\):\n\n {4}You are the worker agent \(\.claude\/agents\/worker\.md\) for mb-89\/SE#<n>, phase <phase>/,
   ]) assert.match(t, re);
+  assert.doesNotMatch(t, /relay|End itself/, 'nothing ends the integrator but the person');
   assert.ok(roles.walk('integrator', Object.assign({}, values, { integrator_check_min: 20 })).some((s) => /send_later to your own session, 20 min/.test(s)));
+});
+
+test('R6.a: how agent gives the worker its steps, as the worker agent file starts it: claim, sign, work, hand in, report', () => {
+  const t = roles.text(roles.how('agent', values, 'mb-89/SE'));
+  for (const re of [
+    /Started by the integrator with the worker agent: one card, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you; start no session and make no scheduled task\)/,
+    /Claimed the card\? \(node flow\.html claim <n> --repo mb-89\/SE; a worker that loses its claim ends\) no: go to 3; yes: go to 4\./,
+    /Message the integrator at once: claimed, and your model/,
+    /Message the integrator: the card, its state now, what you checked, what is open; then end/,
+  ]) assert.match(t, re);
 });

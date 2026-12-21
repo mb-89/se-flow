@@ -116,11 +116,11 @@ test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hand
   const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate() };
   for (const [name, text] of Object.entries(texts)) {
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
-    assert.strictEqual(fetches, 2, `${name}: each job fetches the file (the job, and its ring job)`);
+    assert.strictEqual(fetches, 1, `${name}: its job fetches the file`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
     assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
     assert.doesNotMatch(text, /--stage /, `${name}: the steps are the tool's`);
-    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length + 1 : 2, `${name}: one call per step: the runner's parts, the job, the ring`);
+    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length : 1, `${name}: one call per step: the runner's parts, or the job`);
   }
   assert.match(texts.runner, /FLOW_PROJECT: tree/);
 });
@@ -139,7 +139,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   }
   assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
   assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
-  assert.match(steps.find((s) => s.id === 'integrator').says.join(' '), /No run starts by itself: the integrator starts each one/);
+  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Start the integrator in claude\.ai\/code/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);
   const file = (await setup.walk({ root: lacking, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
@@ -147,22 +147,26 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
 
-test('R9.d: setup names the relay: the session, its own hourly task, the session tools in .claude/settings.json; no doorbell', async () => {
+test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each only starts its role\'s how; no relay, no doorbell', async () => {
   const dir = seProject([]);
-  let relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'todo');
-  const said = relay.says.join(' ');
-  for (const w of ['as its source', 'haiku', 'node flow.html how relay', 'its own hourly scheduled task', 'allow that once', '.claude/settings.json', 'mcp__claude-code-remote__create_session']) assert.ok(said.includes(w), w);
-  assert.ok(!/API trigger|Fire URL|FLOW_INTEGRATOR_FIRE_TOKEN/.test(said), 'no doorbell for now');
-  // The session tools allowed: setup can see no more, so the rest is to check by hand.
-  fs.mkdirSync(path.join(dir, '.claude'));
-  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_TOOLS } }));
-  relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'unknown');
-  assert.ok(relay.says.some((l) => l.includes('allows the session tools')));
-  // A fire URL still set is named: a fire starts a session that cannot reach the relay.
-  const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_URL' }], secrets: async () => [] };
-  relay = (await setup.walk({ root: dir, repo: 'o/r', gh })).find((s) => s.id === 'relay');
-  assert.strictEqual(relay.status, 'todo');
-  assert.ok(relay.says.some((l) => /FLOW_INTEGRATOR_FIRE_URL .* is set: unset it/.test(l)));
+  fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'integrator.md'), 'You are the integrator. Integrate as you see fit.');
+  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'worker.md'), 'node /tmp/flow.html how agent');
+  const sessions = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions');
+  const said = sessions.says.join(' ');
+  assert.strictEqual(sessions.status, 'todo');
+  assert.match(said, /\.claude\/agents\/integrator\.md does not run how integrator/);
+  assert.doesNotMatch(said, /worker\.md/);
+  assert.match(said, /the agent integrator, in Accept edits mode/);
+  assert.ok(!/relay|API trigger|FLOW_INTEGRATOR_FIRE/.test(said), 'no relay and no doorbell');
+});
+
+test('R9.c: a setting the tool reads no more (runner_switch, ...) is left out, not refused, and setup names it for removal', async () => {
+  const r = settings.fromFiles({ 'flow.yaml': 'runner_switch: "on"\nintegrator_fire_url: x\nrunner_base: develop\n' });
+  assert.deepStrictEqual([r.values.runner_base, r.retired, 'runner_switch' in r.values], ['develop', ['runner_switch', 'integrator_fire_url'], false]);
+  assert.throws(() => settings.fromFiles({ 'flow.yaml': 'runner_swich: on\n' }), /names the setting "runner_swich"; .*remedy:/, 'a misspelt one is still refused');
+  const dir = seProject(['runner_switch: on']);
+  const file = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
+  assert.strictEqual(file.status, 'todo');
+  assert.match(file.says.join(' '), /names runner_switch, which the tool reads no more; remove them/);
 });

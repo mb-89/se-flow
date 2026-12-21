@@ -2,10 +2,9 @@
   "version": 2,
   "roles": {
     "person": "a person, in the page or with node",
-    "agent": "a worker: an agent in a session, given one card; it clones, branches and opens the pull request in the card's repository",
+    "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: it starts the workers the tool proposes, merges, takes the hard cases, wakes itself every integrator_check_min, and ends itself when idle",
-    "relay": "one persistent session per repository, on haiku, titled relay <owner>/<name> and started with the repository as its source; the hourly scheduled task it made for itself wakes it: it starts the integrator where work waits and none runs",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person, or the project's agent, starts it and the person closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
     "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -777,11 +776,80 @@
         ]
       ]
     },
+    "agent": {
+      "nodes": [
+        {
+          "id": "started",
+          "label": "Started by the integrator with the worker agent: one card, its phase, and the integrator's session",
+          "kind": "end",
+          "new": true
+        },
+        {
+          "id": "claimed",
+          "label": "Claimed the card?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "not_claimed",
+          "label": "Message the integrator why not, then end",
+          "new": true
+        },
+        {
+          "id": "sign",
+          "label": "Message the integrator at once: claimed, and your model",
+          "new": true
+        },
+        {
+          "id": "work",
+          "label": "Work your card: the chapters pull names; read your own card and what it links, no other card",
+          "new": true
+        },
+        {
+          "id": "hand_in",
+          "label": "Hand in, or stop",
+          "new": true
+        },
+        {
+          "id": "report",
+          "label": "Message the integrator: the card, its state now, what you checked, what is open; then end",
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "started",
+          "claimed"
+        ],
+        [
+          "claimed",
+          "not_claimed",
+          "no"
+        ],
+        [
+          "claimed",
+          "sign",
+          "yes"
+        ],
+        [
+          "sign",
+          "work"
+        ],
+        [
+          "work",
+          "hand_in"
+        ],
+        [
+          "hand_in",
+          "report"
+        ]
+      ]
+    },
     "integrator": {
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the relay, or by the person: a cloud session on opus, with the repository as its source",
+          "label": "Started by the person, or the project's agent, with the integrator agent: a cloud session on opus with the repository as its source",
           "kind": "end",
           "new": true
         },
@@ -844,13 +912,13 @@
           "new": true
         },
         {
-          "id": "end",
-          "label": "End itself and cancel the wake; the relay starts a fresh one when work comes",
+          "id": "quiet",
+          "label": "Say so in one line",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Sleep until the wake, a worker's message, the relay's message, or an event of a subscribed pull request",
+          "label": "Sleep until the wake, a worker's message, or an event of a subscribed pull request. Never end yourself and make no scheduled task: the person closes you",
           "new": true
         }
       ],
@@ -909,7 +977,7 @@
         ],
         [
           "idle",
-          "end",
+          "quiet",
           "yes"
         ],
         [
@@ -918,71 +986,12 @@
           "no"
         ],
         [
+          "quiet",
+          "sleep"
+        ],
+        [
           "sleep",
           "wake"
-        ]
-      ]
-    },
-    "relay": {
-      "nodes": [
-        {
-          "id": "rung",
-          "label": "Woken by its own hourly scheduled task",
-          "kind": "end",
-          "new": true
-        },
-        {
-          "id": "find",
-          "label": "A running integrator <owner>/<name> in the session list?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "forward",
-          "label": "Message it that the relay woke, then sleep until the next wake",
-          "new": true
-        },
-        {
-          "id": "work",
-          "label": "Work waits in the repository?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "start",
-          "label": "Start the integrator on opus, with the repository as its source, then sleep until the next wake",
-          "new": true
-        },
-        {
-          "id": "done",
-          "label": "Nothing to do: sleep until the next wake",
-          "new": true
-        }
-      ],
-      "edges": [
-        [
-          "rung",
-          "find"
-        ],
-        [
-          "find",
-          "forward",
-          "yes"
-        ],
-        [
-          "find",
-          "work",
-          "no"
-        ],
-        [
-          "work",
-          "start",
-          "yes"
-        ],
-        [
-          "work",
-          "done",
-          "no"
         ]
       ]
     },
@@ -1029,12 +1038,7 @@
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup), never a failure of the card",
-          "new": true
-        },
-        {
-          "id": "ring",
-          "label": "Ring the integrator's doorbell with the outcome: one ring at a time, ring_cooldown_s apart",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
           "new": true
         }
       ],
@@ -1080,10 +1084,6 @@
         [
           "work",
           "hand_in"
-        ],
-        [
-          "hand_in",
-          "ring"
         ]
       ]
     }
@@ -1210,7 +1210,7 @@
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in, the ring. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the leases nobody renewed.",
+      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the leases nobody renewed.",
       "json": true
     },
     {
