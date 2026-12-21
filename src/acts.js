@@ -25,37 +25,13 @@ const def = require('./definition.js');
 const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 
-// ---------- the peers: card A2's card and labels ----------
+// ---------- the card and its labels: card A2 ----------
 
-function peer(name) {
-  try { return require(name); } catch (e) { return null; }
-}
+// The label of a state or a mark: flow.json's mapping, read only by src/card.js (card A2).
+const labelOf = (id) => require('./card.js').labelOf(id);
 
-// The label of a state or a mark: flow.json's mapping (card A2), read by src/card.js where it offers it.
-function labelOf(id) {
-  const card = peer('./card.js');
-  for (const f of ['labelOf', 'labelFor', 'stateLabel']) if (card && typeof card[f] === 'function') return card[f](id);
-  const map = def.labels || {};
-  const v = (map.states && map.states[id]) || (map.marks && map.marks[id]) || map[id];
-  if (typeof v === 'string' || v === null) return v;
-  const s = (def.states || []).find((x) => x.id === id);
-  if (s && (s.github || s.gh)) return s.github || s.gh;
-  return 'se:' + id;
-}
-
-const MARK_IDS = { parked: 'parked', urgent: 'urgent', withPerson: 'with-person' };
-
-// A card of an issue: card A2's src/card.js where it is in, else the fields the acts read.
-function cardOf(issue) {
-  const card = peer('./card.js');
-  const make = card && (typeof card === 'function' ? card : card.fromIssue || card.cardOf || card.card || card.make);
-  if (typeof make === 'function') return make(issue);
-  const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l && l.name));
-  const state = (def.states || []).map((s) => s.id).find((id) => labels.includes(labelOf(id))) || null;
-  const marks = {};
-  for (const [k, id] of Object.entries(MARK_IDS)) marks[k] = labels.includes(labelOf(id));
-  return { number: issue.number, title: issue.title || '', body: issue.body || '', labels, open: issue.state !== 'closed', state, marks };
-}
+// A card of an issue: card A2's src/card.js.
+const cardOf = (issue) => require('./card.js').fromIssue(issue);
 
 // ---------- the definition ----------
 
