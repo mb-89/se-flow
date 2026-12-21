@@ -61,7 +61,7 @@ Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deli
 Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.
 
 Changes for this run:
-- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)}\`. A new card you need goes into your report.
+- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`. A new card you need goes into your report.
 - ${git}
 - Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters.
 - Write your report into \`${outputs}/report.md\`: Markdown, bottom line first, at most 300 words. It is posted on the card as it is.
@@ -187,7 +187,9 @@ async function claim(ctx, entry) {
       c.start = phase === 'build' ? git.prepare(ctx.tree, c.branch, ctx.token) : c.baseCommit;
     }
     fs.writeFileSync(path.join(inputs, 'card.md'), card.body || '');
-    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(ctx.gh ? await ctx.gh.comments(c.number) : []));
+    const comments = ctx.gh ? await ctx.gh.comments(c.number) : [];
+    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(comments));
+    fs.writeFileSync(path.join(inputs, 'comments.json'), JSON.stringify(comments.filter(trusted)));
     // The agent's copy of the file the runner runs (se-flow's dev file), in its work folder, which git leaves out.
     const own = path.join(ctx.work, 'flow.html');
     if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);

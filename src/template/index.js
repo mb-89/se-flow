@@ -37,12 +37,6 @@ function kindOf(body) {
   return KINDS[t] ? t : null;
 }
 
-const HEADS = {
-  checklist: ['ID', 'Question', 'Met', '!', 'Evidence'],
-  'field report': ['ID', 'Question', '!', 'Answer'],
-  deviations: ['ID', 'Deviation', 'Why'],
-  'open points': ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'],
-};
 const row = (cells) => '| ' + cells.join(' | ') + ' |';
 const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)];
 
@@ -57,8 +51,8 @@ function skeleton(kind) {
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');
     const ev = (q) => `<${q.kinds ? 'only for ' + q.kinds.join(', ') + ': ' : ''}${q.evidence}>`;
     const rows = ch.questions.map((q) => (ch.shape === 'checklist' ? [q.id, q.question, '', '', ev(q)] : [q.id, q.question, '', ev(q)]));
-    out.push(...table(HEADS[ch.shape], rows), '');
-    for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(HEADS[p.shape], []), '');
+    out.push(...table(t.heads[ch.shape], rows), '');
+    for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');
     out.push('Bottom line: <one sentence>', '');
   }
   return out.join('\n');
@@ -107,4 +101,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, kindOf, skeleton, gaps, due, useChecks, useTrace, HEADS };
+module.exports = { kinds, get, kindOf, skeleton, gaps, due, useChecks, useTrace, table };

@@ -1901,6 +1901,29 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('T72c the questions to the person come first, then each choice the worker made; a design with neither says so (R5.e)', async (b, fake) => {
+  const point = '| OP1 | Old error texts in the help stay. |';
+  const asks = wiEdit(WI_BODY, '#2772 rewrites it. | #2772 |', '#2772 rewrites it. | |');
+  const chosen = wiEdit(asks, '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point,
+    '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | One table per package. | One table for SE. | A package owns its errors. |\n\n### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point);
+  const silent = WI_BODY.split('\n').filter((l) => !l.startsWith('| OP1 |')).join('\n');
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: chosen });
+  fake.add({ number: 2, title: 'ER1.5 Silent', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: silent });
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await openItem(page, 1);
+  eq(JSON.stringify(await lineIds(page, 1)), '["OP1:r","D4:r","CH1:y"]', 'the question first, the choice shown');
+  await page.click('[data-item="1"] details.ln[data-line="CH1"] > summary .fold-btn');
+  const ch = await page.textContent('[data-item="1"] details.ln[data-line="CH1"] .detail');
+  assert(ch.includes('Instead of:') && ch.includes('One table for SE.') && ch.includes('overturn'), 'the choice names the other option: ' + ch);
+  assert((await page.textContent('[data-item="1"] details.ln[data-line="OP1"] .detail')).includes('Your options:'), 'the question names the options');
+  const silence = 'names no open question and no choice';
+  assert(!(await page.textContent('[data-item="1"] .bottom-line')).includes(silence), 'not on a card that asks');
+  await openItem(page, 2);
+  assert((await page.textContent('[data-item="2"] .bottom-line')).includes(silence), 'a design with neither says so');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T73 a red line not blessed, or a sent-back line, greys out Bless and names the lines; with none, Bless blesses every line (PS2.10)', async (b, fake) => {
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   const green = wiEdit(WI_BODY, '| D4 | Will the implementation be trivial? | no | ! |', '| D4 | Will the implementation be trivial? | no | |');

@@ -14,7 +14,7 @@
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
-//   push        { role, body, base? }                                             the hand-in; a build opens its pull request
+//   push        { role, body, comments, base? }                                   the hand-in; a build opens its pull request
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
@@ -27,6 +27,7 @@ const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -91,8 +92,11 @@ const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) 
 const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
 const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
 
-function mustHaveNoGaps(body, state, kind, comments) {
-  const gaps = template.gaps(body, state, { kind, comments });
+// What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
+// { comments, earlier }. The sweep asks the same before it pushes.
+const handInGaps = (card, body, to, opts) => template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }).concat(kept.gaps(card, body, opts));
+
+function mustHaveNoGaps(gaps, state) {
   if (gaps.length) {
     const e = refuse(`the card has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
       'fix each gap, then run it again; node flow.html template <kind> shows the template');
@@ -111,7 +115,7 @@ const ACTS = {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = numbersOf(o.plan)[0] || null;
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
-    mustHaveNoGaps(o.body, t.to, kind);
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
@@ -177,7 +181,7 @@ const ACTS = {
     // Model cell with the tier of the card's phase, so the agent writes no model name.
     const phase = card.state === 'design' ? 'design' : 'build';
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
-    mustHaveNoGaps(body, t.to, template.kindOf(card.body));
+    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     const n = card.number;
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
@@ -323,4 +327,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };

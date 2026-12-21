@@ -100,11 +100,12 @@ test('R2.a: template gives the template before any writing, every row of it', ()
 
 // ---------- R4.a, R4.b: pushing work and Git ----------
 
-test('R4.a: push refuses with every gap of the target state and writes nothing', async () => {
+test('R4.a: push refuses with every gap of the target state; the card keeps its body and its state', async () => {
   gapsFor = (c) => (c.state === 'wait-input' ? ['chapter "Design" is missing; it is due in wait-input', 'row D7 is missing'] : []);
   const gh = fake({ 'GET issues/7': issue(7, [L('design')]) });
   await assert.rejects(run(gh, 7, 'push', { body: BODY, role: 'agent' }), /2 gap\(s\) for wait-input:[\s\S]*Design[\s\S]*D7[\s\S]*remedy:/);
-  assert.deepStrictEqual(gh.writes(), []);
+  // Only the points of the refused hand-in are written, as a comment (R4.d, test/kept.test.js).
+  assert.deepStrictEqual(gh.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/7/comments']);
 });
 
 test('R4.a: a design is pushed back: the body, then the wait state, then a comment; no branch', async () => {

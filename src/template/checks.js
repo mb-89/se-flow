@@ -97,19 +97,17 @@ function isWorkItem(body) {
   return templateOf(B.front(body).fields) === TEMPLATE.name || !!B.chapter(body, TEMPLATE.chapters[0].name);
 }
 const norm = (s) => String(s || '').trim().toLowerCase();
-// The shape of a table by its header: a checklist, a field report, deviations, open points, or the point table of
-// template version 1 (PS2.11; it goes with PS2.12).
+// The shape of a table by its header: one the template names, or the point table of template version 1 (PS2.11; it
+// goes with PS2.12).
 function shapeOf(head) {
   const h = head.map(norm);
-  if (h.join('|') === 'id|question|met|!|evidence') return 'checklist';
-  if (h.join('|') === 'id|question|!|answer') return 'field report';
-  if (h.join('|') === 'id|deviation|why') return 'deviations';
-  if (h.join('|') === 'id|point|problem|needs|why not you|proposal|disposition') return 'open points';
+  const known = Object.keys(TEMPLATE.heads).find((s) => norm(TEMPLATE.heads[s].join('|')) === h.join('|'));
+  if (known) return known;
   if (TEMPLATE.legacy && h.length === 4 && h[0] === 'id' && h[2] === 'criticality' && h[3] === 'disposition') return 'legacy points';
   return null;
 }
-const POINT_SHAPES = ['deviations', 'open points', 'legacy points'];
-const HEADS = { checklist: 'ID | Question | Met | ! | Evidence', 'field report': 'ID | Question | ! | Answer', deviations: 'ID | Deviation | Why', 'open points': 'ID | Point | Problem | Needs | Why not you | Proposal | Disposition' };
+const POINT_SHAPES = ['choices', 'deviations', 'open points', 'legacy points'];
+const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
 // The work item of a body: its metadata, its chapters with rows, points and bottom lines, and its other sections.
 // Each row keeps its body order (seq), so the Bottom line can list it stably.
 function workItem(body) {
@@ -155,8 +153,9 @@ function workItem(body) {
         }
       } else if (POINT_SHAPES.includes(shape)) {
         for (const c of rows) {
-          const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', list: sub, chapter: ch.name, seq: seq++ };
+          const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', cells: c, list: sub, chapter: ch.name, seq: seq++ };
           if (shape === 'deviations') x.why = c[2] || '';
+          else if (shape === 'choices') { x.instead = c[2] || ''; x.why = c[3] || ''; }
           else if (shape === 'open points') { x.problem = c[2] || ''; x.needs = norm(c[3]); x.whyNot = c[4] || ''; x.proposal = c[5] || ''; x.disp = (c[6] || '').trim(); }
           else { x.crit = norm(c[2]); x.disp = (c[3] || '').trim(); }
           ch.points.push(x);
@@ -209,6 +208,9 @@ const UNITS = /\b(?:IF|[FCQ])\d+(?:\.[a-z])?\b/g;
 const NEW_SENTENCE = /new 6\.5 sentence:/i;
 const INSTALL = /\b(install|pip|npm|apt(-get)?|brew|go get)\b/i;
 const REFUSED = /\b(refused|denied|blocked|forbidden|401|403|404|407)\b/i;
+// The words that name options. They may stand in any cell the worker writes of the row: a question is not refused for
+// the place of its options.
+const OPTIONS = /\b(or|vs|versus|instead of|rather than|whether)\b|\bbetween\b.+\band\b|\boptions:/i;
 // The problems of one open point's "Why not you" (20 Dec): the answer to "can you do it yourself?", checked per need.
 function whyNotProblems(p, w) {
   const out = [];
@@ -216,6 +218,11 @@ function whyNotProblems(p, w) {
   const why = p.whyNot.trim();
   // A need's own problem: what the need asks first, the cell as it is, and the cell as it would pass.
   const need = (t) => { const x = TEMPLATE.why_not[p.needs]; say('needs ' + p.needs + ': ' + t + '; it holds | ' + why + ' |; a cell that passes: | ' + x.example + ' |'); };
+  if (p.needs === 'decision') {
+    // A question to the person is a good hand-in: only one with no options is refused, and the refusal keeps it.
+    if (![p.text, p.whyNot, p.proposal].some((x) => OPTIONS.test(x))) need('keep the question, and name the options the person chooses from, as "<a> or <b>"');
+    return out;
+  }
   if (!why) { say('"Why not you" is empty: say why you cannot do it yourself; what you can do, you do and report in the Field report'); return out; }
   if (p.needs === 'mechanism') {
     const paths = [...why.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim()).filter((x) => /[\/.]/.test(x));
@@ -228,8 +235,6 @@ function whyNotProblems(p, w) {
     if (!named.length && !/#\d+/.test(why)) need('name the row of this card that is wrong (such as D3), or the issue');
   } else if (p.needs === 'access') {
     if (INSTALL.test(why) && !REFUSED.test(why)) need('to install something, install it yourself and report it in the Field report; an access point quotes what refused the run');
-  } else if (p.needs === 'decision') {
-    if (!/\bor\b/i.test(why)) need('name the options first, as "<a> or <b>", and the reason after; a choice you can make, you make and report in F2');
   }
   return out;
 }
@@ -308,8 +313,11 @@ function workItemProblems(body, st) {
       if (!p.text.trim()) out.push('point ' + p.id + ' says nothing');
       if (p.shape === 'deviations') {
         if (!p.why.trim()) out.push('deviation ' + p.id + ' has no why');
+      } else if (p.shape === 'choices') {
+        if (!p.instead.trim()) out.push('choice ' + p.id + ' names no other option: say in "Instead of" what the person can have in its place');
+        if (!p.why.trim()) out.push('choice ' + p.id + ' has no why');
       } else if (p.shape === 'open points') {
-        if (!p.problem.trim()) out.push('open point ' + p.id + ' has no problem: say why it is a problem');
+        if (!p.problem.trim() && p.needs !== 'decision') out.push('open point ' + p.id + ' has no problem: say why it is a problem');
         if (!p.proposal.trim()) out.push('open point ' + p.id + ' has no proposal: say what is done when the person blesses it');
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
@@ -331,7 +339,7 @@ function workItemProblems(body, st) {
     const d2 = design.rows.find((r) => r.id === 'D2');
     if (d2 && d2.met === 'yes') why.push('D2 changes a contract');
     if (norm(kind) === 'spike') why.push('it is a spike');
-    if (why.length) out.push('implementation_trivial is true, but ' + why.join(' and ') + '; trivial means: ' + TEMPLATE.trivial);
+    if (why.length) out.push('implementation_trivial is true, but ' + why.join(' and ') + '; trivial means: ' + TEMPLATE.trivial + '; remedy: write false, and keep the rows as they are');
   }
   const seen = new Set();
   for (const n of w.order) for (const x of [...w.chapters[n].rows, ...w.chapters[n].points]) {
@@ -347,6 +355,8 @@ function colourOf(x) {
     // A deviation is the worker's record and counts no colour; an open point is yellow once an issue takes it,
     // red while it waits for the integrator or the person (PS2.11).
     if (x.shape === 'deviations') return 'n';
+    // A choice the worker made is yellow: the person sees it and may overturn it; Bless does not wait for it.
+    if (x.shape === 'choices') return 'y';
     if (x.shape === 'open points') return ISSUE.test(x.disp || '') ? 'y' : 'r';
     const c = TEMPLATE.legacy ? TEMPLATE.legacy.criticality : [];
     if (!x.disp || norm(x.disp) === 'none' || x.crit === c[c.length - 1]) return 'r';
@@ -357,6 +367,8 @@ function colourOf(x) {
   return { yes: 'g', partly: 'y', no: 'r' }[x.met] || 'n';
 }
 const RANK = { r: 0, y: 1, g: 2, n: 3 };
+// A question that waits for the person comes before every other line.
+const isQuestion = (x) => x.kind === 'point' && x.needs === 'decision' && colourOf(x) === 'r';
 // The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
@@ -368,13 +380,15 @@ function bottomLine(w, review) {
   }
   all.sort((a, b) => a.seq - b.seq);
   const lines = all.filter((l) => l.kind === 'point' || l.important || l.colour === 'y' || l.colour === 'r')
-    .sort((a, b) => RANK[a.colour] - RANK[b.colour] || a.seq - b.seq);
+    .sort((a, b) => isQuestion(b) - isQuestion(a) || RANK[a.colour] - RANK[b.colour] || a.seq - b.seq);
   const counted = all.filter((l) => l.colour !== 'n');
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
   const g = n ? share('g') : 100, y = share('y');
   const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
-  return { lines, shares: { g, y, r: 100 - g - y }, bottoms };
+  // What the person decides here: the questions, and the choices the worker made in place of one.
+  const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
+  return { lines, questions, choices, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
@@ -394,4 +408,4 @@ function swipeOrder(items, isParked, order) {
 }
 module.exports = { STATE_IDS, ANSWERED, ANSWER_MARK, INTEGRATOR, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   parseAnswer, isIntegratorBless, isRecord, judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
-  bottomLine, blockers, lineAnswers, partsOf, swipeOrder };
+  bottomLine, blockers, lineAnswers, listOf, partsOf, swipeOrder };

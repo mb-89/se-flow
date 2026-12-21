@@ -37,10 +37,22 @@ function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
+// What a review asks the person first: the open questions with their options, then the choices the worker made in place
+// of one (SPEC R5.e). Nothing for another move, or a card of another template.
+function asks(x) {
+  const C = require('../template/checks.js');
+  if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
+  const b = C.bottomLine(C.workItem(x.card.body), x.card.state === 'wait-output' ? 'implementation' : 'design');
+  return {
+    questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
+    choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
+  };
+}
+
 function entry(x) {
   // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
-  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {
@@ -83,7 +95,12 @@ module.exports = {
       return 0;
     }
     const list = o.all ? r.order : [r.next];
-    console.log(list.map(line).join('\n'));
+    const say = (x) => {
+      const { questions = [], choices = [] } = asks(x);
+      return [...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+        ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`)];
+    };
+    console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
     return 0;

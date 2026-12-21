@@ -36,7 +36,7 @@ const steps = {
     claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
-    work: () => `${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
+    work: () => `${flow} template --worker says how you work it, and ${flow} template work-item gives the format; ${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
     hand_in: () => `${flow} push <n> <file>; a stop says why on the card and gives your claim up: ${flow} release <n> --why <why>`,
     report: () => 'send_message to the integrator\'s session',
   },

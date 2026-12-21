@@ -4,6 +4,9 @@
 // round goes back to its queue. A batch can outlive the job, and a job can die: `<out>/batch.json` names every card the
 // sweep claimed until it is pushed or released, and the batches that hold their answers. `resume` goes on with it.
 const versions = require('../../template/versions.js');
+const kept = require('../../template/kept.js');
+const template = require('../../template/index.js');
+const worker = require('../../template/worker.js');
 const fs = require('fs');
 const path = require('path');
 const engine = require('./batch.js');
@@ -25,7 +28,13 @@ Answer with exactly two parts and nothing else:
 the whole new card body, front matter first
 </card>
 <report>for the person: the bottom line first, at most 300 words</report>
-`;
+
+Below are the text of a worker and the empty template. You have no tools: where they name a command, write the card.
+
+${worker}
+# The template
+
+${template.skeleton('work-item')}`;
 
 function parse(text) {
   const card = /<card>\n?([\s\S]*?)\n?<\/card>/.exec(text || '');
@@ -97,12 +106,10 @@ async function sweep(o) {
   }
   if (!state) plan = entries.filter((e) => o.numbers.includes(e.card.number)).map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
   for (const p of plan) if (!comments[p.card.number]) await readComments(p.card.number);
-  const how = deps.how('agent');
-  const system = how ? `${SYSTEM}\n# The steps of a worker (how agent)\n\n${how}\n` : SYSTEM;
   const byRid = {};
   let requests = plan.map((p) => {
-    const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
-    byRid[r.id] = { ...p, parsed: { body: null, report: '' } };
+    const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system: SYSTEM, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
+    byRid[r.id] = { ...p, parsed: { body: null, report: '' }, bodies: [] };
     return r;
   });
   // One ceiling per batch (the person, 21 Dec): cards go in, in pull's order, while the batch's estimate stays within
@@ -138,11 +145,13 @@ async function sweep(o) {
   }
   plan = plan.filter((p) => cards[p.card.number]);
   requests = requests.filter((r) => cards[byRid[r.id].card.number]);
-  const check = async (rid, text) => {
+  const check = async (rid, text, earlier) => {
     const item = byRid[rid];
     item.parsed = parse(text);
+    // Every body the card got in this run, oldest first: what a later one drops is asked for, and none gets lost.
+    item.bodies = [...earlier, text].map((t) => parse(t).body).filter(Boolean);
     if (!item.parsed.body) return ['the answer has no <card> part'];
-    return deps.check(item.card, item.parsed.body, item.phase);
+    return deps.check(item.card, item.parsed.body, item.phase, { comments: comments[item.card.number], earlier: item.bodies.slice(0, -1) });
   };
   let waiting = false;
   // One card is done: pushed, or back in its queue. False where GitHub gives no answer now: the card stays in the state
@@ -173,7 +182,8 @@ async function sweep(o) {
         const closed = apiClosed(why);
         row(item, closed ? API_CLOSED : 'not done', closed || why, oc);
         if (dryRun) return true;
-        await release(closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${why}). The card is back in its queue.\n\n${tail}`);
+        const keep = kept.record(item.bodies);
+        await release(closed || why, (closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${why}). The card is back in its queue.\n\n${tail}`) + (keep && `\n\n${keep}`));
       }
     } catch (e) {
       if (!e.passing) throw e;

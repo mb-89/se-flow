@@ -3,7 +3,7 @@
 // Ported from SE's se/process/templates/work-item/work-item.cue (version 2). se-flow has no CUE: this is the data.
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
-// Shape: { name, version, met, needs, partly, trivial, why_not, legacy, metadata: [{ key, label, required }],
+// Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not, legacy, metadata: [{ key, label, required }],
 //   chapters: [{ name, writer, review, due: [state ids], shape, questions: [{ id, question, evidence, kinds?, fact?,
 //   flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
@@ -16,6 +16,14 @@ module.exports = {
   name: 'work-item',
   version: 2,
   says: 'A work package: the planner writes the Overview; the worker writes the Design, then the Implementation and the Field report.',
+  // The columns of each table, by its shape.
+  heads: {
+    checklist: ['ID', 'Question', 'Met', '!', 'Evidence'],
+    'field report': ['ID', 'Question', '!', 'Answer'],
+    choices: ['ID', 'Choice', 'Instead of', 'Why'],
+    deviations: ['ID', 'Deviation', 'Why'],
+    'open points': ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'],
+  },
   met: ['yes', 'partly', 'no', 'n/a'],
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
@@ -23,7 +31,7 @@ module.exports = {
   // What "Why not you" names per need, and one cell filled as the worker writes it: what the need asks comes first,
   // the reason may follow. worker.js and the checks read both from here.
   why_not: {
-    decision: { says: 'the options the person chooses from, as `<a> or <b>`', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
+    decision: { says: 'the options the person chooses from, as `<a> or <b>`; the Proposal is the one you would take', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
     mechanism: { says: 'the path outside `where` that must change, in backticks', example: '`src/commands/index.js` must list the new command: it is outside `where`' },
     access: { says: 'what the run was refused, quoted; a tool you can install, you install', example: '"403 Resource not accessible by integration" on the release upload: the run token cannot write releases' },
     design: { says: 'the row of this card that is wrong, such as `D3`, or the issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
@@ -77,7 +85,10 @@ module.exports = {
         { id: 'D6', question: 'Is there a mockup?', evidence: 'the link to the mockup', kinds: ['page'] },
         { id: 'D7', question: 'Does the module state only things about itself?', evidence: 'each statement and what collects it, or the open point for a missing collector' },
       ],
-      points: [{ name: 'Open points', prefix: 'OP', shape: 'open points' }],
+      points: [
+        { name: 'Choices', prefix: 'CH', shape: 'choices' },
+        { name: 'Open points', prefix: 'OP', shape: 'open points' },
+      ],
     },
     {
       name: 'Implementation',
@@ -89,6 +100,7 @@ module.exports = {
         { id: 'M1', question: 'Does a real session reach the new part, not only a test?', evidence: 'the command and its output' },
       ],
       points: [
+        { name: 'Choices', prefix: 'CH', shape: 'choices' },
         { name: 'Deviations', prefix: 'DV', shape: 'deviations' },
         { name: 'Open points', prefix: 'OP', shape: 'open points' },
       ],
@@ -101,7 +113,7 @@ module.exports = {
       shape: 'field report',
       questions: [
         { id: 'F1', question: 'Where did your time go?', evidence: 'work, overhead and lost minutes, each loss named' },
-        { id: 'F2', question: 'What did you decide without a person, and how sure are you?', evidence: 'each decision and high, medium or low' },
+        { id: 'F2', question: 'What did you decide without a person, and how sure are you?', evidence: 'each row of Choices and Deviations by its ID, with high, medium or low' },
         { id: 'F3', question: 'Was the autonomy right for this package?', evidence: 'yes or no, and why' },
         { id: 'F4', question: 'What went badly, each with its moment in the log?', evidence: 'each problem and its moment' },
         { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause' },

@@ -36,12 +36,10 @@ function modules() {
     pull: load('../../pull.js'),
     engine: load('../../engine.js'),
     project: load('../project.js'),
-    roles: load('../../roles.js'),
     act: load('../act.js'),
     acts: load('../../acts.js'),
     write: load('../github-write.js'),
     template: load('../../template/index.js'),
-    worker: load('../../template/worker.js'),
   };
 }
 
@@ -113,13 +111,6 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
         }
       }
       return { entries, why };
-    },
-
-    how(role) {
-      if (mods.roles) {
-        try { return mods.roles.text(mods.roles.how(role, projectValues())); } catch (e) { /* the worker's text below */ }
-      }
-      return typeof mods.worker === 'string' ? mods.worker : '';
     },
 
     // The claim (SPEC R3.f): A3's act pull (a comment that names the owner, the state and the claim label; a build
@@ -211,12 +202,8 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       return lines;
     },
 
-    // What A3's push would refuse in the answer of a batch: the gaps of the target state's chapters.
-    async check(card, body, phase) {
-      const t = mods.template;
-      if (!t) return [];
-      return t.gaps(body, TARGET[phase], { kind: t.kindOf(card.body) || undefined });
-    },
+    // What A3's push would refuse in the answer of a batch. opts: { comments, earlier }, see src/template/kept.js.
+    check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js', 'A3').handInGaps(card, body, TARGET[phase], opts),
   };
   return self;
 }

@@ -1040,10 +1040,14 @@ function startCockpit() {
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'choices') {
+        box.append(el('p', { class: 'meta', text: 'A choice the worker made. To overturn it, comment on it or send it back.' }));
+        box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
-        box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
+        box.append(el('p', { class: 'parts-head', text: l.needs === 'decision' ? 'Your options:' : 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
       else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
@@ -1156,6 +1160,8 @@ function startCockpit() {
       for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
+    // Silence is said: a design with neither a question nor a choice may have left one out.
+    if (tab !== 'output' && !b.lines.some((l) => l.kind === 'point')) top.append(el('p', { class: 'meta', text: 'The worker names no open question and no choice of its own.' }));
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
       const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });

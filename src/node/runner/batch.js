@@ -180,7 +180,7 @@ const defaultRetry = (rid, problems) => 'The check refused the answer:\n' + prob
 const saveState = (file, state) => fs.writeFileSync(file, JSON.stringify(state, null, 1));
 
 // Sends the requests at once, urgent ones to doors.standard, the others to doors.batch; checks each answer with
-// `check(id, text) -> problems`; sends the refused ones again, at most `rounds` rounds. `done(outcome)` is
+// `check(id, text, earlier) -> problems`, where `earlier` holds its refused answers; sends the refused ones again, at most `rounds` rounds. `done(outcome)` is
 // called once for each item, as soon as its outcome is final; `false` means that the caller could not finish it.
 // The state in `statePath` names each lasting door's batches, each with the items whose newest answer is in it. An
 // item leaves a batch only when the next round's batch holds it, or when it is done, so a run that dies at any point
@@ -260,7 +260,7 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
           if (!RETRIED.includes(a.error.split(':')[0])) o.error = a.error;
         } else {
           o.text = a.text;
-          o.problems = await check(r.id, a.text);
+          o.problems = await check(r.id, a.text, messages.filter((m) => m.role === 'assistant').map((m) => m.content));
         }
         if (!o.problems.length || o.error || n === rounds) await finish(entry, r);
         else following.push([r, a.error ? messages : messages.concat([{ role: 'assistant', content: a.text }, { role: 'user', content: retry(r.id, o.problems) }])]);
