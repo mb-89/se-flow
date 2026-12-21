@@ -12,6 +12,10 @@ const runnerSettings = require('./settings.js');
 // it never deletes a file of the project.
 const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
 
+// The session tools the relay and the integrator call (list the sessions, read one, start one, message one); the
+// repository's .claude/settings.json allows them, or each call asks (SE #2951).
+const SESSION_TOOLS = ['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message'].map((t) => `mcp__claude-code-remote__${t}`);
+
 // The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.
 function labelsOf(d = def) {
@@ -109,6 +113,29 @@ async function walk({ root, repo, gh, write = false }) {
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
+  // The relay (how relay): one persistent haiku session per repository, with the repository as its source, which its
+  // own hourly scheduled task wakes. There is no doorbell for now: a task's API trigger always starts a new session,
+  // and that session has no session tools (the integrator's tests, 21 Dec). The relay and the integrator need the
+  // session tools allowed in the repository, or every call asks.
+  const relay = step('relay', 'The relay');
+  relay.says.push(
+    `Start the relay: in claude.ai/code, a new cloud session with the repository ${repo || '<owner>/<name>'} as its source (without it the session cannot reach GitHub), the model haiku, told to run node flow.html how relay.`,
+    'Ask it to create its own hourly scheduled task, bound to its session (a few minutes past the hour). In auto mode, allow that once in the session when it asks. Setup cannot see the session; check it in claude.ai/code.',
+  );
+  let allowed = [];
+  try { allowed = ((JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).permissions || {}).allow) || []; } catch (e) { allowed = []; }
+  const missingTools = SESSION_TOOLS.filter((t) => !allowed.includes(t));
+  if (missingTools.length) {
+    relay.status = 'todo';
+    relay.says.push(`.claude/settings.json in the repository does not allow ${missingTools.join(', ')}; add them to permissions.allow and commit it, or each call of the relay and the integrator asks "Allow once".`);
+  } else relay.says.push('.claude/settings.json allows the session tools the relay and the integrator use.');
+  const fireUrl = (names && names.has('FLOW_INTEGRATOR_FIRE_URL')) || !!values.integrator_fire_url;
+  if (fireUrl) {
+    relay.status = 'todo';
+    relay.says.push('FLOW_INTEGRATOR_FIRE_URL (integrator_fire_url) is set: unset it. There is no doorbell for now: a fire starts a new session that cannot reach the relay or the integrator.');
+  }
+  if (relay.status === 'ok') relay.status = 'unknown';
+
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
   prs.says.push('In the repository, open Settings, Actions, General. Under "Workflow permissions", tick "Allow GitHub Actions to create and approve pull requests". Without it a build is handed in without its pull request.');
@@ -130,4 +157,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS };
+module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_TOOLS };

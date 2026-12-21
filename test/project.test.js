@@ -147,3 +147,23 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.strictEqual(file.status, 'todo');
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
+
+test('R9.d: setup names the relay: the session, its own hourly task, the session tools in .claude/settings.json; no doorbell', async () => {
+  const dir = seProject([]);
+  let relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
+  const said = relay.says.join(' ');
+  for (const w of ['as its source', 'haiku', 'node flow.html how relay', 'its own hourly scheduled task', 'allow that once', '.claude/settings.json', 'mcp__claude-code-remote__create_session']) assert.ok(said.includes(w), w);
+  assert.ok(!/API trigger|Fire URL|FLOW_INTEGRATOR_FIRE_TOKEN/.test(said), 'no doorbell for now');
+  // The session tools allowed: setup can see no more, so the rest is to check by hand.
+  fs.mkdirSync(path.join(dir, '.claude'));
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_TOOLS } }));
+  relay = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'unknown');
+  assert.ok(relay.says.some((l) => l.includes('allows the session tools')));
+  // A fire URL still set is named: a fire starts a session that cannot reach the relay.
+  const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [{ name: 'FLOW_INTEGRATOR_FIRE_URL' }], secrets: async () => [] };
+  relay = (await setup.walk({ root: dir, repo: 'o/r', gh })).find((s) => s.id === 'relay');
+  assert.strictEqual(relay.status, 'todo');
+  assert.ok(relay.says.some((l) => /FLOW_INTEGRATOR_FIRE_URL .* is set: unset it/.test(l)));
+});
