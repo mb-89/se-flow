@@ -12,6 +12,7 @@ const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 
 function git(args, { cwd, env } = {}) {
   const r = spawnSync('git', args, { cwd, env: env || process.env, encoding: 'utf8' });
+  if (r.error) throw Object.assign(new Error(`git did not start (${r.error.message}); expected git on this machine; remedy: install it`), { fault: 'platform' });
   if (r.status !== 0) throw new Error(`git ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout || '').trim()}`);
   return r.stdout.trim();
 }

@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const door = require('../door.js');
+const { CLAUDE_CODE } = require('./agent.js');
 
 // The repository variables (VARS, the JSON of the workflow's `vars`) into the environment: a variable set in the
 // environment already wins. FLOW_<SETTING> and the ANTHROPIC_* identifiers come this way.
@@ -74,11 +75,13 @@ async function signIn(env, { fetchImpl, every = 15000, dir } = {}) {
   return { way: 'none', stop: () => {} };
 }
 
-// Claude Code for the agent, where it is not there yet.
-function installAgent(run = spawnSync) {
-  if (run('claude', ['--version'], { encoding: 'utf8' }).status === 0) return '';
-  const r = run('npm', ['install', '--global', '--no-fund', '--no-audit', '@anthropic-ai/claude-code'], { encoding: 'utf8', stdio: 'inherit' });
-  return r.status === 0 ? '' : `npm could not install Claude Code (exit ${r.status})`;
+// Claude Code for the agent, at the version agent.js names. A job installs it over any other version; on a person's
+// machine the version that is there stays.
+function installAgent(run = spawnSync, env = process.env) {
+  const there = run('claude', ['--version'], { encoding: 'utf8' });
+  if (there.status === 0 && (env.GITHUB_ACTIONS !== 'true' || String(there.stdout).split(' ')[0] === CLAUDE_CODE.version)) return '';
+  const r = run('npm', ['install', '--global', '--no-fund', '--no-audit', `${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`], { encoding: 'utf8', stdio: 'inherit' });
+  return r.status === 0 ? '' : `npm could not install Claude Code ${CLAUDE_CODE.version} (${r.error ? r.error.message : `exit ${r.status}`})`;
 }
 
 // The heartbeat beside the agent: its own process, the token on standard input, no token in its environment.

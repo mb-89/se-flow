@@ -1,0 +1,42 @@
+# The assumptions about the platforms (SPEC R7.f; src/node/platform.js): Claude Code, the Claude API, GitHub Actions and
+# GitHub's API. A broken one fails this run, and GitHub tells the person who last changed the schedule. It opens no
+# issue and writes nothing. GitHub starts no workflow for a release of somebody else's tool, so the schedule looks
+# four times a day: `newest` tries each release of Claude Code before the runner gets it.
+name: platform
+on:
+  schedule:
+    - cron: '23 1,7,13,19 * * *'
+  workflow_dispatch:
+  # A change of the version or of a probe shows at once.
+  push:
+    branches: [main]
+    paths: [src/node/platform.js, src/node/runner/agent.js, src/model.js, .github/workflows/platform.yml]
+permissions:
+  contents: read
+jobs:
+  platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        # pinned: the version agent.js names, which the runner installs. newest: the one npm calls latest.
+        claude-code: [pinned, newest]
+    name: ${{ matrix.claude-code }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Claude Code
+        env:
+          WHICH: ${{ matrix.claude-code }}
+        run: |
+          spec=$(node -p "const c = require('./src/node/runner/agent.js').CLAUDE_CODE; process.env.WHICH === 'newest' ? c.name + '@latest' : c.name + '@' + c.version")
+          npm install --global --no-fund --no-audit "$spec"
+          claude --version
+      - run: node build.js
+      - name: The assumptions
+        run: node flow.html platform --strict

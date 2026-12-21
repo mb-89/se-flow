@@ -280,4 +280,4 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   return requests.map((r) => outcomes.get(r.id)).concat([...outcomes].filter(([k]) => !byId.has(k)).map(([, o]) => o));
 }
 
-module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, answersOf, loadState, saveState, RETRIED };
+module.exports = { CUSTOM_ID, BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, answersOf, loadState, saveState, RETRIED };

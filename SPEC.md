@@ -122,6 +122,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   API goes through one door, with one time limit and one retry; a call that makes something goes again only where it is
   sure that the first one made nothing. Only a second run in a row that ends on the same card with no hand-in at all
   marks the card for the person: the card may be what ends the run. (UC7)
+- f. What the tool assumes about its platforms (Claude Code, the Claude API, GitHub) stands in one table
+  (`src/node/platform.js`): the assumption, who leans on it, the page that says it, a probe, and what to do when it is
+  broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
+  broken. What only a session shows is not probed, and its row names the steps by hand. The runner installs one named
+  version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

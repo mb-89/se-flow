@@ -344,9 +344,59 @@ test('R7: the heartbeat keeps one comment with the last steps while the runner h
 });
 
 // ---------- the agent run ----------
+test('R7.e: Claude Code is installed at the version the tool names; a run by hand keeps the person\'s own', () => {
+  const { installAgent } = require('../src/node/runner/event.js');
+  const { CLAUDE_CODE } = agent;
+  const calls = [];
+  const machine = (version) => (cmd, args) => { calls.push([cmd, ...args]); return cmd === 'claude' ? (version ? { status: 0, stdout: `${version} (Claude Code)\n` } : { status: null, error: new Error('ENOENT') }) : { status: 0 }; };
+  const installed = () => calls.splice(0).filter((c) => c[0] === 'npm').map((c) => c.pop());
+  const job = { GITHUB_ACTIONS: 'true' };
+  assert.deepStrictEqual([installAgent(machine(''), job), installed()], ['', [`${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`]]);
+  assert.deepStrictEqual([installAgent(machine('1.0.0'), job), installed()], ['', [`${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`]]);
+  assert.deepStrictEqual([installAgent(machine(CLAUDE_CODE.version), job), installed()], ['', []]);
+  assert.deepStrictEqual([installAgent(machine('1.0.0'), {}), installed()], ['', []]);
+  assert.match(installAgent((cmd) => (cmd === 'npm' ? { status: null, error: new Error('spawn npm ENOENT') } : { status: 1 }), job), /spawn npm ENOENT/);
+});
+
+test('R7.e: an agent program that refuses a flag releases the card, with the program\'s own words', async () => {
+  const spawnImpl = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => { child.stderr.emit('data', "error: unknown option '--effort'\n"); child.emit('close', 1); });
+    return child;
+  };
+  const v = verdict(await agent.work({ prompt: 'p', tree: '.', model: 'm', budget: 1, settings: 'off', spawnImpl }), [], 1);
+  assert.deepStrictEqual([v.how, v.kind], ['released', 'platform']);
+  assert.match(v.why, /unknown option '--effort'/);
+});
+
+test('R7.e: a model the API does not know releases the card and names the command that says which', () => {
+  const v = verdict({ ended: true, is_error: true, api_error_status: 404, result: 'the selected model may not exist' }, [], 1);
+  assert.deepStrictEqual([v.how, v.kind], ['released', 'platform']);
+  assert.match(v.why, /may not exist.*remedy: .*flow\.html platform/);
+});
+
+test('R7.e: the acknowledgement asks with the effort of the work, so a refused effort never reaches the card', async () => {
+  const s = stubs([entry(1)]);
+  const ctx = ctxOf('integrator', s, { settings: { ...S, runner_effort: 'high' }, installImpl: () => '' });
+  fs.mkdirSync(ctx.work, { recursive: true });
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, model: 'm' }));
+  let asked;
+  ctx.ackImpl = (cmd, args) => { asked = args; const c = new EventEmitter(); c.stdout = new EventEmitter(); setImmediate(() => c.emit('close', 1)); return c; };
+  assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
+  assert.strictEqual(asked[asked.indexOf('--effort') + 1], 'high');
+});
+
+test('R7.e: a git that is not there is the platform\'s fault', () => {
+  const kept = process.env.PATH;
+  process.env.PATH = '/nowhere';
+  try { assert.throws(() => require('../src/node/runner/git.js').git(['--version']), (e) => e.fault === 'platform' && /ENOENT/.test(e.message)); } finally { process.env.PATH = kept; }
+});
+
 test('R7: the agent gets no GitHub token, and its stream gives the report', async () => {
   const env = agent.agentEnv({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b', FLOW_BATCH_KEY: 'k', ANTHROPIC_API_KEY: 'c', PATH: '/bin' });
-  assert.deepStrictEqual(Object.keys(env).sort(), ['ANTHROPIC_API_KEY', 'PATH']);
+  assert.deepStrictEqual(Object.keys(env).sort(), ['ANTHROPIC_API_KEY', 'DISABLE_AUTOUPDATER', 'PATH']);
   const a = agent.args({ prompt: 'p', model: 'm', budget: 100, settings: 'on' });
   assert.deepStrictEqual(a.slice(a.indexOf('--max-budget-usd'), a.indexOf('--max-budget-usd') + 2), ['--max-budget-usd', '100']);
   const lines = [
@@ -627,6 +677,10 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
   assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'there is no doorbell');
   for (const w of [workflows.runner(), workflows.sweep(), workflows.gate()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
+});
+
+test('R7.d: no sweep and no event is dropped while another one waits: their groups queue', () => {
+  for (const id of ['sweep', 'gate']) assert.match(workflows[id](), /cancel-in-progress: false\n {6}queue: max\n/, id);
 });
 
 test('R7: the runner workflow keeps SE\'s job limit; the agent\'s limit is the tool\'s', async () => {

@@ -141,13 +141,13 @@ const steps = {
     return 'yes';
   },
   // The agent's acknowledgement: Claude Code is there, the project's agent_setup ran, and the agent answers once on
-  // the card's model. Anything else ends the run here; the card goes back, and it is no failure of the card.
+  // the card's model, with the effort of the work. Anything else ends the run here; the card goes back, and it is no failure of the card.
   async acknowledged(ctx) {
     const c = readJson(claimFile(ctx));
     if (!c) return 'no';
     const failed = (ctx.installImpl || require('./event.js').installAgent)() || agentSetup(ctx, ctx.setupImpl);
     if (failed) { ctx.say(`No agent: ${failed}.`); return stopBefore(ctx, 'setup', failed); }
-    const r = await agent.work({ prompt: 'Answer with the one word: ready', tree: ctx.tree || process.cwd(), model: c.model, budget: 1, settings: 'off', turns: 1, spawnImpl: ctx.ackImpl || ctx.spawnImpl });
+    const r = await agent.work({ prompt: 'Answer with the one word: ready', tree: ctx.tree || process.cwd(), model: c.model, effort: ctx.settings.runner_effort, budget: 1, settings: 'off', turns: 1, spawnImpl: ctx.ackImpl || ctx.spawnImpl });
     const v = verdict(r, [], 1);
     if (v.how !== 'done') { ctx.say(`The agent did not acknowledge: ${v.why}.`); return stopBefore(ctx, v.kind || 'agent', v.why); }
     ctx.say(`The agent acknowledged on ${c.model}.`);
@@ -321,8 +321,8 @@ function outcome(ctx, o, code) {
 
 
 
-// A pull request that a workflow's token opens starts no workflow by itself: the runner starts the check the base
-// branch requires on the card's branch (SE's start_check). Answers the sentence for the report.
+// The workflows of a pull request that a workflow's token opens wait for a person's approval: the runner starts the
+// check the base branch requires on the card's branch (SE's start_check). Answers the sentence for the report.
 async function startCheck(ctx, branch) {
   const wf = ctx.settings.runner_check;
   if (!wf) return '';

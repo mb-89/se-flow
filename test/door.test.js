@@ -61,6 +61,13 @@ test('R8.c: a refusal by the rate limit says so, with the time it ends, or that 
   assert.doesNotMatch(await said({}), /token/, 'the token is good');
 });
 
+test('R7.e: a spend cap of the API is not waited for: it opens no sooner by asking', async () => {
+  let n = 0;
+  const said = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'You have reached your API usage limits.', details: { error_code: 'enforced_spend_limit_reached' } } });
+  await assert.rejects(door.send('the Claude API', 'https://x/y', {}, { wait: async () => {}, say: () => {}, fetchImpl: async () => { n += 1; return answer(429, said); } }), (e) => e.fault === 'platform' && !e.passing && /spend/.test(e.message));
+  assert.strictEqual(n, 1);
+});
+
 test('R7.e: a connection that gives no sign ends at the time limit', async (t) => {
   const silent = net.createServer(() => {});
   await new Promise((r) => silent.listen(0, '127.0.0.1', r));

@@ -12,14 +12,17 @@ const GOING = ['queued', 'starting'];
 // A step that failed without its sign: what it means.
 const FAILED = { claim: 'claim-lost', 'sign-in': 'released', ack: 'released', work: 'stopped', 'hand-in': 'stopped' };
 
+// GitHub gives a run a name (the workflow's, or the run-name) and a display_title (the run-name): read both.
+const nameOf = (r) => `${r.name || ''} ${r.display_title || ''}`;
+
 // The run a start names: its id, or the ask its name carries (run-name "flow-runner #<card> <ask>").
 async function find(gh, run) {
   if (/^\d{6,}$/.test(String(run))) return gh.run(run);
   const runs = await gh.runs(WORKFLOWS.runner.file, 50);
-  return runs.find((r) => String(r.name || r.display_title || '').split(/\s+/).includes(String(run))) || null;
+  return runs.find((r) => nameOf(r).split(/\s+/).includes(String(run))) || null;
 }
 
-const cardOf = (r) => Number((/#(\d+)/.exec(r.name || r.display_title || '') || [])[1]) || null;
+const cardOf = (r) => Number((/#(\d+)/.exec(nameOf(r)) || [])[1]) || null;
 
 // One look at a run: { run, url, state, card, model, why, steps }.
 async function look(gh, run) {

@@ -24,7 +24,7 @@ const HEAD = (what) => `# ${what}
 # Written by \`node flow.html setup\`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).`;
 
-const FETCH = `      - uses: actions/setup-node@v4
+const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 360
     steps:
       # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: tree
           fetch-depth: 0
@@ -151,19 +151,21 @@ env:
 jobs:
   sweep:
     concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
       group: ${WORKFLOWS.sweep.name}
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 ${FETCH}      - name: Sweep
         id: sweep
         env:
 ${SECRETS}        run: node "$FLOW" run --job sweep
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: sweep
@@ -192,12 +194,14 @@ env:
 jobs:
   events:
     concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
       group: ${WORKFLOWS.gate.name}-\${{ github.event.issue.number }}
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 ${FETCH}      - name: The event

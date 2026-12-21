@@ -53,10 +53,10 @@ jobs:
           sha=$(gh api "repos/$REPO/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
           if [ -z "$sha" ]; then echo "no commit of main has passed the check; remedy: merge a change whose check passes" >&2; exit 1; fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ steps.dev.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: dev/index.html
@@ -82,8 +82,8 @@ jobs:
         run: |
           find _site -type f | sort
           test -z "$(find _site -type f ! -path _site/dev/index.html ! -path _site/release/index.html)"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

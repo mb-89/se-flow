@@ -62,3 +62,10 @@ test('R7.c: start dispatches flow-runner.yml with the card and the ask, and watc
   assert.deepStrictEqual(gh.calls[1], ['run', '1234567']);
   assert.deepStrictEqual([r.ask, r.state, r.model], ['ab12cd', 'started', 'claude-sonnet-5-5']);
 });
+
+test('R7.c: watch finds a run by its ask where GitHub answers the workflow\'s name in name and the run\'s name in display_title', async () => {
+  const gh = fakeGh({ status: 'queued' });
+  gh.runs = async () => [{ id: 1234567, name: 'flow-runner', display_title: 'flow-runner #7 ab12cd', status: 'queued' }];
+  const r = await w.look(gh, 'ab12cd');
+  assert.deepStrictEqual([r.run, r.card], [1234567, 7]);
+});

@@ -3,11 +3,13 @@
 //   fault    'platform' where nothing the card holds caused it: a lost connection, a time out, a refused sign-in, a
 //            rate limit, a 5xx. Not set where the answer judges what was sent (400, 409, 413, 422).
 //   passing  true where the same call may work later
-//   status   the HTTP status, where there was an answer
+//   status   the HTTP status, where there was an answer; location: where a 3xx points
 // A caller that sees fault 'platform' neither moves the card forward nor marks it.
 'use strict';
 const https = require('./https.js');
 
+// The version of GitHub's REST API every call names (src/node/platform.js watches its end).
+const GITHUB_VERSION = '2022-11-28';
 const TRIES = 4;
 const BACKOFF_S = [5, 20, 60];
 const JUDGED = [400, 409, 413, 422];
@@ -21,8 +23,10 @@ const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3600 : 60);
 
 // A rate limit: { s, known }, the seconds until it opens again and whether the answer names them; null where the answer
 // is no rate limit.
+// A spend cap of the Claude API answers 429 too, and no wait of a job opens it.
+const CAPPED = /enforced_spend_limit_reached/;
 function limited(r, text) {
-  if (r.status !== 403 && r.status !== 429) return null;
+  if ((r.status !== 403 && r.status !== 429) || CAPPED.test(text)) return null;
   const get = (n) => (r.headers && r.headers.get ? r.headers.get(n) : null);
   const s = get('retry-after') ? Number(get('retry-after'))
     : get('x-ratelimit-remaining') === '0' && get('x-ratelimit-reset') ? Math.max(0, Number(get('x-ratelimit-reset')) - Math.floor(Date.now() / 1000)) + 1 : NaN;
@@ -43,12 +47,12 @@ function refused(who, r, text) {
   const limit = limited(r, text);
   const opens = limit && limit.s;
   const passing = opens != null || r.status === 408 || r.status >= 500;
-  const remedy = limit ? `run it again ${limit.known ? 'then' : 'later'}` : passing ? 'run it again later'
+  const remedy = limit ? `run it again ${limit.known ? 'then' : 'later'}` : CAPPED.test(text) ? 'raise the spend limit, or wait for the day the answer names' : passing ? 'run it again later'
     : JUDGED.includes(r.status) ? 'fix what the answer names' : 'check the token\'s rights and the name or number';
   const cause = !limit ? 'answers' : limit.known ? `is over the rate limit until ${new Date(Math.ceil((Date.now() + limit.s * 1000) / 60000) * 60000).toISOString().slice(11, 16)} UTC, ${Math.ceil(limit.s / 60)} min from now, and answers`
     : 'is over the rate limit, does not say until when, and answers';
   const e = new Error(`${who} ${cause} ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
-  return Object.assign(e, { status: r.status, passing, opens, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
+  return Object.assign(e, { status: r.status, passing, opens, location: r.headers && r.headers.get ? r.headers.get('location') : null, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
 }
 
 // Runs `call` until it answers, trying a passing fault again. `once`: the call makes something, so it goes again only
@@ -101,7 +105,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
       keep.used = true;
       return saved.data;
     }
-    const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'se-flow' };
+    const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': GITHUB_VERSION, 'User-Agent': 'se-flow' };
     if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     try {
@@ -124,4 +128,4 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   return api;
 }
 
-module.exports = { send, again, github };
+module.exports = { send, again, github, GITHUB_VERSION };

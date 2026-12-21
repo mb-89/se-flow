@@ -21,6 +21,7 @@ module.exports = [
   require('./run.js'),
   require('./sweep.js'),
   require('./setup.js'),
+  require('./platform.js'),
   require('./manifest.js'),
   require('./serve.js'),
   require('./propose.js'),

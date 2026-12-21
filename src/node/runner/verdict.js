@@ -37,10 +37,11 @@ function verdict(result, problems, budget) {
   if (result.subtype === 'error_max_budget_usd') return { how: 'stopped', kind: 'budget', why: `the run's budget of $${Number(budget).toFixed(2)} was used up before the work was done` };
   if (result.out_of_time) return { how: 'stopped', kind: 'time', why: 'the time limit work_minutes passed before the work was done' };
   const status = Number(result.api_error_status) || 0;
-  if (status === 404 || status === 408 || status === 429 || status >= 500 || ((result.is_error || !result.ended) && UNREACHED.test(low))) {
+  if (status === 404) return { how: 'released', kind: PLATFORM, why: `the API does not know the model or the address (404: ${said.slice(0, 200)}); remedy: node flow.html platform names a model that is retired` };
+  if (status === 408 || status === 429 || status >= 500 || ((result.is_error || !result.ended) && UNREACHED.test(low))) {
     return { how: 'released', kind: PLATFORM, why: `the API gave the agent no answer (${status || said.slice(0, 200)})` };
   }
-  if (result.crash || !result.ended) return { how: 'released', kind: PLATFORM, why: `the agent program ended without a result (${result.crash || `exit ${result.exit ?? '?'}`})` };
+  if (result.crash || !result.ended) return { how: 'released', kind: PLATFORM, why: `the agent program ended without a result (${result.crash || `exit ${result.exit ?? '?'}${result.said ? `: ${result.said}` : ''}`})` };
   if (result.is_error) return { how: 'stopped', why: `the agent ended with an error (${result.subtype || 'no result'})` };
   if (problems && problems.length) return { how: 'stopped', why: 'the agent ended, but the card is not in shape: ' + problems.join('; ') };
   return { how: 'done', why: '' };

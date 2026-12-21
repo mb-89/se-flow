@@ -6,12 +6,18 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
+// The agent program and the one version the runner installs and was tried with (SPEC R7.f). The workflow `platform`
+// tries the newest one; raise the version here when that holds.
+const CLAUDE_CODE = { name: '@anthropic-ai/claude-code', version: '2.1.354' };
+
 // The process's environment without the job's tokens.
 function agentEnv(env = process.env) {
   const out = { ...env };
   // The job's own sign-ins stay with the job: GitHub's tokens, the identity token request (the job refreshes the
   // identity token's file) and the batch's key.
   for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'FLOW_BATCH_KEY']) delete out[k];
+  // The program stays at the version the runner installed.
+  out.DISABLE_AUTOUPDATER = '1';
   return out;
 }
 
@@ -61,12 +67,15 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) });
       return;
     }
     let rest = '';
+    // What the program says on its error stream goes on to the log; its last words name why it ended without a result.
+    let said = '';
+    if (child.stderr) child.stderr.on('data', (d) => { process.stderr.write(d); said = (said + d).slice(-2000); });
     child.stdout.on('data', (d) => {
       rest += d;
       const parts = rest.split('\n');
@@ -76,10 +85,10 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
     child.on('error', (e) => resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }));
     child.on('close', (code) => {
       if (rest) line(rest);
-      if (!report.ended) Object.assign(report, { exit: code, ...(child.outOfTime ? { out_of_time: true } : {}) });
+      if (!report.ended) Object.assign(report, { exit: code, ...(said.trim() ? { said: said.trim().split('\n').pop().slice(0, 300) } : {}), ...(child.outOfTime ? { out_of_time: true } : {}) });
       resolve(report);
     });
   });
 }
 
-module.exports = { work, agentEnv, args, reader };
+module.exports = { CLAUDE_CODE, work, agentEnv, args, reader };
