@@ -71,9 +71,8 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
 
   const comment = (repo, n, text) => door(repo).request('POST', `issues/${n}/comments`, { body: text });
 
-  function projectValues() {
-    try { return mods.project ? mods.project.load().values || {} : {}; } catch (e) { return {}; }
-  }
+  // Settings that cannot be read end the run before it claims a card: the defaults are not what the project asks for.
+  const projectValues = () => (mods.project ? mods.project.load().values : {});
 
   function chaptersOf(card, phase) {
     const t = mods.template;

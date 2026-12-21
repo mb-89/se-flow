@@ -70,6 +70,8 @@ async function answer(line) {
   if (tmp) fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
   const ok = r.exit === 0;
   const out = { id, ok, exit: r.exit };
+  // A command that went well may still have said something (no settings found): the channel carries only answers.
+  if (ok && r.err) process.stderr.write(r.err + '\n');
   if (!ok) out.error = r.err || `the command refused (exit ${r.exit}); its answer says why`;
   if (json && r.out.trim()) {
     try {
