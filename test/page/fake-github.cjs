@@ -101,7 +101,12 @@ function createFake(opts = {}) {
   // Dependencies: spec.blockedBy = [{repo, number}] (or numbers in the same repository); else the plain count.
   const blockersOf = (iss) => (iss.blockedBy || []).map((b) => (typeof b === 'number' ? { repo: iss.repo, number: b } : b))
     .map((b) => fake.issuesOf(b.repo).get(b.number)).filter(Boolean);
+  const blockedOn = (iss) => [...fake.repos.values()].flatMap((r) => [...r.values()]).filter((x) => blockersOf(x).includes(iss));
   function depSummary(iss) {
+    const s = depCount(iss), on = blockedOn(iss);
+    return Object.assign(s, { blocking: on.filter((b) => b.state === 'open').length, total_blocking: on.length });
+  }
+  function depCount(iss) {
     if (!iss.blockedBy) return { blocked_by: iss.blocked_by, total_blocked_by: iss.blocked_by, blocking: 0, total_blocking: 0 };
     const all = blockersOf(iss);
     return { blocked_by: all.filter((b) => b.state === 'open').length, total_blocked_by: all.length, blocking: 0, total_blocking: 0 };
@@ -292,6 +297,10 @@ function createFake(opts = {}) {
     if (m[4] === 'dependencies' && m[5] === 'blocked_by' && req.method === 'GET') {
       fake.depReads = (fake.depReads || 0) + 1;
       return sendGet(req, res, rec, blockersOf(iss).map((b) => issueJson(b, false)));
+    }
+    if (m[4] === 'dependencies' && m[5] === 'blocking' && req.method === 'GET') {
+      fake.blockingReads = (fake.blockingReads || 0) + 1;
+      return sendGet(req, res, rec, blockedOn(iss).map((b) => issueJson(b, false)));
     }
     if (m[4] === 'events' && req.method === 'GET') {
       fake.eventReads = (fake.eventReads || 0) + 1;

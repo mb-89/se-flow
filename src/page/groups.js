@@ -55,16 +55,17 @@ function summaryLines(body, tab) {
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
-// A line of the Bottom line, as the person answers it: what it says, and what a yes does.
+// A line of the Bottom line, as the person answers it: { id, ask: a point the person decides (else a row that the
+// person accepts), text, why, yes: what a yes does }.
 function pointOf(l, w) {
   if (l.kind === 'point') {
     // A point that is only the ID of a deviation says what the deviation says.
     const dv = /^DV\d+$/.exec(l.text.trim());
     const d = dv && Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.id === dv[0]);
-    return { id: l.id, text: d ? d.text : l.text, why: l.problem || l.why || '', yes: l.proposal || '' };
+    return { id: l.id, ask: true, text: d ? d.text : l.text, why: l.problem || l.why || '', yes: l.proposal || '' };
   }
   const p = C.partsOf(l.evidence);
-  return { id: l.id, text: l.question, why: p ? 'Missing: ' + p.missing.join('; ') : l.evidence, yes: '' };
+  return { id: l.id, ask: false, text: l.question, why: p ? 'Missing: ' + p.missing.join('; ') : l.evidence, yes: '' };
 }
 
 // What to check first on a card with no line to answer: each source in turn, the first that says something. It is a
@@ -114,7 +115,7 @@ function brief(i, tab) {
   return { item: true, outcome, see: capital(plain(see)), lines, points, doubt, summary: null };
 }
 // The words of a brief, for the first guess of the time it takes.
-const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, p.why, p.yes])]
+const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, sentences(p.why, 2), p.yes])]
   .join(' ').split(/\s+/).filter(Boolean).length;
 
 // ---------- The groups ----------
@@ -154,7 +155,7 @@ function groups(cards, ctx) {
   rest = split(rest, (i) => (/^[A-Z]+(?=\d|$)/.exec(groupOf(i)) || [''])[0], (n, list) => names(list));
   rest = split(rest, elementOf, (n, list) => names(list)).sort(most);
   if (rest.length === 1) out.push({ name: groupOf(rest[0]), cards: rest });
-  else for (let k = 0; k < rest.length; k += ALONE) out.push({ name: 'Cards on their own' + (rest.length > ALONE ? ' ' + (k / ALONE + 1) : ''), cards: rest.slice(k, k + ALONE) });
+  else for (let k = 0; k < rest.length; k += ALONE) out.push({ name: 'Single cards: ' + names(rest.slice(k, k + ALONE)), cards: rest.slice(k, k + ALONE) });
   for (const g of out) {
     g.cards.sort(most);
     const known = new Set(g.cards.flatMap((i) => [...unlock.get(i._key).keys]));

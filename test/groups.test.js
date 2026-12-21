@@ -40,7 +40,7 @@ test('R5.e: cards alone in their group stand together: by the letters, then the 
   const el = (x) => 'element: ' + x;
   const body = (x) => WI.replace('element: Learn', el(x));
   const cards = [iss(1, 'PG2 a', body('Pages')), iss(2, 'PG16 b', body('Pages')), iss(3, 'HUB1 c', body('Hub')), iss(4, 'MSG2 d', body('Hub')), iss(5, 'QQ1 e', body('Q')), iss(6, 'RR1 f', body('R'))];
-  assert.deepStrictEqual(shape(G.groups(cards, none)), [['HUB1, MSG2', [3, 4], 0], ['PG2, PG16', [1, 2], 0], ['Cards on their own', [5, 6], 0]]);
+  assert.deepStrictEqual(shape(G.groups(cards, none)), [['HUB1, MSG2', [3, 4], 0], ['PG2, PG16', [1, 2], 0], ['Single cards: QQ1, RR1', [5, 6], 0]]);
 });
 
 test('R5.f: the brief of a design: the outcome, the plan, and each line that a bless waits for', () => {

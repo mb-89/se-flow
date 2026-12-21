@@ -15,7 +15,13 @@ function makeWriter(gh) {
   const pending = [];
   // acts' request: a path below repos/<owner>/<name>/, through the page's gh().
   const requestFor = (rp) => async (method, path, body) => (await gh(rp + '/' + path, { method, body })).data;
-  async function retry() {
+  // One run at a time: a poll may ask while an answer is still written, and two runs would skip each other's steps.
+  let running = null;
+  function retry() {
+    if (!running) running = run().finally(() => { running = null; });
+    return running;
+  }
+  async function run() {
     while (pending.length) {
       const x = pending[0];
       while (x.steps.length) {
@@ -32,7 +38,11 @@ function makeWriter(gh) {
     if (record) await ACTS.perform([record], requestFor(plan.rp));
     try {
       if (plan.retry === false) await ACTS.perform(rest, requestFor(plan.rp));
-      else { pending.push({ rp: plan.rp, steps: rest.slice() }); await retry(); }
+      else {
+        const x = { rp: plan.rp, steps: rest.slice() };
+        pending.push(x);
+        do await retry(); while (pending.includes(x));
+      }
     } catch (e) {
       if (record) e.recordWritten = true;
       throw e;
