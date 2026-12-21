@@ -47,6 +47,15 @@ test('R4.a: push refuses an update whose Versions row names no model; the same b
   assert.doesNotThrow(() => acts.steps(Object.assign({}, card, { body: BODY }), 'push', { role: 'agent' }), 'no change of the body, nothing to name');
 });
 
+test('R4.a: push fills an empty Model cell of the new row with the tier of the phase, and keeps a named one', () => {
+  const card = { number: 7, title: 'ER1.4', body: 'old', labels: [def.states.find((s) => s.id === 'design').labels[0]], open: true, state: 'design', marks: {} };
+  const empty = versions.stamp('old', BODY, Object.assign({}, ROW, { event: 'Design', model: '' }));
+  const filled = acts.steps(card, 'push', { role: 'agent', body: empty }).steps.find((s) => s.method === 'PATCH').body.body;
+  assert.match(filled, /\| v1 \| 2026-12-21 \| Design \| opus \| Built it\. \|/);
+  const named = versions.stamp('old', BODY, Object.assign({}, ROW, { event: 'Design', model: 'person' }));
+  assert.strictEqual(versions.fill('old', named, 'opus'), named);
+});
+
 test('R7: the runner stamps its row with the model it ran on before it pushes', async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-models-'));
   for (const d of ['in', 'out']) fs.mkdirSync(path.join(work, d));

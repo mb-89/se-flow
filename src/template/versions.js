@@ -1,8 +1,9 @@
 // The Versions of a card (the person's decision of 21 Dec, se-flow #27): every card update names its model, so the
 // send-back rate per model can be measured. The section `## Versions` holds one table:
 //   | Version | Date | Event | Model | What changed |
-// A row's Model is the tier (haiku, sonnet, opus), a model id (claude-...), or person. `push` refuses an update whose
-// newest row is not new or names no model; the runner and the sweep stamp their own row. Shared: no node built-ins.
+// A row's Model is the tier (haiku, sonnet, opus), a model id (claude-...), or person. `push` fills an empty Model cell
+// of the new row with the tier of the card's phase, so no agent writes a model name; it refuses an update whose newest
+// row is not new. The runner and the sweep stamp their own row. Shared: no node built-ins.
 'use strict';
 
 const HEAD = ['Version', 'Date', 'Event', 'Model', 'What changed'];
@@ -105,4 +106,14 @@ function stamp(before, after, row) {
   return lines.join('\n');
 }
 
-module.exports = { HEAD, MODEL, parse, check, stamp, newest, modelWord };
+// The body with `model` in the Model cell of its new newest row, where that cell is empty or the table has no Model
+// column; any other body as it is.
+function fill(before, after, model) {
+  const t = parse(after);
+  const row = t && t.at >= 0 ? newest(t) : null;
+  if (!row || row.v <= top(before)) return after;
+  if (t.model >= 0 && String(row.cells[t.model] || '').trim()) return after;
+  return stamp(before, after, { model });
+}
+
+module.exports = { HEAD, MODEL, parse, check, stamp, fill, newest, modelWord };
