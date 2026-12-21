@@ -43,6 +43,13 @@ test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that r
   for (const x of o.order) {
     const s = se[x.card.number];
     if (s.take) continue;
+    // A stop counts only while nothing the person did comes after it (the person, 21 Dec): on #2503 the person
+    // wrote at 19:04 and blessed it today; #2797 the person sent back after its stop. SE's runner still skips both.
+    if (s.why === 'a run stopped on it') {
+      assert.strictEqual(x.card.stopped, false, `#${x.card.number}`);
+      reasons['the person acted after the stop'] = (reasons['the person acted after the stop'] || 0) + 1;
+      continue;
+    }
     // SE holds every card with an open blocker; the spec lets a design run ahead of them within the depth (R3.b,
     // flow.json's sample "a design two steps out"), and a blocker that is output-blessed is done (flow.json's states).
     assert.strictEqual(s.why, 'open blocker', `#${x.card.number}: SE ${s.why}`);
@@ -51,17 +58,16 @@ test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that r
     const key = plan.frontier(x.card.number) ? 'its blockers are done (output blessed)' : 'a design within the depth';
     reasons[key] = (reasons[key] || 0) + 1;
   }
-  assert.deepStrictEqual(reasons, { 'a design within the depth': 113, 'its blockers are done (output blessed)': 3 });
+  assert.deepStrictEqual(reasons, { 'a design within the depth': 113, 'its blockers are done (output blessed)': 3, 'the person acted after the stop': 2 });
   for (const [n, s] of Object.entries(se)) {
     if (s.take) assert.ok(o.order.some((x) => x.card.number === Number(n)), `SE takes #${n}, se-flow does not`);
   }
 });
 
-test('R3.b: the cards SE\'s runner skips for a stop or a park, the runner skips too', async () => {
+test('R3.b: the cards SE\'s runner skips for a park or with-person, the runner skips too', async () => {
   const { plan } = await load();
   const opts = { role: 'runner', plan, settings: values };
   for (const [n, s] of Object.entries(se)) {
-    if (s.why === 'a run stopped on it') assert.match(pull.why(Number(n), opts).why, /a run stopped on it before/, '#' + n);
     if (s.why === 'parked') assert.ok(pull.why(Number(n), opts).held, '#' + n);
     if (s.why === 'with-person') assert.strictEqual(pull.why(Number(n), opts).held.id, 'box_may_take', '#' + n);
   }
@@ -74,9 +80,12 @@ test('R3.d: the first card: SE\'s runner finds none, the runner takes #2447, a d
   assert.strictEqual(r.next.card.number, 2447);
   assert.deepStrictEqual([plan.depth(2447), plan.behind(2447).length, plan.card(2447).blockedBy], [1, 13, ['mb-89/se#2446']]);
   assert.strictEqual(plan.card(2446).state, 'wait-input');
-  // With SE's order as settings (designs only at the border, builds first), only 3 designs are left: their blockers
-  // are output blessed, which is done by flow.json's states and an open blocker for SE.
+  // With SE's order as settings (designs only at the border, builds first): #2503, the build the person blessed after
+  // its stop, first; then #2797, sent back after its stop; then 3 designs whose blockers are output blessed (done by
+  // flow.json's states, an open blocker for SE).
   const seOrder = settings.resolve({ depth: 0, order: { work: { build: 100 } } }, 'SE').values;
   const strict = pull.order({ role: 'runner', plan, settings: seOrder });
-  assert.deepStrictEqual(strict.order.map((x) => x.card.number).sort(), [2832, 2833, 2834]);
+  const strictOrder = strict.order.map((x) => x.card.number);
+  assert.deepStrictEqual(strictOrder.slice(0, 2), [2503, 2797]);
+  assert.deepStrictEqual(strictOrder.slice(2).sort(), [2832, 2833, 2834]);
 });

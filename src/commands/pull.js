@@ -28,7 +28,7 @@ async function settle(opts, readComments) {
   for (;;) {
     const r = pull.pull(opts);
     const c = r.next && r.next.card;
-    if (!c || opts.role !== 'runner' || c.comments || !c.commentCount) return r;
+    if (!c || opts.role !== 'runner' || ((c.comments || !c.commentCount) && !(c.stopped && !c.stopChecked))) return r;
     await readComments(c);
   }
 }

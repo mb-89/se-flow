@@ -291,6 +291,32 @@ test('R7: a run without credits releases the card and starts no next run', async
   assert.doesNotMatch(outputs(), /chain/);
 });
 
+test('R4.a: a build that needed no change hands in what it checked; without that chapter it escalates', async () => {
+  const sh = (args, cwd) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const tree = tmp();
+  sh(['init', '-q', '-b', 'work/X1', tree]);
+  sh(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'the blessed text'], tree);
+  const start = sh(['rev-parse', 'HEAD'], tree);
+  const checked = front('') + '\n## Design\n\nD.\n\n## Implementation\n\nNothing needed changing: the one rework item was to check TestCount; it passes on main and on the branch (go test ./... -run TestCount: ok).\n';
+  const done = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
+  const a = stubs();
+  done.ctx.deps = a.deps;
+  done.ctx.tree = tree;
+  assert.strictEqual(await runner.handIn(done.ctx), 0);
+  assert.strictEqual(a.writes[0][0], 'push');
+  assert.strictEqual(a.writes[0][3].branch, 'work/X1');
+  assert.match(a.writes[0][3].note, /Nothing needed changing: no commit; the Implementation chapter says what was checked and found/);
+  const empty = front('') + '\n## Design\n\nD.\n\n## Implementation\n\n<what you built>\n';
+  const none = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': empty });
+  const b = stubs();
+  none.ctx.deps = b.deps;
+  none.ctx.tree = tree;
+  assert.strictEqual(await runner.handIn(none.ctx), 1);
+  assert.strictEqual(b.writes[0][0], 'release');
+  assert.match(b.writes[0][2].note, /the agent committed nothing, and its card has no Implementation chapter that says what it checked and found/);
+  assert.strictEqual(runner.checkedAndFound('## Implementation\n\n## Field report\n\nx'), false);
+});
+
 test('R4.b: a build works on its branch; the runner pushes the commits through a clean repository', async () => {
   const sh = (args, cwd) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim(); };
   const remote = tmp();

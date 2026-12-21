@@ -134,3 +134,20 @@ test('R3.a: pull reads the comments of the card it gives, and passes a card a ru
   const agent = await pullCmd.settle({ role: 'agent', plan: w.plan, settings: w.settings }, async () => assert.fail('no read'));
   assert.strictEqual(agent.next.card.number, 1, 'a session takes a card a run stopped on');
 });
+
+test('R3.b: a label a person changed after the stop lifts it; the label events are read only for a stopped card', async () => {
+  const card = require('../src/card.js');
+  const stop = { body: 'Stopped by the runner: x', created_at: '2026-12-20T19:00:00Z', author_association: 'CONTRIBUTOR', user: { login: 'github-actions[bot]' } };
+  const mk = () => card.fromIssue({ number: 7, state: 'open', labels: [{ name: 'se:package' }], comments: 1, author_association: 'OWNER', user: {} }, { repo: 'o/r' });
+  const answers = (events) => ({ responses: {
+    'GET repos/o/r/issues/7/comments?per_page=100&page=1': [stop],
+    'GET repos/o/r/issues/7/events?per_page=100&page=1': events,
+  } });
+  const later = { event: 'unlabeled', created_at: '2026-12-20T19:04:00Z', actor: { login: 'mb-89' } };
+  const c1 = await github.comments('o/r', github.fixtureApi(answers([later])), mk());
+  assert.deepStrictEqual([c1.stopped, c1.stopChecked], [false, true]);
+  const byBot = Object.assign({}, later, { actor: { login: 'github-actions[bot]' } });
+  const earlier = Object.assign({}, later, { created_at: '2026-12-20T18:00:00Z' });
+  const c2 = await github.comments('o/r', github.fixtureApi(answers([byBot, earlier])), mk());
+  assert.strictEqual(c2.stopped, true);
+});
