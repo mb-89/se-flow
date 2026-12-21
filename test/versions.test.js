@@ -3,6 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { TIERS } = require('../src/model.js');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -23,8 +24,8 @@ test('R4.a: a Versions row names its model: the check refuses an update without 
   assert.match(versions.check('', noModel)[0], /no Model column/);
   const bad = versions.stamp(before, before, Object.assign({}, ROW, { model: '' }));
   assert.match(versions.check(before, bad)[0], /row v2 names no model/);
-  assert.deepStrictEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'person', ''].map(versions.modelWord), ['sonnet', 'opus', 'haiku', 'person', '']);
-  for (const m of ['haiku', 'sonnet', 'opus', 'person', 'claude-sonnet-5-5']) assert.deepStrictEqual(versions.check(before, versions.stamp(before, before, Object.assign({}, ROW, { model: m }))), [], m);
+  assert.deepStrictEqual([TIERS.sonnet, TIERS.opus, TIERS.haiku, 'person', ''].map(versions.modelWord), ['sonnet', 'opus', 'haiku', 'person', '']);
+  for (const m of ['haiku', 'sonnet', 'opus', 'person', TIERS.sonnet]) assert.deepStrictEqual(versions.check(before, versions.stamp(before, before, Object.assign({}, ROW, { model: m }))), [], m);
 });
 
 test('R4.a: stamp adds the runner\'s row, fills the model into the writer\'s own new row, and gives an old table its Model column', () => {
@@ -53,8 +54,8 @@ test('R7: the runner stamps its row with the model it ran on before it pushes', 
   fs.writeFileSync(path.join(work, 'in', 'card.md'), old);
   fs.writeFileSync(path.join(work, 'out', 'card.md'), BODY);
   fs.writeFileSync(path.join(work, 'out', 'report.md'), 'Design written.\nMore.');
-  fs.writeFileSync(path.join(work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: false, model: 'claude-opus-5-5' }));
-  fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 7, title: 'ER1.4', phase: 'design', model: 'claude-opus-5-5', base: 'main' }));
+  fs.writeFileSync(path.join(work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: false, model: TIERS.opus }));
+  fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 7, title: 'ER1.4', phase: 'design', model: TIERS.opus, base: 'main' }));
   const pushed = [];
   const ctx = { work, repo: 'o/r', runUrl: 'RUN', settings: { runner_budget_usd: 100 }, say: () => {}, deps: { push: async (repo, n, body) => { pushed.push(body); } } };
   assert.strictEqual(await runner.handIn(ctx), 0);

@@ -13,9 +13,9 @@ const runnerSettings = require('./settings.js');
 // it never deletes a file of the project.
 const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
 
-// What the repository's .claude/settings.json allows, so the integrator and its workers run in Accept edits mode
-// without asking (SE #2954, without create_trigger: no session makes a scheduled task). Held here once; setup checks
-// the project's file against it. In Auto mode the classifier stops taking and running the tool whatever the list says.
+// What the repository's .claude/settings.json allows, so the integrator and its workers run without asking (SE #2954,
+// without create_trigger: no session makes a scheduled task). Held here once; setup checks the project's file against
+// it. The person starts the integrator in the app in Auto mode (SE #2956); the workers run in Accept edits mode.
 const SESSION_ALLOW = [
   ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
   'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',
@@ -146,7 +146,7 @@ async function walk({ root, repo, gh, write = false }) {
     sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it, or each call asks.`);
   }
   if (sessions.status === 'ok') sessions.says.push('The agent files and .claude/settings.json are in place.');
-  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its source, the agent integrator, in Accept edits mode (in Auto mode the classifier stops it). It runs until you close it.`);
+  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its source, the agent integrator, on Opus, effort high, in Auto mode. Only a session you start in the app may start its workers unasked. It runs until you close it.`);
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';

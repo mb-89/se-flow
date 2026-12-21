@@ -80,20 +80,22 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 
 1. **The integrator** is a cloud session (subscription), one per repository, titled `integrator <owner>/<name>` and
    tagged `integrator`, on opus, with the repository as its source. Nothing about it is written to the repository: a
-   session finds it in the session list by its title. The person, or the project's own agent, starts it with the
-   project's agent file `.claude/agents/integrator.md`, and the person closes it; nothing else starts or ends it (the
-   person, 21 Dec, 22:00). It wakes itself every `integrator_check_min` (30) minutes with a one-shot scheduled message to
+   session finds it in the session list by its title. The person starts it in the Claude app, with the project's agent
+   file `.claude/agents/integrator.md`, on Opus, effort high, in Auto mode, and the person closes it; nothing else starts
+   or ends it (the person, 21 Dec, 22:00). It wakes itself every `integrator_check_min` (45 by default) minutes with a
+   one-shot scheduled message to
    its own session (`send_later`), set again on each wake, so its cache stays warm. When no work waits it says so in
    one line and sleeps; it never ends itself and makes no scheduled task. It starts each worker session itself
    (`create_session`, with the repository as its source and the agent file `worker.md`); workers start no sessions.
-   Sessions run in Accept edits mode: in Auto mode the classifier stopped taking and running the tool although the
-   repository's `.claude/settings.json` allowed it. `setup` checks the two agent files and that list. Its steps:
+   The workers run in Accept edits mode, which is right for them: they start no sessions. `setup` checks the two agent
+   files and the repository's `.claude/settings.json`. Its steps:
    `node flow.html how integrator`; a worker's: `node flow.html how agent`. There is no integrator on the API side.
-2. **No relay** (the person, 21 Dec, 22:00). Why, as evidence: a session the person starts may start sessions with no
-   one approving, and so may a session one level below it (the relay started the integrator without a prompt). Two
-   levels below, the server asks a person every time: the integrator's start of a worker was asked
-   (`server_policy_ask_only`). A relay puts the integrator one level too deep, so its workers never start unattended.
-   The person starts the integrator instead, and it runs until the person closes it.
+2. **No relay** (the person, 21 Dec, 22:00). Why, as evidence (SE #2956, 21 Dec): only a session the person started in
+   the app may start sessions unasked; its Auto mode is signed by the person's device. A session that another session
+   started, even a direct child, is asked before each `create_session` (`server_policy_ask_only`), and in Auto mode the
+   classifier also stops its `node flow.html` step. An integrator that a relay, or any session, starts, or one in Accept
+   edits mode, cannot start its workers unattended. So the person starts the integrator in the app, on Opus, effort
+   high, in Auto mode, and it runs until the person closes it.
 3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
    (`node flow.html propose --json`), by the rules of `flow.json`:
    - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with
@@ -108,7 +110,7 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
    card to claim.
 5. **No rings.** Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
-   the integrator's own wake every `integrator_check_min` (30) minutes, and the pull requests it subscribes to
+   the integrator's own wake every `integrator_check_min` minutes, and the pull requests it subscribes to
    (`subscribe_pr_activity`). A workflow run reports on the card's issue and its pull request, and the integrator reads
    them when it looks (`watch`). The doorbell's code is gone (the person, 21 Dec, 22:00); the page never rang (the fire
    endpoint answers no browser: no CORS, A1's measurement).

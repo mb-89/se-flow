@@ -4,7 +4,7 @@
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person, or the project's agent, starts it and the person closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
     "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -533,7 +533,7 @@
     },
     {
       "id": "integrator_check_min",
-      "value": 30,
+      "value": 45,
       "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
       "new": true
     },
@@ -849,7 +849,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the person, or the project's agent, with the integrator agent: a cloud session on opus with the repository as its source",
+          "label": "Started by the person in the Claude app, with the integrator agent: a cloud session with the repository as its source",
           "kind": "end",
           "new": true
         },

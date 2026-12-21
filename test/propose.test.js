@@ -1,6 +1,7 @@
 // The tool's proposal (PLAN.md "How the work runs", step 3): the box and the batch for each card a worker may pull.
 const test = require('node:test');
 const assert = require('node:assert');
+const { TIERS } = require('../src/model.js');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { propose } = require('../src/node/runner/propose.js');
@@ -27,7 +28,7 @@ test('R7.d: a card that may need a person goes to a session, a design that is no
   assert.deepStrictEqual(r.start.either.map((e) => [e.card, e.workflow.workflow, e.workflow.inputs.card]).sort(), [[4, 'flow-runner.yml', '4'], [5, 'flow-runner.yml', '5']]);
   assert.deepStrictEqual(r.start.sweep, { workflow: 'flow-sweep.yml', inputs: { cards: '1 2' } });
   assert.deepStrictEqual(r.start.sessions.map((s) => s.card).sort(), [3, 6, 7]);
-  assert.strictEqual(r.start.sessions.find((s) => s.card === 3).model, 'claude-opus-5-5');
+  assert.strictEqual(r.start.sessions.find((s) => s.card === 3).model, TIERS.opus);
 });
 
 test('R7.d: batch off leaves designs to either box', () => {

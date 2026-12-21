@@ -157,7 +157,7 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each o
   assert.strictEqual(sessions.status, 'todo');
   assert.match(said, /\.claude\/agents\/integrator\.md does not run how integrator/);
   assert.doesNotMatch(said, /worker\.md/);
-  assert.match(said, /the agent integrator, in Accept edits mode/);
+  assert.match(said, /the agent integrator, on Opus, effort high, in Auto mode/);
   assert.ok(!/relay|API trigger|FLOW_INTEGRATOR_FIRE/.test(said), 'no relay and no doorbell');
 });
 

@@ -5,8 +5,8 @@
 // Shared: runs in node and in the browser.
 const card = require('./card.js');
 
-// The model tiers, weakest first.
-const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+// The model tiers, weakest first: the only place a model id is written; everything else reads it from here.
+const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
 
 const ORDER = Object.keys(TIERS);
 

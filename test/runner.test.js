@@ -91,7 +91,7 @@ test('R7.a: a run takes the card it was given, and the agent reads only trusted 
   assert.strictEqual(end, 'claim');
   assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim']);
   assert.deepStrictEqual(writes.map((w) => w.slice(0, 2)), [['claim', 1]]);
-  assert.deepStrictEqual(ctx.state, { state: 'claimed', why: '#1 claimed, model claude-opus-5-5' });
+  assert.deepStrictEqual(ctx.state, { state: 'claimed', why: `#1 claimed, model ${tiers.TIERS.opus}` });
   const prompt = fs.readFileSync(path.join(ctx.work, 'in', 'prompt.md'), 'utf8');
   assert.match(prompt, /o\/r#1/);
   assert.match(prompt, /node \S*flow\.html how agent/);
@@ -125,7 +125,7 @@ test('R7.c: a whole run: claimed, signed in, acknowledged (started), worked, han
   assert.deepStrictEqual(ctx.path, ['started', 'may_take', 'claim', 'signed_in', 'acknowledged', 'work', 'hand_in']);
   assert.deepStrictEqual(writes.map((w) => w[0]), ['claim', 'push']);
   assert.strictEqual(ctx.state.state, 'done');
-  assert.match(ctx.lines.join('\n'), /The agent acknowledged on claude-opus-5-5\./);
+  assert.match(ctx.lines.join('\n'), new RegExp(`The agent acknowledged on ${tiers.TIERS.opus}\\.`));
 });
 
 test('R7.c: an API that takes no work releases the card with the kind api-closed: no step up, no with-person', async () => {
@@ -168,7 +168,7 @@ test('R7.d: a dry run on a recorded fixture says whether the runner would take t
   const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'), '--json'], { encoding: 'utf8', env });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.deepStrictEqual([out.claim.number, out.claim.model], [13, 'claude-sonnet-5-5']);
+  assert.deepStrictEqual([out.claim.number, out.claim.model], [13, tiers.TIERS.sonnet]);
   assert.deepStrictEqual(out.path, ['started', 'may_take', 'claim']);
   assert.match(out.lines.join('\n'), /Nothing is written/);
   const none = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json')], { encoding: 'utf8', env });
@@ -189,11 +189,11 @@ test('R7: the tier of a phase: the rule, the card\'s word, and an escalation', (
   assert.deepStrictEqual([tiers.tierOf(easy, 'design'), tiers.tierOf(easy, 'build')], ['sonnet', 'haiku']);
   assert.strictEqual(tiers.tierOf(card(3, { body: front('kind: page\nimplementation_trivial: true\n') }), 'build'), 'opus');
   assert.strictEqual(tiers.tierOf(card(4, { body: front('implementation_trivial: true\n'), marks: { withPerson: true } }), 'build'), 'opus');
-  assert.strictEqual(tiers.modelOf(card(5, { body: front('implementation_model: haiku\n') }), 'build'), 'claude-haiku-5-5');
+  assert.strictEqual(tiers.modelOf(card(5, { body: front('implementation_model: haiku\n') }), 'build'), tiers.TIERS.haiku);
   assert.strictEqual(tiers.tierOf(card(6, { body: front('implementation_model: haiku\n'), labels: ['se:model-sonnet'] }), 'build'), 'sonnet');
   assert.strictEqual(tiers.tierOf(card(7, { body: front('implementation_model: opus\n'), labels: ['se:model-sonnet'] }), 'build'), 'opus');
-  assert.strictEqual(tiers.higher('claude-sonnet-5-5'), 'opus');
-  assert.strictEqual(tiers.higher('claude-opus-5-5'), null);
+  assert.strictEqual(tiers.higher(tiers.TIERS.sonnet), 'opus');
+  assert.strictEqual(tiers.higher(tiers.TIERS.opus), null);
   assert.strictEqual(tiers.modelLabel('opus', { labels: ['se:ready'] }), 'se:model-opus');
 });
 
@@ -217,7 +217,7 @@ function handInCtx(claim, result, files = {}) {
   const ctx = ctxOf('by_hand', {});
   const out = path.join(ctx.work, 'out');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: 'claude-opus-5-5', branch: 'work/X1', runUrl: 'RUN', ...claim }));
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', ...claim }));
   if (result) fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result));
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
   return { ctx };
@@ -237,7 +237,7 @@ test('R7.a: a design handed in is pushed, and its outcome is signed for watch', 
 
 test('R7: a stop below the top tier raises the card one tier', async () => {
   const { deps, writes } = stubs();
-  const { ctx } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: false });
+  const { ctx } = handInCtx({ model: tiers.TIERS.sonnet }, { ended: true, is_error: false });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 1);
   assert.strictEqual(writes[0][0], 'release');
@@ -257,7 +257,7 @@ test('R7: a stop on the top tier goes to the person; a refused push is a stop', 
 
 test('R7.d: a run without credits releases the card as api-closed: no step up, no with-person', async () => {
   const { deps, writes } = stubs();
-  const { ctx } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: true, result: 'Credit balance is too low' });
+  const { ctx } = handInCtx({ model: tiers.TIERS.sonnet }, { ended: true, is_error: true, result: 'Credit balance is too low' });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 0);
   assert.ok(writes[0][2].note.startsWith('Released by the runner (api-closed): the API credits are used up'));
@@ -272,7 +272,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   sh(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'the blessed text'], tree);
   const start = sh(['rev-parse', 'HEAD'], tree);
   const checked = front('') + '\n## Design\n\nD.\n\n## Implementation\n\nNothing needed changing: the one rework item was to check TestCount; it passes on main and on the branch (go test ./... -run TestCount: ok).\n';
-  const done = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
+  const done = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
   const a = stubs();
   done.ctx.deps = a.deps;
   done.ctx.tree = tree;
@@ -281,7 +281,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   assert.strictEqual(a.writes[0][3].branch, 'work/X1');
   assert.match(a.writes[0][3].note, /Nothing needed changing: no commit; the Implementation chapter says what was checked and found/);
   const empty = front('') + '\n## Design\n\nD.\n\n## Implementation\n\n<what you built>\n';
-  const none = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': empty });
+  const none = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
   const b = stubs();
   none.ctx.deps = b.deps;
   none.ctx.tree = tree;
@@ -344,7 +344,7 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
   const a = agent.args({ prompt: 'p', model: 'm', budget: 100, settings: 'on' });
   assert.deepStrictEqual(a.slice(a.indexOf('--max-budget-usd'), a.indexOf('--max-budget-usd') + 2), ['--max-budget-usd', '100']);
   const lines = [
-    { type: 'system', subtype: 'init', model: 'claude-opus-5-5', plugins: [{ name: 'se' }] },
+    { type: 'system', subtype: 'init', model: tiers.TIERS.opus, plugins: [{ name: 'se' }] },
     { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } },
     { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 1.5, num_turns: 3, duration_ms: 120000, result: 'done' },
   ];
@@ -360,7 +360,7 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
   const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log, spawnImpl });
   assert.strictEqual(seen.cmd, 'claude');
   assert.strictEqual(seen.opts.env.GH_TOKEN, undefined);
-  assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, 'claude-opus-5-5']);
+  assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, tiers.TIERS.opus]);
   assert.match(fs.readFileSync(log, 'utf8'), /Bash: npm test/);
 });
 
@@ -701,7 +701,7 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   assert.strictEqual(sessions.status, 'todo');
   assert.match(sessions.says.join(' '), /\.claude\/agents\/integrator\.md is missing: copy it from SE/);
   assert.match(sessions.says.join(' '), /\.claude\/settings\.json does not allow mcp__claude-code-remote__list_sessions, /);
-  assert.match(sessions.says.join(' '), /in Accept edits mode/);
+  assert.match(sessions.says.join(' '), /in Auto mode\. Only a session you start in the app may start its workers unasked/);
   // With the two agent files and the allow list, the step is done.
   fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');

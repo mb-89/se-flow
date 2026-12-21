@@ -18,8 +18,8 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
 **2. The integrator.** Each repository has one integrator: a cloud session titled `integrator <owner>/<name>` that
-starts the work, merges and takes the hard cases (`how integrator`). The person, or the project's own agent, starts
-it, and the person closes it; nothing else starts or ends it. It wakes itself every `integrator_check_min` minutes
+starts the work, merges and takes the hard cases (`how integrator`). The person starts it in the
+Claude app and closes it; nothing else starts or ends it. It wakes itself every `integrator_check_min` minutes
 and follows the pull requests of its cards. When no work waits it says so in one line and sleeps. It starts each
 worker session itself, with the repository as its source: without it a session cannot reach GitHub. Within
 `start_check_min` minutes it knows that each worker it started runs, or why not.
@@ -73,8 +73,9 @@ nothing until you add `--write`.
      its role: it takes the tool and runs `how integrator` or `how agent`, which hold the procedure;
    - the repository's `.claude/settings.json` allows what they call, or every call asks "Allow once": `setup` lists
      what is missing;
-   - start the integrator on claude.ai/code: a cloud session with the repository as its source, the agent
-     `integrator`, in Accept edits mode (in Auto mode the classifier stops it from taking and running the tool).
+   - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
+     `integrator`, Opus, effort high, Auto mode. Only a session you start there may start its workers unasked; one
+     that another session starts is asked before each start. The workers run in Accept edits mode.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
