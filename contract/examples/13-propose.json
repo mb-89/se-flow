@@ -1,1 +1,1 @@
-{"title":"propose gives the box and the batch for each card a worker may pull, and the starts","request":{"cmd":"propose","args":["--fixture","cards.json","--free","0"]},"schema":"#Propose","ok":true,"answer":{"start":{"sweep":{"workflow":"flow-sweep.yml"}}}}
+{"title":"propose gives the box (session, batch or either) for each card a worker may pull, and the starts","request":{"cmd":"propose","args":["--fixture","cards.json"]},"schema":"#Propose","ok":true,"answer":{"start":{"sweep":{"workflow":"flow-sweep.yml"}}}}
