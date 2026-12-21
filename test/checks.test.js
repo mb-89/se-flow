@@ -102,6 +102,11 @@ test('T1n an open point says why the card cannot do it itself, and the check hol
   assert(has(inst, 'OP2', 'install it yourself'), 'an install is the worker\'s: ' + inst);
   eq(probs(edit(BODY, OP2, row('access', 'pip install q was refused: 403 from the proxy.'))), [], 'a refused install is access');
   assert(has(probs(edit(BODY, OP2, row('decision', 'The person decides.'))), 'OP2', 'options'), 'a decision names its options');
+  // SE's sweep: agents wrote the reason and left the options out. The rule holds, and the retry shows the cell and an example.
+  const WHY = require('../src/template/work-item.js').why_not;
+  const between = probs(edit(BODY, OP2, row('decision', 'It is a choice between `auto` and an explicit opt-in.')));
+  assert(has(between, 'OP2', 'options', 'it holds | It is a choice between', WHY.decision.example), 'between without or fails, with the cell and the example: ' + between);
+  for (const [n, x] of Object.entries(WHY)) eq(probs(edit(BODY, OP2, row(n, x.example))), [], 'the example of ' + n + ' passes');
   eq(C.workItem(BODY).chapters.Implementation.points.find((x) => x.id === 'OP2').whyNot, 'D1 names learn/notes and log/write, not the door module.', 'parsed');
 });
 test('T1o D2, D4 and D5 state facts: yes or no, grey, and D4 and D5 agree with their run flags (20 Dec)', () => {

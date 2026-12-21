@@ -3,6 +3,9 @@
 // `template work-item --worker` prints it.
 'use strict';
 
+const { why_not: WHY_NOT } = require('./work-item.js');
+const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
+
 module.exports = `# The worker
 
 You work one card: a GitHub issue whose body names \`template: work-item\` in its front matter. You got it from
@@ -38,11 +41,9 @@ failure. Before you write one, answer in order; the first yes ends it, and you d
 1. Can you do it yourself with the tools of this run? A missing tool you install; a missing file or test you write;
    a small choice the Design leaves open you make and name in F2.
 2. Is it inside \`where\`, or a file next to it that the work needs?
-3. Only now: who else must act, and why not you? That is the open point's "Why not you":
-   - \`decision\`: the options the person chooses from, as \`<a> or <b>\`.
-   - \`mechanism\`: the path outside \`where\` that must change, in backticks.
-   - \`access\`: what the run was refused, quoted.
-   - \`design\`: the row of this card that is wrong (such as \`D3\`), or the issue.
+3. Only now: who else must act, and why not you? That is the open point's "Why not you". It names first what its
+   need asks for; the reason may follow, after a colon:
+${needs}
 
 - A bug of your own work you fix. It is neither a deviation nor an open point.
 - A deviation is a change from the Design you made and stand behind, with its why.

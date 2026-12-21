@@ -244,20 +244,22 @@ function whyNotProblems(p, w) {
   const out = [];
   const say = (t) => out.push('open point ' + p.id + ': ' + t);
   const why = p.whyNot.trim();
+  // A need's own problem: what the need asks first, the cell as it is, and the cell as it would pass.
+  const need = (t) => { const x = TEMPLATE.why_not[p.needs]; say('needs ' + p.needs + ': ' + t + '; it holds | ' + why + ' |; a cell that passes: | ' + x.example + ' |'); };
   if (!why) { say('"Why not you" is empty: say why you cannot do it yourself; what you can do, you do and report in the Field report'); return out; }
   if (p.needs === 'mechanism') {
     const paths = [...why.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim()).filter((x) => /[\/.]/.test(x));
     const where = listOf(w.front.where);
-    if (!paths.length) say('needs mechanism: name the path outside `where` that must change, in backticks');
+    if (!paths.length) need('name the path outside `where` that must change, in backticks');
     for (const x of paths) if (inWhere(x, where)) say('`' + x + '` is inside `where`: it is your work; do it and report it in the Field report');
   } else if (p.needs === 'design') {
     const ids = new Set(Object.values(w.chapters).flatMap((c) => c.rows.map((r) => r.id)));
     const named = (why.match(/\b[ODM]\d+\b/g) || []).filter((x) => ids.has(x));
-    if (!named.length && !/#\d+/.test(why)) say('needs design: name the row of this card that is wrong (such as D3), or the issue');
+    if (!named.length && !/#\d+/.test(why)) need('name the row of this card that is wrong (such as D3), or the issue');
   } else if (p.needs === 'access') {
-    if (INSTALL.test(why) && !REFUSED.test(why)) say('needs access to install something: install it yourself and report it in the Field report; an access point quotes what refused the run');
+    if (INSTALL.test(why) && !REFUSED.test(why)) need('to install something, install it yourself and report it in the Field report; an access point quotes what refused the run');
   } else if (p.needs === 'decision') {
-    if (!/\bor\b/i.test(why)) say('needs decision: name the options the person chooses from, as "<a> or <b>"; a choice you can make, you make and report in F2');
+    if (!/\bor\b/i.test(why)) need('name the options first, as "<a> or <b>", and the reason after; a choice you can make, you make and report in F2');
   }
   return out;
 }
