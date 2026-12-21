@@ -5,6 +5,8 @@
 // acknowledge). A stop has the kind budget when the run's budget ran out. An api-closed release is never a failure
 // of the card: no step up of the model, no mark with-person, and it counts toward nothing (the person, 21 Dec).
 
+const { API_CLOSED } = require('../../api.js');
+
 // Why the API takes no work now, from what it said and its HTTP status; '' when it is something else.
 function apiClosed(text, status) {
   const t = String(text || '').toLowerCase();
@@ -22,7 +24,7 @@ function verdict(result, problems, budget) {
   if (result.released) return { how: 'released', kind: result.released.kind || '', why: result.released.why };
   const said = [result.crash, result.result, ...(result.errors || [])].filter(Boolean).map(String).join(' ');
   const closed = apiClosed(said, result.api_error_status);
-  if (closed) return { how: 'released', kind: 'api-closed', why: closed };
+  if (closed) return { how: 'released', kind: API_CLOSED, why: closed };
   const low = said.toLowerCase();
   if (result.api_error_status === 401 || result.api_error_status === 403) return { how: 'released', kind: 'sign-in', why: `the API refused the key (${result.api_error_status})` };
   if (low.includes('token exchange failed') || low.includes('authentication_error')) return { how: 'released', kind: 'sign-in', why: 'the API refused the sign-in' };

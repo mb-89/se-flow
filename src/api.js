@@ -20,6 +20,16 @@ const WORDS = {
 };
 const RAN = [WORDS.handedIn, WORDS.escalated, ...def.github.stopped];
 
+// The kind of a release, machine-readable, at the end of the release comment: one HTML comment the page and the
+// tools read (kindOf). API_CLOSED is the kind of an API that takes no work now.
+const API_CLOSED = 'api-closed';
+const MARK = 'flow:release';
+const mark = (kind) => `<!-- ${MARK} ${JSON.stringify({ kind })} --` + '>';
+function kindOf(body) {
+  const m = new RegExp(`<!-- ${MARK} (\\{.*?\\}) --` + '>').exec(body || '');
+  try { return m ? JSON.parse(m[1]).kind || '' : ''; } catch (e) { return ''; }
+}
+
 const when = (c) => Date.parse(c.created_at || '') || 0;
 
 // { open, since, why, probe } over the cards whose comments are read. `since`: when it closed, or last opened (ISO
@@ -31,7 +41,7 @@ function state(cards, { now = Date.now(), retryMin = 60 } = {}) {
     for (const m of c.comments || []) {
       if (!trusted(m)) continue;
       const body = m.body || '';
-      if (body.startsWith(WORDS.apiClosed) && (!closed || when(m) > when(closed))) closed = m;
+      if ((kindOf(body) === API_CLOSED || body.startsWith(WORDS.apiClosed)) && (!closed || when(m) > when(closed))) closed = m;
       else if (RAN.some((w) => body.startsWith(w)) && (!opened || when(m) > when(opened))) opened = m;
     }
   }
@@ -42,4 +52,4 @@ function state(cards, { now = Date.now(), retryMin = 60 } = {}) {
   return { open: true, since: opened ? opened.created_at || null : null, why: '', probe: false };
 }
 
-module.exports = { state, WORDS };
+module.exports = { state, WORDS, API_CLOSED, mark, kindOf };

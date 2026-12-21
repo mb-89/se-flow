@@ -25,7 +25,7 @@ test('R7.a: the doorbell POSTs the ring to the fire URL with the token and the b
 
 test('R7.a: without a URL or a token nothing rings; a bad URL, a refusal or no network fail no run', async () => {
   const never = async () => assert.fail('no request');
-  assert.match((await doorbell.ring({ url: '', token: 't', text: '', fetch: never })).why, /integrator_fire_url is empty; the integrator looks every integrator_check_min/);
+  assert.match((await doorbell.ring({ url: '', token: 't', text: '', fetch: never })).why, /the repository variable FLOW_INTEGRATOR_FIRE_URL is not set; the integrator looks every integrator_check_min/);
   assert.match((await doorbell.ring({ url: URL, token: '', text: '', fetch: never })).why, /secret FLOW_INTEGRATOR_FIRE_TOKEN is not set/);
   assert.match((await doorbell.ring({ url: 'https://example.com/fire', token: 't', text: '', fetch: never })).why, /is no fire URL; expected .*remedy:/);
   const refused = await doorbell.ring({ url: URL, token: 't', text: '', fetch: fake(401, 'bad token') });
@@ -93,4 +93,30 @@ test('R7.a: run --job events: a pull request rings, a bot\'s comment does not, a
   assert.match(other.stdout, /The event release asks nothing of the tool now/);
   const bad = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'nope'], { encoding: 'utf8' });
   assert.match(bad.stderr, /the job is "nope"; expected one of runner, sweep, events, ring; remedy:/);
+});
+
+test('R6.a: the gate rings when a label change makes work pullable: blessed, sent back, unparked, a new card, a closed one', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-gate-ring-'));
+  const def = require('../src/definition.js');
+  const ring = (payload) => {
+    const file = path.join(dir, 'ev.json');
+    const out = path.join(dir, 'out');
+    fs.writeFileSync(file, JSON.stringify(payload));
+    fs.writeFileSync(out, '');
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'events'], {
+      encoding: 'utf8', cwd: dir,
+      env: Object.assign({}, process.env, { GITHUB_EVENT_NAME: 'issues', GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: out, GH_TOKEN: '' }),
+    });
+    const m = /^ring=(.*)$/m.exec(fs.readFileSync(out, 'utf8'));
+    return m ? JSON.parse(m[1]).event : null;
+  };
+  const issue = (labels) => ({ number: 5, labels: labels.map((name) => ({ name })) });
+  const blessed = def.states.find((s) => s.id === 'input-blessed').labels[0];
+  assert.strictEqual(ring({ action: 'labeled', label: { name: blessed }, issue: issue([def.github.card, blessed]), sender: { login: 'me' } }), `issues labeled: ${blessed} added`);
+  assert.strictEqual(ring({ action: 'unlabeled', label: { name: def.marks.parked.label }, issue: issue([def.github.card]), sender: { login: 'me' } }), `issues unlabeled: ${def.marks.parked.label} removed`);
+  assert.strictEqual(ring({ action: 'closed', issue: issue([def.github.card]), sender: { login: 'me' } }), 'issues closed: a card closed; it may block others');
+  assert.strictEqual(ring({ action: 'labeled', label: { name: def.marks.urgent.label }, issue: issue([def.github.card]), sender: { login: 'me' } }), null, 'urgent alone makes nothing pullable');
+  assert.strictEqual(ring({ action: 'closed', issue: issue([]), sender: { login: 'me' } }), null, 'an issue that is no card');
 });

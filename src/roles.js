@@ -64,7 +64,7 @@ const steps = {
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
     work: (v) => `work_minutes is ${v.work_minutes}`,
     hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped`,
-    ring: (v) => `${v.integrator_fire_url ? 'integrator_fire_url' : 'nothing while integrator_fire_url is empty'}, with the secret FLOW_INTEGRATOR_FIRE_TOKEN; ring_cooldown_s is ${v.ring_cooldown_s}`,
+    ring: (v) => `the repository variable FLOW_INTEGRATOR_FIRE_URL${v.integrator_fire_url ? '' : ' (not set: nothing rings)'}, with the secret FLOW_INTEGRATOR_FIRE_TOKEN; ring_cooldown_s is ${v.ring_cooldown_s}`,
   },
 };
 

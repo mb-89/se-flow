@@ -141,6 +141,7 @@ test('R7.c: an API that takes no work releases the card with the kind api-closed
   assert.strictEqual(release[2].withPerson, undefined);
   assert.strictEqual(release[2].addLabels, undefined);
   assert.ok(release[2].note.startsWith(`${def.github.api_closed}: the API credits are used up.`), release[2].note);
+  assert.strictEqual(require('../src/api.js').kindOf(release[2].note), 'api-closed', 'the kind, machine-readable');
   assert.strictEqual(ctx.state.state, 'api-closed');
   assert.match(rings[0], /outcome: released \(api-closed\)\nkind: api-closed\nwhy: the API credits are used up/);
 });
@@ -531,6 +532,45 @@ test('R7.d: a batch the API refuses for its credits releases its cards as api-cl
   assert.deepStrictEqual(released.map((w) => w[1]), [2, 3]);
   for (const w of released) assert.ok(w[2].note.startsWith(`${def.github.api_closed}: the API credits are used up.`) && !w[2].withPerson);
   await assert.rejects(sweeper.sweep({ repo: 'o/r', deps, settings: S, out: tmp(), clientImpl: client }), /no cards are named; .*remedy: give them \(node flow\.html propose --json names them in start\.sweep\)/);
+});
+
+test('R7.d: the batch door tries a passing fault again (a hang-up, a 5xx), never a 4xx; a submit only when nothing was sent', async () => {
+  const anthropic = require('../src/node/runner/anthropic.js');
+  let n = 0;
+  const waits = [];
+  const fetchImpl = async (url, init) => {
+    n += 1;
+    if (n === 1) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    if (n === 2) return { ok: false, status: 529, text: async () => 'overloaded' };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'msgbatch_1', processing_status: 'ended' }) };
+  };
+  const c = anthropic.client({ key: 'k', fetchImpl, wait: async (s) => { waits.push(s); } });
+  assert.strictEqual((await c.messages.batches.retrieve('msgbatch_1')).processing_status, 'ended');
+  assert.deepStrictEqual([n, waits], [3, [5, 20]]);
+  n = 0;
+  const refused = anthropic.client({ key: 'k', fetchImpl: async () => { n += 1; return { ok: false, status: 400, text: async () => 'Your credit balance is too low' }; }, wait: async () => {} });
+  await assert.rejects(refused.messages.batches.retrieve('x'), /answers 400/);
+  assert.strictEqual(n, 1, 'a 4xx is an answer');
+  n = 0;
+  const hung = anthropic.client({ key: 'k', fetchImpl: async () => { n += 1; throw new Error('socket hang up'); }, wait: async () => {} });
+  await assert.rejects(hung.messages.batches.create({ requests: [] }), /socket hang up/);
+  assert.strictEqual(n, 1, 'a submit that may have reached the API is not sent twice');
+  n = 0;
+  const later = anthropic.client({ key: 'k', fetchImpl: async () => { n += 1; if (n < 3) throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); return { ok: true, status: 200, text: async () => '{"id":"b"}' }; }, wait: async () => {} });
+  assert.strictEqual((await later.messages.batches.create({ requests: [] })).id, 'b');
+});
+
+test('R7.a: the older workflow files keep working until setup --write: pick claims only a named card, next starts nothing', () => {
+  const env = { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_OUTPUT: '' };
+  const flowRun = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', ...a], { encoding: 'utf8', env });
+  const hourly = flowRun('--stage', 'pick', '--event', 'schedule', '--chained', '', '--card', '', '--work', tmp(), '--run-url', 'R', '--batch-key', 'no', '--dry-run');
+  assert.strictEqual(hourly.status, 0, hourly.stderr);
+  assert.match(hourly.stdout, /Nothing to pick: the integrator starts each run for one card now/);
+  const named = flowRun('--stage', 'pick', '--event', 'workflow_dispatch', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'));
+  assert.match(named.stdout, /a real run would claim #13/);
+  const next = flowRun('--stage', 'next', '--run-id', '1', '--failed', 'false', '--chain', 'true', '--slot', '0', '--event', 'schedule', '--repo', 'o/r');
+  assert.strictEqual(next.status, 0, next.stderr);
+  assert.match(next.stdout, /Nothing to start/);
 });
 
 test('R7.d: one ceiling per batch: cards go in while the estimate stays within batch_budget_usd; the rest wait', async () => {

@@ -10,7 +10,7 @@ const yaml = require('./yaml.js');
 const RUNNER = [
   { id: 'runner_budget_usd', value: 50, does: 'The most one run may spend, in US dollars: a ceiling against a run that does not end. No agent is told it.' },
   { id: 'batch_budget_usd', value: 50, does: "The most one batch may spend, in US dollars: the sweep adds cards while the batch's estimate stays within it; the rest wait for the next sweep. No agent is told it." },
-  { id: 'integrator_fire_url', value: '', does: "The fire URL of the repository's integrator task (its API trigger). The runner's hand-in and the repository's pull request events ring it; its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN. Empty: nothing rings, and the integrator looks every integrator_check_min." },
+  { id: 'integrator_fire_url', value: '', does: "The fire URL of the repository's relay task (its API trigger): the doorbell. Part of the repository's setup, not its source: set it as the repository variable FLOW_INTEGRATOR_FIRE_URL, never in flow.yaml. The runner's hand-in, the sweep's end and the repository's events ring it; its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN. Empty: nothing rings, and the integrator looks every integrator_check_min." },
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },

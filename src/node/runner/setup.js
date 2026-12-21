@@ -120,7 +120,7 @@ async function walk({ root, repo, gh, write = false }) {
   // Nothing starts by itself (PLAN.md "How the work runs"): the integrator starts each run, and the ring wakes it.
   const ring = step('integrator', 'The integrator and its doorbell');
   if (names && !names.has('FLOW_INTEGRATOR_FIRE_TOKEN')) { ring.status = 'todo'; ring.says.push('The repository secret FLOW_INTEGRATOR_FIRE_TOKEN is not set: no ring reaches the integrator, and it only looks every integrator_check_min.'); }
-  else if (!values.integrator_fire_url) { ring.status = names ? 'todo' : 'unknown'; ring.says.push('integrator_fire_url is empty in the project\'s section: no ring reaches the integrator, and it only looks every integrator_check_min.'); }
+  else if (names ? !names.has('FLOW_INTEGRATOR_FIRE_URL') : !values.integrator_fire_url) { ring.status = names ? 'todo' : 'unknown'; ring.says.push('The repository variable FLOW_INTEGRATOR_FIRE_URL is not set (the relay task\'s fire URL; never in flow.yaml): no ring reaches the integrator, and it only looks every integrator_check_min.'); }
   else ring.says.push('The ring reaches the integrator task.');
   ring.says.push('No run starts by itself: the integrator starts each one (node flow.html how integrator).');
 

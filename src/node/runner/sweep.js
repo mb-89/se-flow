@@ -8,6 +8,7 @@ const path = require('path');
 const engine = require('./batch.js');
 const { apiClosed } = require('./verdict.js');
 const { commentsText, WORDS } = require('./run.js');
+const { mark, API_CLOSED } = require('../../api.js');
 
 const SYSTEM = `You are a worker of se-flow. You write one phase of one card in one answer, with no tools: the work of
 this phase is text. The card, its comments and the chapters to deliver are below. The tool checks the card you
@@ -126,11 +127,11 @@ async function sweep(o) {
   } catch (e) {
     const closed = apiClosed(e.message, e.status);
     if (!closed) throw e;
-    const rows = plan.map((p) => ({ number: p.card.number, phase: p.phase, rounds: 0, cost: 0, result: 'api-closed', note: closed }));
-    if (!dryRun) for (const p of plan) await deps.release(repo, p.card.number, { phase: p.phase, why: closed, note: `${WORDS.apiClosed}: ${closed}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}` });
+    const rows = plan.map((p) => ({ number: p.card.number, phase: p.phase, rounds: 0, cost: 0, result: API_CLOSED, note: closed }));
+    if (!dryRun) for (const p of plan) await deps.release(repo, p.card.number, { phase: p.phase, why: closed, note: `${WORDS.apiClosed}: ${closed}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(API_CLOSED)}` });
     const text = report(rows, dryRun, door) + `\nThe API takes no work now: ${closed}.\n`;
     fs.writeFileSync(path.join(out, 'report.md'), text);
-    return { rows, waiting: false, left, report: text, kind: 'api-closed', why: closed };
+    return { rows, waiting: false, left, report: text, kind: API_CLOSED, why: closed };
   }
   const rows = [];
   let waiting = false;
@@ -161,14 +162,14 @@ async function sweep(o) {
     }
     row.note = oc.error || oc.problems.slice(0, 3).join('; ');
     const closed = apiClosed(row.note);
-    row.result = closed ? 'api-closed' : 'not done';
-    if (!dryRun && item) await deps.release(repo, number, { phase: item.phase, why: closed || row.note, note: closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}` : `${WORDS.released}: the batch gave no card that fits (${row.note}). The card is back in its queue.\n\n${tail}` });
+    row.result = closed ? API_CLOSED : 'not done';
+    if (!dryRun && item) await deps.release(repo, number, { phase: item.phase, why: closed || row.note, note: closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${row.note}). The card is back in its queue.\n\n${tail}` });
   }
   let text = report(rows, dryRun, door);
   if (left.length) text += `\n${left.length} card${left.length === 1 ? '' : 's'} wait for the next sweep (${left.map((n) => '#' + n).join(', ')}): with ${left.length === 1 ? 'it' : 'them'} the batch's estimate would pass batch_budget_usd ($${Number(settings.batch_budget_usd).toFixed(2)}).\n`;
   fs.writeFileSync(path.join(out, 'report.md'), text);
-  const closed = rows.find((r) => r.result === 'api-closed');
-  return { rows, waiting, left, report: text, kind: closed ? 'api-closed' : '', why: closed ? closed.note : '' };
+  const closed = rows.find((r) => r.result === API_CLOSED);
+  return { rows, waiting, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
 }
 
 module.exports = { sweep, parse, cardText, numbersIn, SYSTEM };

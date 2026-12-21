@@ -21,7 +21,7 @@ const doorbell = require('./doorbell.js');
 const PROC = def.procedures.runner;
 
 // How each comment of the runner starts (src/api.js): readers (the next run, propose, an integrator) go by these words.
-const { WORDS } = require('../../api.js');
+const { WORDS, mark, API_CLOSED } = require('../../api.js');
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 
 // Only what the repository's owner, members and the runner wrote reaches the agent (flow.json's github, card A2).
@@ -82,7 +82,7 @@ const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 const claimFile = (ctx) => path.join(ctx.work, 'claim.json');
 
 // The states a run reports (`watch`): each part's sign, and the outcome of the hand-in.
-const STATE_OF_KIND = { 'api-closed': 'api-closed', 'sign-in': 'sign-in-refused', budget: 'budget-out' };
+const STATE_OF_KIND = { [API_CLOSED]: 'api-closed', 'sign-in': 'sign-in-refused', budget: 'budget-out' };
 
 // A sign of the run's state: an annotation on the job (its title is the state; `watch` reads it), the job's
 // summary, and the report's line.
@@ -192,6 +192,8 @@ async function claim(ctx, entry) {
     sign(ctx, 'released', `#${c.number} was released before the work: ${e.message}`);
     throw new Error(`runner: #${c.number} was released before the work: ${e.message}`);
   }
+  // The older workflow files go on by the output card.
+  outputsOf({ card: c.number, model: c.model });
   ctx.say(`Claimed ${line}.`);
   sign(ctx, 'claimed', `#${c.number} claimed, model ${c.model}`);
 }
@@ -282,8 +284,8 @@ async function handInCard(ctx) {
   }
   if (how === 'released') {
     // Nothing the card caused: no step up, no mark with-person. An API that takes no work is said in its own words.
-    const words = kind === 'api-closed' ? WORDS.apiClosed : `${WORDS.released}${kind ? ` (${kind})` : ''}`;
-    await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}` });
+    const words = kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released}${kind ? ` (${kind})` : ''}`;
+    await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
     ctx.say(`#${c.number} released: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `released${kind ? ` (${kind})` : ''}`, why, kind, state: STATE_OF_KIND[kind] || 'released' }, 0);
   }

@@ -16,6 +16,9 @@ const heartbeat = require('../node/runner/heartbeat.js');
 const event = require('../node/runner/event.js');
 
 const STAGES = ['all', 'heartbeat', 'ring', 'watchdog'];
+// The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
+// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing.
+const OLD_STAGES = ['pick', 'work', 'hand-in', 'next'];
 // The parts of the runner's job, each its own step of the workflow, and the nodes each walks.
 const PARTS = { claim: ['started', ['claim_lost', 'claim']], 'sign-in': ['signed_in', ['signed_in']], ack: ['acknowledged', ['acknowledged']], work: ['work', ['work']], 'hand-in': ['hand_in', ['hand_in']] };
 
@@ -35,6 +38,13 @@ function options(args) {
       work: { type: 'string' },
       'run-url': { type: 'string', default: '' },
       ref: { type: 'string', default: 'main' },
+      // Passed by the older workflow files; read no more.
+      event: { type: 'string', default: '' },
+      chained: { type: 'string', default: '' },
+      'run-id': { type: 'string', default: '' },
+      failed: { type: 'string', default: '' },
+      chain: { type: 'string', default: '' },
+      slot: { type: 'string', default: '' },
       // The ring's event, for --stage ring (the doorbell workflow): what happened, without text from outside.
       'ring-event': { type: 'string', default: '' },
       number: { type: 'string', default: '' },
@@ -43,7 +53,7 @@ function options(args) {
       json: { type: 'boolean', default: false },
     },
   });
-  if (!STAGES.includes(values.stage)) throw new Error(`the stage is "${values.stage}"; expected one of ${STAGES.join(', ')}; remedy: pass --stage with one of them`);
+  if (!STAGES.includes(values.stage) && !OLD_STAGES.includes(values.stage)) throw new Error(`the stage is "${values.stage}"; expected one of ${STAGES.join(', ')}; remedy: pass --stage with one of them`);
   if (values.card && !/^\d+$/.test(values.card)) throw new Error(`--card is "${values.card}"; expected an issue number; remedy: pass the number of the card to work`);
   return values;
 }
@@ -212,13 +222,38 @@ async function ringLater(ctx, what) {
   return null;
 }
 
-// The events of the repository's issues and pull requests (the gate's workflow): an issue event goes to the gate;
-// a pull request's event, a review, and a person's comment on a card ring the integrator's doorbell.
+// Whether an issue event made work pullable, so the integrator should look now: a card blessed or sent back, out of
+// the backlog or unparked, a new card, or a closed one (it may block others). '' for any other event.
+function pullable(ev) {
+  const def = require('../definition.js');
+  const labels = require('../card.js').labelsOf(ev.issue || {});
+  if (!labels.includes(def.github.card)) return '';
+  const name = (ev.label || {}).name;
+  const stateOf = (id) => (def.states.find((x) => x.id === id) || {}).labels || [];
+  if (ev.action === 'labeled' && [...stateOf('input-blessed'), ...stateOf('sent-back')].includes(name)) return `${name} added`;
+  if (ev.action === 'labeled' && name === def.github.card) return 'a new card';
+  if (ev.action === 'unlabeled' && [def.marks.parked.label, ...stateOf('backlog')].includes(name)) return `${name} removed`;
+  if (ev.action === 'opened') return 'a new card';
+  if (ev.action === 'closed') return 'a card closed; it may block others';
+  return '';
+}
+
+// The events of the repository's issues and pull requests (the gate's workflow): an issue event goes to the gate,
+// and rings the integrator's doorbell when it made work pullable; a pull request's event, a review, and a person's comment on a card ring the integrator's doorbell.
 async function events(v) {
   const env = process.env;
   const file = env.GITHUB_EVENT_PATH;
   const ev = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  if (v.event === 'issues') return require('./gate.js').run(['--event', file, '--repo', v.repo]);
+  if (v.event === 'issues') {
+    const code = await require('./gate.js').run(['--event', file, '--repo', v.repo]);
+    const why = pullable(ev);
+    if (code === 0 && why) {
+      const ctx = context(Object.assign(v, { stage: 'ring' }));
+      await ringLater(ctx, { event: `issues ${ev.action}: ${why}`, number: (ev.issue || {}).number });
+      print(ctx, v, 0);
+    }
+    return code;
+  }
   const ctx = context(Object.assign(v, { stage: 'ring' }));
   if (v.event === 'pull_request' || v.event === 'pull_request_review') {
     const pr = ev.pull_request || {};
@@ -233,6 +268,28 @@ async function events(v) {
     } else ctx.say('A comment that is not a person\'s on a card or a pull request: no ring.');
   } else ctx.say(`The event ${v.event} asks nothing of the tool now.`);
   return print(ctx, v, 0);
+}
+
+// A stage of the older workflow files. Their hourly pick finds nothing to do now: the integrator starts each run.
+async function oldStage(ctx, v) {
+  if (v.stage === 'next') { ctx.say('Nothing to start: the integrator starts each run now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'pick') {
+    if (!ctx.wanted) { ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+    ctx.path = [];
+    const end = await runner.walk(ctx, 'started', ['claim_lost', 'claim']);
+    return print(ctx, v, end === 'claim_lost' && !ctx.dryRun ? 1 : 0);
+  }
+  if (v.stage === 'work') {
+    const failed = runner.agentSetup(ctx);
+    if (failed) {
+      fs.mkdirSync(path.join(ctx.work, 'out'), { recursive: true });
+      fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, setup: failed }));
+      ctx.say(`No agent ran: ${failed}.`);
+      return print(ctx, v, 1);
+    }
+    return print(ctx, v, await runner.work(ctx));
+  }
+  return print(ctx, v, await runner.handIn(ctx));
 }
 
 module.exports = {
@@ -253,9 +310,12 @@ module.exports = {
       await runner.ringDoorbell(ctx, { event: v['ring-event'] || 'by hand', number: n });
       return print(ctx, v, 0);
     }
+    // The agent's stage of the older files holds no GitHub token.
+    if (OLD_STAGES.includes(v.stage) && v.stage !== 'pick') return oldStage(ctx, v);
     if (!ctx.dryRun && !ctx.gh) {
       throw new Error(`the repository is "${ctx.repo}"; expected owner/name for a run that writes; remedy: pass --repo owner/name or set GITHUB_REPOSITORY, or add --dry-run`);
     }
+    if (v.stage === 'pick') return oldStage(ctx, v);
     if (v.stage === 'watchdog') {
       const lines = (await ctx.deps.watchdog(ctx.repo, { dryRun: ctx.dryRun })) || [];
       ctx.say(`Watchdog: ${lines.length ? lines.join('; ') : 'no claimed card'}.`);

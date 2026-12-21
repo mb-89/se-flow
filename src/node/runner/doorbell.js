@@ -1,7 +1,7 @@
 // The doorbell (se-flow #27, the person's decision of 21 Dec): the runner's hand-in and the repository's pull request
 // events fire the repository's integrator task (a cloud scheduled task with an API trigger). The started session is a
 // relay (`how relay`): it hands the ring to the running integrator, or starts one when work waits. The fire URL is
-// the setting integrator_fire_url; its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN, which no agent
+// the repository variable FLOW_INTEGRATOR_FIRE_URL (the setting integrator_fire_url); its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN, which no agent
 // sees. Without either, nothing rings, and the integrator's look every integrator_check_min remains. A ring that
 // fails never fails the run: it is said, and the look catches up.
 // The endpoint: https://code.claude.com/docs/en/routines.md ("Trigger a scheduled task").
@@ -16,9 +16,9 @@ function payload({ repo, event, number, outcome, kind, why, link }) {
 
 // Rings once: { rang: true, session } or { rang: false, why }.
 async function ring({ url, token, text, fetch }) {
-  if (!url) return { rang: false, why: 'No ring: integrator_fire_url is empty; the integrator looks every integrator_check_min.' };
+  if (!url) return { rang: false, why: 'No ring: the repository variable FLOW_INTEGRATOR_FIRE_URL is not set; the integrator looks every integrator_check_min.' };
   if (!token) return { rang: false, why: 'No ring: the secret FLOW_INTEGRATOR_FIRE_TOKEN is not set; the integrator looks every integrator_check_min.' };
-  if (!URL_RE.test(url)) return { rang: false, why: `No ring: integrator_fire_url "${url}" is no fire URL; expected https://api.anthropic.com/v1/claude_code/routines/<id>/fire; remedy: copy the Fire URL of the integrator task's API trigger` };
+  if (!URL_RE.test(url)) return { rang: false, why: `No ring: FLOW_INTEGRATOR_FIRE_URL "${url}" is no fire URL; expected https://api.anthropic.com/v1/claude_code/routines/<id>/fire; remedy: copy the Fire URL of the relay task's API trigger into the repository variable FLOW_INTEGRATOR_FIRE_URL` };
   try {
     const r = await fetch(url, {
       method: 'POST',
@@ -26,7 +26,7 @@ async function ring({ url, token, text, fetch }) {
       body: JSON.stringify({ text }),
     });
     const body = await r.text();
-    if (!r.ok) return { rang: false, why: `The doorbell answered ${r.status}: ${body.slice(0, 200)}; expected 200; remedy: check FLOW_INTEGRATOR_FIRE_TOKEN and integrator_fire_url (the integrator's look catches up)` };
+    if (!r.ok) return { rang: false, why: `The doorbell answered ${r.status}: ${body.slice(0, 200)}; expected 200; remedy: check the secret FLOW_INTEGRATOR_FIRE_TOKEN and the variable FLOW_INTEGRATOR_FIRE_URL (the integrator's look catches up)` };
     let a = {};
     try { a = JSON.parse(body || '{}'); } catch (e) { a = {}; }
     return { rang: true, session: a.claude_code_session_url || a.claude_code_session_id || '' };
