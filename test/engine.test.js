@@ -76,11 +76,12 @@ test('R1.a, R2.b: a new card goes to the backlog without a plan link, else to re
 
 test('R4.c: guards that need a writer\'s check refuse without it, and use it when given', () => {
   const c = mk(1, ['se:design']);
-  assert.throws(() => engine.act(c, 'push', 'agent'), /the check "fits" is not given/);
+  assert.throws(() => engine.act(c, 'push', 'agent'), /design fits: .*the body names no template/, 'without a check of its own: the template\'s');
   assert.throws(() => engine.act(c, 'push', 'agent', { fits: () => ['Overview: missing', 'Design: missing'] }), /Overview: missing; Design: missing/);
   assert.strictEqual(engine.act(c, 'push', 'agent', { fits: () => [] }).to, 'wait-input');
   assert.strictEqual(engine.act(mk(2, ['se:wait-output']), 'checks fail', 'tool', { checks: () => ['bad'] }).to, 'sent-back');
   assert.throws(() => engine.act(mk(2, ['se:wait-output']), 'checks fail', 'tool', { checks: () => [] }), /its own checks pass/);
+  assert.throws(() => engine.act(mk(2, ['se:build']), 'push', 'agent', { fits: () => [] }), /the check "checksPass" is not given/);
 });
 
 test('R1.b: the pick rule holds only when the pull filters let the card through', () => {

@@ -7,11 +7,14 @@ const pull = require('../pull.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper'];
 
-// The chapters a card delivers in its target state come from the template (card A3), when it is built in.
-function chapters(to) {
+// The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
+// wait-output), by the template of its kind (card A3). A review delivers nothing.
+function chapters(c, to) {
+  const t = require('../template/index.js');
+  const push = require('../engine.js').transitions.find((x) => x.act === 'push' && x.from === to);
+  if (!push) return null;
   try {
-    const t = require('../template/index.js');
-    return typeof t.chapters === 'function' ? t.chapters(to) : null;
+    return t.due(t.kindOf(c.body) || 'work-item', push.to);
   } catch (e) {
     return null;
   }
@@ -22,7 +25,7 @@ function brief(c) {
 }
 
 function entry(x) {
-  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.move.to) }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.card, x.move.to) }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {
@@ -57,7 +60,7 @@ module.exports = {
     }
     const list = o.all ? r.order : [r.next];
     console.log(list.map(line).join('\n'));
-    const ch = chapters(r.next.move.to);
+    const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
     return 0;
   },

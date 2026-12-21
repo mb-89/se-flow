@@ -17,10 +17,12 @@ function reworkPhase(c) {
 // Whether a card is linked into a plan: a milestone or another card depends on it.
 const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
 
-// A check a writer gives (card A1's checks, A3's template): (card, target) -> [problems].
+// A check a writer gives: (card, target) -> [problems]. `fits` defaults to the template's gaps of the target state
+// (card A3's src/template/index.js, on card A1's checks).
 function checked(ctx, name, c, target) {
-  const fn = ctx && ctx[name];
-  if (typeof fn !== 'function') return `the check "${name}" is not given; remedy: run the act through the command that checks it (push, new)`;
+  let fn = ctx && ctx[name];
+  if (typeof fn !== 'function' && name === 'fits') fn = (x, to) => require('./template/index.js').gaps(x.body, to, { comments: x.comments || null });
+  if (typeof fn !== 'function') return `the check "${name}" is not given; remedy: run the act through the command that checks it (push)`;
   const problems = fn(c, target) || [];
   return problems.length ? problems.join('; ') : null;
 }
@@ -44,9 +46,9 @@ const guards = {
   },
   'output fits, checks pass': (c, ctx) => checked(ctx, 'fits', c, 'wait-output') || checked(ctx, 'checksPass', c, 'wait-output'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
+  // Without ctx.checks, card A1's checks of the card in its state.
   'its own checks fail': (c, ctx) => {
-    const fn = ctx && ctx.checks;
-    if (typeof fn !== 'function') return 'its own checks are not run; remedy: run the checks (card A1)';
+    const fn = (ctx && ctx.checks) || ((x) => require('./template/checks.js').problems(x, x.comments || null));
     return (fn(c) || []).length ? null : 'its own checks pass';
   },
 };

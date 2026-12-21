@@ -23,11 +23,15 @@ function stateOf(labels, open) {
   return hits.length === 1 ? hits[0].id : null;
 }
 
-// The labels that put a card into a state, for writers (card A3): the first label of the state.
-function labelOf(stateId) {
-  const s = def.states.find((x) => x.id === stateId);
-  if (!s) throw new Error(`no state "${stateId}"; expected one of ${def.states.map((x) => x.id).join(', ')}; remedy: use a state of flow.json`);
-  return s.labels[0] || null;
+// The label of a state or a mark, for writers (card A3): a state's first label (none for ready), a mark's label.
+// No state (null) has no label.
+function labelOf(id) {
+  if (id == null) return null;
+  const s = def.states.find((x) => x.id === id);
+  if (s) return s.labels[0] || null;
+  if (def.marks[id]) return def.marks[id].label;
+  const ids = def.states.map((x) => x.id).concat(Object.keys(def.marks));
+  throw new Error(`no state or mark "${id}"; expected one of ${ids.join(', ')}; remedy: use an id of flow.json`);
 }
 
 function trusted(item) {
@@ -150,13 +154,14 @@ function fromIssue(issue, more) {
     body: issue.body || '',
     labels,
     open,
-    state: isMilestone && !has(gh.card) ? null : stateOf(labels, open),
+    // An issue without the card label is no card: it has no state.
+    state: has(gh.card) ? stateOf(labels, open) : null,
     marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person') },
     blockedBy: (more.blockedBy || []).slice().sort((a, b) => a - b),
     blocking: (more.blocking || []).slice().sort((a, b) => a - b),
     milestone: null,
     updatedAt: issue.updated_at || null,
-    kind: isMilestone ? 'milestone' : 'card',
+    kind: has(gh.card) ? 'card' : isMilestone ? 'milestone' : 'issue',
     trusted: trusted(issue),
     claimed: has(gh.claim),
     suspect: has(gh.suspect),

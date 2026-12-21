@@ -978,6 +978,31 @@
       "says": "Checks the chapters of the target state; refused with every gap."
     },
     {
+      "cmd": "bless <card>",
+      "who": "person",
+      "says": "Blesses what waits for the person; with --text, with changes. The comment is the record."
+    },
+    {
+      "cmd": "send-back <card>",
+      "who": "person",
+      "says": "Sends back what waits for the person, with --text and the reason."
+    },
+    {
+      "cmd": "park <card>",
+      "who": "person",
+      "says": "Parks a card that waits for the person, or unparks it with --off."
+    },
+    {
+      "cmd": "urgent <card>",
+      "who": "person",
+      "says": "Marks a card urgent, or takes the mark off with --off."
+    },
+    {
+      "cmd": "gate --event <file>",
+      "who": "tool",
+      "says": "The gate on writes from outside: undoes a card write that fails its template, and says why."
+    },
+    {
       "cmd": "moves <card>",
       "who": "everyone",
       "says": "Where the card stands, the moves open from there, and who may make each."
@@ -991,6 +1016,11 @@
       "cmd": "settings",
       "who": "everyone",
       "says": "The settings and where each value comes from: the default or the project's own section."
+    },
+    {
+      "cmd": "check <file>",
+      "who": "person, agent, runner",
+      "says": "The page's own checks on a card, before anyone writes it; every problem at once."
     },
     {
       "cmd": "flow",

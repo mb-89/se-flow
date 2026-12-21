@@ -21,6 +21,7 @@ test('R3.a: pull --as runner --repo mb-89/SE --json gives the next card from the
   // the score orders the queue; SE takes blessed builds first, in issue order (#204, se_runner_first).
   assert.strictEqual(a.next.card.number, 211);
   assert.deepStrictEqual([a.next.move.from, a.next.move.to], ['ready', 'design']);
+  assert.deepStrictEqual(a.next.chapters, require('../src/template/index.js').due('work-item', 'wait-input'), 'the chapters its push needs');
   assert.strictEqual(a.held.trusted_author, 1);
   assert.strictEqual(a.held.box_may_take, 3, 'with-person, sent back twice, a workflow file');
 });

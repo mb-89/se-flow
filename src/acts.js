@@ -1,0 +1,309 @@
+// The acts (SPEC R1.b, R2.a, R4.a, R4.b, R5.a, R5.b): for a card and an act, the list of GitHub writes. The page and
+// node run the same list: the page with its own requests, node with src/node/github-write.js. Shared: no node
+// built-ins.
+//
+//   steps(card, act, opts) -> { from, to, steps }   or a refusal (an Error with cause, expectation and remedy)
+//   perform(steps, request, seed) -> results        runs the steps in order; request(method, path, body) -> answer;
+//                                                   seed { repo: { owner, name } }
+//   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
+//
+// A step is { method, path, body?, save?, ok404?, unless? }. `path` is below repos/<owner>/<name>/. A string
+// `{name.a.b}` in a path or a body value is the field a.b of the answer an earlier step saved as `name`.
+// `unless(results)` skips the step when it answers true.
+//
+// The acts and their opts:
+//   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
+//   pull        { role, comments, base?, by?, lease? }                            the claim; a build gets its branch
+//   push        { role, body, base? }                                             the hand-in; a build opens its pull request
+//   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
+//   send back   { role, text, lines?, notes? }                                    needs a reason
+//   park        { role, off? }       urgent { role, off? }                       marks, a person's
+//   plan        { role, milestone? } backlog { role }                             a person's
+//   checks fail { problems }         lease ends {}                                the tool's
+'use strict';
+const def = require('./definition.js');
+const template = require('./template/index.js');
+const bless = require('./template/bless.js');
+
+// ---------- the peers: card A2's card and labels ----------
+
+function peer(name) {
+  try { return require(name); } catch (e) { return null; }
+}
+
+// The label of a state or a mark: flow.json's mapping (card A2), read by src/card.js where it offers it.
+function labelOf(id) {
+  const card = peer('./card.js');
+  for (const f of ['labelOf', 'labelFor', 'stateLabel']) if (card && typeof card[f] === 'function') return card[f](id);
+  const map = def.labels || {};
+  const v = (map.states && map.states[id]) || (map.marks && map.marks[id]) || map[id];
+  if (typeof v === 'string' || v === null) return v;
+  const s = (def.states || []).find((x) => x.id === id);
+  if (s && (s.github || s.gh)) return s.github || s.gh;
+  return 'se:' + id;
+}
+
+const MARK_IDS = { parked: 'parked', urgent: 'urgent', withPerson: 'with-person' };
+
+// A card of an issue: card A2's src/card.js where it is in, else the fields the acts read.
+function cardOf(issue) {
+  const card = peer('./card.js');
+  const make = card && (typeof card === 'function' ? card : card.fromIssue || card.cardOf || card.card || card.make);
+  if (typeof make === 'function') return make(issue);
+  const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l && l.name));
+  const state = (def.states || []).map((s) => s.id).find((id) => labels.includes(labelOf(id))) || null;
+  const marks = {};
+  for (const [k, id] of Object.entries(MARK_IDS)) marks[k] = labels.includes(labelOf(id));
+  return { number: issue.number, title: issue.title || '', body: issue.body || '', labels, open: issue.state !== 'closed', state, marks };
+}
+
+// ---------- the definition ----------
+
+const refuse = (cause, expected, remedy) => new Error(`${cause}: ${expected}; remedy: ${remedy}`);
+const list = (x) => (Array.isArray(x) ? x : [x]);
+const fromOf = (state) => state || 'new';
+
+function movesFrom(state) {
+  return (def.transitions || []).filter((t) => list(t.from).includes(fromOf(state)));
+}
+
+const say = (t) => `${t.act} (${t.by.join(', ')}) to ${t.to}`;
+
+// The transition of an act from a state, for a role. `to` picks one where the act has two targets.
+function transition(state, act, role, to) {
+  const all = movesFrom(state);
+  const same = all.filter((t) => t.act === act && (!to || t.to === to));
+  if (!same.length) {
+    throw refuse(`no move "${act}"${to ? ' to ' + to : ''} from ${fromOf(state)} in flow.json`,
+      all.length ? `the moves from ${fromOf(state)} are ${all.map(say).join('; ')}` : `${fromOf(state)} has no moves`,
+      'node flow.html moves <card>');
+  }
+  const mine = same.filter((t) => t.by.includes(role));
+  if (!mine.length) {
+    throw refuse(`${act} from ${fromOf(state)} is a move of ${same[0].by.join(', ')}, not of ${role || 'nobody named'}`,
+      `only ${same[0].by.join(', ')} make it (SPEC R5.a)`, same[0].by.includes('person') ? 'a person makes it, in the page or with --as person' : `let ${same[0].by.join(' or ')} make it`);
+  }
+  return mine[0];
+}
+
+// ---------- helpers ----------
+
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+// The card's id: `id:` of the front matter, else the title's first word, else its number.
+function idOf(card) {
+  const f = template.front(card.body).fields;
+  if (f.id != null && SAFE_ID.test(String(f.id))) return String(f.id);
+  const w = String(card.title || '').split(' ')[0];
+  return SAFE_ID.test(w) && /\d/.test(w) ? w : String(card.number);
+}
+const branchOf = (card) => 'work/' + idOf(card);
+
+const enc = encodeURIComponent;
+function relabel(n, add, remove) {
+  const out = [];
+  const a = add.filter(Boolean);
+  if (a.length) out.push({ method: 'POST', path: `issues/${n}/labels`, body: { labels: a } });
+  for (const r of remove.filter(Boolean)) out.push({ method: 'DELETE', path: `issues/${n}/labels/${enc(r)}`, ok404: true });
+  return out;
+}
+const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
+const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
+
+function mustHaveNoGaps(body, state, kind, comments) {
+  const gaps = template.gaps(body, state, { kind, comments });
+  if (gaps.length) {
+    const e = refuse(`the card has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
+      'fix each gap, then run it again; node flow.html template <kind> shows the template');
+    e.gaps = gaps;
+    throw e;
+  }
+}
+
+// The labels of a new issue: a milestone's label, or the card label and the state's label (ready has none).
+const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] : [def.github.card, labelOf(to)]).filter(Boolean);
+
+// ---------- the acts ----------
+
+const ACTS = {
+  create(card, o) {
+    const kind = template.kindOf(o.body) || o.kind;
+    const plan = numbersOf(o.plan)[0] || null;
+    const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
+    mustHaveNoGaps(o.body, t.to, kind);
+    const title = o.title || (/^# (.+)$/m.exec(template.front(o.body).rest) || [])[1] || '';
+    if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
+    const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
+    // A milestone depends on the cards it names; a planned card is one a milestone depends on.
+    if (kind === 'milestone') {
+      for (const b of numbersOf(template.front(o.body).fields.blocked_by)) {
+        steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
+        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: `{b${b}.id}` } });
+      }
+    }
+    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: '{new.id}' } });
+    return { from: 'new', to: t.to, steps };
+  },
+
+  pull(card, o) {
+    let to = null;
+    if (card.state === 'sent-back') {
+      const r = bless.newest(o.comments);
+      to = r && r.tab === 'output' ? 'build' : 'design';
+    }
+    const t = transition(card.state, 'pull', o.role, to);
+    const n = card.number;
+    const base = o.base || 'main';
+    const steps = relabel(n, [labelOf(t.to)], [labelOf(card.state)]);
+    const until = o.lease ? `; lease until ${o.lease}` : '';
+    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to})${until}.`));
+    if (t.to === 'build' && card.state === 'input-blessed') {
+      // The guard "bless fits body": the newest bless covers the body as it stands.
+      const r = bless.newest(o.comments);
+      if (!bless.standsFor(card.body, r) || r.tab !== 'input') {
+        throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
+          'put it back to wait-input for the person to bless again');
+      }
+      // The branch work/<id> from main; its first commit carries the blessed text. Pure REST: the page can do it too.
+      const branch = branchOf(card);
+      steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base' });
+      steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head' });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message: `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`, tree: '{head.tree.sha}', parents: ['{base.object.sha}'] }, save: 'first' });
+      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: '{first.sha}' } });
+    }
+    return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
+  },
+
+  push(card, o) {
+    const t = transition(card.state, 'push', o.role);
+    const body = o.body == null ? card.body : o.body;
+    mustHaveNoGaps(body, t.to, template.kindOf(card.body));
+    const n = card.number;
+    const steps = [];
+    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
+    let branch = null;
+    if (card.state === 'build') {
+      // Pushing the build opens its pull request; one that is open already stays.
+      branch = branchOf(card);
+      const base = o.base || 'main';
+      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch' });
+      steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
+      steps.push({
+        method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
+        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nMerge it after the person blesses the design output on the issue. Do not merge it before.` },
+      });
+    }
+    steps.push(comment(n, `Handed in (${t.to}).`));
+    return { from: card.state, to: t.to, steps, branch };
+  },
+
+  bless(card, o) { return answer(card, o.text ? 'bless-with-changes' : 'bless', 'bless', o); },
+  'send back'(card, o) {
+    if (!String(o.text || '').trim() && !Object.values(o.lines || {}).includes('send-back')) {
+      throw refuse('a send back needs a reason', 'the text that says what to redo, or a line sent back', 'give the reason as text');
+    }
+    return answer(card, 'send-back', 'send back', o);
+  },
+
+  park(card, o) { return mark(card, 'parked', o); },
+  urgent(card, o) { return mark(card, 'urgent', o); },
+
+  plan(card, o) {
+    const t = transition(card.state, 'plan', o.role);
+    const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
+    const m = numbersOf(o.milestone)[0];
+    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: '{self.id}' } });
+    return { from: card.state, to: t.to, steps };
+  },
+  backlog(card, o) {
+    const t = transition(card.state, 'backlog', o.role);
+    return { from: card.state, to: t.to, steps: relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]) };
+  },
+
+  'checks fail'(card, o) {
+    const t = transition(card.state, 'checks fail', 'tool');
+    const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]);
+    steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
+    return { from: card.state, to: t.to, steps };
+  },
+  'lease ends'(card, o) {
+    const t = transition(card.state, 'lease ends', 'tool');
+    const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
+    steps.push(comment(card.number, `Released by the tool: nobody renewed the lease${o.why ? ' (' + o.why + ')' : ''}. The card is back in its queue.`));
+    return { from: card.state, to: t.to, steps };
+  },
+};
+
+// A person's answer: the comment is the record; the labels follow it.
+function answer(card, act, move, o) {
+  const tab = bless.TAB[card.state];
+  const t = transition(card.state, move, o.role);
+  const n = card.number;
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes }))];
+  steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
+  return { from: card.state, to: t.to, steps, act };
+}
+
+// A mark on or off: who may set it and where, from flow.json's marks.
+function mark(card, id, o) {
+  const m = (def.marks || {})[id];
+  if (!m) throw refuse(`flow.json has no mark "${id}"`, `the marks are ${Object.keys(def.marks || {}).join(', ')}`, 'name one of them');
+  if (!m.by.includes(o.role)) {
+    throw refuse(`${id} is a mark of ${m.by.join(', ')}, not of ${o.role || 'nobody named'}`, `only ${m.by.join(', ')} set it (SPEC R5.a)`,
+      'a person sets it, in the page or with --as person');
+  }
+  if (!o.off && m.on && !m.on.includes(card.state)) {
+    throw refuse(`#${card.number} is ${card.state || 'in no state'}; ${id} goes only on a card that waits for a person`,
+      `a card in ${m.on.join(' or ')} (SPEC R5.b)`, 'answer it instead: bless or send back, or wait until it waits for you');
+  }
+  const label = labelOf(id);
+  const steps = o.off ? relabel(card.number, [], [label]) : relabel(card.number, [label], []);
+  return { from: card.state, to: card.state, steps, mark: id, on: !o.off };
+}
+
+function steps(card, act, opts = {}) {
+  const f = ACTS[act];
+  if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
+  if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
+  return f(card, opts);
+}
+
+// ---------- running the steps ----------
+
+function pick(results, ref) {
+  const [name, ...path] = ref.split('.');
+  let v = results[name];
+  for (const p of path) v = v == null ? v : v[p];
+  if (v == null) throw new Error(`the step's {${ref}} has no value: an earlier step did not answer it; remedy: run the act again`);
+  return v;
+}
+function fill(x, results) {
+  if (typeof x === 'string') {
+    const whole = /^\{([a-z][\w]*(\.[\w]+)+)\}$/i.exec(x);
+    if (whole) return pick(results, whole[1]);
+    return x.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
+  }
+  if (Array.isArray(x)) return x.map((y) => fill(y, results));
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v, results)]));
+  return x;
+}
+
+// Runs the steps in order. request(method, path, body) answers the parsed JSON, or throws an Error with .status.
+// seed: answers known before the first step, such as { repo: { owner, name } }.
+async function perform(list, request, seed) {
+  const results = Object.assign({}, seed);
+  for (const s of list) {
+    if (s.unless && s.unless(results)) continue;
+    let answer;
+    try {
+      answer = await request(s.method, fill(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
+    } catch (e) {
+      if (s.ok404 && e.status === 404) continue;
+      throw e;
+    }
+    if (s.save) results[s.save] = answer;
+  }
+  return results;
+}
+
+module.exports = { steps, perform, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };

@@ -1,0 +1,39 @@
+# The gate on card writes from outside (SPEC R2.a, R4.a): se-flow writes a card only through `new`, `push` and the
+# page, which refuse a card that fails its template. When a person on the web, or a tool se-flow does not guard,
+# opens or edits a card, the same checks judge it: a failing new card is closed as not planned, a failing edit goes
+# back to the body before it, and one comment names the problems. No API credits: the check runs in node.
+# `node flow.html setup` installs this file into .github/workflows/ and writes the path of flow.html into FLOW.
+# A workflow's own writes start no workflow, so the gate's revert does not loop.
+name: flow-gate
+
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  gate:
+    if: ${{ !github.event.issue.pull_request }}
+    concurrency:
+      group: flow-gate-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FLOW: flow.html
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ env.FLOW }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the card
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node "$FLOW" gate --event "$GITHUB_EVENT_PATH" --repo "${{ github.repository }}"

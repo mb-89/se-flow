@@ -16,7 +16,9 @@ test('R1.a: every state of flow.json has its labels, and each label maps back to
   assert.strictEqual(card.stateOf([def.github.card, 'se:design'], false), 'done');
   assert.strictEqual(card.stateOf(['se:package', 'se:input-blessed', 'se:build'], true), null, 'two state labels: no state');
   assert.deepStrictEqual(def.states.map((s) => s.labels.join(',')), ['se:backlog', '', 'se:design', 'se:wait-input', 'se:input-blessed', 'se:build', 'se:wait-output', 'se:sent-back', 'se:output-blessed,se:accepted']);
-  for (const id of Object.keys(def.marks)) assert.match(def.marks[id].label, /^se:/);
+  for (const id of Object.keys(def.marks)) assert.strictEqual(card.labelOf(id), def.marks[id].label);
+  assert.deepStrictEqual(['ready', 'done', 'design', null].map(card.labelOf), [null, 'se:output-blessed', 'se:design', null]);
+  assert.throws(() => card.labelOf('nope'), /no state or mark "nope"; expected one of .*; remedy:/);
 });
 
 test('R1.a: a card has the shape every module uses', () => {
