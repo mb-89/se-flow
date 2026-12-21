@@ -4,11 +4,15 @@
 // - HTTPS_PROXY (or https_proxy) names the proxy; NO_PROXY (or no_proxy) the hosts that go direct.
 // - The CA bundles the environment names (NODE_EXTRA_CA_CERTS, SSL_CERT_FILE) are trusted next to node's own.
 // - Connections stay open, so many requests share few tunnels.
+// - A connection that gives no sign for `limitS` seconds (LIMIT_S where the call names none) ends with ETIMEDOUT.
 // It answers like fetch: { status, ok, headers: { get }, text(), json() }.
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const tls = require('tls');
+
+const LIMIT_S = 120;
+const silent = (s) => Object.assign(new Error(`no sign for ${s} s`), { code: 'ETIMEDOUT' });
 
 function envOf(env, name) {
   return env[name] || env[name.toLowerCase()] || '';
@@ -50,16 +54,17 @@ class TunnelAgent extends https.Agent {
     const p = this.proxy;
     const headers = { host: target };
     if (p.username) headers['proxy-authorization'] = 'Basic ' + Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64');
-    const req = http.request({ host: p.hostname, port: p.port || 80, method: 'CONNECT', path: target, headers });
+    const req = http.request({ host: p.hostname, port: p.port || 80, method: 'CONNECT', path: target, headers, timeout: LIMIT_S * 1000 });
+    req.once('timeout', () => req.destroy(silent(LIMIT_S)));
     req.once('connect', (res, socket) => {
       if (res.statusCode !== 200) {
         socket.destroy();
-        done(new Error(`the proxy ${p.host} refused a tunnel to ${target} (${res.statusCode}); expected 200; remedy: check HTTPS_PROXY and the environment's network rules`));
+        done(Object.assign(new Error(`the proxy ${p.host} refused a tunnel to ${target} (${res.statusCode}); expected 200; remedy: check HTTPS_PROXY and the environment's network rules`), { status: res.statusCode, unsent: true }));
         return;
       }
       done(null, tls.connect({ socket, servername: opts.servername || opts.host, ca: opts.ca }));
     });
-    req.once('error', (e) => done(new Error(`the proxy ${p.host} cannot be reached (${e.message}); expected the proxy HTTPS_PROXY names; remedy: check HTTPS_PROXY`)));
+    req.once('error', (e) => done(Object.assign(new Error(`the proxy ${p.host} cannot be reached (${e.message}); expected the proxy HTTPS_PROXY names; remedy: check HTTPS_PROXY`), { code: e.code, unsent: true })));
     req.end();
   }
 }
@@ -82,10 +87,18 @@ function make(env) {
   return function fetch(target, init) {
     init = init || {};
     const url = new URL(target);
-    return new Promise((resolve, reject) => {
+    const limitS = init.limitS || LIMIT_S;
+    return new Promise((answer, fail) => {
+      let timer = null;
+      const resolve = (x) => { clearTimeout(timer); answer(x); };
+      const reject = (e) => { clearTimeout(timer); fail(e); };
+      const sign = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { const e = silent(limitS); reject(e); req.destroy(e); }, limitS * 1000);
+      };
       const req = https.request(url, { method: init.method || 'GET', headers: init.headers || {}, agent: agentFor(url) }, (res) => {
         const chunks = [];
-        res.on('data', (c) => chunks.push(c));
+        res.on('data', (c) => { chunks.push(c); sign(); });
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
           resolve({
@@ -99,6 +112,7 @@ function make(env) {
         res.on('error', reject);
       });
       req.on('error', reject);
+      sign();
       if (init.body != null) req.write(init.body);
       req.end();
     });

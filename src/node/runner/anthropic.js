@@ -8,10 +8,12 @@
 //   read again (the API takes each identity token once, and the job's sign-in step keeps the file fresh) and
 //   exchanged again. https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
 const fs = require('fs');
+const door = require('../door.js');
 
 const API = 'https://api.anthropic.com/v1';
 const GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 const EARLY_S = 120;
+const ANSWER_LIMIT_S = 1200;
 
 // The way the batch door signs in, from the environment: { way: 'key', key } | { way: 'identity', ... } | null.
 function signInOf(env) {
@@ -33,7 +35,7 @@ function signInOf(env) {
 }
 
 // The headers that sign one call in: the key's, or a Bearer access token from the exchange, renewed before it ends.
-function signer(how, { fetchImpl, now = () => Date.now(), readFile = (f) => fs.readFileSync(f, 'utf8') }) {
+function signer(how, { fetchImpl, wait, now = () => Date.now(), readFile = (f) => fs.readFileSync(f, 'utf8') }) {
   if (how.way === 'key') return async () => ({ 'x-api-key': how.key });
   let held = null;
   async function exchange() {
@@ -42,12 +44,9 @@ function signer(how, { fetchImpl, now = () => Date.now(), readFile = (f) => fs.r
     const body = { grant_type: GRANT, assertion, federation_rule_id: how.rule, organization_id: how.organization };
     if (how.serviceAccount) body.service_account_id = how.serviceAccount;
     if (how.workspace) body.workspace_id = how.workspace;
-    const answer = await fetchImpl(`${API}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const text = await answer.text();
-    if (!answer.ok) {
-      throw new Error(`runner: the sign-in by the identity (POST /v1/oauth/token) answers ${answer.status}: ${text.slice(0, 300)}; expected an access token; remedy: check ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_WORKSPACE_ID where the rule covers more than one workspace`);
-    }
-    const a = JSON.parse(text);
+    // The API takes each identity token once, so this POST goes again only where nothing was sent.
+    const r = await door.send('the sign-in by the identity (POST /v1/oauth/token)', `${API}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, { fetchImpl, wait });
+    const a = JSON.parse(r.text);
     if (!a.access_token) throw new Error('runner: the sign-in by the identity answered no access_token; expected one; remedy: run again, and check the federation rule');
     held = { token: a.access_token, until: now() + (Number(a.expires_in) || 300) * 1000 };
   }
@@ -57,60 +56,26 @@ function signer(how, { fetchImpl, now = () => Date.now(), readFile = (f) => fs.r
   };
 }
 
-// A passing fault of the network or the API: a dropped connection, a time out, a 5xx, 529 (overloaded). Never a 4xx:
-// those are answers (a refusal, the sign-in, api-closed). A call that makes something (`sent`: the request may have
-// reached the API, as with a dropped connection) is tried again only where the connection never came about, or the
-// API answered 5xx: a second batch would cost twice.
-const TRIES = 4;
-const BACKOFF_S = [5, 20, 60];
-function passing(e, makes = false) {
-  if (e.status) return e.status >= 500;
-  const said = `${e.code || ''} ${e.message || ''}`;
-  if (/ECONNREFUSED|EAI_AGAIN|ENOTFOUND/i.test(said)) return true;
-  return !makes && /ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|network|timed? ?out/i.test(said);
-}
-
-// Calls `once` until it answers, trying a passing fault again (TRIES in all, BACKOFF_S apart).
-async function withRetry(once, { makes = false, wait = (s) => new Promise((r) => setTimeout(r, s * 1000)), say = () => {} } = {}) {
-  for (let i = 0; ; i += 1) {
-    try {
-      return await once();
-    } catch (e) {
-      if (i + 1 >= TRIES || !passing(e, makes)) throw e;
-      say(`the Claude API call failed (${String(e.message).slice(0, 120)}); again in ${BACKOFF_S[i]} s`);
-      await wait(BACKOFF_S[i]);
-    }
-  }
-}
-
-function client({ env = process.env, key, fetchImpl = require('../https.js').fetch, now, readFile, wait } = {}) {
+function client({ env = process.env, key, fetchImpl, now, readFile, wait } = {}) {
   const how = key ? { way: 'key', key } : signInOf(env);
   if (!how) {
     throw new Error('runner: the batch sweep cannot sign in to the Claude API: there is neither ANTHROPIC_API_KEY nor the identity (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, ANTHROPIC_IDENTITY_TOKEN_FILE); expected one of them; remedy: node flow.html setup shows both ways, or sweep with --door list');
   }
-  const sign = signer(how, { fetchImpl, now, readFile });
-  const call = (method, url, body) => withRetry(() => callOnce(method, url, body), { makes: method === 'POST', wait, say: (t) => console.error(t) });
-  async function callOnce(method, url, body) {
-    const answer = await fetchImpl(url.startsWith('http') ? url : API + url, {
-      method,
-      headers: Object.assign({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, await sign()),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await answer.text();
-    if (!answer.ok) {
-      const e = new Error(`the Claude API answers ${answer.status}: ${text.slice(0, 300)}`);
-      e.status = answer.status;
-      throw e;
-    }
-    return text;
+  const sign = signer(how, { fetchImpl, wait, now, readFile });
+  async function call(method, path, body, limitS) {
+    const headers = Object.assign({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, await sign());
+    const r = await door.send('the Claude API', path.startsWith('http') ? path : API + path, { method, limitS, headers, body: body === undefined ? undefined : JSON.stringify(body) }, { fetchImpl, wait });
+    return r.text;
   }
-  const json = async (m, u, b) => JSON.parse(await call(m, u, b));
+  const json = async (m, u, b, limitS) => JSON.parse(await call(m, u, b, limitS));
   return {
     way: how.way,
     messages: {
-      create: (params) => json('POST', '/messages', params),
+      // The answer comes whole, at the end of the model's work: no sign for minutes is no fault.
+      create: (params) => json('POST', '/messages', params, ANSWER_LIMIT_S),
       batches: {
         create: ({ requests }) => json('POST', '/messages/batches', { requests }),
+        list: async () => (await json('GET', '/messages/batches?limit=20')).data || [],
         retrieve: (id) => json('GET', `/messages/batches/${id}`),
         results: async (id) => {
           const b = await json('GET', `/messages/batches/${id}`);
@@ -124,9 +89,9 @@ function client({ env = process.env, key, fetchImpl = require('../https.js').fet
 
 // The runner's sign-in check (PLAN.md step 4): one short call on the cheapest model. Answers { ok: true, way }, or
 // { ok: false, kind, why } with the kind of a release: api-closed (no credits, the spend limit, billing), sign-in
-// (refused, or no way to sign in), api (any other answer; the card goes back all the same).
+// (refused, or no way to sign in), platform (any other answer; the card goes back all the same).
 async function probe({ model, env = process.env, clientImpl } = {}) {
-  const { apiClosed } = require('./verdict.js');
+  const { apiClosed, PLATFORM } = require('./verdict.js');
   let c;
   try {
     c = clientImpl || client({ env });
@@ -139,9 +104,9 @@ async function probe({ model, env = process.env, clientImpl } = {}) {
   } catch (e) {
     const closed = apiClosed(e.message, e.status);
     if (closed) return { ok: false, kind: require('../../api.js').API_CLOSED, why: closed };
-    if (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message)) return { ok: false, kind: 'sign-in', why: `the API refused the sign-in (${String(e.message).slice(0, 200)})` };
-    return { ok: false, kind: 'api', why: `the API answered no (${String(e.message).slice(0, 200)})` };
+    if (!e.passing && (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message))) return { ok: false, kind: 'sign-in', why: `the API refused the sign-in (${String(e.message).slice(0, 200)})` };
+    return { ok: false, kind: PLATFORM, why: `the API answered no (${String(e.message).slice(0, 200)})` };
   }
 }
 
-module.exports = { client, signInOf, probe, withRetry, passing, GRANT };
+module.exports = { client, signInOf, probe, GRANT };

@@ -1,0 +1,73 @@
+// The one door to GitHub and the Claude API (src/node/door.js; SPEC R7.e): the time limit, the retry, the fault.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+const door = require('../src/node/door.js');
+const https = require('../src/node/https.js');
+
+const hang = (code = 'ECONNRESET') => Object.assign(new Error(code === 'ECONNRESET' ? 'socket hang up' : `connect ${code}`), { code });
+const answer = (status, text = '{}', headers = {}) => ({ status, ok: status < 300, headers: { get: (n) => headers[n] || null }, text: async () => text });
+// A transport that gives the listed answers in turn; an Error is thrown.
+function over(...list) {
+  const calls = [];
+  const waits = [];
+  const fetchImpl = async (url, init) => { calls.push([init.method, url]); const a = list.length > 1 ? list.shift() : list[0]; if (a instanceof Error) throw a; return a; };
+  const opts = { fetchImpl, wait: async (s) => { waits.push(s); }, say: () => {} };
+  return { calls, waits, opts, api: door.github({ token: 't', ...opts }) };
+}
+
+test('R7.e: a lost connection and a 5xx go again; the call answers', async () => {
+  const t = over(hang(), answer(502), answer(200, '{"a":1}'));
+  assert.deepStrictEqual(await t.api('GET', 'x'), { a: 1 });
+  assert.deepStrictEqual(t.waits, [5, 20]);
+});
+
+test('R7.e: a call that makes something goes again only where nothing was sent; a label and a comment always may', async () => {
+  const once = over(hang(), answer(201));
+  await assert.rejects(once.api('POST', 'repos/o/r/issues', {}), (e) => e.fault === 'platform' && e.passing && /GitHub \(POST repos\/o\/r\/issues\) gave no answer .*remedy: run it again later/.test(e.message));
+  assert.strictEqual(once.calls.length, 1);
+  for (const p of ['repos/o/r/issues/7/comments', 'repos/o/r/issues/7/labels']) {
+    const t = over(hang(), answer(201));
+    await t.api('POST', p, {});
+    assert.strictEqual(t.calls.length, 2, p);
+  }
+  const unsent = over(hang('ECONNREFUSED'), answer(201));
+  await unsent.api('POST', 'repos/o/r/issues', {});
+  assert.strictEqual(unsent.calls.length, 2);
+});
+
+test('R7.e: an answer that judges the content is no fault of the platform; a refused token and a used-up limit are', async () => {
+  const fault = async (a) => { const t = over(a); let got; await t.api('GET', 'x').catch((e) => { got = e; }); return [got.status, got.fault, got.passing, t.calls.length]; };
+  assert.deepStrictEqual(await fault(answer(422)), [422, undefined, false, 1]);
+  assert.deepStrictEqual(await fault(answer(401)), [401, 'platform', false, 1]);
+  assert.deepStrictEqual(await fault(answer(500)), [500, 'platform', true, 4]);
+  const reset = String(Math.floor(Date.now() / 1000) + 90000);
+  assert.deepStrictEqual(await fault(answer(403, 'API rate limit exceeded', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset })), [403, 'platform', true, 1], 'no wait of a day');
+  const soon = over(answer(403, 'secondary rate limit', { 'retry-after': '30' }), answer(200));
+  await soon.api('POST', 'repos/o/r/issues', {});
+  assert.deepStrictEqual(soon.waits, [30], 'the limit says that nothing was done');
+});
+
+test('R7.e: a connection that gives no sign ends at the time limit', async (t) => {
+  const silent = net.createServer(() => {});
+  await new Promise((r) => silent.listen(0, '127.0.0.1', r));
+  const sockets = new Set();
+  silent.on('connection', (s) => { sockets.add(s); s.on('error', () => {}); });
+  t.after(() => { for (const s of sockets) s.destroy(); silent.close(); });
+  await assert.rejects(https.make({})(`https://127.0.0.1:${silent.address().port}/`, { limitS: 0.2 }), (e) => e.code === 'ETIMEDOUT');
+});
+
+test('R7.e: no module of the tool calls GitHub or the Claude API past the door', () => {
+  const src = path.join(__dirname, '..', 'src');
+  const found = [];
+  const look = (dir) => {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, f.name);
+      if (f.isDirectory()) { if (f.name !== 'page') look(p); } else if (/require\('[^']*https\.js'\)|require\('https'\)|[^.\w]fetch\(/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(src, p));
+    }
+  };
+  look(src);
+  assert.deepStrictEqual(found.sort(), ['node/door.js', 'node/https.js']);
+});

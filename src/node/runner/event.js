@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const door = require('../door.js');
 
 // The repository variables (VARS, the JSON of the workflow's `vars`) into the environment: a variable set in the
 // environment already wins. FLOW_<SETTING> and the ANTHROPIC_* identifiers come this way.
@@ -38,7 +39,7 @@ const AUDIENCE = 'https://api.anthropic.com';
 // none (every run is then a dry run). The API takes each identity token once, so a fresh one goes into the file
 // every 15 s while the job lives. With the identity, a key moves to FLOW_BATCH_KEY, so the agent signs in with the
 // identity and the batch with the key. Answers 'identity', 'key' or 'none'.
-async function signIn(env, { fetchImpl = require('../https.js').fetch, every = 15000, dir } = {}) {
+async function signIn(env, { fetchImpl, every = 15000, dir } = {}) {
   const rule = env.ANTHROPIC_FEDERATION_RULE_ID;
   const org = env.ANTHROPIC_ORGANIZATION_ID;
   if (rule && org && env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
@@ -48,14 +49,19 @@ async function signIn(env, { fetchImpl = require('../https.js').fetch, every = 1
     const url = `${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(AUDIENCE)}`;
     const auth = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
     const fetchOne = async () => {
-      const r = await fetchImpl(url, { headers: { Authorization: `bearer ${auth}` } });
-      const text = await r.text();
-      if (!r.ok) throw new Error(`GitHub gave no identity token (${r.status}): ${text.slice(0, 200)}; expected one; remedy: the workflow needs the permission id-token: write`);
-      fs.writeFileSync(file + '.new', JSON.parse(text).value);
+      const r = await door.send('GitHub\'s identity token (the permission id-token: write)', url, { headers: { Authorization: `bearer ${auth}` } }, { fetchImpl });
+      fs.writeFileSync(file + '.new', JSON.parse(r.text).value);
       fs.renameSync(file + '.new', file);
     };
     await fetchOne();
-    const timer = setInterval(() => { fetchOne().catch(() => {}); }, every);
+    // One fetch at a time: two would race for the same file.
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await fetchOne(); } catch (e) { /* the next one tries */ }
+      busy = false;
+    }, every);
     if (timer.unref) timer.unref();
     env.ANTHROPIC_IDENTITY_TOKEN_FILE = file;
     if (env.ANTHROPIC_API_KEY) {
@@ -90,7 +96,7 @@ function startHeartbeat({ flowFile, repo, number, work, runUrl, token, env }) {
 function withDeadline(minutes, base = spawn) {
   return (cmd, args, opts) => {
     const child = base(cmd, args, opts);
-    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, minutes * 60000);
+    const timer = setTimeout(() => { child.outOfTime = true; try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, minutes * 60000);
     if (timer.unref) timer.unref();
     child.on('close', () => clearTimeout(timer));
     return child;

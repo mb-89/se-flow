@@ -6,12 +6,12 @@
 // - the issues of other repositories that block a card, or wait on one, with their own links (card #12);
 // - each answer is kept in a saved copy (src/node/cache.js); the next run asks with If-None-Match, and GitHub's
 //   "304 Not Modified" costs no request of the rate limit, which the page shares.
-// Token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. Requests go through the proxy by themselves (https.js).
+// Token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. Requests go through the one door (door.js).
 // Tests use a recorded fixture, never the network.
 const def = require('../definition.js');
 const card = require('../card.js');
 const plan = require('../plan.js');
-const https = require('./https.js');
+const door = require('./door.js');
 const R = require('../ref.js');
 
 const PAGE = 100;
@@ -28,42 +28,9 @@ function token(env) {
   }
 }
 
-// A REST door: (method, path) -> the parsed answer. `opts.cache` (get/set) makes GET requests conditional;
-// `opts.fetch` replaces the transport. Tries a passing error (502, 503, 504) twice more. `api.stats` counts the
-// requests, the ones answered from the saved copy (304), and the time.
-function restApi(tok, opts) {
-  opts = opts || {};
-  const doFetch = opts.fetch || https.fetch;
-  const cache = opts.cache || null;
-  const stats = { requests: 0, notModified: 0, ms: 0 };
-  async function api(method, path) {
-    const t0 = Date.now();
-    const saved = method === 'GET' && cache ? cache.get(path) : null;
-    try {
-      for (let attempt = 1; ; attempt++) {
-        const headers = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'se-flow' };
-        if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
-        stats.requests += 1;
-        const r = await doFetch('https://api.github.com/' + path, { method, headers });
-        if ([502, 503, 504].includes(r.status) && attempt < 3) continue;
-        if (r.status === 304 && saved) {
-          stats.notModified += 1;
-          return saved.data;
-        }
-        const text = await r.text();
-        if (!r.ok) throw new Error(`GitHub answered ${r.status} to ${method} ${path}: ${text.slice(0, 200)}; expected 200; remedy: check the token's access to the repository${r.status === 401 ? ' (behind a proxy: HTTPS_PROXY must name it)' : ''}`);
-        const data = text.trim() ? JSON.parse(text) : null;
-        const etag = r.headers.get('etag');
-        if (cache && method === 'GET' && etag) cache.set(path, etag, data);
-        return data;
-      }
-    } finally {
-      stats.ms += Date.now() - t0;
-    }
-  }
-  api.stats = stats;
-  return api;
-}
+// A REST door for the reader: (method, path) -> the parsed answer (door.js). `opts.cache` (get/set) makes GET requests
+// conditional; `opts.fetch` replaces the transport.
+const restApi = (token, opts = {}) => door.github({ token, cache: opts.cache, fetchImpl: opts.fetch });
 
 // A door that answers from a recording: { responses: { "GET <path>": answer } }. Paths match without regard to case,
 // as GitHub's do (refs are in lower case, src/ref.js).

@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { again } = require('../door.js');
 
 const BOT = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -38,8 +39,7 @@ function prepare(tree, branch, token = '') {
   git(['config', 'user.name', BOT], { cwd: tree });
   git(['config', 'user.email', BOT_EMAIL], { cwd: tree });
   const env = withToken(token);
-  let remote = '';
-  try { remote = git(['ls-remote', '--heads', 'origin', branch], { cwd: tree, env }); } catch (e) { remote = ''; }
+  const remote = git(['ls-remote', '--heads', 'origin', branch], { cwd: tree, env });
   if (remote) {
     const base = git(['rev-parse', 'HEAD'], { cwd: tree });
     git(['fetch', '-q', 'origin', branch], { cwd: tree, env });
@@ -57,13 +57,20 @@ function holdsBase(tree, baseCommit) {
   try { git(['merge-base', '--is-ancestor', baseCommit, 'HEAD'], { cwd: tree }); return true; } catch (e) { return false; }
 }
 
-// Pushes the checkout's HEAD to the branch through a clean repository; answers the commit.
-function push(tree, clean, branch, repo, token, remote) {
+// Pushes the checkout's HEAD to the branch through a clean repository; answers the commit. A push is safe to repeat.
+// GitHub's "rejected" judges the commits; any other failure is the platform's (door.js).
+async function push(tree, clean, branch, repo, token, remote, wait) {
   git(['init', '-q', clean]);
   git(['fetch', '-q', path.resolve(tree), 'HEAD'], { cwd: clean });
   const commit = git(['rev-parse', 'FETCH_HEAD'], { cwd: clean });
   const target = remote || `https://github.com/${repo}.git`;
-  git(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`], { cwd: clean, env: remote ? process.env : withToken(token) });
+  await again(async () => {
+    try {
+      git(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`], { cwd: clean, env: remote ? process.env : withToken(token) });
+    } catch (e) {
+      throw /rejected/.test(e.message) ? e : Object.assign(e, { fault: 'platform', passing: true });
+    }
+  }, { wait });
   return commit;
 }
 

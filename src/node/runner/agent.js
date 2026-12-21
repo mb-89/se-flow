@@ -74,8 +74,9 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
       parts.forEach(line);
     });
     child.on('error', (e) => resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }));
-    child.on('close', () => {
+    child.on('close', (code) => {
       if (rest) line(rest);
+      if (!report.ended) Object.assign(report, { exit: code, ...(child.outOfTime ? { out_of_time: true } : {}) });
       resolve(report);
     });
   });
