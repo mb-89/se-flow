@@ -3,7 +3,7 @@
 // (blessed_part, blessed_as_it_stands). Shared: plain JS, no node built-ins, so the page writes the same record.
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
-//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back', body_sha256, part_sha256?,
+//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
 //     lines?: { <row id>: act }, notes?: { <row id>: text } }
 // The marker keeps SE's name, so the records SE's cards hold today stay readable.
 'use strict';
@@ -78,7 +78,7 @@ function blessedPart(body, tab) {
   return out.join('\n\n');
 }
 
-const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' };
+const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
 const PART = { input: 'design input', output: 'design output' };
 
 // The comment of an answer. a: { tab, act, body, text?, lines?, notes? }.

@@ -165,7 +165,10 @@
       "new": true
     },
     {
-      "from": "ready",
+      "from": [
+        "ready",
+        "wait-input"
+      ],
       "to": "backlog",
       "act": "backlog",
       "by": [

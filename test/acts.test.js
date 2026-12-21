@@ -292,6 +292,30 @@ test('R5.b: only a card that waits for a person can be parked', async () => {
   assert.deepStrictEqual(off.writes().map((c) => c.method), ['DELETE']);
 });
 
+test('R5.g: a drop takes a design that waits into the backlog: one record with the hash of the text, then the labels', async () => {
+  const gh = fake({ 'GET issues/7': issue(7, [L('wait-input'), L('parked')]) });
+  const out = await run(gh, 7, 'backlog', { role: 'person', text: 'We do not need this.' });
+  const [rec, add, ...rm] = gh.writes();
+  const r = bless.parse(rec.body);
+  assert.deepStrictEqual([r.tab, r.act, r.text], ['input', 'drop', 'We do not need this.']);
+  assert.strictEqual(r.part_sha256, bless.sha256(bless.blessedPart(BODY, 'input')));
+  assert.deepStrictEqual(add.body, { labels: [L('backlog')] });
+  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('wait-input'), L('parked')]);
+  assert.strictEqual(out.to, 'backlog');
+  // A drop is no bless: the old text cannot be built from it.
+  assert.strictEqual(bless.standsFor(BODY, r), false);
+});
+
+test('R5.g: a drop is the person\'s, and a result has none; a ready card goes to the backlog with no record', async () => {
+  const waits = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
+  await assert.rejects(run(waits, 7, 'backlog', { role: 'agent' }), /a move of person, not of agent/);
+  const built = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
+  await assert.rejects(run(built, 7, 'backlog', person), /no move "backlog" from wait-output/);
+  const ready = fake({ 'GET issues/7': issue(7, [L('ready')]) });
+  await run(ready, 7, 'backlog', person);
+  assert.deepStrictEqual(ready.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/labels']);
+});
+
 test('R5.a: urgent goes on any open card, and off again', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('ready')]) });
   await run(gh, 7, 'urgent', person);
