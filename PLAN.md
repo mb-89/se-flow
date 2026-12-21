@@ -111,7 +111,7 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 5. **Rings.** The doorbell is not in use for now: a fire starts a fresh session without tools, so it reaches no relay
    and no integrator (the integrator's tests, 21 Dec; the person decides what comes instead). What carries the work:
    the relay's hourly wake, the integrator's own wake every `integrator_check_min` (30) minutes, and the pull requests
-   the integrator subscribes to (`subscribe_pr_activity`). The code stays, off while the repository variable
+   the integrator subscribes to (`subscribe_pr_activity`). Why, with the sources: "Limits of today" below. The code stays, off while the repository variable
    `FLOW_INTEGRATOR_FIRE_URL` is unset: then no job writes a ring and no ring job starts. With it set:
    - workflows: a ring job with `concurrency: { group: flow-ring, cancel-in-progress: false }` rings and then waits
      240 s; GitHub keeps one pending job per group, so rings that come in meanwhile merge into one. The runner's
@@ -125,6 +125,23 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 6. **The repository keeps three thin files**, `flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
    update. No file holds a schedule. `flow-doorbell.yml` goes.
+
+**Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one):
+- A routine's API fire, or a run by hand, always creates a new session: "Each successful request creates a new
+  session"; the body takes only `text` (https://platform.claude.com/docs/en/api/claude-code/routines-fire).
+- That session has no `list_sessions`, `create_session` or `send_message`. No routine setting adds them; the docs name
+  only connectors.
+- A routine a session makes for itself (`create_trigger`, default mode) delivers its cron runs into that session: the
+  relay's hourly round.
+- `claude -p "…" --cloud <session-id>` queues a message into an existing session, but only with a claude.ai login
+  holding the scope `user:sessions:claude_code`, which lasts 30 days at most. A `claude setup-token` token (1 year,
+  inference only) is refused: "can't be used for cloud sessions". The docs name no long-lived CI token for it, so a
+  host would need `claude auth login` again every 30 days
+  (https://code.claude.com/docs/en/self-hosted-environments-testing.md, "Authenticate from CI").
+- So the wake paths are: the relay's hourly round, the integrator's own `send_later` every `integrator_check_min`,
+  and pull request events by `subscribe_pr_activity`.
+- A rule for every credential `setup` names: write down when it ends and who renews it, and `setup` warns before it
+  ends. A doorbell that comes back on a 30-day login falls under it.
 
 7. **The definition in CUE** (the person, 21 Dec). Processes, steps and their order are written in CUE where
    possible, not in prose or in code. `flow.cue` becomes the one definition of the flow: the states and moves, the

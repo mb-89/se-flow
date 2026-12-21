@@ -3,7 +3,7 @@
 // integrator_fire_url); its token is the repository secret FLOW_INTEGRATOR_FIRE_TOKEN, which no agent sees.
 // Not in use for now (the integrator's tests, 21 Dec): a fire, by hand or through the URL, starts a fresh session
 // with no repository and no session tools, so it reaches no relay and no integrator. With the variable unset, nothing
-// rings and no ring job starts; the relay's hourly wake and the integrator's own wake every integrator_check_min carry
+// rings and no ring job starts (PLAN.md, "Limits of today: why there is no doorbell"); the relay's hourly wake and the integrator's own wake every integrator_check_min carry
 // the work. A ring that fails never fails the run: it is said, and the look catches up.
 // The endpoint: https://code.claude.com/docs/en/routines.md ("Trigger a scheduled task").
 const BETA = 'experimental-cc-routine-2026-04-01';

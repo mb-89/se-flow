@@ -93,7 +93,8 @@ itself, in the default mode, wakes that session on its cron. So:
    person allows that once, in that session.
 3. Allow the session tools in the repository's .claude/settings.json (list_sessions, get_session, list_events,
    create_session, send_message), or every call asks.
-4. No API trigger: leave FLOW_INTEGRATOR_FIRE_URL unset for now.`,
+4. No API trigger: leave FLOW_INTEGRATOR_FIRE_URL unset for now. Why, with the sources: se-flow's PLAN.md,
+   "Limits of today: why there is no doorbell".`,
 };
 // Which prompts each role sees: its own, and the one for the session it starts.
 const PROMPTS_OF = { relay: [['Your prompt (your own hourly task wakes you with it)', 'relay'], ['The integrator\'s prompt (give it to the session you start)', 'integrator'], ['Setting up the relay', 'setup']], integrator: [['Your prompt', 'integrator'], ['The worker\'s prompt (give it to each worker session you start)', 'worker']] };
