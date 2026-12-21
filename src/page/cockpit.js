@@ -931,7 +931,8 @@ function startCockpit() {
     return frag;
   }
   // ---------- The versions list (DEC-U51) ----------
-  // The body's "## Versions" table (Version, Date, Event, What changed), merged with the person's own answers from
+  // The body's "## Versions" table (Version, Date, Event, Model, What changed; the Model column is new with se-flow
+  // #27, so an older table has none), merged with the person's own answers from
   // the answer comments, newest first. Never folded; no diff view.
   function firstSentence(t) {
     const x = String(t || '').replace(/\s+/g, ' ').trim();
@@ -942,9 +943,16 @@ function startCockpit() {
     const agent = [];
     for (const n of sec.nodes) {
       if (n.nodeType !== 1) continue;
-      for (const tr of n.querySelectorAll('tr')) {
-        const td = [...tr.querySelectorAll('td')].map((c) => c.textContent.trim());
-        if (td.length >= 4) agent.push({ kind: 'agent', v: td[0], date: td[1], event: td[2], what: td[3] });
+      for (const table of n.matches('table') ? [n] : n.querySelectorAll('table')) {
+        // The columns by their header: Version, Date, Event, Model (se-flow #27; older tables have none), What changed.
+        const head = [...table.querySelectorAll('th')].map((c) => c.textContent.trim().toLowerCase());
+        const col = (name, dflt) => (head.includes(name) ? head.indexOf(name) : dflt);
+        const iModel = head.indexOf('model');
+        const iWhat = col('what changed', iModel >= 0 ? 4 : 3);
+        for (const tr of table.querySelectorAll('tr')) {
+          const td = [...tr.querySelectorAll('td')].map((c) => c.textContent.trim());
+          if (td.length >= 4) agent.push({ kind: 'agent', v: td[col('version', 0)], date: td[col('date', 1)], event: td[col('event', 2)], model: iModel >= 0 ? td[iModel] : '', what: td[iWhat] });
+        }
       }
     }
     const mine = [];
@@ -970,7 +978,8 @@ function startCockpit() {
     const ul = el('ul');
     for (const r of rows.reverse()) {
       ul.append(el('li', { class: 'version-row', 'data-kind': r.kind },
-        el('b', { text: r.kind === 'person' ? 'Your action' : r.v }), ' · ' + r.date + ' · ' + r.event + (r.what ? ' — ' + r.what : '')));
+        el('b', { text: r.kind === 'person' ? 'Your action' : r.v }), ' · ' + r.date + ' · ' + r.event + (r.model ? ' · ' : ''),
+        r.model ? el('span', { class: 'version-model', text: r.model }) : '', r.what ? ' — ' + r.what : ''));
     }
     box.append(ul);
     return box;

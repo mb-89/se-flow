@@ -521,7 +521,9 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   const r = await sweeper.sweep({ repo: 'o/r', deps, settings: { ...S, box_preference: 'api' }, out, door: 'batch', clientImpl: client, sleep: async () => {} });
   assert.deepStrictEqual(writes.filter((w) => w[0] === 'claim').map((w) => w[1]), [2, 3]);
   const push = writes.find((w) => w[0] === 'push');
-  assert.deepStrictEqual([push[1], push[2]], [2, 'good\n']);
+  assert.strictEqual(push[1], 2);
+  // se-flow #27: the sweep stamps its row, naming the batch's model, then the answer.
+  assert.match(push[2], /^## Versions\n\n\| Version \| Date \| Event \| Model \| What changed \|\n\|---\|---\|---\|---\|---\|\n\| v1 \| \d{4}-\d\d-\d\d \| Design \| opus \| Done\. \|\n\ngood\n$/);
   assert.match(push[3].note, /^Handed in by the runner \(design\), from one batch\.\n\nDone\./);
   const release = writes.find((w) => w[0] === 'release');
   assert.strictEqual(release[1], 3);
