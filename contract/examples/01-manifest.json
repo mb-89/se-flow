@@ -1,0 +1,1 @@
+{"title":"The manifest names the file, its version and the serve protocol","request":{"cmd":"manifest"},"schema":"#Manifest","ok":true,"answer":{"name":"se-flow","loader":1,"serve":{"protocol":"json-lines","run":["node","<file>","serve"]}}}

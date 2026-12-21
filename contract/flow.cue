@@ -1,0 +1,245 @@
+// The contract of se-flow (PLAN.md "Contracts between repositories", point 1; card B1): what flow.html guarantees to
+// every project that takes it in. A consumer states the part it relies on in its own file (SE:
+// contracts/expects/flow.cue, package flow), and se-flow's check unifies the two on every pull request
+// (contract/consumers.js). The examples in contract/examples/ are requests with the answers they must get; the check
+// runs them against the built file (contract/run.js) and vets each answer against its definition here.
+//
+// Change rules (PLAN.md "Versions"): a definition that accepts less than before, or a command or an example that goes,
+// is a major change; one that accepts more, or a new command or example, is minor; the rest is a patch.
+package flow
+
+// ---------- the loader contract: what a loader may rely on before it runs anything ----------
+
+// The manifest: in the page as <script type="application/json" id="flow-manifest">, and the answer of `manifest`.
+#Manifest: {
+	name:    string
+	version: =~"^[0-9]+\\.[0-9]+\\.[0-9]+$"
+	// The version of the loader contract.
+	loader: 1
+	serve: {
+		run: ["node", "<file>", "serve"]
+		protocol: "json-lines"
+		request: {...}
+		answer: {...}
+	}
+	commands: [...#Command]
+}
+
+#Command: {
+	name:  =~"^[a-z][a-z-]*$"
+	usage: string
+	who:   string
+	says:  string
+	// Whether the command answers JSON: with --json, or over serve.
+	json: bool
+}
+
+// One line on serve's standard input.
+#Request: {
+	id?: _
+	cmd: string
+	args?: [...string]
+	// The text of the argument "-": standard input is the channel.
+	stdin?: string
+}
+
+// One line on serve's standard output, in the order of the requests.
+#Answer: {
+	id:   _
+	ok:   bool
+	exit: int & >=0
+	// The command's --json answer, where the manifest says json.
+	answer?: _
+	// The command's text answer otherwise.
+	text?: string
+	if !ok {
+		// The refusal: the cause, what was expected, and "remedy: ...".
+		error: =~"remedy:|answer says why"
+	}
+}
+
+// ---------- the answers ----------
+
+// An issue: `owner/name#n` (lower case) or `#n` in a plan of one repository.
+#Ref: =~"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+$"
+
+#Marks: {parked: bool, urgent: bool, withPerson: bool}
+
+#CardBrief: {
+	repo:   string | null
+	number: int
+	ref:    #Ref
+	title:  string
+	// A state id of flow.json; null for a card with two state labels.
+	state: string | null
+	labels: [...string]
+	marks:     #Marks
+	milestone: #Ref | null
+	blockedBy: [...#Ref]
+	size: int | null
+}
+
+#Move: {
+	act:    string & !="review"
+	from:   string
+	to:     string
+	guard:  string | null
+	git:    string | null
+	rework: bool
+}
+
+#Entry: {
+	card: #CardBrief
+	move: #Move | {act: "review", from: string, to: string}
+	chapters: [...string] | null
+	tiers: {[string]: number}
+	terms: {[string]: number}
+	size:  number
+	score: number
+}
+
+// `pull --as <role> --json`
+#Pull: {
+	repo:  string
+	role:  string
+	queue: string
+	next:  #Entry | null
+	// How many cards are in the queue.
+	waiting: int
+	// How many cards each filter, guard or state holds back.
+	held: {[string]: int}
+	milestones: {current: #Ref | null, next: #Ref | null}
+	// Each repository with open cards on the plan, the urgent path included, and how many.
+	repos: {[string]: int}
+	order?: [...#Entry]
+	read?: {requests: int, notModified: int, seconds: number}
+	unread?: [...#Ref]
+	partial?: true
+}
+
+// `moves <card> --json`
+#Moves: {
+	number: int
+	title:  string
+	state:  string | null
+	marks:  #Marks
+	moves: [...{
+		act:  string
+		from: string
+		to:   string
+		by: [...string]
+		guard:    string | null
+		git:      string | null
+		reserved: bool
+		mayMake:  bool | null
+		holds:    bool
+		why:      string | null
+	}]
+}
+
+// `why <card> --json`
+#Why: {
+	number: int
+	ref:    #Ref
+	pulled: bool
+	why:    string
+	held?: {by: string, id: string, why: string}
+	rank?: int
+	of?:   int
+	ahead?: [...string]
+	key?: string
+}
+
+// `how <role> --json`
+#How: {
+	role:  string
+	means: string
+	procedures: [...{name: string, steps: [...string]}]
+	queues: [...string]
+	moves: [...string]
+	marks: [...string]
+	named: [...string]
+}
+
+// `settings --json`
+#Settings: {
+	// Where the project's section is; null for none.
+	from: string | null
+	settings: [...{id: string, value: _, source: string, does: string}]
+}
+
+// `check <file|-> --json`: one card, or a list for a list of issues.
+#CheckOne: {number: int | null, title: string | null, problems: [...string]}
+#Check: #CheckOne | [...#CheckOne]
+
+// `template <kind> --json`: the template as data.
+#Template: {
+	name:    string
+	version: int
+	chapters: [...{...}]
+	metadata: [...{...}]
+	...
+}
+
+// `setup --json`: the steps, each with its state and what it says.
+#Setup: {
+	root:  string
+	flow:  string
+	repo:  string | null
+	write: bool
+	steps: [...{id: string, title: string, status: string, says: [...string]}]
+}
+
+// The files `setup --write` writes into a project.
+setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml"]
+
+// ---------- flow.json, as `flow` gives it ----------
+
+#Flow: {
+	version: int
+	roles: {[string]: string}
+	states: [...{
+		id:    string
+		label: string
+		labels: [...string]
+		note?:   string
+		new?:    bool
+		person?: bool
+		end?:    bool
+		closed?: bool
+	}]
+	marks: {[string]: {by: [...string], label: string, means: string, on?: [...string]}}
+	github: {
+		note:      string
+		card:      string
+		milestone: string
+		claim:     string
+		suspect:   string
+		trusted: [...string]
+		bots: [...string]
+		stopped: [...string]
+	}
+	transitions: [...{
+		from: string | [...string]
+		to:  string
+		act: string
+		by: [...string]
+		guard?:    string
+		git?:      string
+		reserved?: bool
+		new?:      bool
+	}]
+	pull: {[string]: {by: [...string], order: string, ...}}
+	order: {
+		algorithm: string
+		ties:      string
+		sample: [...{...}]
+		{[string]: _}
+	}
+	settings: [...{id: string, value: _, does: string, new?: bool}]
+	procedures: {[string]: {
+		nodes: [...{id: string, label: string, kind?: "end" | "decision", new?: bool}]
+		edges: [...([string, string] | [string, string, string])]
+	}}
+	commands: [...{cmd: string, who: string, says: string, json: bool, new?: bool}]
+}

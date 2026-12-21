@@ -1,0 +1,20 @@
+// The manifest of the file (PLAN.md "How SE takes the file in"; card B1): what a loader needs to know before it runs
+// the file. The build puts it into the page as a block of JSON (build.js), `manifest` prints it, and `serve` answers it.
+// Everything comes from flow.json and package.json. Shared: runs in node and in the browser.
+const def = require('./definition.js');
+
+// The version of the loader contract this file meets (contract/flow.cue #Manifest.loader).
+const LOADER = 1;
+
+function make(version, name) {
+  return {
+    name: name || 'se-flow',
+    version,
+    loader: LOADER,
+    // How a loader runs the file: `node <file> serve`, one JSON request per line in, one answer per line out.
+    serve: { run: ['node', '<file>', 'serve'], protocol: 'json-lines', request: { id: 'any', cmd: 'string', args: ['string'], stdin: 'string, optional' }, answer: { id: 'the request\'s', ok: 'boolean', exit: 'number', answer: 'the --json answer', text: 'the text answer', error: 'the refusal' } },
+    commands: def.commands.map((c) => ({ name: c.cmd.split(' ')[0], usage: c.cmd, who: c.who, says: c.says, json: !!c.json })),
+  };
+}
+
+module.exports = { make, LOADER };

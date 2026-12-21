@@ -1,0 +1,1 @@
+{"title":"check refuses a card that breaks its template, with its problems, on standard input","request":{"cmd":"check","args":["-"],"stdin":"---\ntemplate: work-item\n---\n# X\n"},"schema":"#Check","ok":false,"exit":1,"answer":{"number":null}}

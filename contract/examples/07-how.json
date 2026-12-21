@@ -1,0 +1,1 @@
+{"title":"how gives a role its steps","request":{"cmd":"how","args":["loop-runner"]},"schema":"#How","ok":true,"answer":{"role":"loop-runner"}}
