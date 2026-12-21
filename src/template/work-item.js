@@ -20,11 +20,13 @@ module.exports = {
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
   trivial: 'nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial',
+  // What "Why not you" names per need, and one cell filled as the worker writes it: what the need asks comes first,
+  // the reason may follow. worker.js and the checks read both from here.
   why_not: {
-    decision: 'the options the person chooses from, as "<a> or <b>"',
-    mechanism: 'the path outside `where` that must change, in backticks',
-    access: 'what the run was refused, quoted; a tool you can install, you install',
-    design: 'the row of this card that is wrong, such as D3, or the issue',
+    decision: { says: 'the options the person chooses from, as `<a> or <b>`', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
+    mechanism: { says: 'the path outside `where` that must change, in backticks', example: '`src/commands/index.js` must list the new command: it is outside `where`' },
+    access: { says: 'what the run was refused, quoted; a tool you can install, you install', example: '"403 Resource not accessible by integration" on the release upload: the run token cannot write releases' },
+    design: { says: 'the row of this card that is wrong, such as `D3`, or the issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
   },
   // The point table of version 1 (| ID | Point | Criticality | Disposition |), accepted on a card that declares
   // `template_version: 1`. A missing version is the latest.
