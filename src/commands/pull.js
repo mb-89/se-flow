@@ -34,7 +34,7 @@ async function settle(opts, readComments) {
 }
 
 function brief(c) {
-  return { number: c.number, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
+  return { number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
 function entry(x) {
@@ -62,7 +62,11 @@ module.exports = {
       waiting: r.order.length,
       held,
       milestones: { current: plan.current, next: plan.next },
+      // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
+      repos: plan.repos,
     };
+    if (src.unread && src.unread.length) answer.unread = src.unread;
+    if (src.partial) answer.partial = true;
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {

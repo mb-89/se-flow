@@ -16,7 +16,7 @@ module.exports = {
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
     const r = pull.why(n, { role: o.as || 'agent', queue: o.queue, plan, settings: values, deeper });
     if (o.json) console.log(JSON.stringify(r, null, 2));
-    else console.log(r.held ? `#${n} is held back by ${r.held.by} ${r.held.id}: ${r.why}` : r.why);
+    else console.log(r.held ? `${plan.short(r.ref)} is held back by ${r.held.by} ${r.held.id}: ${r.why}` : r.why);
     return 0;
   },
 };

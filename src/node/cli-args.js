@@ -21,11 +21,13 @@ function parse(args, known, flags) {
   return out;
 }
 
-// A card number from "12" or "#12".
+// A card from "12" or "#12" (a number of the repository at hand), or "owner/name#12" (a ref, card #12).
 function number(text) {
-  const m = /^#?(\d+)$/.exec(String(text || ''));
-  if (!m) throw new Error(`"${text || ''}" is no card number; expected a number like 12 or #12; remedy: name the card's issue number`);
-  return Number(m[1]);
+  const t = String(text || '');
+  const m = /^#?(\d+)$/.exec(t);
+  if (m) return Number(m[1]);
+  if (/^[\w.-]+\/[\w.-]+#\d+$/.test(t)) return t.toLowerCase();
+  throw new Error(`"${t}" is no card number; expected a number like 12 or #12, or owner/name#12; remedy: name the card's issue number`);
 }
 
 module.exports = { parse, number };

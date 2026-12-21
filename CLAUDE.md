@@ -25,8 +25,9 @@ card.
 
 - The definition: `require('./definition.js')` (it is `flow.json`). Never copy a value of it into code.
 - A card (made by `src/card.js`, card A2): `{ number, title, body, labels: [..], open, state, marks: { parked,
-  urgent, withPerson }, blockedBy: [numbers], blocking: [numbers], milestone, updatedAt }`. `state` is a state id
-  of `flow.json`, read from the labels by the mapping in `flow.json`.
+  urgent, withPerson }, blockedBy: [refs], blocking: [refs], milestone, updatedAt, repo, ref }`. `state` is a state id
+  of `flow.json`, read from the labels by the mapping in `flow.json`. A ref is `owner/name#n` in lower case
+  (`src/ref.js`): blockers and milestones may be in other repositories.
 - A refusal: an `Error` whose message has the cause, what was expected, and `remedy: ...`.
 - A command: a module in `src/commands/` that exports `{ name, run(args) }` and returns the exit code; add one
   line to `src/commands/index.js`. `--json` gives the answer as JSON for agents and tools.

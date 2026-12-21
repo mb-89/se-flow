@@ -2,11 +2,13 @@
 // Shared: runs in node and in the browser.
 //
 // { number, title, body, labels, open, state, marks: { parked, urgent, withPerson }, blockedBy, blocking,
-//   milestone, updatedAt } and, beside the shape, what the engine and pull read from the issue:
+//   milestone, updatedAt }, with `repo` and `ref` (src/ref.js). blockedBy, blocking and milestone hold refs
+// `owner/name#n` (card #12). Beside the shape, what the engine and pull read from the issue:
 // kind ('card' | 'milestone' | 'issue'), trusted, claimed, suspect, size, commentCount, and from the comments once
 // read: comments, answer, sentBack, stopped (null while not read).
 const def = require('./definition.js');
 const sha256 = require('./sha256.js');
+const R = require('./ref.js');
 
 const gh = def.github;
 const readyState = def.states.find((s) => s.labels.length === 0);
@@ -150,7 +152,13 @@ function fromComments(comments) {
   return { comments, answer: answerOf(comments), sentBack: sentBacksOf(comments), stopped: stoppedOf(comments) };
 }
 
-// A card from a GitHub issue. `more.comments` (when read) and `more.blockedBy` (the open blockers' numbers).
+// Refs in order: the home repository's first (no repository, then by name), then by number.
+function sortRefs(list) {
+  return [...new Set(list)].sort((a, b) => (R.repoOf(a) || '').localeCompare(R.repoOf(b) || '') || R.numberOf(a) - R.numberOf(b));
+}
+
+// A card from a GitHub issue. `more.repo` (else the issue's repository_url), `more.comments` (when read),
+// `more.blockedBy` and `more.blocking` (the open ones: numbers of the card's repository, or refs `owner/name#n`).
 function fromIssue(issue, more) {
   more = more || {};
   const labels = labelsOf(issue);
@@ -159,8 +167,11 @@ function fromIssue(issue, more) {
   const mark = (id) => has(def.marks[id].label);
   const comments = more.comments || null;
   const isMilestone = has(gh.milestone);
+  const repo = more.repo ? String(more.repo).toLowerCase() : R.repoOfIssue(issue);
   return {
     number: issue.number,
+    repo,
+    ref: R.make(repo, issue.number),
     title: issue.title || '',
     body: issue.body || '',
     labels,
@@ -168,8 +179,8 @@ function fromIssue(issue, more) {
     // An issue without the card label is no card: it has no state.
     state: has(gh.card) ? stateOf(labels, open) : null,
     marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person') },
-    blockedBy: (more.blockedBy || []).slice().sort((a, b) => a - b),
-    blocking: (more.blocking || []).slice().sort((a, b) => a - b),
+    blockedBy: sortRefs((more.blockedBy || []).map((x) => R.ref(x, repo))),
+    blocking: sortRefs((more.blocking || []).map((x) => R.ref(x, repo))),
     milestone: null,
     updatedAt: issue.updated_at || null,
     kind: has(gh.card) ? 'card' : isMilestone ? 'milestone' : 'issue',
@@ -183,5 +194,5 @@ function fromIssue(issue, more) {
 }
 
 module.exports = {
-  fromIssue, fromComments, stoppedOf, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
+  fromIssue, fromComments, sortRefs, stoppedOf, labelsOf, stateOf, labelOf, trusted, front, hasChapter, sizeOf, answerOf, sentBacksOf, blessedPart, blessFits,
 };

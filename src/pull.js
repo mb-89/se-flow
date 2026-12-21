@@ -4,6 +4,7 @@
 const def = require('./definition.js');
 const engine = require('./engine.js');
 const card = require('./card.js');
+const R = require('./ref.js');
 
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
 const filters = {
@@ -12,8 +13,8 @@ const filters = {
   // A build needs everything it depends on done. A design may run ahead: within_depth holds it.
   no_blocker: (c, ctx, move) => {
     if (move.to !== 'build') return null;
-    const open = ctx.plan.openDeps(c.number);
-    return open.length ? `it is a build with open blockers ${open.map((n) => '#' + n).join(', ')}; remedy: finish them first` : null;
+    const open = ctx.plan.openDeps(keyOf(c, ctx));
+    return open.length ? `it is a build with open blockers ${open.map(ctx.plan.short).join(', ')}; remedy: finish them first` : null;
   },
   // The runner (the API box) leaves to a session: a card with-person, a card a run stopped on, a card sent back
   // sent_back_limit times in its phase, and a build that writes a workflow file, which the job's token may not push
@@ -36,22 +37,22 @@ const filters = {
   within_depth: (c, ctx, move) => {
     if (move.to !== 'design') return null;
     const max = ctx.settings.depth + Math.min(2, Math.max(0, ctx.deeper || 0));
-    const d = ctx.plan.depth(c.number);
+    const d = ctx.plan.depth(keyOf(c, ctx));
     return d <= max ? null : `it is a design ${d === Infinity ? 'in a dependency cycle' : d + ' steps out'}, beyond the depth ${max}; remedy: finish what it depends on, or raise depth`;
   },
 };
 
 // Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
 const tiers = {
-  urgent: (c, ctx) => (ctx.plan.urgent(c.number) ? 1 : 0),
+  urgent: (c, ctx) => (ctx.plan.urgent(keyOf(c, ctx)) ? 1 : 0),
   unparked: (c) => (c.marks.parked ? 0 : 1),
-  milestone: (c, ctx) => ctx.plan.milestoneRank(c.number),
+  milestone: (c, ctx) => ctx.plan.milestoneRank(keyOf(c, ctx)),
 };
 
 // Each score term: (card, ctx, move) -> a number; and each size: the divisor, 1 at least.
 const terms = {
-  behind: (c, ctx) => Math.min(10, ctx.plan.behind(c.number).length),
-  frontier: (c, ctx) => (ctx.plan.frontier(c.number) ? 1 : 0),
+  behind: (c, ctx) => Math.min(10, ctx.plan.behind(keyOf(c, ctx)).length),
+  frontier: (c, ctx) => (ctx.plan.frontier(keyOf(c, ctx)) ? 1 : 0),
   build: (c, ctx, move) => (move.to === 'build' ? 1 : 0),
   rework: (c) => (c.state === 'sent-back' ? 1 : 0),
   output: (c) => (c.state === 'wait-output' ? 1 : 0),
@@ -63,6 +64,10 @@ const terms = {
     return Math.max(1, Math.ceil((part.match(/\S+/g) || []).length / 200));
   },
 };
+
+// A card's key in the plan: its ref (src/ref.js).
+const keyOf = (c, ctx) => c.ref || ctx.plan.key(c.number);
+const byRef = (a, b) => (R.repoOf(a) || '').localeCompare(R.repoOf(b) || '') || R.numberOf(a) - R.numberOf(b);
 
 function fn(table, id, what) {
   const f = table[id];
@@ -89,7 +94,12 @@ function queueOf(role, queue) {
 // The move a card is pulled into, or why it is held back before the filters: its kind, its state, the guards that
 // pick the phase.
 function moveOf(c, ctx) {
-  if (c.kind !== 'card') return { held: { by: 'kind', id: 'milestone', why: 'it is a milestone: it has no work of its own' } };
+  if (c.kind !== 'card') return { held: { by: 'kind', id: c.kind, why: c.kind === 'milestone' ? 'it is a milestone: it has no work of its own' : 'it is an issue, not a card' } };
+  // A card of another repository is on the plan (its blockers, the urgent path), but its own integrator's workers
+  // pull it (card #12).
+  if (c.repo && ctx.plan.home && c.repo !== ctx.plan.home) {
+    return { held: { by: 'repo', id: 'other repository', why: `it is a card of ${c.repo}; remedy: pull --repo ${c.repo}, which that repository's integrator does` } };
+  }
   if (!c.open) return { held: { by: 'state', id: 'closed', why: 'it is closed' } };
   if (c.state == null) return { held: { by: 'state', id: 'labels', why: 'it has two state labels; remedy: a person keeps one' } };
   // The person parked it: SE's runner leaves a parked card alone in every state, and so does the work queue.
@@ -149,10 +159,10 @@ function compare(ctx) {
       if (d) return tier.best === 'high' ? -d : d;
     }
     if (a.score !== b.score) return b.score - a.score;
-    const pa = ctx.plan.planIndex(a.card.number);
-    const pb = ctx.plan.planIndex(b.card.number);
+    const pa = ctx.plan.planIndex(keyOf(a.card, ctx));
+    const pb = ctx.plan.planIndex(keyOf(b.card, ctx));
     if (pa !== pb) return pa < pb ? -1 : 1;
-    return a.card.number - b.card.number;
+    return byRef(keyOf(a.card, ctx), keyOf(b.card, ctx));
   };
 }
 
@@ -175,7 +185,7 @@ function order(opts) {
     else queue.push(Object.assign({ card: c, move: m.move }, rate(c, ctx, m.move)));
   }
   queue.sort(compare(ctx));
-  out.sort((a, b) => a.card.number - b.card.number);
+  out.sort((a, b) => byRef(keyOf(a.card, ctx), keyOf(b.card, ctx)));
   return { role: ctx.role, queue: ctx.queue, order: queue, held: out };
 }
 
@@ -187,22 +197,28 @@ function pull(opts) {
 
 // Why a card is not pulled now (SPEC R8.a): the filter or guard that holds it back, or the tier or score of the
 // cards before it.
-function why(number, opts) {
+function why(x, opts) {
   const o = order(opts);
-  const h = o.held.find((x) => x.card.number === number);
-  if (h) return { number, pulled: false, held: h.held, why: h.held.why };
-  const i = o.order.findIndex((x) => x.card.number === number);
-  if (i < 0) return { number, pulled: false, held: { by: 'card', id: 'unknown', why: 'no such open card' }, why: `#${number} is no open card of the plan; remedy: check the number and the repository` };
+  const plan = opts.plan;
+  const r = plan.key(x);
+  const name = plan.short(r);
+  const number = R.numberOf(r);
+  const is = (e) => keyOf(e.card, { plan }) === r;
+  const h = o.held.find(is);
+  if (h) return { number, ref: r, pulled: false, held: h.held, why: h.held.why };
+  const i = o.order.findIndex(is);
+  if (i < 0) return { number, ref: r, pulled: false, held: { by: 'card', id: 'unknown', why: 'no such open card' }, why: `${name} is no open card of the plan; remedy: check the number and the repository` };
   const me = o.order[i];
-  if (i === 0) return { number, pulled: true, rank: 1, of: o.order.length, why: `#${number} is next for the ${o.role}` };
+  if (i === 0) return { number, ref: r, pulled: true, rank: 1, of: o.order.length, why: `${name} is next for the ${o.role}` };
   const first = o.order[0];
+  const fname = plan.short(keyOf(first.card, { plan }));
   const tierList = def.order[def.pull[o.queue].order].tiers;
   const tier = tierList.find((t) => first.tiers[t.id] !== me.tiers[t.id]);
-  const ahead = o.order.slice(0, i).map((x) => '#' + x.card.number);
+  const ahead = o.order.slice(0, i).map((e) => plan.short(keyOf(e.card, { plan })));
   const reason = tier
-    ? `the tier ${tier.id} (${tier.label}): #${first.card.number} has ${first.tiers[tier.id]}, #${number} has ${me.tiers[tier.id]}`
-    : first.score !== me.score ? `the score: #${first.card.number} has ${first.score}, #${number} has ${me.score}` : 'the ties: plan order, then the lower issue number';
-  return { number, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `#${number} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
+    ? `the tier ${tier.id} (${tier.label}): ${fname} has ${first.tiers[tier.id]}, ${name} has ${me.tiers[tier.id]}`
+    : first.score !== me.score ? `the score: ${fname} has ${first.score}, ${name} has ${me.score}` : 'the ties: plan order, then the lower issue number';
+  return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
 module.exports = { filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };

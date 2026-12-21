@@ -23,13 +23,17 @@ async function load() {
 }
 
 test('R3.a: SE\'s 285 cards are read with one request per page of the listing, and blockers and comments only where needed', async () => {
-  const { asked, cards } = await load();
-  assert.strictEqual(cards.length, 285);
+  const { asked, cards, unread } = await load();
+  assert.strictEqual(cards.filter((c) => c.repo === 'mb-89/se').length, 285);
+  // One open blocker is in another repository (card #12): mb-89/se-sandbox#34, which blocks three SE cards. The
+  // recording holds no answer for it, so it is read as an open issue that is no card, and it still blocks.
+  assert.deepStrictEqual(unread, ['mb-89/se-sandbox#34']);
+  assert.deepStrictEqual(cards.find((c) => c.repo !== 'mb-89/se').blocking, ['mb-89/se#2523', 'mb-89/se#2538', 'mb-89/se#2605']);
   const kinds = {};
   for (const p of asked) { const k = p.replace(/\d+/g, 'N'); kinds[k] = (kinds[k] || 0) + 1; }
-  assert.deepStrictEqual(Object.values(kinds).sort((a, b) => a - b), [1, 3, 18, 153], JSON.stringify(kinds));
+  assert.deepStrictEqual(Object.values(kinds).sort((a, b) => a - b), [1, 1, 3, 18, 153], JSON.stringify(kinds));
   // 4 pages of the two listings; the blockers of the 153 cards that count an open one; the comments of the 18 cards
-  // whose guards read them (input blessed, sent back). 175 requests, all at once but for the paging (POOL).
+  // whose guards read them (input blessed, sent back); the blocker in another repository. 176 requests, POOL at once.
 });
 
 test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that run ahead within the depth', async () => {
@@ -68,7 +72,7 @@ test('R3.d: the first card: SE\'s runner finds none, the runner takes #2447, a d
   assert.strictEqual(Object.values(se).filter((s) => s.take).length, 0);
   const r = pull.pull({ role: 'runner', plan, settings: values });
   assert.strictEqual(r.next.card.number, 2447);
-  assert.deepStrictEqual([plan.depth(2447), plan.behind(2447).length, plan.card(2447).blockedBy], [1, 13, [2446]]);
+  assert.deepStrictEqual([plan.depth(2447), plan.behind(2447).length, plan.card(2447).blockedBy], [1, 13, ['mb-89/se#2446']]);
   assert.strictEqual(plan.card(2446).state, 'wait-input');
   // With SE's order as settings (designs only at the border, builds first), only 3 designs are left: their blockers
   // are output blessed, which is done by flow.json's states and an open blocker for SE.
