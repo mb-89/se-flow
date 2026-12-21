@@ -2,6 +2,7 @@
 module.exports = [
   require('./help.js'),
   require('./flow.js'),
+  require('./check.js'),
   require('./template.js'),
   require('./new.js'),
   require('./push.js'),
