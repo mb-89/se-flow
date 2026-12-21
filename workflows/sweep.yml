@@ -126,8 +126,10 @@ jobs:
           else
             echo "way=none" >> "$GITHUB_OUTPUT"
           fi
-          # The batch door signs in with the key only; beside the identity token it keeps its own name.
-          if [ -n "$KEY" ]; then echo "FLOW_BATCH_KEY=$KEY" >> "$GITHUB_ENV"; echo "key=yes" >> "$GITHUB_OUTPUT"; fi
+          # The batch door signs in with the key where there is one (beside the identity token under its own name),
+          # else by the identity, as the run does.
+          if [ -n "$KEY" ]; then echo "FLOW_BATCH_KEY=$KEY" >> "$GITHUB_ENV"; fi
+          if [ -n "$KEY" ] || { [ -n "$RULE" ] && [ -n "$ORGANIZATION" ]; }; then echo "key=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Sweep the cards
         id: sweep
         env:

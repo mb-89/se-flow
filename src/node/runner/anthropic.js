@@ -1,16 +1,72 @@
 // A small client of the Claude API for the batch sweep: the Messages API and the Message Batches API, with fetch.
-// It signs in with ANTHROPIC_API_KEY. The agent run signs in through Claude Code, which also takes GitHub's
-// identity token; this client does not.
-const API = 'https://api.anthropic.com/v1';
+// It signs in the way the run signs in (the person, 21 Dec):
+// - with a key, FLOW_BATCH_KEY or ANTHROPIC_API_KEY, where there is one (x-api-key);
+// - else by Workload Identity Federation: ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID and the GitHub
+//   identity token in ANTHROPIC_IDENTITY_TOKEN_FILE (or ANTHROPIC_IDENTITY_TOKEN); ANTHROPIC_SERVICE_ACCOUNT_ID and
+//   ANTHROPIC_WORKSPACE_ID where set. The identity token is exchanged once at POST /v1/oauth/token (the jwt-bearer
+//   grant), and the access token serves every call of the job until two minutes before it expires; then the file is
+//   read again (the API takes each identity token once, and the job's sign-in step keeps the file fresh) and
+//   exchanged again. https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
+const fs = require('fs');
 
-function client({ key = process.env.FLOW_BATCH_KEY || process.env.ANTHROPIC_API_KEY, fetchImpl = globalThis.fetch } = {}) {
-  if (!key) {
-    throw new Error('runner: the batch sweep has no ANTHROPIC_API_KEY; expected the repository secret ANTHROPIC_API_KEY; remedy: add it (node flow.html setup shows how), or sweep with --door list');
+const API = 'https://api.anthropic.com/v1';
+const GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+const EARLY_S = 120;
+
+// The way the batch door signs in, from the environment: { way: 'key', key } | { way: 'identity', ... } | null.
+function signInOf(env) {
+  env = env || process.env;
+  const key = env.FLOW_BATCH_KEY || env.ANTHROPIC_API_KEY;
+  if (key) return { way: 'key', key };
+  if (env.ANTHROPIC_FEDERATION_RULE_ID && env.ANTHROPIC_ORGANIZATION_ID && (env.ANTHROPIC_IDENTITY_TOKEN_FILE || env.ANTHROPIC_IDENTITY_TOKEN)) {
+    return {
+      way: 'identity',
+      rule: env.ANTHROPIC_FEDERATION_RULE_ID,
+      organization: env.ANTHROPIC_ORGANIZATION_ID,
+      serviceAccount: env.ANTHROPIC_SERVICE_ACCOUNT_ID || '',
+      workspace: env.ANTHROPIC_WORKSPACE_ID || '',
+      tokenFile: env.ANTHROPIC_IDENTITY_TOKEN_FILE || '',
+      token: env.ANTHROPIC_IDENTITY_TOKEN || '',
+    };
   }
+  return null;
+}
+
+// The headers that sign one call in: the key's, or a Bearer access token from the exchange, renewed before it ends.
+function signer(how, { fetchImpl, now = () => Date.now(), readFile = (f) => fs.readFileSync(f, 'utf8') }) {
+  if (how.way === 'key') return async () => ({ 'x-api-key': how.key });
+  let held = null;
+  async function exchange() {
+    const assertion = (how.tokenFile ? readFile(how.tokenFile) : how.token).trim();
+    if (!assertion) throw new Error(`runner: the identity token is empty (${how.tokenFile || 'ANTHROPIC_IDENTITY_TOKEN'}); expected GitHub's identity token there; remedy: check the sign-in step of the workflow`);
+    const body = { grant_type: GRANT, assertion, federation_rule_id: how.rule, organization_id: how.organization };
+    if (how.serviceAccount) body.service_account_id = how.serviceAccount;
+    if (how.workspace) body.workspace_id = how.workspace;
+    const answer = await fetchImpl(`${API}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await answer.text();
+    if (!answer.ok) {
+      throw new Error(`runner: the sign-in by the identity (POST /v1/oauth/token) answers ${answer.status}: ${text.slice(0, 300)}; expected an access token; remedy: check ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_WORKSPACE_ID where the rule covers more than one workspace`);
+    }
+    const a = JSON.parse(text);
+    if (!a.access_token) throw new Error('runner: the sign-in by the identity answered no access_token; expected one; remedy: run again, and check the federation rule');
+    held = { token: a.access_token, until: now() + (Number(a.expires_in) || 300) * 1000 };
+  }
+  return async () => {
+    if (!held || now() >= held.until - EARLY_S * 1000) await exchange();
+    return { authorization: `Bearer ${held.token}` };
+  };
+}
+
+function client({ env = process.env, key, fetchImpl = require('../https.js').fetch, now, readFile } = {}) {
+  const how = key ? { way: 'key', key } : signInOf(env);
+  if (!how) {
+    throw new Error('runner: the batch sweep cannot sign in to the Claude API: there is neither ANTHROPIC_API_KEY nor the identity (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, ANTHROPIC_IDENTITY_TOKEN_FILE); expected one of them; remedy: node flow.html setup shows both ways, or sweep with --door list');
+  }
+  const sign = signer(how, { fetchImpl, now, readFile });
   async function call(method, url, body) {
     const answer = await fetchImpl(url.startsWith('http') ? url : API + url, {
       method,
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      headers: Object.assign({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, await sign()),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await answer.text();
@@ -23,6 +79,7 @@ function client({ key = process.env.FLOW_BATCH_KEY || process.env.ANTHROPIC_API_
   }
   const json = async (m, u, b) => JSON.parse(await call(m, u, b));
   return {
+    way: how.way,
     messages: {
       create: (params) => json('POST', '/messages', params),
       batches: {
@@ -38,4 +95,4 @@ function client({ key = process.env.FLOW_BATCH_KEY || process.env.ANTHROPIC_API_
   };
 }
 
-module.exports = { client };
+module.exports = { client, signInOf, GRANT };

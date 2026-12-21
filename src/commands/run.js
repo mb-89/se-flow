@@ -48,7 +48,8 @@ function options(args) {
 function context(v) {
   const deps = real();
   const settings = settingsOf.load(process.env, deps.settings());
-  const batchKey = v['batch-key'] || (process.env.FLOW_BATCH_KEY || process.env.ANTHROPIC_API_KEY ? 'yes' : undefined);
+  // Whether the batch door can sign in: with a key, or by the identity, as the run does (anthropic.js).
+  const batchKey = v['batch-key'] || (require('../node/runner/anthropic.js').signInOf(process.env) ? 'yes' : undefined);
   if (batchKey) settings.batch_key = batchKey;
   const lines = [];
   const ctx = {

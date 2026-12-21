@@ -26,7 +26,7 @@ function choose(entries, settings, free = settings.loop_free_workers) {
     const urgent = urgentPrice(entry, settings);
     if (urgent) return { entry, box: 'api', door: 'standard', price: 'full', why: `urgent: ${urgent}` };
     if (settings.batch !== 'on') return { entry, box: 'api', door: 'standard', price: 'full', why: 'the setting batch is off' };
-    if (settings.batch_key === 'no') return { entry, box: 'api', door: 'standard', price: 'full', why: 'the batch needs the secret ANTHROPIC_API_KEY, and the run has none' };
+    if (settings.batch_key === 'no') return { entry, box: 'api', door: 'standard', price: 'full', why: 'the batch cannot sign in: the run has neither the secret ANTHROPIC_API_KEY nor the identity (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID)' };
     // A build needs an agent with tools and a checkout; a batch request is one step, prompt in and answer out.
     if (entry.phase === 'build') return { entry, box: 'api', door: 'standard', price: 'full', why: 'a build needs the agent: one batch step cannot build' };
     return { entry, box: 'api', door: 'batch', price: 'half', why: 'not urgent: with the others in one batch, within 24 h' };

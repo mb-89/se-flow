@@ -24,8 +24,9 @@ const WORKFLOWS = {
 };
 
 // The sign-in to the Claude API, as SE's card-runner.yml has it. Either way works; the first one set is used:
-// GitHub's identity token (no stored key), or the repository secret ANTHROPIC_API_KEY. The batch door needs the key;
-// beside the identity token it gets it as FLOW_BATCH_KEY, so the agent still signs in with the identity token.
+// GitHub's identity token (no stored key), or the repository secret ANTHROPIC_API_KEY. The batch door signs in the
+// same way (src/node/runner/anthropic.js): with the key where there is one, which it gets as FLOW_BATCH_KEY beside
+// the identity token so the agent still signs in with the identity token; else by the identity.
 // The identity token lives about five minutes and is used once, so a loop in the background writes a fresh one while the job runs.
 const SIGN_IN = `      - name: Sign in to the Claude API
         id: signin
@@ -64,8 +65,10 @@ const SIGN_IN = `      - name: Sign in to the Claude API
           else
             echo "way=none" >> "$GITHUB_OUTPUT"
           fi
-          # The batch door signs in with the key only; beside the identity token it keeps its own name.
-          if [ -n "$KEY" ]; then echo "FLOW_BATCH_KEY=$KEY" >> "$GITHUB_ENV"; echo "key=yes" >> "$GITHUB_OUTPUT"; fi
+          # The batch door signs in with the key where there is one (beside the identity token under its own name),
+          # else by the identity, as the run does.
+          if [ -n "$KEY" ]; then echo "FLOW_BATCH_KEY=$KEY" >> "$GITHUB_ENV"; fi
+          if [ -n "$KEY" ] || { [ -n "$RULE" ] && [ -n "$ORGANIZATION" ]; }; then echo "key=yes" >> "$GITHUB_OUTPUT"; fi
 `;
 
 // The repository variables the runner reads while it runs (FLOW_<SETTING>); an empty one takes the default. The

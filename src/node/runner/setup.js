@@ -98,14 +98,14 @@ async function walk({ root, repo, gh, write = false }) {
     'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.',
     'Either way works; the first one set is used:',
     '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the events schedule and workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
-    '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) needs it.',
+    '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) signs in either way.',
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];
   if (names === null) { signIn.status = 'unknown'; signIn.says.push('Setup cannot read the repository variables and secrets (a token with admin rights reads them); check them by hand.', ...how); }
   else {
     const identity = names.has('ANTHROPIC_FEDERATION_RULE_ID') && names.has('ANTHROPIC_ORGANIZATION_ID');
     const key = names.has('ANTHROPIC_API_KEY');
-    if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && 'the key ANTHROPIC_API_KEY'].filter(Boolean).join(' and ')}.${key ? '' : ' The batch sweep needs the key; without it, every card goes at the full price.'}`);
+    if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && 'the key ANTHROPIC_API_KEY'].filter(Boolean).join(' and ')}.`);
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
