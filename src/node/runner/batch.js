@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { PRICE, BATCH_FACTOR, MAX_TOKENS } = require('./settings.js');
+const { apiClosed } = require('./verdict.js');
 
 const CUSTOM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 // The errors of an entry that go again as the same request. A refusal and a cancel are final.
@@ -60,23 +61,47 @@ const params = (model, effort, request, maxTokens = MAX_TOKENS) => ({
 function batchDoor(client, { model, effort, pollS = 60, waitMin = 330, sleep, clock = Date.now }) {
   const nap = sleep || ((s) => new Promise((r) => setTimeout(r, s * 1000)));
   const deadline = clock() + waitMin * 60000;
+  // A passing fault costs a poll, not the batch: the door asks again until its time is up.
+  async function patient(call) {
+    for (;;) {
+      try { return await call(); } catch (e) {
+        if (!e.passing || apiClosed(e.message, e.status) || clock() + pollS * 1000 > deadline) throw e;
+        await nap(pollS);
+      }
+    }
+  }
   return {
     name: 'batch',
     lasting: true,
     async submit(requests, round = 1) {
       const ids = requests.map((r) => customId(r.id, round));
-      const made = await client.messages.batches.create({ requests: requests.map((r, i) => ({ custom_id: ids[i], params: params(model, effort, r) })) });
+      // A submit whose answer was lost may have made its batch, and a second one would cost twice: look for it first.
+      // A wrong find harms nothing: an answer counts only by its custom id.
+      let lostAt = null;
+      const made = await patient(async () => {
+        if (lostAt !== null) {
+          const there = (await client.messages.batches.list()).find((b) => Date.parse(b.created_at) >= lostAt - 60000 && Object.values(b.request_counts || {}).reduce((a, n) => a + n, 0) === ids.length);
+          if (there) return there;
+        }
+        const at = clock();
+        try {
+          return await client.messages.batches.create({ requests: requests.map((r, i) => ({ custom_id: ids[i], params: params(model, effort, r) })) });
+        } catch (e) {
+          if (e.passing && !e.unsent && lostAt === null) lostAt = at;
+          throw e;
+        }
+      });
       return { id: made.id, door: 'batch', round, ids };
     },
     async wait(batch) {
       for (;;) {
-        if ((await client.messages.batches.retrieve(batch.id)).processing_status === 'ended') return true;
+        if ((await patient(() => client.messages.batches.retrieve(batch.id))).processing_status === 'ended') return true;
         if (clock() + pollS * 1000 > deadline) return false;
         await nap(pollS);
       }
     },
     async results(batch) {
-      return (await client.messages.batches.results(batch.id)).map((entry) => {
+      return (await patient(() => client.messages.batches.results(batch.id))).map((entry) => {
         const r = entry.result;
         if (r.type === 'succeeded') return answerOf(entry.custom_id, r.message, BATCH_FACTOR);
         if (r.type === 'errored') return { id: entry.custom_id, text: '', cost: 0, error: `errored: ${(r.error && r.error.error && r.error.error.message) || 'no message'}` };
@@ -152,17 +177,28 @@ function listDoor(folder, { waitMin = 0, pollS = 60, sleep, clock = Date.now } =
 const loadState = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null);
 const defaultRetry = (rid, problems) => 'The check refused the answer:\n' + problems.map((p) => `- ${p}`).join('\n') + '\nFix each problem and answer again.';
 
+const saveState = (file, state) => fs.writeFileSync(file, JSON.stringify(state, null, 1));
+
 // Sends the requests at once, urgent ones to doors.standard, the others to doors.batch; checks each answer with
-// `check(id, text) -> problems`; sends the refused ones again, at most `rounds` rounds. The state of each lasting
-// door's batch is written to `statePath` after each submit. With `state`, the earlier run's batches are read again
-// instead of sent; a request whose input changed while it waited is skipped. The outcomes are in the order of
-// `requests`, then the ones only the state named.
-async function run(requests, check, doors, { rounds = 3, statePath = null, state = null, retry = defaultRetry, meta = {} } = {}) {
+// `check(id, text) -> problems`; sends the refused ones again, at most `rounds` rounds. `done(outcome)` is
+// called once for each item, as soon as its outcome is final; `false` means that the caller could not finish it.
+// The state in `statePath` names each lasting door's batches, each with the items whose newest answer is in it. An
+// item leaves a batch only when the next round's batch holds it, or when it is done, so a run that dies at any point
+// loses no answer. With `state`, the earlier run's batches are read again instead of sent; a request whose input
+// changed while it waited is skipped. The outcomes are in the order of `requests`, then the ones only the state named.
+async function run(requests, check, doors, { rounds = 3, statePath = null, state = null, retry = defaultRetry, meta = {}, done = () => true } = {}) {
   const byId = new Map(requests.map((r) => [r.id, r]));
   const byStem = new Map(requests.map((r) => [stemOf(r.id), r]));
   const outcomes = new Map(requests.map((r) => [r.id, { id: r.id, text: '', problems: [], cost: 0, rounds: 0, error: '', batch: '' }]));
   const kept = { ...meta, ...(state || {}), batches: [...((state && state.batches) || [])] };
-  const save = () => { if (statePath) fs.writeFileSync(statePath, JSON.stringify(kept, null, 1)); };
+  const save = () => { if (statePath) saveState(statePath, kept); };
+  // The items `rids` are no longer the entry's: a later batch holds them, or they are done.
+  const drop = (entry, rids) => {
+    if (!entry) return;
+    for (const rid of rids) delete entry.items[rid];
+    if (!Object.keys(entry.items).length) kept.batches = kept.batches.filter((b) => b !== entry);
+  };
+  const finish = async (entry, r) => { if ((await done(outcomes.get(r.id))) !== false) { drop(entry, [r.id]); save(); } };
   const named = {};
   for (const d of Object.values(doors)) named[d.name] = d;
 
@@ -180,10 +216,11 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
       resumed.add(current.id);
       const o = outcomes.get(current.id);
       o.cost = item.cost || 0;
-      if (current.id !== rid) { o.error = 'changed while it waited: skipped, not written'; continue; }
+      if (current.id !== rid) { o.error = 'changed while it waited: skipped, not written'; await done(o); continue; }
       o.rounds = item.rounds || 0;
       pending.push([current, current.messages.slice(0, 1).concat(item.tail || [])]);
     }
+    if (!pending.length) { kept.batches = kept.batches.filter((b) => b !== entry); continue; }
     groups.push([door, pending, entry.round, { id: entry.id, door: door.name, round: entry.round, ids: pending.map(([r]) => customId(r.id, entry.round)) }]);
   }
   const fresh = new Map();
@@ -196,6 +233,7 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   for (const [door, pending] of fresh) groups.push([door, pending, 1, null]);
 
   async function roundsOf(door, pending, start, batch) {
+    let last = null;
     for (let n = start; n <= rounds && pending.length; n += 1) {
       if (!batch) batch = await door.submit(pending.map(([r, m]) => ({ ...r, messages: m })), n);
       let entry = null;
@@ -203,6 +241,7 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
         entry = { door: door.name, round: n, id: batch.id, items: {} };
         for (const [r, m] of pending) entry.items[r.id] = { urgent: !!r.urgent, tail: m.slice(1), cost: outcomes.get(r.id).cost, rounds: n - 1 };
         kept.batches = kept.batches.filter((b) => b.id !== batch.id).concat([entry]);
+        drop(last, Object.keys(entry.items));
         save();
       }
       if (!(await door.wait(batch))) {
@@ -218,15 +257,15 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
         o.cost += a.cost;
         if (a.error) {
           o.problems = [a.error];
-          if (RETRIED.includes(a.error.split(':')[0])) following.push([r, messages]);
-          else o.error = a.error;
-          continue;
+          if (!RETRIED.includes(a.error.split(':')[0])) o.error = a.error;
+        } else {
+          o.text = a.text;
+          o.problems = await check(r.id, a.text);
         }
-        o.text = a.text;
-        o.problems = await check(r.id, a.text);
-        if (o.problems.length) following.push([r, messages.concat([{ role: 'assistant', content: a.text }, { role: 'user', content: retry(r.id, o.problems) }])]);
+        if (!o.problems.length || o.error || n === rounds) await finish(entry, r);
+        else following.push([r, a.error ? messages : messages.concat([{ role: 'assistant', content: a.text }, { role: 'user', content: retry(r.id, o.problems) }])]);
       }
-      if (entry) { kept.batches = kept.batches.filter((b) => b !== entry); save(); }
+      last = entry;
       pending = following;
       batch = null;
     }
@@ -237,4 +276,4 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   return requests.map((r) => outcomes.get(r.id)).concat([...outcomes].filter(([k]) => !byId.has(k)).map(([, o]) => o));
 }
 
-module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, loadState, RETRIED };
+module.exports = { BATCH_FACTOR, run, batchDoor, standardDoor, listDoor, costOf, estimateOf, itemId, customId, requestOf, stemOf, loadState, saveState, RETRIED };
