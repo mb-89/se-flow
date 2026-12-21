@@ -1906,7 +1906,8 @@ test('T72c the questions to the person come first, then each choice the worker m
   const asks = wiEdit(WI_BODY, '#2772 rewrites it. | #2772 |', '#2772 rewrites it. | |');
   const chosen = wiEdit(asks, '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point,
     '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | One table per package. | One table for SE. | A package owns its errors. |\n\n### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point);
-  const silent = WI_BODY.split('\n').filter((l) => !l.startsWith('| OP1 |')).join('\n');
+  // A point that needs a part from outside is neither a question nor a choice.
+  const silent = wiEdit(WI_BODY, '| decision | Rewrite the help here or leave it to #2772, which plans a new help. |', '| mechanism | `src/help.js` must read the table. |');
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: chosen });
   fake.add({ number: 2, title: 'ER1.5 Silent', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: silent });
   const { page, errors } = await open(b, fake, { poll: 60000 });

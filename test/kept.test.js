@@ -72,6 +72,8 @@ test('R4.d: the next hand-in keeps each point of a refused one, or a row names w
   // A hand-in that passed ends the memory of the ones before it; a stranger's comment is none.
   assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [...comments, owner('Handed in (wait-input).')] }), []);
   assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [{ ...comments[0], author_association: 'NONE' }] }), []);
+  // A row that says only "none" is no point: it may go.
+  assert.strictEqual(kept.record([design(OPS + '| OP1 | None. | - | | n/a | | |\n')]), '');
 });
 
 test('R4.d: a redo keeps the points and the requirements of the card, except a line the person answered', () => {
@@ -79,6 +81,7 @@ test('R4.d: a redo keeps the points and the requirements of the card, except a l
   const answer = owner('<!-- se:answer ' + JSON.stringify({ v: 1, tab: 'input', act: 'send-back', lines: { OP1: 'bless' } }) + ' --' + '>\n**Sent back**');
   assert.deepStrictEqual(kept.gaps(card, design(OPS + ASK2), { comments: [answer] }), []);
   assert.match(kept.gaps(card, design(OPS + ASK2), {}).join('\n'), /^point OP1 .* was on the card and is gone/);
+  assert.match(kept.gaps(card, design(OPS + ASK2), { comments: [answer, owner('Handed in (wait-input).')] }).join('\n'), /^point OP1 /, 'an answer to an earlier hand-in is none to this one');
   assert.match(kept.gaps(card, card.body.replace('serves: [Q5]', 'serves: [Q6]'), {}).join('\n'), /^`serves` held Q5 and does not any more/);
 });
 
@@ -95,6 +98,10 @@ test('R4.d: a refused push leaves its points on the card, once, and the push aft
   await assert.rejects(push(design('')), /point OP1 .* is gone/);
   assert.strictEqual(comments.length, 1);
   assert.strictEqual((await push(design(OPS + ASK))).to, 'wait-input');
+  // A push refused only for its Versions row leaves its points too.
+  comments.length = 0;
+  await assert.rejects(act.run(7, 'push', { role: 'agent', body: design(OPS + ASK) }, { request: gh.request, repo: gh.repo }), /names no model/);
+  assert.match(comments[0].body, /\| OP1 \|/);
 });
 
 test('R4.d: the sweep asks for a point a later round dropped, and the card it puts back keeps the points of every round', async () => {
@@ -102,6 +109,7 @@ test('R4.d: the sweep asks for a point a later round dropped, and the card it pu
   const answers = [design(OPS + NO_OPTIONS), design(''), design('')].map((b) => `<card>\n${b}\n</card>\n<report>Done.</report>`);
   const asked = [];
   const released = [];
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
   const door = { name: 'batch', submit: async (rs) => { asked.push(rs[0]); return { ids: rs.map((r) => r.id) }; }, wait: async () => true };
   door.results = async (b) => b.ids.map((id) => ({ id: engine.customId(id, asked.length), text: answers[asked.length - 1], cost: 0 }));
   const real = engine.standardDoor;
@@ -111,14 +119,21 @@ test('R4.d: the sweep asks for a point a later round dropped, and the card it pu
       readCards: async () => [card], pull: async () => ({ entries: [{ card, phase: 'design', chapters: ['Design'] }] }), watchdog: async () => [],
       claim: async () => {}, release: async (repo, n, o) => { released.push(o.note); },
     });
-    const r = await sweeper.sweep({ repo: 'o/r', deps, settings, numbers: [7], out: fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-')), door: 'standard', clientImpl: {}, gh: null });
+    const o = { repo: 'o/r', deps, settings, out, door: 'standard', clientImpl: {}, gh: null };
+    const r = await sweeper.sweep({ ...o, numbers: [7] });
     assert.deepStrictEqual(r.rows.map((x) => x.result), ['not done']);
+    // The run died in round 2, and the batch it left gives no answer: the points of round 1 are in the state only.
+    const id = engine.itemId('c7', card.body);
+    engine.saveState(path.join(out, 'batch.json'), { cards: { 7: { phase: 'design', chapters: ['Design'] } }, batches: [{ door: 'batch', round: 2, id: 'b2', items: { [id]: { tail: [{ role: 'assistant', content: answers[0] }, { role: 'user', content: 'Fix it.' }], cost: 0, rounds: 1 } } }] });
+    door.results = async () => [{ id: engine.customId(id, 2), text: '', cost: 0, error: 'invalid: no' }];
+    assert.deepStrictEqual((await sweeper.sweep({ ...o, resume: true })).rows.map((x) => x.result), ['not done']);
   } finally { engine.standardDoor = real; }
   assert.match(asked[0].system, /A question that is the person's is a good hand-in[\s\S]*\| D7 \| Does the module/, 'the batch gets the worker\'s text and the template');
   assert.match(asked[1].messages.at(-1).content, /OP1.*name the options/);
   assert.match(asked[2].messages.at(-1).content, /point OP1 .* is gone/);
-  // The last answer has no point; the record holds the one of the first round.
-  assert.strictEqual(kept.gaps(card, design(''), { comments: [owner(released[0])] }).length, 1, released[0]);
+  // The last answer has no point; the record holds the one of the first round, in the resumed sweep too.
+  assert.strictEqual(released.length, 2);
+  for (const note of released) assert.strictEqual(kept.gaps(card, design(''), { comments: [owner(note)] }).length, 1, note);
 });
 
 test('R5.e: pull --as person names the questions first, then the choices', async () => {

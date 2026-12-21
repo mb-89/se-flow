@@ -185,7 +185,7 @@ const ACTS = {
     const n = card.number;
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
-      if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
+      if (problems.length) throw Object.assign(refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again'), { gaps: problems });
     }
     const steps = [];
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });

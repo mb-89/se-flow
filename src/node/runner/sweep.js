@@ -107,9 +107,18 @@ async function sweep(o) {
   if (!state) plan = entries.filter((e) => o.numbers.includes(e.card.number)).map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
   for (const p of plan) if (!comments[p.card.number]) await readComments(p.card.number);
   const byRid = {};
+  // The bodies the check refused, oldest first: what a later one drops is asked for, and a card that goes back keeps
+  // the points of each. A resumed sweep reads them from its state.
+  const bodiesOf = (answers) => answers.map((t) => parse(t).body).filter(Boolean);
+  const waited = (id) => ((state && state.batches) || []).flatMap((b) => Object.entries(b.items))
+    .filter(([rid]) => engine.stemOf(rid) === engine.stemOf(id)).flatMap(([, i]) => bodiesOf(engine.answersOf(i.tail || [])));
+  const release = (item, why, note) => {
+    const points = kept.record(item.bodies);
+    return deps.release(repo, item.card.number, { phase: item.phase, why, note: note + (points && `\n\n${points}`) });
+  };
   let requests = plan.map((p) => {
     const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system: SYSTEM, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
-    byRid[r.id] = { ...p, parsed: { body: null, report: '' }, bodies: [] };
+    byRid[r.id] = { ...p, parsed: { body: null, report: '' }, bodies: waited(r.id) };
     return r;
   });
   // One ceiling per batch (the person, 21 Dec): cards go in, in pull's order, while the batch's estimate stays within
@@ -148,10 +157,10 @@ async function sweep(o) {
   const check = async (rid, text, earlier) => {
     const item = byRid[rid];
     item.parsed = parse(text);
-    // Every body the card got in this run, oldest first: what a later one drops is asked for, and none gets lost.
-    item.bodies = [...earlier, text].map((t) => parse(t).body).filter(Boolean);
+    const before = bodiesOf(earlier);
+    item.bodies = before.concat(item.parsed.body || []);
     if (!item.parsed.body) return ['the answer has no <card> part'];
-    return deps.check(item.card, item.parsed.body, item.phase, { comments: comments[item.card.number], earlier: item.bodies.slice(0, -1) });
+    return deps.check(item.card, item.parsed.body, item.phase, { comments: comments[item.card.number], earlier: before });
   };
   let waiting = false;
   // One card is done: pushed, or back in its queue. False where GitHub gives no answer now: the card stays in the state
@@ -162,7 +171,6 @@ async function sweep(o) {
     const body = item.parsed.body;
     const tail = `Cost: $${oc.cost.toFixed(2)} of API credits, ${oc.rounds} round(s), door ${door}. Run: ${runUrl}`;
     if (body) fs.writeFileSync(path.join(out, `${number}.md`), body);
-    const release = (why, note) => deps.release(repo, number, { phase: item.phase, why, note });
     try {
       if (body && !oc.problems.length && !oc.error) {
         const first = item.parsed.report.split('\n')[0];
@@ -175,15 +183,14 @@ async function sweep(o) {
         } catch (e) {
           if (e.fault) throw e;
           row(item, 'refused', e.message, oc);
-          await release(e.message, `${WORDS.released}: push refused the batch's answer (${e.message}). The card is back in its queue.\n\n${tail}`);
+          await release(item, e.message, `${WORDS.released}: push refused the batch's answer (${e.message}). The card is back in its queue.\n\n${tail}`);
         }
       } else {
         const why = oc.error || oc.problems.slice(0, 3).join('; ');
         const closed = apiClosed(why);
         row(item, closed ? API_CLOSED : 'not done', closed || why, oc);
         if (dryRun) return true;
-        const keep = kept.record(item.bodies);
-        await release(closed || why, (closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${why}). The card is back in its queue.\n\n${tail}`) + (keep && `\n\n${keep}`));
+        await release(item, closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${why}). The card is back in its queue.\n\n${tail}`);
       }
     } catch (e) {
       if (!e.passing) throw e;
@@ -205,7 +212,7 @@ async function sweep(o) {
       for (const p of open()) {
         row(p, API_CLOSED, end);
         if (dryRun) continue;
-        await deps.release(repo, p.card.number, { phase: p.phase, why: end, note: `${WORDS.apiClosed}: ${end}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(API_CLOSED)}` });
+        await release(Object.values(byRid).find((x) => x.card.number === p.card.number), end, `${WORDS.apiClosed}: ${end}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(API_CLOSED)}`);
         delete cards[p.card.number];
         save();
       }

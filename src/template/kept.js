@@ -15,7 +15,10 @@ const { TEMPLATE } = C;
 const HEAD = 'The check refused a hand-in with the points below. The next hand-in keeps each one, or names it in a row of its Choices.';
 const HANDED_IN = /^Handed in \(/;
 
-const pointsOf = (body) => Object.values(C.workItem(body).chapters).flatMap((c) => c.points).filter((p) => TEMPLATE.heads[p.shape]);
+// A row that says only "none" is no point.
+const NONE = /^(none|n\/a|[-\u2013\u2014]*)\.?$/i;
+const pointsOf = (body) => Object.values(C.workItem(body).chapters).flatMap((c) => c.points)
+  .filter((p) => TEMPLATE.heads[p.shape] && p.cells.slice(1).some((x) => !NONE.test(x)));
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // Whether a row of `now` says what became of the thing `id`. An open point that names another one is no answer to it.
@@ -34,20 +37,22 @@ function gone(before, now) {
     .filter((p) => !answered(now, p.id, p.shape));
 }
 
-// The refused hand-ins the comments keep, since the last one that passed.
-function refused(comments) {
-  const all = (comments || []).filter(trusted).map((c) => String(c.body || '').replace(/\r\n/g, '\n'));
-  return all.slice(all.findLastIndex((t) => HANDED_IN.test(t)) + 1).filter((t) => t.includes(HEAD));
+// The trusted comments since the last hand-in that passed: the person's answers to it, and the refused ones after it.
+function since(comments) {
+  const all = (comments || []).filter(trusted);
+  return all.slice(all.findLastIndex((c) => HANDED_IN.test(c.body)) + 1);
 }
 
 const HOW = 'keep it, or answer it in a row of ### Choices, which the person can overturn: ';
 function gaps(card, body, { comments = [], earlier = [] } = {}) {
   if (!C.isWorkItem(card.body)) return [];
   const now = pointsOf(body);
-  // A line the person answered is the person's to close.
-  const said = C.lineAnswers((comments || []).filter(trusted));
+  const news = since(comments);
+  // A line the person answered is the person's to close. An answer to an earlier hand-in says nothing of this one.
+  const said = C.lineAnswers(news);
+  const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(HEAD));
   const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
-    .concat([...refused(comments), ...earlier].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
+    .concat([...refused, ...earlier].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
   const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and is gone: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
   const serves = (b) => C.listOf(C.workItem(b).front.serves || []).map(String);
   for (const f of serves(card.body)) {
