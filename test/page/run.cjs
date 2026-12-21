@@ -117,7 +117,8 @@ test('T2 first use shows the token help; menu reopens it; forget token', async (
   const text = await page.textContent('#help');
   for (const w of ['Fine-grained', 'Only select repositories', 'Issues', 'Read and write', 'Metadata', 'local storage', 'Forget token', 'Revoke'])
     assert(text.includes(w), 'help names ' + w);
-  eq(await page.inputValue('#f-repo'), 'mb-89/SE', 'this SE repository suggested');
+  // se-flow: the page names no repository of its own; the link or the person does (PLAN.md "Hosting").
+  eq(await page.inputValue('#f-repo'), '', 'no repository suggested');
   await page.fill('#f-repo', fake.owner + '/' + fake.repo);
   await page.fill('#f-token', TOKEN);
   await page.click('#f-save');
@@ -2553,6 +2554,44 @@ const blessed = (fake, n, est) => fake.add({ number: n, title: 'CC' + n + ' Bles
 // The lines shown in the list, and the grey ones behind their count.
 const shownLines = (page, scope) => page.$$eval(scope + ' .bottom-line .section-body > .lines > details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 const greyLines = (page, scope) => page.$$eval(scope + ' .bottom-line details.grey-lines details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
+
+// ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
+test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  const other = 'acme/other';
+  // The stored list names another repository; the link names the fake's.
+  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': other, 'se-flow.repo': null }, hash: '#api=' + fake.url + '&poll=60000&view=queues&repos=' + fake.owner + '/' + fake.repo + ',not-a-repo' });
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the link\'s repository is shown');
+  assert((await page.textContent('#banner')).includes('not-a-repo'), 'the entry that is no owner/name is named: ' + await page.textContent('#banner'));
+  assert(!fake.log.some((r) => r.path.startsWith('/repos/acme/other')), 'the stored repository is not asked');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'the stored list is unchanged');
+  // Settings show the link's list, read-only, and saving keeps the stored list.
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="settings"]');
+  eq(await page.inputValue('#s-repo'), 'acme/proj', 'the link\'s list');
+  eq(await page.$eval('#s-repo', (t) => t.readOnly), true, 'read-only');
+  eq(await page.isVisible('#s-repo-link'), true, 'says why');
+  await page.click('#s-save');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'still unchanged after Save');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T102 without #repos= the stored list shows; with neither, the page asks for one and suggests none', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  const { page } = await open(b, fake);
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the stored repository is shown');
+  // A token but no list and no link: the first-use form asks for the repositories, with an empty field.
+  const { page: p2 } = await open(b, fake, { storage: { 'se-flow.repo': '' } });
+  await p2.waitForSelector('#help[open]', { timeout: 5000 });
+  eq(await p2.inputValue('#f-repo'), '', 'no repository suggested');
+  eq(await p2.$eval('#f-repo', (t) => t.readOnly), false, 'the person types it');
+  await p2.fill('#f-repo', 'acme/proj');
+  await p2.click('#f-save');
+  await ready(p2);
+  eq(await p2.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj', 'stored without a link');
+});
 
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
 const FLOW = require('../../flow.json');

@@ -874,6 +874,9 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <ul>
       <li>Give the repositories one per line, as <code>owner/name</code>: in the first-use form, or in
           <b>Settings</b> in the menu.</li>
+      <li>Or let the link name them: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
+          never leaves the browser. Such a link shows those repositories and leaves your stored list as it is; a
+          link without it shows your stored list.</li>
       <li>One token covers all of them: in chapter 1, choose <b>All repositories</b>, or select each repository.
           Each needs <b>Issues: Read and write</b>.</li>
       <li>The page asks each repository with its own ETag, every 10 seconds (a setting). With several
@@ -920,6 +923,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
   <label for="s-repo">Repositories (one owner/name per line)</label>
   <textarea id="s-repo" data-dictate="off" rows="4" autocomplete="off" spellcheck="false"></textarea>
+  <p class="meta" id="s-repo-link" hidden>The link names these repositories (#repos=). Open the page without it to use your stored list.</p>
   <p class="err" id="s-err"></p>
   <button type="button" id="s-clear">Clear cache</button>
   <label for="s-workers">Workers: at most this many packages in se:build at once</label>
