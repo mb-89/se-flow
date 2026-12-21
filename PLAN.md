@@ -39,20 +39,21 @@ Then:
 
 | Card | What | Waits for |
 |---|---|---|
-| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
-| B2 SE switches over | SE pins se-flow, takes `flow.html` in, its runner and page run from it; SE's own rules come in as settings (below) | B1 |
+| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, the Pages workflow for `dev/` and `release/` (see "Hosting"), `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
+| B2 SE switches over | SE's runner and link use se-flow's dev file, with no copy and no pin in SE; SE's own rules come in as settings (below) | B1 |
 | C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
 
 ## How SE switches over (B2)
 
-1. SE pins a release: `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, version: 0.2.0, sha256: … }`,
-   and the file comes in as `tools/flow/flow.html` through one pull request per version.
+1. SE uses se-flow's dev file (see "Hosting"): no copy, no pin, and no pull request in SE when se-flow changes (the
+   person, 21 Dec). `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
 2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
    that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
    refuses a card the query refuses.
-3. The runner workflow and the gate in SE are the ones `node tools/flow/flow.html setup` writes.
-4. GitHub Pages serves the pinned `flow.html` as the cockpit; the token and the saved cards stay, because the address
-   stays.
+3. The runner workflow and the gate in SE are the ones `node flow.html setup` writes. The workflow fetches the dev
+   file when it starts.
+4. SE's link to the cockpit is `https://mb-89.github.io/se-flow/dev/#repos=mb-89/SE`. The old address in SE's Pages
+   forwards there. The token and the saved cards stay: all of `mb-89.github.io` is one origin.
 5. For one day both run: the old runner is off, the new one is on, and the old page stays at its address for
    comparison. Then C1.
 
@@ -69,8 +70,24 @@ file. SE takes it in through one dependency list, with no second mechanism:
   stdin and stdout, and the loader turns each command of the file's manifest into a hub request. Running the bundle
   inside SE's own process, with an embedded JavaScript engine, is a later option that would drop the need for node.
 - The loader contract is SE's expectation of every tool file: the manifest block, the polyglot shape, `serve`, and
-  `--json` answers. se-flow states that it provides it (`contract/`, B1), and SE's check proves it on each pinned
-  release. That is the first contract between two repositories.
+  `--json` answers. se-flow states that it provides it (`contract/`, B1), and se-flow's check proves it on each
+  change of se-flow (point 3 below). That is the first contract between two repositories.
+
+## Hosting
+
+se-flow's GitHub Pages hosts two files, and only two (the person, 21 Dec):
+
+- `…/se-flow/dev/`: the build of `main`, replaced at each merge. Every user looks at this one; it is a dev tool.
+- `…/se-flow/release/`: the latest release, for a user who wants to stand still.
+
+The link names the repositories: `#repos=owner/name,owner/name`. The part after `#` never leaves the browser. A
+link with `#repos=` shows those repositories; a link without it shows the person's stored list. The token stays in
+the browser: one fine-grained GitHub token that lists the repositories it may touch, with "Issues: Read and write".
+GitHub enforces which repositories it reaches, and the page says so for one it does not.
+
+All Pages sites of `mb-89` share the origin `mb-89.github.io`, so any page there can read the token. That holds
+while they are all the person's own. Because the dev file runs each merge with that token at once, no merge to
+`main` skips the check, and the check runs the consumers' examples (below).
 
 ## Versions
 
@@ -91,19 +108,18 @@ mechanism carries over:
    and its `--json` answer, the format of `flow.json`, and the files `setup` writes. With it, `contract/examples/`:
    requests and the answers they must get. se-flow's CI runs the examples against the built `flow.html`.
 2. **The consumer states what it assumes.** SE keeps `contracts/expects/flow.cue`: only the part SE uses, and its
-   own examples. SE's CI checks that its expectation unifies with the provider's contract of the pinned release,
-   and runs SE's examples against the pinned `flow.html`. That is the test border: SE tests what it expects of the
-   file; se-flow tests what it promises.
+   own examples. That is the test border: SE states what it expects of the file; se-flow tests what it promises.
 3. **The provider can see its consumers.** `contract/consumers.yaml` lists the repositories that expect something
-   (`mb-89/SE: contracts/expects/flow.cue`). Before a release, se-flow's CI runs each consumer's expectation and
-   examples against the new build, so a breaking change shows before it ships.
+   (`mb-89/SE: contracts/expects/flow.cue`). Because consumers use the dev file, se-flow's check runs each
+   consumer's expectation and examples on every pull request, against its build. A breaking change fails there,
+   before it reaches `main`.
 4. **A change the consumer needs is an issue in the provider.** When SE needs more than se-flow gives, SE's card
    opens an issue in se-flow with the contract request template: the expectation that does not unify, the example
    that fails, and a proposal for the change where SE knows one. SE's card is then blocked by that issue (GitHub
-   links issues across repositories), so the pick rule holds it back by itself. The provider's release closes the
-   issue; the consumer's pin update unblocks the card.
+   links issues across repositories), so the pick rule holds it back by itself. The provider's merge closes the
+   issue, and that unblocks the card.
 5. **Versions follow the contract.** A release whose contract no longer accepts what the last release accepted is a
-   major one. A consumer's pin names a version range, and a major step needs a pull request in the consumer.
+   major one. A change that breaks a consumer's examples needs a change in the consumer first, through point 4.
 
 For SE this is new design input: a requirement on contracts between repositories, next to its module contracts.
 se-flow starts with points 1 and 2 in B1 and B2, so the mechanism is tried on a real pair before SE writes it down.
