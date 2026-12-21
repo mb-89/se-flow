@@ -1,0 +1,118 @@
+// The work item template (SPEC R2.a, R4.a): one issue body with four chapters of rows. The checks of
+// src/template/checks.js read it; `template work-item` prints it; `new` and `push` check against it.
+// Ported from SE's se/process/templates/work-item/work-item.cue (version 2). se-flow has no CUE: this is the data.
+// The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
+//
+// Shape: { name, version, met, needs, partly, trivial, why_not, legacy, metadata: [{ key, label, required }],
+//   chapters: [{ name, writer, review, due: [state ids], shape, questions: [{ id, question, evidence, kinds?, fact?,
+//   flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
+'use strict';
+
+const ALL = ['backlog', 'ready', 'design', 'wait-input', 'input-blessed', 'build', 'wait-output', 'sent-back', 'done'];
+const DESIGNED = ['wait-input', 'input-blessed', 'build', 'wait-output', 'done'];
+const BUILT = ['wait-output', 'done'];
+
+module.exports = {
+  name: 'work-item',
+  version: 2,
+  says: 'A work package: the planner writes the Overview; the worker writes the Design, then the Implementation and the Field report.',
+  met: ['yes', 'partly', 'no', 'n/a'],
+  needs: ['decision', 'mechanism', 'access', 'design'],
+  partly: ['Met:', 'Missing:'],
+  trivial: 'nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial',
+  why_not: {
+    decision: 'the options the person chooses from, as "<a> or <b>"',
+    mechanism: 'the path outside `where` that must change, in backticks',
+    access: 'what the run was refused, quoted; a tool you can install, you install',
+    design: 'the row of this card that is wrong, such as D3, or the issue',
+  },
+  // The point table of version 1 (| ID | Point | Criticality | Disposition |), accepted on a card that declares
+  // `template_version: 1`. A missing version is the latest.
+  legacy: { version: 1, criticality: ['to do', 'risk', 'breaking'], added: ['D7'] },
+  metadata: [
+    { key: 'kind', label: 'Kind', required: true },
+    { key: 'element', label: 'Element', required: true },
+    { key: 'serves', label: 'Serves', required: true },
+    { key: 'blocked_by', label: 'Blocked by', required: false },
+    { key: 'where', label: 'Where', required: true },
+    { key: 'refs', label: 'References', required: false },
+    { key: 'inherited', label: 'Inherited open points', required: false },
+    { key: 'guidance', label: 'Guidance', required: true },
+    { key: 'design_api', label: 'Design: can it run in an API session?', required: true },
+    { key: 'design_trivial', label: 'Design: is it trivial?', required: true },
+    { key: 'implementation_api', label: 'Implementation: can it run in an API session?', required: true },
+    { key: 'implementation_trivial', label: 'Implementation: is it trivial?', required: true },
+    { key: 'design_model', label: 'Design: model tier', required: false },
+    { key: 'implementation_model', label: 'Implementation: model tier', required: false },
+    { key: 'estimate_min', label: 'Estimate (minutes)', required: true },
+    { key: 'template_version', label: 'Template version', required: false },
+  ],
+  chapters: [
+    {
+      name: 'Overview',
+      writer: 'planner',
+      review: 'design',
+      due: ALL,
+      shape: 'checklist',
+      questions: [
+        { id: 'O1', question: 'Is it one thing?', evidence: 'one sentence of about 10 words, with no "and"' },
+        { id: 'O2', question: 'Which checks show it is done?', evidence: 'test phrases, each tied to a requirement in `serves` (such as R4.a)' },
+        { id: 'O3', question: 'Do the run flags follow the criteria?', evidence: 'the criterion behind each flag' },
+      ],
+    },
+    {
+      name: 'Design',
+      writer: 'worker',
+      review: 'design',
+      due: DESIGNED,
+      shape: 'checklist',
+      questions: [
+        { id: 'D1', question: 'Are all interfaces named?', evidence: 'links to the elements, contracts and message types' },
+        { id: 'D2', question: 'Does it change a contract?', evidence: 'no, or the contract', fact: true },
+        { id: 'D3', question: 'Which traps could sink the implementation?', evidence: 'each trap and how the design avoids it' },
+        { id: 'D4', question: 'Will the implementation be trivial?', evidence: 'what is open, new or a spike; or nothing', fact: true, flag: 'implementation_trivial' },
+        { id: 'D5', question: 'Can the implementation run in an API session?', evidence: 'what it needs from the person, or nothing', fact: true, flag: 'implementation_api' },
+        { id: 'D6', question: 'Is there a mockup?', evidence: 'the link to the mockup', kinds: ['page'] },
+        { id: 'D7', question: 'Does the module state only things about itself?', evidence: 'each statement and what collects it, or the open point for a missing collector' },
+      ],
+      points: [{ name: 'Open points', prefix: 'OP', shape: 'open points' }],
+    },
+    {
+      name: 'Implementation',
+      writer: 'worker',
+      review: 'implementation',
+      due: BUILT,
+      shape: 'checklist',
+      questions: [
+        { id: 'M1', question: 'Does a real session reach the new part, not only a test?', evidence: 'the command and its output' },
+      ],
+      points: [
+        { name: 'Deviations', prefix: 'DV', shape: 'deviations' },
+        { name: 'Open points', prefix: 'OP', shape: 'open points' },
+      ],
+    },
+    {
+      name: 'Field report',
+      writer: 'worker',
+      review: 'implementation',
+      due: BUILT,
+      shape: 'field report',
+      questions: [
+        { id: 'F1', question: 'Where did your time go?', evidence: 'work, overhead and lost minutes, each loss named' },
+        { id: 'F2', question: 'What did you decide without a person, and how sure are you?', evidence: 'each decision and high, medium or low' },
+        { id: 'F3', question: 'Was the autonomy right for this package?', evidence: 'yes or no, and why' },
+        { id: 'F4', question: 'What went badly, each with its moment in the log?', evidence: 'each problem and its moment' },
+        { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause' },
+        { id: 'F6', question: 'Which tool did you wish for, and where does it belong?', evidence: 'the tool and its place' },
+        { id: 'F7', question: 'Which rule, prompt or tool made a bad output, and what change stops it?', evidence: 'the cause and the change' },
+        { id: 'F8', question: 'Start, stop, keep, more, less.', evidence: 'one line each, or none' },
+        { id: 'F9', question: 'Anything else?', evidence: 'free text, or none' },
+      ],
+    },
+  ],
+  // Sections a body may have besides the chapters: the version list.
+  other: ['Versions'],
+  // What a bless of each review covers (SE, 21 Dec): input the front matter, Overview and Design; output the
+  // Implementation and Field report. Writing outside that part leaves the bless standing.
+  blessed: { input: ['Overview', 'Design'], output: ['Implementation', 'Field report'] },
+};
