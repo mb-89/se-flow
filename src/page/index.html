@@ -99,7 +99,7 @@ buffer items in plan order: the cockpit marks the first blessed one "next".
 ## Blocked
 
 An issue is blocked while GitHub reports open blockers for it, whatever its Buffer state. The cockpit reads
-`issue_dependencies_summary.blocked_by` from the open list, at each poll. Set the order with GitHub's "blocked by"
+`issue_dependencies_summary.blocked_by` with each card, and from the open list every five minutes. Set the order with GitHub's "blocked by"
 issue dependencies. When the last blocker closes, the issue becomes startable.
 
 ## The writer check
@@ -848,7 +848,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           see your answer, the replies and the ticket, read only.</li>
       <li><b>Blocked</b> (a list below the queues): packages with an open blocker, also blessed or sent-back ones.
           Its heading shows the count. The list is folded at each start; click the heading to open it. A new
-          dependency link shows at the next poll.</li>
+          dependency link shows within five minutes, while Queues or Plan is open.</li>
       <li><b>Problems</b> (a list below Blocked): items with an error, with the count in the heading. It is also
           folded at each start; click the heading to open it. Chapter 5 tells what each problem means.</li>
       <li><b>After you answer:</b> after Bless, Send back or Park, the item folds to its row and leaves its list at
@@ -979,8 +979,10 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li>On a reload, the page shows the saved state at once. The lights stay grey until GitHub has confirmed it.
           Then it asks each repository once, with its ETag. Nothing changed: GitHub answers 304, which costs no
           rate.</li>
-      <li>On a change, the page reads only the changed issues, and their comments and links.</li>
-      <li>The calibration file and the open list are asked with their ETags too; a 304 keeps the saved copy.</li>
+      <li>On a change, the page reads only the cards that changed since the last read, and their comments and links. It
+          writes only their records into the cache.</li>
+      <li>The whole list of open cards is read again every five minutes at most, for the dependency links, and only while
+          Queues or Plan is open. It and the calibration file are asked with their ETags; a 304 keeps the saved copy.</li>
       <li>Offline, the saved state shows with the reason at the top. The page tries again by itself.</li>
       <li>A new version of the page uses the same cache: at each start it checks every card afresh from its saved
           copy, with no request. Each card is checked by the template version it names.</li>

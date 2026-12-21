@@ -76,6 +76,7 @@ function createFake(opts = {}) {
       title: 'Package ' + spec.number, state: 'open', labels: ['se:package', 'se:iter-2'], body: '',
       body_html: null, assignee: null, blocked_by: 0, comments: [], updated_at: fake.now(),
     }, spec);
+    iss.labels = iss.labels.slice();
     iss.comments = (iss.comments || []).map((c) => fake.mkComment(c));
     iss.repo = spec.repo || home;
     fake.issuesOf(iss.repo).set(iss.number, iss);
@@ -281,7 +282,10 @@ function createFake(opts = {}) {
         const mk = (p) => { const c = new URL(u.toString()); c.searchParams.set('page', String(p)); return '<http://127.0.0.1' + c.pathname + c.search + '>'; };
         extra.Link = mk(page + 1) + '; rel="next", ' + mk(last) + '; rel="last"';
       }
-      return sendGet(req, res, rec, slice, extra);
+      const r = sendGet(req, res, rec, slice, extra);
+      // fake.onList(request, issues): what a list sent over the network; a 304 sends nothing.
+      if (fake.onList && rec.status === 200) fake.onList(rec, slice);
+      return r;
     }
     if (m[4] == null && req.method === 'GET') return sendGet(req, res, rec, issueJson(iss, html));
     if (m[4] === 'comments' && req.method === 'GET') {

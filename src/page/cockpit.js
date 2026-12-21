@@ -152,7 +152,7 @@ function startCockpit() {
   const itemEls = new Map();       // key -> <details>
   const opened = new Map();        // key -> {etag, issue} of the copy the person reads
   const proof = new Map();         // key -> {ok, why, etag, updated}
-  const repoState = new Map();     // repo -> {headEtag, pages, error, read, conn}
+  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn}
   let me = null;                   // token user
   let polls = 0;
   let timer = null;
@@ -225,7 +225,7 @@ function startCockpit() {
   function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }
   function repoPath(repo) { return '/repos/' + repo.split('/').map(encodeURIComponent).join('/'); }
   const keyOf = (repo, n) => repo + '#' + n;
-  function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
+  function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, since: null, sinceEtag: null, listAt: 0, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
 
   // ---------- Classification ----------
   const baseLabels = (i) => SEChecks.canon(i.labels.map((l) => (typeof l === 'string' ? l : l.name)));
@@ -362,7 +362,7 @@ function startCockpit() {
   async function readList(repo, state, label) {
     let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE + (label ? ',' + label : '')) + '&state=' + state + '&per_page=' + (label ? 100 : PAGE_SIZE[state]);
     while (p) {
-      const r = await gh(p, { media: 'application/vnd.github.full+json' });
+      const r = await gh(p);
       merge(repo, r.data);
       rs(repo).conn = 'ok';
       renderSoon();
@@ -376,7 +376,7 @@ function startCockpit() {
       const h = await gh(HEAD(repo), { etag: st.headEtag });
       st.conn = 'ok';
       connected();
-      if (h.status !== 304) { st.headEtag = h.etag; return true; }
+      if (h.status !== 304) { st.headEtag = h.etag; if (!st.since && h.data[0]) st.since = h.data[0].updated_at; return true; }
       return false;
     } catch (e) {
       if (!repoError(e)) throw e;
@@ -392,14 +392,51 @@ function startCockpit() {
     // Open packages only: done work is out of sight (CP1.3).
     await Promise.all([LABEL['wait-input'], LABEL['wait-output']].map((l) => readList(repo, 'open', l)));
     await readList(repo, 'open');
-    await openList(repo);
+    st.listAt = Date.now();
+    await readChanges(repo);
     await readCalibration(repo);
     st.read = true;
     st.error = null;
   }
+  // What changed since the last read (SPEC R5.i): the issues of the repository updated since then, whatever their state
+  // and labels, so a card that closed or lost its label is seen too. Unchanged, the same ask answers 304 and is free;
+  // changed, it answers with the changed issues only. The newest one always comes back, for `since` includes its own
+  // second; so after a change it asks once more, for the ETag of the next poll. Returns true when a card changed.
+  async function readChanges(repo) {
+    const st = rs(repo);
+    // No card yet: nothing to count from. The open list is as small as it gets.
+    if (!st.since) return openList(repo);
+    let changed = false;
+    for (let round = 0; round < 3; round++) {
+      const from = st.since;
+      let p = repoPath(repo) + '/issues?state=all&since=' + encodeURIComponent(from) + '&sort=updated&direction=asc&per_page=100';
+      let etag = null;
+      for (let first = true; p; first = false) {
+        const r = await gh(p, { etag: first && st.sinceEtag });
+        if (r.status === 304) return changed;
+        if (first) etag = r.etag;
+        for (const i of r.data) {
+          if (i.updated_at > st.since) st.since = i.updated_at;
+          if (i.pull_request) continue;
+          const k = keyOf(repo, i.number);
+          const old = issues.get(k);
+          const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
+          if (!card) { if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
+          if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
+        }
+        p = nextLink(r.link);
+      }
+      st.sinceEtag = st.since === from ? etag : null;
+      if (st.sinceEtag) break;
+    }
+    return changed;
+  }
   // The open list with its own ETag, page by page (DEC-U70). A new dependency link does not change an issue's update
-  // time, but it changes the list: so each poll asks the list. A 304 is free. On a change, the list replaces the
-  // repository's items: an item that left it (closed, or no package any more) goes. Returns true on a change.
+  // time, but it changes the list: so the list is asked too, every LIST_MS, and only while a view shows what is
+  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it goes. Returns
+  // true on a change.
+  const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
+  const listDue = (st) => !lightView() && Date.now() - (st.listAt || 0) >= LIST_MS;
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -421,6 +458,8 @@ function startCockpit() {
     }
     if (pages.length !== old.length) changed = true;
     st.pages = pages;
+    st.listAt = Date.now();
+    if (!st.since) for (const i of issues.values()) if (i._repo === repo && !(st.since > i.updated_at)) st.since = i.updated_at;
     if (changed) {
       const open = new Set(pages.flatMap((x) => x.keys));
       for (const [k, i] of [...issues]) if (i._repo === repo && !open.has(k)) issues.delete(k);
@@ -448,8 +487,9 @@ function startCockpit() {
       // "Waiting for you" first: its two labels, both at once. Then all open items. Done work is not read.
       await each('open', [LABEL['wait-input'], LABEL['wait-output']]);
       await each('open');
-      // The poll's open list (its ETag is the base of the polls) and the calibration file.
-      await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([openList(repo), readCalibration(repo)])));
+      // What changed while the lists were read (its ETag is the base of the polls), and the calibration file.
+      for (const repo of ok) rs(repo).listAt = Date.now();
+      await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([readChanges(repo), readCalibration(repo)])));
       for (const repo of ok) if (!rs(repo).error) rs(repo).read = true;
       await fillDetails(true);
     } finally {
@@ -473,7 +513,8 @@ function startCockpit() {
         const st = rs(repo);
         try {
           if (!st.read) { await readRepo(repo); changed = true; continue; }
-          if (await openList(repo)) { last = 200; changed = true; }
+          if (await readChanges(repo)) { last = 200; changed = true; }
+          if (listDue(st) && await openList(repo)) { last = 200; changed = true; }
           if (st.error) { st.error = null; changed = true; }
         } catch (e) {
           if (!repoError(e)) throw e;
@@ -1203,10 +1244,14 @@ function startCockpit() {
   // no page version: a new page judges the same whole cards with its own checks, and each card is checked by the
   // template version it names. Its shape has a number; an older shape is migrated here, in the browser.
   // Another repository list or another token makes it unfit; "Clear cache" deletes it.
-  const SHAPE = 2;                 // 1: the localStorage state of pages 1.18 to 1.25, with cut bodies
+  // 1: the localStorage state of pages 1.18 to 1.25, with cut bodies; 2: every card in one record, written again whole
+  // for each change; 3: one record per card (SPEC R5.i), so a changed card writes its own record only.
+  const SHAPE = 3;
   const STATE_DB = 'se-flow-state';
   const OLD_KEY = 'se-flow.cache';
   const { stateDo } = STORE.open(STATE_DB);
+  const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
+  const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
   function problemsOf(i) {
@@ -1227,17 +1272,23 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        issues: [...issues.values()].map(wholeIssue),
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, pages: st.pages, read: true }]),
-        ccache: [...ccache],
-        deps: [...deps],
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
         traceFiles: [...traceFiles],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
+      const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), blocking.get(k)]]));
+      const fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
+      const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
       try {
-        await stateDo('readwrite', (st) => st.put(snap, 'snap'));
+        await stateDo('readwrite', (st) => {
+          for (const [k, [i, cc, dep, block]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, block }, CARD_KEY + k);
+          for (const k of gone) st.delete(CARD_KEY + k);
+          return st.put(snap, 'snap');
+        });
+        for (const [k, x] of fresh) savedCards.set(k, x);
+        for (const k of gone) savedCards.delete(k);
         store(OLD_KEY, null);
         document.body.dataset.cache = 'saved';
       } catch (e) { /* full or blocked: no saved state */ }
@@ -1248,25 +1299,38 @@ function startCockpit() {
   function migrate(snap) {
     if (!snap) return null;
     if (snap.shape === SHAPE) return snap;
+    if (snap.shape === 2) {
+      const cc = new Map(snap.ccache), dep = new Map(snap.deps);
+      return Object.assign(snap, { shape: SHAPE, cards: snap.issues.map((i) => ({ issue: i, cc: cc.get(i._key), dep: dep.get(i._key) })) });
+    }
     if (snap.shape == null && Array.isArray(snap.issues)) {
       for (const i of snap.issues) i._cut = true;
-      return Object.assign(snap, { shape: SHAPE });
+      return Object.assign(snap, { shape: SHAPE, cards: snap.issues.map((i) => ({ issue: i })) });
     }
     return null;
   }
   async function loadSnap() {
     let snap = null;
-    try { snap = await stateDo('readonly', (st) => st.get('snap')); } catch (e) { snap = null; }
+    try {
+      snap = await stateDo('readonly', (st) => st.get('snap'));
+      if (snap && snap.shape === SHAPE) snap.cards = await stateDo('readonly', (st) => st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')));
+    } catch (e) { snap = null; }
     if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); proof.clear(); notes.clear(); calFiles.clear(); traceFiles.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); blocking.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traceFiles.clear();
     me = snap.me;
-    for (const i of snap.issues) issues.set(i._key, i);
+    for (const { issue, cc, dep, block } of snap.cards) {
+      const k = issue._key;
+      issues.set(k, issue);
+      if (cc) ccache.set(k, cc);
+      if (dep) deps.set(k, dep);
+      if (block) blocking.set(k, block);
+      // Read from its own record: nothing to write until a part changes.
+      if (!snap.issues) savedCards.set(k, [issue, cc, dep, block]);
+    }
     for (const [k, v] of snap.repoState) repoState.set(k, v);
-    for (const [k, v] of snap.ccache) ccache.set(k, v);
-    for (const [k, v] of snap.deps) deps.set(k, v);
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
     for (const [k, v] of snap.traceFiles || []) traceFiles.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k, v);
@@ -1285,7 +1349,7 @@ function startCockpit() {
       }
     }
   }
-  // One open-list ask per repository, with its saved ETags; on a change, comments and links of the changed issues
+  // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues
   // only. The calibration file is asked with its ETag too.
   async function revalidate() {
     let changed = false;
@@ -1294,7 +1358,8 @@ function startCockpit() {
       const st = rs(repo);
       const had = st.error;
       try {
-        if (await openList(repo)) { renderSoon(); changed = true; }
+        if (await readChanges(repo)) { renderSoon(); changed = true; }
+        if (listDue(st) && await openList(repo)) { renderSoon(); changed = true; }
         st.conn = 'ok'; st.error = null;
         connected();
         await readCalibration(repo);
@@ -1315,7 +1380,8 @@ function startCockpit() {
   }
   async function clearCache() {
     store(OLD_KEY, null);
-    try { await stateDo('readwrite', (st) => st.delete('snap')); } catch (e) { /* not there */ }
+    savedCards.clear();
+    try { await stateDo('readwrite', (st) => st.clear()); } catch (e) { /* not there */ }
     delete document.body.dataset.cache;
   }
   // ---------- Flow tags: BUFnn and DEPnn ----------
@@ -2012,7 +2078,8 @@ function startCockpit() {
     overrides.set(k, ov);
     if (act === 'bless' || act === 'send-back') proof.set(k, { ok: true, by: me, via: null, updated: null });
     renderSoon();
-    const back = (note) => { overrides.delete(k); proof.delete(k); renderSoon(); return { ok: false, note }; };
+    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
+    const back = (note) => { overrides.delete(k); proof.delete(k); render(); return { ok: false, note }; };
     const run = async () => {
       if (Date.now() < pausedUntil) return back('Not written: GitHub asked the page to wait. Answer again after ' + new Date(pausedUntil).toLocaleTimeString() + '.');
       const rp = repoPath(shown._repo);
@@ -2022,7 +2089,8 @@ function startCockpit() {
         if (now.state !== 'open' || now.body !== shown.body || st.join() !== wait) {
           overrides.delete(k);
           merge(shown._repo, [now]);
-          return back(now.body !== shown.body ? 'The card changed after you read it. Nothing was written. Read the new text, then answer again.' : 'The card moved on after you read it. Nothing was written.');
+          const gone = now.state !== 'open' || st.join() !== wait;
+          return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
         }
         await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
         lineState.delete(k);

@@ -5,7 +5,7 @@
 const G = require('./groups.js');
 const PACE = require('./pace.js');
 
-const DONE_WORD = { bless: 'Blessed', 'bless-with-changes': 'Blessed with your note', 'send-back': 'Sent back', later: 'Set aside for later', drop: 'Dropped into the backlog' };
+const DONE_WORD = { bless: 'Blessed', 'bless-with-changes': 'Blessed with your note', 'send-back': 'Sent back', later: 'Set aside for later', drop: 'Dropped into the backlog', gone: 'Moved on before your answer, so nothing was written' };
 const KEYS = [['j k', 'next and previous card'], ['y', 'yes to its next question'], ['b', 'bless'], ['n', 'note'], ['s', 'send back'], ['l', 'later'], ['x', 'in or out of the group'], ['o', 'full text'], ['Shift B', 'bless the group'], ['[ ]', 'other group']];
 
 // p: what the page gives: { $, el, ready, deck() the waiting cards that are not parked, parked() their number, repos(),
@@ -15,7 +15,7 @@ function groupView(p) {
   const { $, el } = p;
   const root = $('#groups');
   const box = $('#g-cards'), pick = $('#g-pick'), foot = $('#g-foot'), head = $('#g-what');
-  let cur = null;                  // the group on screen: { at: its place, key, name, element, unlocks, keys }; it stays while the person works
+  let cur = null;                  // the group on screen: { firm: chosen from all cards, not while they load, at: its place, key, name, element, unlocks, keys }; it stays while the person works
   let list = [];                   // the groups as drawn last
   let readFor = '';
   const cards = new Map();         // key -> the card on screen: { e, issue, brief, ... }
@@ -228,6 +228,8 @@ function groupView(p) {
   async function write(c, act) {
     const r = await p.quick(c.key, act, noteOf(c.key), c.issue);
     if (r.ok) { drafts.delete(c.key); if (answered.has(c.key)) answered.get(c.key).state = 'done'; }
+    // A card that no longer waits leaves one line that says so; any other comes back with the reason.
+    else if (r.gone) answered.set(c.key, { act: 'gone', state: 'done', title: c.issue.title });
     else { answered.delete(c.key); said.set(c.key, r.note); }
     render();
   }
@@ -277,11 +279,11 @@ function groupView(p) {
     const deck = p.deck();
     const by = new Map(deck.map((i) => [i._key, i]));
     // The group on screen stays as it is while the person works on it; the others are made of the cards outside it.
-    const pinned = cur && p.ready() && !key ? cur : null;
+    const pinned = cur && cur.firm && !key ? cur : null;
     const others = G.groups(deck.filter((i) => !(pinned && pinned.keys.includes(i._key))), { repos: p.repos(), waiters: p.waiters() });
     if (!pinned) {
       const g = others.find((x) => x.key === key) || others[0];
-      cur = g ? { at: others.indexOf(g), key: g.key, name: g.name, element: g.element, unlocks: g.unlocks, keys: g.cards.map((i) => i._key) } : null;
+      cur = g ? { firm: p.ready(), at: others.indexOf(g), key: g.key, name: g.name, element: g.element, unlocks: g.unlocks, keys: g.cards.map((i) => i._key) } : null;
       list = others;
     } else {
       list = others.slice();

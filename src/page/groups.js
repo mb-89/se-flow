@@ -56,7 +56,7 @@ function summaryLines(body, tab) {
 }
 
 // A line of the Bottom line, as the person answers it: { id, ask: a point the person decides (else a row that the
-// person accepts), text, why, yes: what a yes does }.
+// person finds fine or not), text, why, yes: what a yes does }.
 function pointOf(l, w) {
   if (l.kind === 'point') {
     // A point that is only the ID of a deviation says what the deviation says.
