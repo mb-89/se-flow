@@ -8,6 +8,8 @@
 'use strict';
 const https = require('./https.js');
 
+// The version of GitHub's REST API every call names (src/node/platform.js watches its end).
+const GITHUB_VERSION = '2022-11-28';
 const TRIES = 4;
 const BACKOFF_S = [5, 20, 60];
 const JUDGED = [400, 409, 413, 422];
@@ -20,8 +22,10 @@ const nap = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3600 : 60);
 
 // Seconds until a rate limit opens again, or null where the answer is no rate limit.
+// A spend cap of the Claude API answers 429 too, and no wait of a job opens it.
+const CAPPED = /enforced_spend_limit_reached/;
 function limited(r, text) {
-  if (r.status !== 403 && r.status !== 429) return null;
+  if ((r.status !== 403 && r.status !== 429) || CAPPED.test(text)) return null;
   const get = (n) => (r.headers && r.headers.get ? r.headers.get(n) : null);
   if (get('retry-after')) return Number(get('retry-after')) || 0;
   if (get('x-ratelimit-remaining') === '0') return Math.max(0, Number(get('x-ratelimit-reset')) - Math.floor(Date.now() / 1000)) + 1;
@@ -40,7 +44,7 @@ function refused(who, r, text) {
   try { const j = JSON.parse(text); why = typeof j.message === 'string' ? j.message : text; } catch (e) { /* plain text */ }
   const opens = limited(r, text);
   const passing = opens != null || r.status === 408 || r.status >= 500;
-  const remedy = opens != null ? `the rate limit is used up; wait ${Math.ceil(opens / 60)} min` : passing ? 'run it again later'
+  const remedy = opens != null ? `the rate limit is used up; wait ${Math.ceil(opens / 60)} min` : CAPPED.test(text) ? 'raise the spend limit, or wait for the day the answer names' : passing ? 'run it again later'
     : JUDGED.includes(r.status) ? 'fix what the answer names' : 'check the token\'s rights and the name or number';
   const e = new Error(`${who} answers ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
   return Object.assign(e, { status: r.status, passing, opens, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
@@ -91,7 +95,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   async function api(method, path, body) {
     const t0 = Date.now();
     const saved = method === 'GET' && cache ? cache.get(path) : null;
-    const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'se-flow' };
+    const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': GITHUB_VERSION, 'User-Agent': 'se-flow' };
     if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     try {
@@ -113,4 +117,4 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   return api;
 }
 
-module.exports = { send, again, github };
+module.exports = { send, again, github, GITHUB_VERSION };

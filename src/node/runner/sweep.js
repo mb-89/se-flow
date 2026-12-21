@@ -178,7 +178,7 @@ async function sweep(o) {
         const closed = apiClosed(why);
         row(item, closed ? API_CLOSED : 'not done', closed || why, oc);
         if (dryRun) return true;
-        await release(closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${why}). The card is back in its queue.\n\n${tail}`);
+        await release(closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: ${engine.RETRIED.includes(why.split(':')[0]) ? 'the API gave no answer for it' : 'the batch gave no card that fits'} (${why}). The card is back in its queue.\n\n${tail}`);
       }
     } catch (e) {
       if (!e.passing) throw e;

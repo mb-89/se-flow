@@ -19,15 +19,17 @@ env:
 jobs:
   events:
     concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
       group: flow-gate-${{ github.event.issue.number }}
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file

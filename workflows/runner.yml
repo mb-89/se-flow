@@ -43,12 +43,12 @@ jobs:
     timeout-minutes: 360
     steps:
       # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: tree
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file

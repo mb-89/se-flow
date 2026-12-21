@@ -11,6 +11,8 @@ const fs = require('fs');
 const door = require('../door.js');
 
 const API = 'https://api.anthropic.com/v1';
+// The version of the API every call names (src/node/platform.js watches it).
+const VERSION = '2023-06-01';
 const GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 const EARLY_S = 120;
 const ANSWER_LIMIT_S = 1200;
@@ -63,7 +65,7 @@ function client({ env = process.env, key, fetchImpl, now, readFile, wait } = {})
   }
   const sign = signer(how, { fetchImpl, wait, now, readFile });
   async function call(method, path, body, limitS) {
-    const headers = Object.assign({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, await sign());
+    const headers = Object.assign({ 'anthropic-version': VERSION, 'content-type': 'application/json' }, await sign());
     const r = await door.send('the Claude API', path.startsWith('http') ? path : API + path, { method, limitS, headers, body: body === undefined ? undefined : JSON.stringify(body) }, { fetchImpl, wait });
     return r.text;
   }
@@ -109,4 +111,4 @@ async function probe({ model, env = process.env, clientImpl } = {}) {
   }
 }
 
-module.exports = { client, signInOf, probe, GRANT };
+module.exports = { client, signInOf, probe, GRANT, API, VERSION };
