@@ -3,7 +3,7 @@
 //   fault    'platform' where nothing the card holds caused it: a lost connection, a time out, a refused sign-in, a
 //            rate limit, a 5xx. Not set where the answer judges what was sent (400, 409, 413, 422).
 //   passing  true where the same call may work later
-//   status   the HTTP status, where there was an answer
+//   status   the HTTP status, where there was an answer; location: where a 3xx points
 // A caller that sees fault 'platform' neither moves the card forward nor marks it.
 'use strict';
 const https = require('./https.js');
@@ -47,7 +47,7 @@ function refused(who, r, text) {
   const remedy = opens != null ? `the rate limit is used up; wait ${Math.ceil(opens / 60)} min` : CAPPED.test(text) ? 'raise the spend limit, or wait for the day the answer names' : passing ? 'run it again later'
     : JUDGED.includes(r.status) ? 'fix what the answer names' : 'check the token\'s rights and the name or number';
   const e = new Error(`${who} answers ${r.status}: ${String(why).slice(0, 300)}; expected 200; remedy: ${remedy}`);
-  return Object.assign(e, { status: r.status, passing, opens, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
+  return Object.assign(e, { status: r.status, passing, opens, location: r.headers && r.headers.get ? r.headers.get('location') : null, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
 }
 
 // Runs `call` until it answers, trying a passing fault again. `once`: the call makes something, so it goes again only

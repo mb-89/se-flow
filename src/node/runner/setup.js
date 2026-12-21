@@ -16,7 +16,9 @@ const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].con
 // What the repository's .claude/settings.json allows, so the integrator and its workers run without asking (SE #2954,
 // without create_trigger: no session makes a scheduled task). Held here once; setup checks the project's file against
 // it. Every session runs in Auto mode (the person, 21 Dec): the person starts the integrator in the app, and the
-// integrator starts each worker with permission_mode auto.
+// integrator starts each worker with permission_mode auto. Claude Code's pages say that a cloud session may give an allow rule of a
+// repository no effect, and that a session with several repositories reads none of its settings (`platform`, the rows
+// session-*): so Auto mode carries the integrator, and the list only saves questions where it counts.
 const SESSION_ALLOW = [
   ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
   'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',
@@ -151,7 +153,7 @@ async function walk({ root, repo, gh, write = false }) {
   const missing = SESSION_ALLOW.filter((t) => !allowed.includes(t));
   if (missing.length) {
     sessions.status = 'todo';
-    sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it, or each call asks.`);
+    sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it: where the session reads the file, each other call asks.`);
   }
   const env = cfg.env || {};
   const unset = Object.entries(SESSION_ENV).filter(([k, v]) => env[k] !== v).map(([k, v]) => `${k}=${v}`);
@@ -160,7 +162,7 @@ async function walk({ root, repo, gh, write = false }) {
     sessions.says.push(`.claude/settings.json's env does not set ${unset.join(', ')}; add them, so node reaches GitHub through the proxy and the flow command needs no prefix.`);
   }
   if (sessions.status === 'ok') sessions.says.push('The agent files and .claude/settings.json are in place.');
-  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its source, the agent integrator, on Opus, effort high, in Auto mode (in Accept edits every create_session asks). It runs until you close it.`);
+  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its only source (with several, a session reads no repository's settings), the agent integrator, on Opus, effort high, in Auto mode (in Accept edits every create_session asks). It runs until you close it.`);
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';

@@ -1248,6 +1248,13 @@
       "json": true
     },
     {
+      "cmd": "platform",
+      "who": "everyone",
+      "says": "Looks at each assumption about Claude Code, the Claude API and GitHub: holds, broken or not probed, with what to do. No session, no model call. It ends with an error when one is broken; --strict also when a probe could not run.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "manifest",
       "who": "tool",
       "says": "The file's manifest, as the loader contract asks: its name, version, commands and the serve protocol.",

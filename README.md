@@ -51,6 +51,11 @@ pull request, and after the person blesses the output the integrator merges it o
 back to its phase; after `sent_back_limit` send-backs the integrator takes it itself. `node flow.html why <card>`
 says what keeps a card from being pulled now.
 
+**When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
+`node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that
+says it and what to do. It starts no session and calls no model. This repository runs it on a schedule, with the version
+of Claude Code the runner installs and with the newest one.
+
 ## Set up a project
 
 Run each step in the project's checkout. `node flow.html setup` checks every step and says what is left; it writes
