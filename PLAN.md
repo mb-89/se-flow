@@ -84,6 +84,7 @@ The link names the repositories: `#repos=owner/name,owner/name`. The part after 
 link with `#repos=` shows those repositories; a link without it shows the person's stored list. The token stays in
 the browser: one fine-grained GitHub token that lists the repositories it may touch, with "Issues: Read and write".
 GitHub enforces which repositories it reaches, and the page says so for one it does not.
+The token for the cockpit needs only "Issues: Read and write"; give it no more.
 
 All Pages sites of `mb-89` share the origin `mb-89.github.io`, so any page there can read the token. That holds
 while they are all the person's own. Because the dev file runs each merge with that token at once, no merge to
