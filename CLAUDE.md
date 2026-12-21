@@ -36,6 +36,13 @@ card.
 Every guard, score term, tier and procedure step that `flow.json` names has exactly one function, in a table keyed
 by that name. A test checks both ways: no name without a function, no function without a name.
 
+## Lean code
+
+- Each thing exists once: a value, a rule, a template, a text, a list. Code that needs it reads it from that one
+  place. Before you add something, search for it; when you find a second copy, remove one in the same pull request.
+- Move behaviour, not lines: port what SE's code does, and leave out what the spec no longer asks for.
+- `flow.html` may be up to 5 MB (the person, 21 Dec). That is room, not a reason to copy code.
+
 ## Moving code out of SE
 
 This tool is an extraction from SE (https://github.com/mb-89/SE, branch main): clone it read-only into the temp
