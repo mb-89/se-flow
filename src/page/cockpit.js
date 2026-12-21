@@ -7,6 +7,7 @@ const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
 const STORE = require('./store.js');
+const SETTINGS = require('../settings.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
@@ -430,7 +431,7 @@ function startCockpit() {
   // 3. Comments, links and events per item, a few at once, in the order of the queues: "Waiting for you" first,
   //    then "Being worked on", then the buffer. Each item is drawn as it comes.
   async function fullRead() {
-    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traceFiles.clear();
+    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear();
     loading = true;
     document.body.dataset.loading = '1';
     drawWhere();
@@ -690,6 +691,8 @@ function startCockpit() {
       const st = rs(repo);
       if (st.error) errs.append(el('p', { class: 'repo-error', 'data-repo': repo }, el('b', { text: repo }), ': ' + st.error + ' The other repositories still work. ', el('button', { type: 'button', 'data-help': 'repos', text: 'Help: several repositories' })));
       else if (st.read && ![...issues.values()].some((i) => i._repo === repo)) empty.push(repo);
+      const t = traces.get(repo);
+      if (t && t.why) errs.append(el('p', { class: 'repo-error', 'data-trace': repo }, el('b', { text: repo }), ': the cards are not checked against the trace. ' + t.why));
     }
     // A repository without SE packages turns its light yellow (CP1.6); no banner.
     if (empty.join('\n') !== emptyRepos.join('\n')) { emptyRepos = empty; drawWhere(); }
@@ -1227,7 +1230,7 @@ function startCockpit() {
         ccache: [...ccache],
         deps: [...deps],
         calFiles: [...calFiles],
-        traceFiles: [...traceFiles],
+        traces: [...traces],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1256,14 +1259,14 @@ function startCockpit() {
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); proof.clear(); notes.clear(); calFiles.clear(); traceFiles.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
     for (const i of snap.issues) issues.set(i._key, i);
     for (const [k, v] of snap.repoState) repoState.set(k, v);
     for (const [k, v] of snap.ccache) ccache.set(k, v);
     for (const [k, v] of snap.deps) deps.set(k, v);
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
-    for (const [k, v] of snap.traceFiles || []) traceFiles.set(k, v);
+    for (const [k, v] of snap.traces || []) traces.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k, v);
     computeFlow();
     calibrate();
@@ -1433,32 +1436,50 @@ function startCockpit() {
     }
     return out.map((x) => ({ item: x.item || '', est: Number(x.estimate_min), real: Number(x.real_min) })).filter((x) => x.est > 0 && x.real > 0);
   }
-  // The trace of a repository (TR1); none where it has no such file.
-  const TRACE = 'ch6/i2/trace65.json';
-  const traceFiles = new Map();    // repo -> {etag, trace}
-  const traceOf = (repo) => (traceFiles.get(repo) || {}).trace || null;
-  async function readTrace(repo) {
-    const old = traceFiles.get(repo);
+  // A file of a repository with its ETag: { etag, text }, or { text: null } where there is none. `old` is the last one.
+  async function readFile(repo, path, old) {
     try {
-      const r = await gh(repoPath(repo) + '/contents/' + TRACE.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
-      if (r.status !== 304) {
-        traceFiles.set(repo, { etag: r.etag, trace: JSON.parse(r.data) });
-        renderSoon();
-      }
+      const r = await gh(repoPath(repo) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
+      return r.status === 304 ? old : { etag: r.etag, text: r.data };
     } catch (e) {
-      if (!(e.status === 404 || repoError(e) || e instanceof SyntaxError)) throw e;
-      if (traceFiles.delete(repo)) renderSoon();
+      if (e.status === 404) return { text: null };
+      throw e;
     }
+  }
+  // The trace of a repository (TR1): the file that the setting `trace` of its settings files names. `why` says that it
+  // could not be read: its cards are then not checked against it, and the page says so.
+  const traces = new Map();        // repo -> { files: { path: {etag, text} }, trace, why }
+  const traceOf = (repo) => (traces.get(repo) || {}).trace || null;
+  async function readTrace(repo) {
+    const old = traces.get(repo) || { files: {}, trace: null, why: '' };
+    const now = { files: {}, trace: null, why: '' };
+    let path;
+    const read = async (p) => { path = p; now.files[p] = await readFile(repo, p, old.files[p]); return now.files[p].text; };
+    try {
+      const files = { 'se.yaml': await read('se.yaml') };
+      let s = SETTINGS.fromFiles(files);
+      if (!s.from) { files['flow.yaml'] = await read('flow.yaml'); s = SETTINGS.fromFiles(files); }
+      if (s.values.trace) {
+        const text = await read(s.values.trace);
+        now.trace = old.trace && now.files[path] === old.files[path] ? old.trace : JSON.parse(text);
+      }
+      if (s.values.trace && !now.trace) now.why = path + ', which the setting trace names, is not there. Remedy: add the file, or fix the setting.';
+    } catch (e) {
+      if (e instanceof HttpError && !repoError(e)) throw e;
+      now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
+    }
+    traces.set(repo, now);
+    if (now.trace !== old.trace || now.why !== old.why) renderSoon();
   }
   async function readCalibration(repo) {
     await readTrace(repo);
     const old = calFiles.get(repo);
     try {
-      const r = await gh(repoPath(repo) + '/contents/' + CALIBRATION.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
-      if (r.status !== 304) calFiles.set(repo, { etag: r.etag, builds: parseCalibration(r.data) });
+      const f = await readFile(repo, CALIBRATION, old);
+      if (f !== old) calFiles.set(repo, { etag: f.etag, builds: parseCalibration(f.text) });
     } catch (e) {
-      // No file, or the token cannot read files: the estimates stay as they are (factor 1).
-      if (!(e.status === 404 || repoError(e))) throw e;
+      // The token cannot read files: the estimates stay as they are (factor 1).
+      if (!repoError(e)) throw e;
       calFiles.delete(repo);
     }
     calibrate();

@@ -1851,8 +1851,9 @@ const lineBtn = (n, id, act) => '[data-item="' + n + '"] details.ln[data-line="'
 const rowBless = (n) => '[data-item="' + n + '"] > summary button[data-act="bless"]';
 const marker = (c) => JSON.parse(/se:answer (\{.*\}) -->/.exec(c.body)[1]);
 
-test('T72b a card that fails its trace joins no queue: it is listed as a problem; with no trace file nothing is judged (TR1, F56.a)', async (b, fake) => {
-  fake.files.set('acme/proj@:ch6/i2/trace65.json', JSON.stringify({ facets: { Q5: 'Test: every stop carries all four' } }));
+test('T72b a card that fails its trace joins no queue: it is listed as a problem; the setting trace names the file (TR1, F56.a)', async (b, fake) => {
+  fake.files.set('acme/proj@:se.yaml', 'components:\n  flow:\n    trace: plan/trace.json\n');
+  fake.files.set('acme/proj@:plan/trace.json', JSON.stringify({ facets: { Q5: 'Test: every stop carries all four' } }));
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   fake.add({ number: 2, title: 'ER1.5 Untraced', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [DEC-U81]') });
   const { page, errors } = await open(b, fake, { poll: 60000 });
@@ -1860,6 +1861,29 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   await until(() => page.$('details.queue[data-queue="waiting"] [data-item="1"]'), 5000, 'the traced card waits');
   await until(async () => (await page.textContent('#problems [data-problem-item="2"]').catch(() => '')).includes('serves DEC-U81'), 5000, 'the untraced card is a problem');
   eq(await page.$('[data-queue] [data-item="2"]'), null, 'the untraced card is in no queue');
+  eq(await page.$('#repo-errors [data-trace]'), null, 'a trace that was read is not mentioned');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
+  const said = async (repo) => (await page.textContent('#repo-errors [data-trace="' + repo + '"]').catch(() => '')) || '';
+  const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';
+  fake.files.set('acme/gone@:flow.yaml', names('gone.json'));
+  fake.files.set('acme/broken@:flow.yaml', names('broken.json'));
+  fake.files.set('acme/broken@:broken.json', '{ no json');
+  fake.files.set('acme/odd@:flow.yaml', 'dept: 2\n');
+  fake.files.set('acme/none@:flow.yaml', 'depth: 2\n');
+  fake.failFn = (r) => (r.path.includes('/acme/shut/contents/') ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const all = ['acme/gone', 'acme/broken', 'acme/odd', 'acme/none', 'acme/shut'];
+  all.forEach((repo, i) => fake.add({ repo, number: i + 1, title: 'A1.' + (i + 1) + ' Card', labels: ['se:package', 'se:iter-2'], body: 'x' }));
+  const { page, errors } = await open(b, fake, { poll: 60000, storage: { 'se-flow.repos': all.join('\n') } });
+  await ready(page);
+  await until(async () => (await said('acme/gone')).includes('gone.json, which the setting trace names, is not there. Remedy:'), 5000, 'a file that is not there: ' + await said('acme/gone'));
+  assert((await said('acme/broken')).includes('not checked against the trace. broken.json could not be read'), 'broken JSON');
+  assert((await said('acme/odd')).includes('names the setting "dept"'), 'broken settings');
+  assert((await said('acme/shut')).includes('se.yaml could not be read (Resource not accessible'), 'a refused read');
+  eq(await said('acme/none'), '', 'no trace is named');
+  eq(fake.requests((r) => r.path.includes('trace65')).length, 0, 'no path of its own');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
