@@ -1,0 +1,149 @@
+// Node runs an act (SPEC R4, R5): reads the card and its comments, asks src/acts.js for the writes, and makes them
+// with src/node/github-write.js. The commands new, push, bless, send-back, park and urgent use it, and so do
+// card A2's pull (the claim) and card A4's runner.
+//
+//   run(number, act, opts, io) -> { number, from, to, steps, results, dry }
+//   parse(args, flags)          -> { _: [positional], <flag>: value }
+//   roleOf(args, env)           -> the caller's role; a refusal when an agent claims to be a person
+//   gate(event, io)             -> the gate's problems for one issue event (workflows/gate.yml)
+'use strict';
+const fs = require('fs');
+const acts = require('../acts.js');
+const template = require('../template/index.js');
+const github = require('./github-write.js');
+
+// Flags: name -> true for a switch, 'value' for one with a value.
+function parse(args, flags) {
+  const out = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!a.startsWith('--')) { out._.push(a); continue; }
+    const [k, inline] = a.slice(2).split(/=(.*)/s);
+    if (!(k in flags)) {
+      throw new Error(`unknown flag --${k}; expected one of ${Object.keys(flags).map((f) => '--' + f).join(', ')}; remedy: node flow.html help`);
+    }
+    if (flags[k] === true) out[k] = true;
+    else {
+      const v = inline !== undefined ? inline : args[++i];
+      if (v === undefined) throw new Error(`--${k} has no value; expected --${k} <${flags[k]}>; remedy: give it one`);
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+// An agent session or a workflow is no person (SPEC R5.a): CLAUDECODE is set in a Claude Code session,
+// GITHUB_ACTIONS in a workflow.
+const notAPerson = (env) => (env.CLAUDECODE ? 'a Claude Code session' : env.GITHUB_ACTIONS === 'true' ? 'a GitHub Actions run' : null);
+
+function roleOf(a, env = process.env) {
+  const def = require('../definition.js');
+  const who = notAPerson(env);
+  const role = a.as || (who ? 'agent' : 'person');
+  if (!def.roles[role]) throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: --as <role>`);
+  if (role === 'person' && who) {
+    throw new Error(`this runs in ${who}, and a person's acts are the person's (SPEC R5.a); expected a person at their own terminal or in the page; remedy: ask the person to make the move`);
+  }
+  return role;
+}
+
+function readFile(file) {
+  if (!file) throw new Error('no file given; expected the path of the body, or - for standard input; remedy: write the body to a file and name it');
+  try {
+    return fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+  } catch (e) {
+    throw new Error(`cannot read ${file} (${e.code || e.message}); expected a readable file; remedy: check the path`);
+  }
+}
+
+function numberOf(x) {
+  const n = Number(String(x || '').replace(/^#/, ''));
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`"${x}" is no card number; expected a number such as 12; remedy: give the issue number`);
+  return n;
+}
+
+async function comments(request, n) {
+  const out = [];
+  for (let page = 1; ; page++) {
+    const batch = (await request('GET', `issues/${n}/comments?per_page=100&page=${page}`)) || [];
+    out.push(...batch);
+    if (batch.length < 100) return out;
+  }
+}
+
+function io(opts) {
+  if (opts.request) return { request: opts.request, repo: opts.repo || { owner: 'owner', name: 'repo', full: 'owner/repo' } };
+  return github.client({ repo: opts.repoName, env: opts.env });
+}
+
+// Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
+async function run(number, act, opts, how = {}) {
+  const { request, repo } = io(how);
+  let card = null;
+  let notes = [];
+  if (number != null) {
+    const issue = await request('GET', `issues/${number}`);
+    if (issue.pull_request) throw new Error(`#${number} is a pull request; expected a card; remedy: give the issue's number`);
+    card = acts.cardOf(issue);
+    notes = await comments(request, number);
+  }
+  const plan = acts.steps(card, act, Object.assign({ comments: notes }, opts));
+  const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
+  if (opts.dry) return out;
+  const results = await acts.perform(plan.steps, request, { repo });
+  if (results.new) out.number = results.new.number;
+  if (results.pull) out.pull = results.pull.html_url || results.pull.number;
+  return out;
+}
+
+function report(out, json, verb) {
+  if (json) console.log(JSON.stringify(out, null, 2));
+  else if (out.dry) console.log(`Passes; nothing written (--dry-run). It would write:\n${out.steps.map((s) => '  ' + s).join('\n')}`);
+  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.`);
+  return 0;
+}
+
+// ---------- the gate (ported from SE's tools/card_gate.py) ----------
+
+const HEAD = 'Template check';
+const REMEDY = 'Write a card only through se-flow: `node flow.html new <kind> <file>`, `node flow.html push <card> <file>`, or the page. They check it first and write nothing while a check fails.';
+
+function gateText(problems, did) {
+  if (!problems.length) return `${HEAD}: the body passes.`;
+  return [`${HEAD}: the body breaks its template. ${did || ''}`.trimEnd(), '', ...problems.map((p) => `- ${p}`), '', REMEDY].join('\n');
+}
+
+const problemsOf = (body, state) => template.gaps(body, state || 'backlog');
+
+// The gate on writes from outside (a person on the web, a tool se-flow does not guard). For one issue event:
+// a failing new card is closed as not planned; a failing edit of the body goes back to the body before it, where
+// that one passed; one comment of the gate names the problems, and says so once the body passes again.
+async function gate(event, how = {}) {
+  const { request } = io(how);
+  const issue = event.issue || {};
+  if (issue.state !== 'open' || issue.pull_request) return [];
+  const card = acts.cardOf(issue);
+  const isCard = card.state != null || template.kindOf(issue.body) != null;
+  if (!isCard) return [];
+  const n = issue.number;
+  const problems = problemsOf(issue.body, card.state);
+  let did = '';
+  const labelled = event.action === 'labeled' && event.label && event.label.name === acts.labelOf(card.state);
+  if (problems.length && (event.action === 'opened' || labelled)) {
+    await request('PATCH', `issues/${n}`, { state: 'closed', state_reason: 'not_planned' });
+    did = 'The new card is closed as not planned: fix it and write it again.';
+  } else if (problems.length && event.action === 'edited' && event.changes && event.changes.body) {
+    const before = event.changes.body.from || '';
+    if (!problemsOf(before, card.state).length) {
+      await request('PATCH', `issues/${n}`, { body: before });
+      did = 'The edit is undone: the body is back to the one before it, which passed.';
+    } else did = 'The body before the edit failed too, so it stays.';
+  }
+  const mine = (await comments(request, n)).filter((c) => String(c.body || '').startsWith(HEAD + ':'));
+  const text = gateText(problems, did);
+  if (mine.length && mine[mine.length - 1].body !== text) await request('PATCH', `issues/comments/${mine[mine.length - 1].id}`, { body: text });
+  else if (!mine.length && problems.length) await request('POST', `issues/${n}/comments`, { body: text });
+  return problems;
+}
+
+module.exports = { parse, roleOf, notAPerson, readFile, numberOf, run, report, gate, gateText };
