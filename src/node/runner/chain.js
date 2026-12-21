@@ -12,13 +12,26 @@ function chainOn(runs, failed, limit = flowValue('failed_in_a_row')) {
   return { go: true, why: 'the next card starts now' };
 }
 
-// Starts the next run through `gh` (see rest.js): reads the workflow's last runs, then dispatches it.
-async function next(gh, { workflow, runId, ref, failed }) {
-  const listed = (await gh.runs(workflow)) || [];
-  const others = listed.filter((r) => String(r.id) !== String(runId));
-  const { go, why } = chainOn(others, failed);
-  if (go) await gh.dispatch(workflow, ref, { chained: 'true' });
-  return { go, why };
+// Starts the next run of the same slot through `gh` (see rest.js): reads the workflow's last runs, then dispatches
+// it. A run that handed nothing in and did not fail starts none. The fallback start also starts every other slot of
+// `runs` (runner_runs, card #12); in a slot where one run waits already, GitHub keeps one waiting.
+async function next(gh, { workflow, runId, ref, failed, slot = '0', chain = true, fallback = false, runs = 1 }) {
+  let out = { go: false, why: 'no card was handed in' };
+  if (chain || failed) {
+    const listed = (await gh.runs(workflow)) || [];
+    const others = listed.filter((r) => String(r.id) !== String(runId));
+    out = chainOn(others, failed);
+    if (out.go) await gh.dispatch(workflow, ref, { chained: 'true', slot: String(slot) });
+  }
+  const started = [];
+  if (fallback) {
+    for (let i = 0; i < runs; i += 1) {
+      if (String(i) === String(slot)) continue;
+      await gh.dispatch(workflow, ref, { slot: String(i) });
+      started.push(i);
+    }
+  }
+  return Object.assign(out, { started });
 }
 
 module.exports = { chainOn, next };
