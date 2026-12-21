@@ -39,7 +39,7 @@ Then:
 
 | Card | What | Waits for |
 |---|---|---|
-| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, `contract/` (below), the contract check in CI | A1 to A4 |
+| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
 | B2 SE switches over | SE pins se-flow, takes `flow.html` in, its runner and page run from it; SE's own rules come in as settings (below) | B1 |
 | C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
 
@@ -55,6 +55,22 @@ Then:
    stays.
 5. For one day both run: the old runner is off, the new one is on, and the old page stays at its address for
    comparison. Then C1.
+
+## How SE takes the file in: the loader
+
+The source is many files (`src/`), so agents, tests and reviews work on small pieces; the deliverable is one HTML
+file. SE takes it in through one dependency list, with no second mechanism:
+
+- A dependency that is a Go module on the hub starts in its own process, as now.
+- A dependency that is an HTML file goes to SE's loader, a side tool that stays in SE (its only purpose is to bring
+  things into SE; SE's card TF2 #2936). The loader checks the file against the loader contract and attaches it to
+  the hub. A file that does not meet the contract is refused with the clause it breaks.
+- Nothing is compiled. The loader runs the file as it is: `node flow.html serve` answers requests as JSON lines on
+  stdin and stdout, and the loader turns each command of the file's manifest into a hub request. Running the bundle
+  inside SE's own process, with an embedded JavaScript engine, is a later option that would drop the need for node.
+- The loader contract is SE's expectation of every tool file: the manifest block, the polyglot shape, `serve`, and
+  `--json` answers. se-flow states that it provides it (`contract/`, B1), and SE's check proves it on each pinned
+  release. That is the first contract between two repositories.
 
 ## Versions
 
