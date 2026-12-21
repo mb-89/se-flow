@@ -112,8 +112,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a refused sign-in, a rate limit, a GitHub or an API that does not answer, or an agent program that ends without a
   result. It never raises the card's model and never marks it for the person. Every call to GitHub and to the Claude
   API goes through one door, with one time limit and one retry; a call that makes something goes again only where it is
-  sure that the first one made nothing. Only a second run that ends on the same card with no hand-in at all marks the
-  card for the person: the card may be what ends the run. (UC7)
+  sure that the first one made nothing. Only a second run in a row that ends on the same card with no hand-in at all
+  marks the card for the person: the card may be what ends the run. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

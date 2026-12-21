@@ -175,10 +175,8 @@ async function sweepJob(v, inputs, signed) {
   const out = path.join(env.RUNNER_TEMP || require('os').tmpdir(), 'sweep');
   const resume = String(inputs.resume || '').trim();
   if (resume && !/^\d+$/.test(resume)) throw new Error(`the input resume is "${resume}"; expected a run id; remedy: give the id of the sweep whose batch is out`);
-  if (resume) {
-    const r = require('child_process').spawnSync('gh', ['run', 'download', resume, '--repo', v.repo, '--name', 'sweep', '--dir', out], { encoding: 'utf8', stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`the artifact of run ${resume} could not be read (exit ${r.status}); expected the artifact sweep; remedy: start a new sweep`);
-  }
+  const sweeps = require('../node/runner/sweep.js');
+  if (resume) await sweeps.fetchState(v.repo, resume, out);
   const numbers = String(inputs.cards || '').split(/[\s,]+/).filter(Boolean).map((n) => {
     if (!/^\d+$/.test(n)) throw new Error(`the input cards holds "${n}"; expected issue numbers; remedy: give numbers, separated by spaces`);
     return Number(n);
@@ -190,7 +188,7 @@ async function sweepJob(v, inputs, signed) {
   const dryRun = signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true';
   // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
   const next = async (cards) => gh && gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
-  const r = await require('../node/runner/sweep.js').sweepOn({
+  const r = await sweeps.sweepOn({
     repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun,
   }, next);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
@@ -207,12 +205,16 @@ async function events(v) {
   return print(ctx, v, 0);
 }
 
-// A stage of the older workflow files. Their hourly pick finds nothing to do now: the integrator starts each run.
+// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: the integrator starts each run.
 async function oldStage(ctx, v) {
   if (v.stage === 'next') { ctx.say('Nothing to start: the integrator starts each run now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'ring') { ctx.say('Nothing rings: there is no doorbell (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'pick') {
-    if (!ctx.wanted) { ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+    if (!ctx.wanted) {
+      if (ctx.gh) await runner.lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say);
+      ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).');
+      return print(ctx, v, 0);
+    }
     ctx.path = [];
     const end = await runner.walk(ctx, 'started', ['claim_lost', 'claim']);
     return print(ctx, v, end === 'claim_lost' && !ctx.dryRun ? 1 : 0);

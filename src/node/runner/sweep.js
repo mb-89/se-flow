@@ -6,12 +6,14 @@
 const versions = require('../../template/versions.js');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
+const { again } = require('../door.js');
 const engine = require('./batch.js');
 const { apiClosed } = require('./verdict.js');
 const { commentsText, WORDS, lookAtClaims } = require('./run.js');
 const { ownerHere } = require('../act.js');
 const { held } = require('../../engine.js');
-const { ownerOf } = require('../../owner.js');
+const { ownerOf, runOf } = require('../../owner.js');
 const { mark, API_CLOSED } = require('../../api.js');
 
 const SYSTEM = `You are a worker of se-flow. You write one phase of one card in one answer, with no tools: the work of
@@ -66,6 +68,7 @@ function report(rows, dryRun, door) {
 // the cards (the person, 21 Dec).
 async function sweep(o) {
   const { repo, deps, settings, out, door = 'batch', dryRun = false, runUrl = '', gh = null, owner = ownerHere() } = o;
+  const began = Date.now();
   fs.mkdirSync(out, { recursive: true });
   const statePath = path.join(out, 'batch.json');
   const state = o.resume ? engine.loadState(statePath) : null;
@@ -88,7 +91,9 @@ async function sweep(o) {
     // The claim is still this sweep's; or it ended with the run that made it, and nobody took the card since.
     const card = all.find((c) => c.number === n);
     const kept = cards[n];
-    const same = !!card && held(card) && (!kept.owner || ownerOf(await readComments(n)) === kept.owner);
+    const now = card && held(card) ? ownerOf(await readComments(n)) : null;
+    // A state of the version before names no owner: its claims are of a run.
+    const same = now !== null && (kept.owner === undefined ? !!runOf(now) : now === kept.owner);
     if (same || entries.some((e) => e.card.number === n && e.phase === kept.phase)) plan.push({ card, ...kept, claimed: same });
     else {
       row({ card: { number: n }, phase: kept.phase }, 'left', 'the claim ended, and the card moved on without this answer');
@@ -187,7 +192,9 @@ async function sweep(o) {
   const open = () => plan.filter((p) => !rows.has(p.card.number));
   let end = '';
   try {
-    const outcomes = await engine.run(requests, check, doors(door, out, settings, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards }, done });
+    // batch_wait_min counts from the start of the sweep: its claims take their time too, and the job has one limit.
+    const timed = { ...settings, batch_wait_min: settings.batch_wait_min - (Date.now() - began) / 60000 };
+    const outcomes = await engine.run(requests, check, doors(door, out, timed, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards }, done });
     for (const oc of outcomes) if (oc.error.startsWith('waiting')) { waiting = true; row(byRid[oc.id], 'waiting', oc.error, oc); }
   } catch (e) {
     end = apiClosed(e.message, e.status);
@@ -215,7 +222,9 @@ async function sweep(o) {
 
 // A sweep and the start of the one that goes on: `next(numbers)` starts it for the cards that wait. A sweep that dies
 // with cards in its state is gone on with once; where the resumed one dies too, somebody has to look at the cause.
+// The list door waits for a session, not for a batch: no sweep starts by itself.
 async function sweepOn(o, next) {
+  const byHand = 'start flow-sweep with resume set to the id of this run';
   let r;
   try {
     r = await sweep(o);
@@ -224,11 +233,24 @@ async function sweepOn(o, next) {
     const cards = Object.keys((state && state.cards) || {}).map(Number);
     if (!cards.length) throw e;
     const started = !o.resume && (await next(cards).then(() => true, () => false));
-    throw new Error(`${e.message}; the answers of ${cards.map((n) => `#${n}`).join(', ')} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : 'remedy: end the cause, then start flow-sweep with resume set to the id of this run'}`, { cause: e });
+    throw new Error(`${e.message}; the answers of ${cards.map((n) => `#${n}`).join(', ')} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : `remedy: end the cause, then ${byHand}`}`, { cause: e });
   }
   const waiting = r.rows.filter((x) => x.result === 'waiting').map((x) => x.number);
-  if (r.waiting) await next(waiting);
+  if (r.waiting && o.door !== 'list') {
+    try { await next(waiting); } catch (e) {
+      throw new Error(`the sweep that goes on with ${waiting.map((n) => `#${n}`).join(', ')} did not start (${e.message}); their answers are kept in the artifact of this run; remedy: ${byHand}`, { cause: e });
+    }
+  }
   return r;
 }
 
-module.exports = { sweepOn, sweep, parse, cardText, SYSTEM };
+// The state of the sweep to resume: the artifact of its run, into `out`.
+function fetchState(repo, id, out, { run = spawnSync, wait } = {}) {
+  return again(async () => {
+    fs.rmSync(out, { recursive: true, force: true });
+    const r = run('gh', ['run', 'download', id, '--repo', repo, '--name', 'sweep', '--dir', out], { stdio: 'inherit', timeout: 600000 });
+    if (r.status !== 0) throw Object.assign(new Error(`the artifact of run ${id} could not be read (${r.error ? r.error.message : `exit ${r.status}`}); expected the artifact sweep; remedy: start flow-sweep with resume ${id} again; where that run has no artifact, start a new sweep`), { fault: 'platform', passing: true });
+  }, { wait });
+}
+
+module.exports = { sweepOn, sweep, fetchState, parse, cardText, SYSTEM };

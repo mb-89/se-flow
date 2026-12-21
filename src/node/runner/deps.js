@@ -1,5 +1,5 @@
 // The runner's doors to the modules of cards A2 and A3, in one place. The runner reads cards, pulls, claims, hands
-// in and keeps leases only through these; a test passes its own doors, or its own `request` to GitHub.
+// in and releases claims only through these; a test passes its own doors, or its own `request` to GitHub.
 //
 // What the runner uses of them:
 //   A2 src/node/cards-source.js  cardsFor({ repo, fixture }) -> { cards, plan }
@@ -16,6 +16,7 @@
 //      src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
 const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
+const { trusted } = require('../../card.js');
 
 function load(file) {
   try {
@@ -186,8 +187,9 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
 
     // The look at the claims (SPEC R3.f): every claim whose owner has ended ends. One pass is enough, and any start of
     // the runner makes it. A claim the tool cannot judge stays, and its line says how it ends. `keep`: the cards a
-    // resumed sweep goes on with. The second run of its own that ends on a card without a hand-in gives the card the
-    // mark with-person: the card may be what ends the job. A sweep says nothing about one card.
+    // resumed sweep goes on with. The second run of its own that ends on a card with no hand-in between gives the card
+    // the mark with-person: the card may be what ends the job. A sweep says nothing about one card. A card GitHub
+    // refuses to release has its own line, and the look goes on with the next one.
     async watchdog(repo, { dryRun = false, keep = [] } = {}) {
       const engine = need(mods, 'engine', 'src/engine.js', 'A2');
       const { request: rq } = door(repo);
@@ -197,16 +199,19 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       const lines = [];
       for (const [i, c] of cards.entries()) {
         const owner = claimOwner.ownerOf(notes[i]);
-        if (!known.has(owner)) known.set(owner, await self.ended(repo, owner));
+        if (!known.has(owner)) known.set(owner, await self.ended(repo, owner).catch((e) => ({ ended: null, why: e.message })));
         const { ended, why, sweep } = known.get(owner);
         const name = owner || 'none';
         if (ended === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
         if (ended === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }
-        const again = !sweep && notes[i].some((x) => String(x.body || '').includes(DEAD));
-        lines.push(`#${c.number}: ${why}; ${dryRun ? 'a real run releases it' : 'released'}${again ? ', the second time: with-person' : ''}`);
+        const said = notes[i].filter(trusted).map((x) => String(x.body || ''));
+        const again = !sweep && said.slice(said.findLastIndex((x) => x.startsWith('Handed in')) + 1).some((x) => x.includes(DEAD));
+        let done = 'a real run releases it';
         if (!dryRun) {
-          await self.release(repo, c.number, { owner, withPerson: again, note: `Released by the runner: ${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` });
+          done = await self.release(repo, c.number, { owner, withPerson: again, note: `Released by the runner: ${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` })
+            .then((r) => (r.to === null ? 'somebody else claimed it since' : 'released'), (e) => `not released: ${e.message}`);
         }
+        lines.push(`#${c.number}: ${why}; ${done}${again ? ', the second time: with-person' : ''}`);
       }
       return lines;
     },

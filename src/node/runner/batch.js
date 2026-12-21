@@ -272,7 +272,9 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
   }
 
   save();
-  await Promise.all(groups.map((g) => roundsOf(...g)));
+  // A batch that fails ends the run only when the others have ended too: nothing goes on behind the caller's back.
+  const failed = (await Promise.allSettled(groups.map((g) => roundsOf(...g)))).find((x) => x.status === 'rejected');
+  if (failed) throw failed.reason;
   return requests.map((r) => outcomes.get(r.id)).concat([...outcomes].filter(([k]) => !byId.has(k)).map(([, o]) => o));
 }
 

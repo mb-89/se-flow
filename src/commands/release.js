@@ -22,6 +22,7 @@ module.exports = {
     const why = a.why || (owner === own ? 'its owner gave it up' : 'its owner has ended');
     const out = { number: n, owner, why, dry: !!a['dry-run'] };
     if (!out.dry) Object.assign(out, await deps.release(repo, n, { owner: c.owner, note: `Released: ${why} (${owner}). The card is back in its queue.` }));
+    if (out.to === null) throw new Error(`#${n} is held by ${owner} no more, and nothing was written; expected the claim that was looked at; remedy: node flow.html moves ${n} says where it stands`);
     console.log(a.json ? JSON.stringify(out, null, 2) : out.dry ? `#${n} would be released from ${owner}; nothing written (--dry-run).` : `Released: #${n} is ${out.to}.`);
     return 0;
   },
