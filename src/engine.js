@@ -1,0 +1,124 @@
+// The engine (SPEC R1.a–c): every act looks up its transition in flow.json. A move the definition does not list is
+// refused, and the refusal names the moves that are listed. Each guard flow.json names is one function in `guards`.
+// Shared: runs in node and in the browser. The engine decides; writers (card A3) and the runner (A4) apply.
+const def = require('./definition.js');
+const card = require('./card.js');
+
+// The transitions, one per source state ("from" may be a list).
+const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) => Object.assign({}, t, { from })));
+
+// The phase a card sent back returns to: the newest answer's tab when its comments are read (SE's rework_of),
+// else the body: one with an Implementation chapter goes back to the build.
+function reworkPhase(c) {
+  if (c.answer && c.answer.act === 'send-back') return c.answer.tab === 'output' ? 'build' : 'design';
+  return card.hasChapter(c.body, 'Implementation') ? 'build' : 'design';
+}
+
+// Whether a card is linked into a plan: a milestone or another card depends on it.
+const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
+
+// A check a writer gives (card A1's checks, A3's template): (card, target) -> [problems].
+function checked(ctx, name, c, target) {
+  const fn = ctx && ctx[name];
+  if (typeof fn !== 'function') return `the check "${name}" is not given; remedy: run the act through the command that checks it (push, new)`;
+  const problems = fn(c, target) || [];
+  return problems.length ? problems.join('; ') : null;
+}
+
+// Each guard of flow.json: (card, ctx) -> null when it holds, else why not.
+const guards = {
+  'no plan link': (c, ctx) => (linked(c, ctx) ? 'it is linked into a plan' : null),
+  'linked into a plan': (c, ctx) => (linked(c, ctx) ? null : 'it is linked into no plan; remedy: link it into a milestone or a card, or create it into the backlog'),
+  // The pick rule is pull's filters; pull checks them (src/pull.js), and an act with a ctx.pick answer uses it.
+  'pick rule': (c, ctx) => {
+    if (!ctx || !ctx.plan) return null;
+    const held = require('./pull.js').held(c, Object.assign({ queue: 'work' }, ctx));
+    return held ? held.why : null;
+  },
+  'design fits': (c, ctx) => checked(ctx, 'fits', c, 'wait-input'),
+  'from the design': (c) => (reworkPhase(c) === 'design' ? null : 'it was sent back from the build'),
+  'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
+  'bless fits body': (c) => {
+    if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
+    return card.blessFits(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
+  },
+  'output fits, checks pass': (c, ctx) => checked(ctx, 'fits', c, 'wait-output') || checked(ctx, 'checksPass', c, 'wait-output'),
+  // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
+  'its own checks fail': (c, ctx) => {
+    const fn = ctx && ctx.checks;
+    if (typeof fn !== 'function') return 'its own checks are not run; remedy: run the checks (card A1)';
+    return (fn(c) || []).length ? null : 'its own checks pass';
+  },
+};
+
+function guardOf(t) {
+  if (!t.guard) return () => null;
+  const g = guards[t.guard];
+  if (!g) throw new Error(`flow.json names the guard "${t.guard}" and the engine has no function for it; remedy: add it to src/engine.js guards`);
+  return g;
+}
+
+const describe = (t) => `${t.act} (${t.from} -> ${t.to}, by ${t.by.join(', ')}${t.guard ? `; guard: ${t.guard}` : ''})`;
+
+// The moves from a card's state: each listed transition, whether `role` may make it, and whether its guard holds.
+function moves(c, role, ctx) {
+  const from = c ? c.state : 'new';
+  return transitions.filter((t) => t.from === from).map((t) => {
+    const why = guardOf(t)(c || {}, ctx);
+    return {
+      act: t.act, from: t.from, to: t.to, by: t.by.slice(), guard: t.guard || null, git: t.git || null,
+      reserved: !!t.reserved,
+      mayMake: role ? t.by.includes(role) : null,
+      holds: why == null,
+      why: why || null,
+    };
+  });
+}
+
+function refuse(cause, expected, remedy) {
+  return new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
+}
+
+// One act: the target state, or a refusal (SPEC R1.b). `ctx` carries what guards need: the plan, the settings, the
+// checks of writers.
+function act(c, actName, role, ctx) {
+  const from = c ? c.state : 'new';
+  const here = transitions.filter((t) => t.from === from);
+  const listed = here.map(describe);
+  const name = c ? `#${c.number}` : 'a new card';
+  if (from == null) {
+    throw refuse(`${name} is in no state: its labels name ${c.labels.filter((l) => def.states.some((s) => s.labels.includes(l))).join(' and ')}`,
+      'one state label', 'a person keeps one state label on it');
+  }
+  const same = here.filter((t) => t.act === actName);
+  if (!same.length) {
+    throw refuse(`${name} is ${from}, and flow.json lists no move "${actName}" from there`,
+      listed.length ? `one of the listed moves: ${listed.join('; ')}` : 'none: it is at the end', `node flow.html moves ${c ? c.number : ''}`.trim());
+  }
+  const mine = same.filter((t) => t.by.includes(role));
+  if (!mine.length) {
+    throw refuse(`${name}: the move "${actName}" from ${from} is not the ${role}'s`, `a role of ${[...new Set(same.flatMap((t) => t.by))].join(', ')}`,
+      'ask one of them; the listed moves are ' + listed.join('; '));
+  }
+  const why = [];
+  for (const t of mine) {
+    const w = guardOf(t)(c || {}, ctx);
+    if (w == null) return { act: t.act, from, to: t.to, by: role, guard: t.guard || null, git: t.git || null };
+    why.push(`${t.to}: ${t.guard}: ${w}`);
+  }
+  throw refuse(`${name}: no guard of "${actName}" from ${from} holds (${why.join('; ')})`, 'a guard that holds', 'fix what the guard names, then act again');
+}
+
+// The lease (SPEC R3.f), as SE's watchdog keeps it: on each pass the watchdog marks every claimed card suspect, and
+// the job that holds it clears the mark while it lives. A card still suspect at the next pass has no live holder:
+// its lease has ended. Answers what the watchdog does with the card: 'release', 'mark', 'clear' or null.
+const claimedStates = new Set(transitions.filter((t) => t.act === 'lease ends').map((t) => t.from));
+function watch(c) {
+  const held = c.claimed || claimedStates.has(c.state);
+  if (held && c.suspect) return 'release';
+  if (held) return 'mark';
+  return c.suspect ? 'clear' : null;
+}
+const leaseEnded = (c) => watch(c) === 'release';
+
+module.exports = { transitions, guards, moves, act, watch, leaseEnded, reworkPhase, claimedStates };

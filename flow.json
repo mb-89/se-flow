@@ -13,48 +13,75 @@
       "id": "backlog",
       "label": "Backlog",
       "note": "no plan link",
-      "new": true
+      "new": true,
+      "labels": [
+        "se:backlog"
+      ]
     },
     {
       "id": "ready",
       "label": "Ready",
-      "note": "in a plan"
+      "note": "in a plan",
+      "labels": []
     },
     {
       "id": "design",
       "label": "Design",
-      "note": "claimed: a lease"
+      "note": "claimed: a lease",
+      "labels": [
+        "se:design"
+      ]
     },
     {
       "id": "wait-input",
       "label": "Design waits",
       "note": "for its review",
-      "person": true
+      "person": true,
+      "labels": [
+        "se:wait-input"
+      ]
     },
     {
       "id": "input-blessed",
-      "label": "Input blessed"
+      "label": "Input blessed",
+      "labels": [
+        "se:input-blessed"
+      ]
     },
     {
       "id": "build",
       "label": "Build",
-      "note": "claimed: a lease"
+      "note": "claimed: a lease",
+      "labels": [
+        "se:build"
+      ]
     },
     {
       "id": "wait-output",
       "label": "Output waits",
       "note": "for its review",
-      "person": true
+      "person": true,
+      "labels": [
+        "se:wait-output"
+      ]
     },
     {
       "id": "sent-back",
       "label": "Sent back",
-      "note": "rework, in its phase's queue"
+      "note": "rework, in its phase's queue",
+      "labels": [
+        "se:sent-back"
+      ]
     },
     {
       "id": "done",
       "label": "Merged",
-      "end": true
+      "end": true,
+      "labels": [
+        "se:output-blessed",
+        "se:accepted"
+      ],
+      "closed": true
     }
   ],
   "marks": {
@@ -66,21 +93,39 @@
         "wait-input",
         "wait-output"
       ],
-      "means": "the second half of the review queue"
+      "means": "the second half of the review queue",
+      "label": "se:parked"
     },
     "urgent": {
       "by": [
         "person"
       ],
-      "means": "a person wants it done first, ready or not: it and every open card it depends on, directly or through others, go first"
+      "means": "a person wants it done first, ready or not: it and every open card it depends on, directly or through others, go first",
+      "label": "se:urgent"
     },
     "with-person": {
       "by": [
         "person",
         "tool"
       ],
-      "means": "the next phase needs the person while it runs: no runner takes it"
+      "means": "the next phase needs the person while it runs: no runner takes it",
+      "label": "se:with-person"
     }
+  },
+  "github": {
+    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is the claim label and a comment; the watchdog marks a claim suspect, and a claim still suspect at its next pass has ended.",
+    "card": "se:package",
+    "milestone": "se:milestone",
+    "claim": "se:runner",
+    "suspect": "se:suspect",
+    "trusted": [
+      "OWNER",
+      "MEMBER",
+      "COLLABORATOR"
+    ],
+    "bots": [
+      "github-actions[bot]"
+    ]
   },
   "transitions": [
     {
@@ -275,6 +320,10 @@
         "person"
       ],
       "filters": [
+        {
+          "id": "trusted_author",
+          "label": "written by the owner or a member of the repository"
+        },
         {
           "id": "no_lease",
           "label": "nobody holds a lease on it"
@@ -475,6 +524,11 @@
       "id": "lease",
       "value": "1 h",
       "does": "A claim nobody renews for this long ends; the card goes back to its queue."
+    },
+    {
+      "id": "sent_back_limit",
+      "value": 2,
+      "does": "A card the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
     },
     {
       "id": "box_preference",
