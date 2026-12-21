@@ -155,13 +155,62 @@ test('R4.b: claiming a build makes work/<id> from main, with the blessed text as
   });
   const out = await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
   const w = gh.writes();
-  assert.deepStrictEqual(w[0], { method: 'POST', path: 'issues/7/labels', body: { labels: [L('build')] } });
+  // The git steps first, then the label and the comment.
+  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'POST git/refs', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
+  assert.deepStrictEqual(w[2], { method: 'POST', path: 'issues/7/labels', body: { labels: [L('build')] } });
   const commit = w.find((c) => c.path === 'git/commits');
   assert.deepStrictEqual(commit.body.parents, ['m41n']);
   assert.strictEqual(commit.body.tree, 'tr33');
   assert.ok(commit.body.message.includes(bless.blessedPart(BODY, 'input')));
   assert.deepStrictEqual(w.find((c) => c.path === 'git/refs').body, { ref: 'refs/heads/work/ER1.4', sha: 'f1rst' });
   assert.strictEqual(out.branch, 'work/ER1.4');
+});
+
+// SE run 50866118298: a claim of #2503 died on "POST git/refs: 422 Reference already exists", and left the card
+// labelled build. The branch of an earlier claim stays; the git steps come before the label.
+const blessedOf = () => ({ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'person' } });
+const designMessage = () => `ER1.4: the blessed design (#7)\n\n${bless.blessedPart(BODY, 'input')}\n`;
+
+test('R4.b: a claim keeps the branch of an earlier claim and adds the blessed-design commit on its tip', async () => {
+  const gh = fake({
+    'GET issues/7': issue(7, [L('input-blessed')]),
+    'GET issues/7/comments?per_page=100&page=1': [blessedOf()],
+    'GET git/ref/heads/work/ER1.4': { ref: 'refs/heads/work/ER1.4', object: { sha: 't1p' } },
+    'GET commits?sha=work%2FER1.4&per_page=100': [{ sha: 't1p', commit: { message: 'ER1.4: an older build step' } }],
+    'GET git/commits/t1p': { sha: 't1p', tree: { sha: 'tr33' } },
+    'POST git/commits': { sha: 'bl3ss' },
+    'POST git/refs': { status: 422 },
+  });
+  const out = await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
+  const w = gh.writes();
+  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'PATCH git/refs/heads/work/ER1.4', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
+  assert.deepStrictEqual(w[0].body, { message: designMessage(), tree: 'tr33', parents: ['t1p'] }, 'on the tip, with its tree: no file changes');
+  assert.deepStrictEqual(w[1].body, { sha: 'bl3ss' });
+  assert.strictEqual(out.branch, 'work/ER1.4');
+});
+
+test('R4.b: a branch that carries the blessed design already is taken as it is', async () => {
+  const gh = fake({
+    'GET issues/7': issue(7, [L('input-blessed')]),
+    'GET issues/7/comments?per_page=100&page=1': [blessedOf()],
+    'GET git/ref/heads/work/ER1.4': { ref: 'refs/heads/work/ER1.4', object: { sha: 't1p' } },
+    'GET commits?sha=work%2FER1.4&per_page=100': [{ sha: 't1p', commit: { message: 'later' } }, { sha: 'f1rst', commit: { message: designMessage() } }],
+  });
+  await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
+  assert.deepStrictEqual(gh.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
+});
+
+test('R4.b: a git step that fails leaves the card as it was: no label, no comment', async () => {
+  const gh = fake({
+    'GET issues/7': issue(7, [L('input-blessed')]),
+    'GET issues/7/comments?per_page=100&page=1': [blessedOf()],
+    'GET git/ref/heads/main': { ref: 'refs/heads/main', object: { sha: 'm41n' } },
+    'GET git/commits/m41n': { sha: 'm41n', tree: { sha: 'tr33' } },
+    'POST git/commits': { sha: 'f1rst' },
+    'POST git/refs': { status: 422 },
+  });
+  await assert.rejects(run(gh, 7, 'pull', { role: 'runner', by: 'the runner' }), /422/);
+  assert.ok(!gh.writes().some((c) => c.path.startsWith('issues/')), 'no label and no comment: ' + JSON.stringify(gh.writes().map((c) => c.path)));
 });
 
 test('R4.b: a claim whose bless no longer fits the body is refused; a design makes no branch', async () => {
