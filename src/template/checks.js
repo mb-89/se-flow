@@ -6,28 +6,25 @@ const flowDef = require('../definition.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
-// carries labels: flow.json's label mapping reads them when it has one; until then a label "<prefix>:<id>" or "<id>"
-// names the state <id>. SE's older names are aliases of the same state, for good (SE CP1.7).
+// carries labels: flow.json's label mapping reads them. Without a mapping, a label "<prefix>:<id>" or "<id>" names the
+// state <id>, and SE's older names are aliases of the same state (SE CP1.7).
 // A card with no state label is in the queue: ready, or the backlog. Only the Overview is due.
 const NO_STATE = 'ready';
 const STATE_IDS = flowDef.states.map((s) => s.id);
 const ALIASES = { 'output-blessed': 'done', accepted: 'done' };
 const END = flowDef.states.filter((s) => s.end).map((s) => s.id);
+// flow.json's mapping (card A2): each state lists its labels, the first one written, the others older names of the
+// same state. As { label: stateId }, or null where flow.json has none.
 function labelMap() {
-  const m = flowDef.labels || (flowDef.mapping && flowDef.mapping.labels);
-  if (!m || typeof m !== 'object') return null;
-  if (Array.isArray(m)) return Object.fromEntries(m.map((x) => [x.label, x.state]));
+  if (!flowDef.states.some((s) => Array.isArray(s.labels))) return null;
+  const m = {};
+  for (const s of flowDef.states) for (const l of s.labels || []) m[l] = s.id;
   return m;
 }
-// The state id a label names, or null.
+// The state id a label names, or null. With flow.json's mapping, only its labels name states.
 function stateOfLabel(name) {
   const map = labelMap();
-  if (map) {
-    if (Object.prototype.hasOwnProperty.call(map, name)) return map[name];
-    // A mapping by state id: { "design": "se:design" }.
-    const id = Object.keys(map).find((k) => map[k] === name && STATE_IDS.includes(k));
-    if (id) return id;
-  }
+  if (map) return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
   const bare = String(name).replace(/^[\w.-]+:/, '');
   if (STATE_IDS.includes(bare)) return bare;
   return ALIASES[bare] || null;

@@ -201,6 +201,8 @@ function startCockpit() {
     const st = s.length === 1 ? s[0] : null;
     // A blessed design output is done: not checked and never shown, by the integrator (DEC-U76) or by the person (CP1.4).
     if (st === LABEL['done']) return { q: 'done' };
+    // A card in the backlog is in no queue of the page: no worker may start it. The plan shows it.
+    if (LABEL['backlog'] && st === LABEL['backlog']) return { q: 'done' };
     const why = problemsOf(i);
     // A cut copy with no verdict that fits is not judged: the card is not read yet, never a problem (CP1.17).
     if (!why) return { q: 'pending' };
@@ -701,6 +703,7 @@ function startCockpit() {
     if (st === LABEL['input-blessed']) return ['answered', 'input blessed'];
     if (st === LABEL['sent-back']) return ['answered', 'sent back'];
     if (st === LABEL['done']) return ['done', 'done'];
+    if (LABEL['backlog'] && st === LABEL['backlog']) return ['ready', 'backlog'];
     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
   }
