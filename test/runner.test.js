@@ -199,7 +199,7 @@ test('R7.d: a dry run on a recorded fixture says which card, which box and which
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.strictEqual(out.claim.number, 13);
-  assert.deepStrictEqual([out.claim.door, out.claim.price, out.claim.model], ['standard', 'full', 'claude-sonnet-5-5']);
+  assert.deepStrictEqual([out.claim.door, out.claim.price, out.claim.model], ['standard', 'full', tiers.TIERS.sonnet]);
   assert.deepStrictEqual(out.decisions.map((d) => [d.number, d.door, d.price]), [[13, 'standard', 'full'], [12, 'batch', 'half'], [16, 'batch', 'half']]);
   assert.match(out.lines.join('\n'), /Nothing is written/);
 });
@@ -218,11 +218,11 @@ test('R7: the tier of a phase: the rule, the card\'s word, and an escalation', (
   assert.deepStrictEqual([tiers.tierOf(easy, 'design'), tiers.tierOf(easy, 'build')], ['sonnet', 'haiku']);
   assert.strictEqual(tiers.tierOf(card(3, { body: front('kind: page\nimplementation_trivial: true\n') }), 'build'), 'opus');
   assert.strictEqual(tiers.tierOf(card(4, { body: front('implementation_trivial: true\n'), marks: { withPerson: true } }), 'build'), 'opus');
-  assert.strictEqual(tiers.modelOf(card(5, { body: front('implementation_model: haiku\n') }), 'build'), 'claude-haiku-5-5');
+  assert.strictEqual(tiers.modelOf(card(5, { body: front('implementation_model: haiku\n') }), 'build'), tiers.TIERS.haiku);
   assert.strictEqual(tiers.tierOf(card(6, { body: front('implementation_model: haiku\n'), labels: ['se:model-sonnet'] }), 'build'), 'sonnet');
   assert.strictEqual(tiers.tierOf(card(7, { body: front('implementation_model: opus\n'), labels: ['se:model-sonnet'] }), 'build'), 'opus');
-  assert.strictEqual(tiers.higher('claude-sonnet-5-5'), 'opus');
-  assert.strictEqual(tiers.higher('claude-opus-5-5'), null);
+  assert.strictEqual(tiers.higher(tiers.TIERS.sonnet), 'opus');
+  assert.strictEqual(tiers.higher(tiers.TIERS.opus), null);
   assert.strictEqual(tiers.modelLabel('opus', { labels: ['se:ready'] }), 'se:model-opus');
 });
 
@@ -242,7 +242,7 @@ function handInCtx(claim, result, files = {}) {
   const ctx = ctxOf('by_hand', {});
   const out = path.join(ctx.work, 'out');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: 'claude-opus-5-5', branch: 'work/X1', runUrl: 'RUN', ...claim }));
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', ...claim }));
   if (result) fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result));
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
   const outputs = path.join(ctx.work, 'outputs');
@@ -279,7 +279,7 @@ test('R7.a: every hand-in rings the integrator\'s doorbell with its outcome; no 
 
 test('R7: a stop below the top tier raises the card one tier, and the chain goes on', async () => {
   const { deps, writes } = stubs();
-  const { ctx, outputs } = handInCtx({ model: 'claude-sonnet-5-5' }, { ended: true, is_error: false });
+  const { ctx, outputs } = handInCtx({ model: tiers.TIERS.sonnet }, { ended: true, is_error: false });
   ctx.deps = deps;
   assert.strictEqual(await runner.handIn(ctx), 1);
   assert.strictEqual(writes[0][0], 'release');
@@ -313,7 +313,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   sh(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'the blessed text'], tree);
   const start = sh(['rev-parse', 'HEAD'], tree);
   const checked = front('') + '\n## Design\n\nD.\n\n## Implementation\n\nNothing needed changing: the one rework item was to check TestCount; it passes on main and on the branch (go test ./... -run TestCount: ok).\n';
-  const done = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
+  const done = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
   const a = stubs();
   done.ctx.deps = a.deps;
   done.ctx.tree = tree;
@@ -322,7 +322,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   assert.strictEqual(a.writes[0][3].branch, 'work/X1');
   assert.match(a.writes[0][3].note, /Nothing needed changing: no commit; the Implementation chapter says what was checked and found/);
   const empty = front('') + '\n## Design\n\nD.\n\n## Implementation\n\n<what you built>\n';
-  const none = handInCtx({ phase: 'build', start, model: 'claude-sonnet-5-5' }, { ended: true, is_error: false }, { 'card.md': empty });
+  const none = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
   const b = stubs();
   none.ctx.deps = b.deps;
   none.ctx.tree = tree;
@@ -385,7 +385,7 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
   const a = agent.args({ prompt: 'p', model: 'm', budget: 100, settings: 'on' });
   assert.deepStrictEqual(a.slice(a.indexOf('--max-budget-usd'), a.indexOf('--max-budget-usd') + 2), ['--max-budget-usd', '100']);
   const lines = [
-    { type: 'system', subtype: 'init', model: 'claude-opus-5-5', plugins: [{ name: 'se' }] },
+    { type: 'system', subtype: 'init', model: tiers.TIERS.opus, plugins: [{ name: 'se' }] },
     { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } },
     { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 1.5, num_turns: 3, duration_ms: 120000, result: 'done' },
   ];
@@ -401,7 +401,7 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
   const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log, spawnImpl });
   assert.strictEqual(seen.cmd, 'claude');
   assert.strictEqual(seen.opts.env.GH_TOKEN, undefined);
-  assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, 'claude-opus-5-5']);
+  assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, tiers.TIERS.opus]);
   assert.match(fs.readFileSync(log, 'utf8'), /Bash: npm test/);
 });
 
