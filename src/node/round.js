@@ -15,9 +15,10 @@ const github = require('./github.js');
 const { trusted } = require('../card.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
+const { runOf } = require('../owner.js');
 const { stands } = require('../stands.js');
 const { settled } = require('./runner/propose.js');
-const { going, heldBack, ASK } = require('./runner/tries.js');
+const { going, heldBack, batchOf, ASK } = require('./runner/tries.js');
 const money = require('./runner/money.js');
 const merge = require('./runner/merge.js');
 const { judge } = require('../merge.js');
@@ -88,9 +89,16 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   // The sessions: those that hold a card, and those that are on their way to one.
   const look = [];
   let held = 0;
+  const out = new Map();
   for (const c of cards.filter((x) => engine.held(x))) {
     const { owner } = await deps.claimOf(repo, c.number);
     delete st.sessions[c.number];
+    if (runOf(owner)) {
+      const { id } = runOf(owner);
+      const { resume } = batchOf(lists[1] || [], id, c.number);
+      const b = out.get(id) || { cards: [], resume: [] };
+      if (resume) out.set(id, { cards: [...b.cards, c.number], resume: resume.length > b.resume.length ? resume : b.resume });
+    }
     if (!owner.startsWith(SESSION)) continue;
     held += 1;
     const silent = now() - (Date.parse(c.updatedAt) || 0);
@@ -105,6 +113,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
 
   if (lists[0]) await merge.start({ gh, repo, ref, settings, say: (l) => did.push(l) }, now());
 
+  // A batch that is out: its answers are paid for, so a sweep that only goes on with it starts first.
+  // Without a sign-in it would only fail, so it waits, and the person hears it.
+  const unsigned = out.size > 0 && (await gh.signedIn()) === false;
+  const starts = unsigned ? [] : [...out].map(([id, { cards, resume }]) => ({ w: WORKFLOWS.sweep, inputs: { cards: cards.join(' '), resume: resume.join(' ') }, what: `a sweep that fetches the answers of the batch of run ${id} for ${cards.map((n) => `#${n}`).join(', ')}, which are paid for` }));
   // The boxes. The API box takes nothing without its workflows, without a sign-in, or once the day's money is spent: then its
   // cards go to sessions, as `propose` does while the API is closed.
   const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs));
@@ -123,11 +135,11 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
     shut = !lists[0] || !lists[1] ? 'the project has no workflows for it' : (await gh.signedIn()) === false ? 'it has no sign-in (node flow.html setup)' : day.left <= 0 ? money.words(day, settings.day_budget_usd) : '';
   }
   const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || [])), sessions: Math.max(0, settings.max_workers - held) };
-  const [chosen, batch, starts] = [[], [], []];
+  const [chosen, batch] = [[], []];
   let more = 0;
   for (const x of want) {
     const api = x.box !== 'session' && !shut;
-    if (api && x.door === 'batch') { if (live(lists[1])) more += 1; else batch.push(x.number); continue; }
+    if (api && x.door === 'batch') { if (live(lists[1]) || out.size) more += 1; else batch.push(x.number); continue; }
     // A card of either box goes where fewer work; the probe of a closed API is a run.
     const run = api && free.runs > 0 && (x.door === 'probe' || free.runs >= free.sessions);
     if (run) { free.runs -= 1; starts.push({ w: WORKFLOWS.runner, inputs: { card: String(x.number), ask: ASK }, what: `a run for #${x.number}${x.door === 'probe' ? ', as the probe of the API' : ''}` }); } else if (free.sessions > 0 && x.door !== 'probe') { free.sessions -= 1; chosen.push(x); } else more += 1;
@@ -155,6 +167,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
     reworks ? `Up to ${reworks} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     ...released.map((r) => `A worker gave #${r.card} back: ${r.why}. It starts again once that is repaired.`),
+    unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
     shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
     ...cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => { const t = stands(c, settings, now()); return t && `#${c.number}: ${t}`; }),

@@ -224,7 +224,7 @@ ${TREE}${FETCH}${step('hand-in', `${TOKEN}${VARS}`)}`;
 function sweep() {
   return `${HEAD('The batch sweep of se-flow (SPEC R7.d): the cards that are not urgent, in one batch at half the price.')}
 name: ${WORKFLOWS.sweep.name}
-run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}${DRY}"
+run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}\${{ inputs.door == 'list' && ' list' || '' }}${DRY}"
 
 on:
   workflow_dispatch:
@@ -240,7 +240,7 @@ on:
         type: choice
         options: [batch, standard, list]
       resume:
-        description: "The id of the run whose batch is still out (its artifact holds batch.json); empty: a new sweep"
+        description: "The id of the run whose batch is still out (its artifact holds batch.json), or several, the newest first; empty: a new sweep"
         required: false
         type: string
       dry_run:
@@ -250,7 +250,7 @@ on:
         type: boolean
 ${LIFT}
 permissions:
-  actions: write
+  actions: read
   contents: read
   issues: write
   id-token: write

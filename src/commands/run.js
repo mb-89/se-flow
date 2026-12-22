@@ -196,12 +196,12 @@ async function runnerPart(v, inputs) {
   return print(ctx, v, failed ? 1 : 0);
 }
 
-// The sweep's job: the run to resume comes from its artifact; a batch still out goes on in the next sweep.
+// The sweep's job: the run to resume comes from its artifact; a batch still out goes on in the sweep that the next round starts.
 async function sweepJob(v, inputs, signed) {
   const env = process.env;
   const out = path.join(env.RUNNER_TEMP || require('os').tmpdir(), 'sweep');
   const resume = String(inputs.resume || '').trim();
-  if (resume && !/^\d+$/.test(resume)) throw new Error(`the input resume is "${resume}"; expected a run id; remedy: give the id of the sweep whose batch is out`);
+  if (resume && !/^\d+( \d+)*$/.test(resume)) throw new Error(`the input resume is "${resume}"; expected a run id; remedy: give the id of the sweep whose batch is out, or several with a space between them, the newest first`);
   const sweeps = require('../node/runner/sweep.js');
   if (resume) await sweeps.fetchState(v.repo, resume, out);
   const numbers = String(inputs.cards || '').split(/[\s,]+/).filter(Boolean).map((n) => {
@@ -213,14 +213,12 @@ async function sweepJob(v, inputs, signed) {
   const token = env.GH_TOKEN || '';
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
   const dryRun = signed.way === 'none' || ticked(inputs.dry_run);
-  // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
-  const next = async (cards) => gh && gh.dispatch(WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
   const settings = settingsOf.load(env, deps.settings());
   // A new batch gets at most what the day has left.
   if (!resume && gh) settings.batch_budget_usd = Math.min(settings.batch_budget_usd, Math.max(0, (await money.day(gh.api, v.repo, settings.day_budget_usd, Date.now())).left));
   const r = await sweeps.sweepOn({
     repo: v.repo, deps, settings, out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun, lift: ticked(inputs.lift),
-  }, next);
+  });
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
   return 0;

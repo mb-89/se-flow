@@ -2,7 +2,7 @@
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-sweep
-run-name: "flow-sweep ${{ inputs.cards }}${{ inputs.dry_run && ' dry run' || '' }}"
+run-name: "flow-sweep ${{ inputs.cards }}${{ inputs.door == 'list' && ' list' || '' }}${{ inputs.dry_run && ' dry run' || '' }}"
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ on:
         type: choice
         options: [batch, standard, list]
       resume:
-        description: "The id of the run whose batch is still out (its artifact holds batch.json); empty: a new sweep"
+        description: "The id of the run whose batch is still out (its artifact holds batch.json), or several, the newest first; empty: a new sweep"
         required: false
         type: string
       dry_run:
@@ -33,7 +33,7 @@ on:
         type: boolean
 
 permissions:
-  actions: write
+  actions: read
   contents: read
   issues: write
   id-token: write

@@ -15,6 +15,8 @@ const GIVEN_BACK = 2;
 const ASK = 'by-round';
 // How the name of a run that writes nothing ends (workflows.js).
 const DRY = / dry run$/;
+// The same for a sweep whose list waits for a session.
+const LIST = / list$/;
 
 const at = (x) => Date.parse(x.created_at || '') || 0;
 
@@ -60,4 +62,22 @@ function heldBack(card, runs, now) {
   return back.size >= GIVEN_BACK ? `${back.size} runs gave it back` : '';
 }
 
-module.exports = { going, heldBack, ASK };
+// Where the batch stands that the sweep `id` claimed this card for: { live: the sweep that works on it now, resume: the ids of
+// the runs whose artifact may hold its state, the newest first }; neither: it is over. A card stays claimed until its answer is
+// on it, so each later sweep that names it went on with the same batch. It is over when two sweeps failed one after the other,
+// when a person cancelled one, or when many brought nothing: somebody has to look at the cause. A list waits for a session, and
+// a dry run holds no card.
+const MOST = 20;
+function batchOf(sweeps, id, card) {
+  const real = sweeps.filter((r) => !DRY.test(r.display_title || r.name) && !LIST.test(r.display_title || r.name) && cardsOf(r).includes(card));
+  const first = real.find((r) => String(r.id) === String(id));
+  if (!first) return {};
+  const chain = real.filter((r) => at(r) >= at(first)).sort((a, b) => at(b) - at(a) || b.id - a.id);
+  const on = chain.find((r) => r.status !== 'completed');
+  if (on) return { live: on.id };
+  const bad = (r) => r && r.conclusion !== 'success';
+  if (chain[0].conclusion === 'cancelled' || (bad(chain[0]) && bad(chain[1])) || chain.length > MOST) return {};
+  return { resume: chain.map((r) => r.id) };
+}
+
+module.exports = { going, heldBack, batchOf, ASK };

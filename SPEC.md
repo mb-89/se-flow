@@ -74,9 +74,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - e. The review queue uses the same algorithm with its own terms. Parked cards come after every unparked one. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
-  sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay while another sweep waits or
-  runs. The tool cannot know whether a session lives: it ends no session's claim by itself. The look names the claim
-  and its session; the integrator looks at the session and tells `round` that it has ended, and a worker that stops
+  sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the
+  answers are fetched: a round of the integrator starts the sweep that goes on with it. The tool cannot know whether a
+  session lives: it ends no session's claim by itself. The look names the claim and its session; the integrator looks at the session and tells `round` that it has ended, and a worker that stops
   releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
@@ -184,8 +184,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
-- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, starts `flow-merge` where an
-  output has its yes or may need none, and decides for each ready card: a session where it may need a person
+- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, picks up a batch
+  that is out, starts `flow-merge` where an output has its yes or may need none, and decides for each ready card: a session where it may need a person
   (`box_may_take`), the batch for a design that is not urgent, else a run or a session, whichever has fewer. It starts the runs and the
   sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
@@ -208,8 +208,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. The same holds where the
   API refuses the sign-in or the project's setup of the agent fails. The sweep pushes each card
   as soon as its answer passes. Its saved state names every card it claimed until the card is pushed or released, and
-  the batch that holds its answer: a sweep that ends early loses no answer. The next one goes on with it: the tool
-  starts it once by itself, after that `resume` names the run. (UC7)
+  the batch that holds its answer: a sweep that ends early loses no answer. No sweep starts another. A
+  round picks up a batch that is out and starts a sweep that fetches its answers, without paying for them again (`resume`
+  names the runs). Two faults one after the other, or a cancel of a person, end the batch and free its cards. (UC7)
 - e. A run has three outcomes: good, the card's fault, the platform's fault. The platform's fault is a lost connection,
   a refused sign-in, a rate limit, a GitHub or an API that does not answer, or an agent program that ends without a
   result. It never raises the card's model and never marks it for the person. Every call to GitHub and to the Claude

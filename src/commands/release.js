@@ -24,7 +24,7 @@ module.exports = {
     const owner = c.owner || 'none';
     if (!c.held) throw new Error(`#${n} is claimed by nobody; expected a claimed card; remedy: node flow.html moves ${n} says where it stands`);
     if (named !== owner) throw new Error(`#${n} is held by ${owner}, not by ${named}; expected the owner that has ended; remedy: look whether ${owner} has ended, then release ${n} --owner ${owner}`);
-    const e = owner === own ? { ended: true } : await deps.ended(repo, owner);
+    const e = owner === own ? { ended: true } : await deps.ended(repo, owner, { card: n });
     if (e.ended === false) throw new Error(`#${n} is held by ${owner}, and ${e.why}; expected an owner that has ended; remedy: wait for it, or cancel the run`);
     const why = a.why || (owner === own ? 'its owner gave it up' : 'its owner has ended');
     const out = { number: n, owner, why, dry: !!a['dry-run'] };

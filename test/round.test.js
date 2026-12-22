@@ -14,13 +14,16 @@ const ago = (min) => new Date(NOW - min * 60000).toISOString();
 const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
 
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { runs = [], settings = {}, api = false } = {}) {
+function hub(cards, { runs = [], sweeps = [], settings = {}, api = false } = {}) {
   const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
   const asked = [];
   const request = async (method, p, b) => {
     const m = /^issues\/(\d+)(?:\/(\w+))?/.exec(p);
+    const s = sweeps.find((x) => p === `actions/runs/${x.id}`);
+    if (s) return { ...s, path: '.github/workflows/flow-sweep.yml' };
+    if (/workflows\/flow-sweep/.test(p)) return { workflow_runs: sweeps };
     if (/^actions\/runs\//.test(p)) throw Object.assign(new Error('gone'), { status: 404 });
     if (method !== 'GET') { writes.push(`${method} ${p}`); if (m && m[2] === 'labels' && method === 'DELETE') issues.get(Number(m[1])).labels = []; return {}; }
     return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
@@ -29,7 +32,7 @@ function hub(cards, { runs = [], settings = {}, api = false } = {}) {
   const gh = {
     api: async () => [],
     signedIn: async () => api,
-    runs: async (f) => (f === 'flow-runner.yml' ? runs : []),
+    runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : []),
     dispatch: async (w, ref, inputs) => { asked.push([w, inputs]); return { workflow_run_id: 7 }; },
   };
   let state = {};
@@ -125,4 +128,23 @@ test('R6.g: a card that a worker gave back is named with the reason, and starts 
   assert.deepStrictEqual(r.start.map((x) => x.card), [2], 'a session that only ended is no fault of the card');
   assert.ok(r.tell.some((l) => /A worker gave #1 back: the push asks/.test(l)));
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1, 2]);
+});
+
+test('R6.g, R7.d: a round picks up a batch that is out: it fetches the paid answers first, and starts no second batch beside it', async () => {
+  const cards = [[1, ['se:design', 'se:runner'], { comments: [claimed('run:31/1')] }], [2, []]];
+  const swept = (conclusion, more = []) => hub(cards, { api: true, sweeps: [...more, { id: 31, name: 'flow-sweep 1', status: 'completed', conclusion, created_at: ago(400) }] });
+  const h = swept('success');
+  const r = await h.go();
+  assert.deepStrictEqual(h.asked, [['flow-sweep.yml', { cards: '1', resume: '31' }]]);
+  assert.ok(r.did.some((l) => /Started a sweep that fetches the answers of the batch of run 31 for #1, which are paid for \(run 7\)\./.test(l)), r.did.join('\n'));
+  assert.match(r.waits, /1 more/);
+  assert.deepStrictEqual(h.writes, [], 'the claim stays');
+  const early = hub(cards, { api: false, sweeps: [{ id: 31, name: 'flow-sweep 1', status: 'completed', conclusion: 'success', created_at: ago(400) }] });
+  assert.match((await early.go()).tell.join(), /paid for and wait: the API has no sign-in/);
+  assert.deepStrictEqual([early.asked, early.writes], [[], []]);
+  // Two faults one after the other: the claim ends, and the card is free again.
+  const over = swept('failure', [{ id: 32, name: 'flow-sweep 1', status: 'completed', conclusion: 'failure', created_at: ago(200) }]);
+  await over.go();
+  assert.ok(over.writes.some((w) => /issues\/1/.test(w)));
+  assert.ok(over.asked.every(([, i]) => !i.resume));
 });
