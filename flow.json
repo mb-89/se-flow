@@ -325,7 +325,7 @@
       "by": [
         "tool"
       ],
-      "git": "the base takes the merge the check was green on; the issue closes",
+      "git": "the pull request is merged at the commit the check was green on; the issue closes",
       "new": true
     },
     {

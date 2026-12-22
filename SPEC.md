@@ -137,18 +137,21 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
-- o. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. It
-  needs none where the person blessed its design with `implementation_trivial: true` in it, and the output went to plan:
-  no deviation, no choice, no open point, no line that is not green, and the person never sent it back
-  (`merge_trivial`). The tool merges only the commit that the hand-in before the yes names. One merge at a time: it makes
-  the merge of that commit with the newest base, runs `runner_check` on exactly this merge, and moves the base to it only
-  where the base has not moved since; else it starts again. Then the card closes, and what waited on it may be built. A
+- o. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. One
+  rule accepts it without: the person blessed its design, it went to plan (no deviation, no choice, no open point, no line
+  that is not green), and nothing a person sees has changed. The worker does not say so: the tool reads the difference of
+  the build. The setting `visible` names the paths a person sees; a text in the code that changed is seen too, and in
+  doubt a file is seen. The record says "Accepted by the rule: nothing visible changed" and names the files. A card with
+  the mark with-person, one the person sent back before, and each card of a project with no `visible` wait for the person.
+  The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
+  merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
+  the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base
+  hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
-  output waits for a yes. The same holds for each merge the tool may not make: a branch
-  that changed after the hand-in, a text that changed after the yes, a base the tool may not write. The job that merges
-  has the rights to write on the base, on the cards and to start workflows; it runs no agent and no code of the project.
-  (UC4, UC5, UC7)
+  output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
+  hand-in, a text that changed after the yes, a rule of the base it cannot meet. The job that merges runs no agent and no
+  code of the project. (UC4, UC5, UC7)
 - p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
   sentence for each card, with what sets it going again. (UC5)
 
