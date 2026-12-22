@@ -121,7 +121,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
   drop-down of the repositories, the menu and the buttons, and no other text. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
-  person's own answers stand among them as "Your action". A row opens to its date, event, author and the whole text. (UC5)
+  person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
+  of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to its date, event, author
+  and the whole text. (UC5)
 - g. The person's answer is for the text it was given on. A line whose text has changed has no answer, in any view. What the
   person typed stays with its card: over a write that failed, and over Park. (UC5)
 - h. When an agent answers a note of the person, its answer stands folded over the card, headed "Answer to:" and the first

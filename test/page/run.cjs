@@ -998,6 +998,23 @@ test('T34 the versions are a table, newest first: the number and the first six w
   assert(!(await page.textContent('[data-item="70"] .summary')).includes('Design input written'), 'summary skips the versions');
 });
 
+test('R5.f: a yes to a design stands between the design and the build, though all are of one day (se-sandbox#47)', async (b, fake) => {
+  const day = '2026-12-22', [A, B] = ['session:session_01HPuFoG31tDyEVeeG4tUjmx', 'session:session_01HPuFoHtrnwCciq6MQ7m2XE'];
+  const table = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>By</th><th>What changed</th></tr></thead><tbody>' +
+    [['v1', day, 'Card', '', 'Initial version.'], ['v2', day, 'Design', A, 'The Design chapter.'], ['v3', day, 'Build', B, 'Moved the tests.']]
+      .map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const said = [['14:49:59', 'Claimed by a worker session (design).\n\n<!-- flow:claim {"owner":"' + A + '"} -->'], ['14:50:33', 'Handed in (wait-input).\n\n<!-- flow:tool -->'],
+    ['14:56:10', answer('input', 'bless', 'x') + '\n**Blessed** (design input)\n'], ['14:57:33', 'Claimed by a worker session (build).\n\n<!-- flow:claim {"owner":"' + B + '"} -->'], ['14:58:29', 'Handed in (wait-output).\n\n<!-- flow:tool -->']];
+  fake.add({ number: 47, title: 'GR2.2 The tests', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: BODY_X, body_html: table + H(2, 'For the person') + '<ol><li>Summary line.</li></ol>',
+    comments: said.map(([, body]) => ({ body })) });
+  fake.issues.get(47).comments.forEach((c, n) => { c.created_at = day + 'T' + said[n][0] + 'Z'; });
+  const { page } = await open(b, fake);
+  await ready(page);
+  await openItem(page, 47);
+  eq(JSON.stringify(await page.$$eval('[data-item="47"] .version-row', (r) => r.map((x) => [...x.children].map((c) => c.textContent).join(' | ')))),
+    '["v3 | Moved the tests.","Your action | Blessed","v2 | The Design chapter.","v1 | Initial version."]', 'newest first');
+});
+
 test('T106 se-flow #27: a version row names its author, from the column By, or Model in an older table; a table with neither still reads', async (b, fake) => {
   const withModel = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>Model</th><th>What changed</th></tr></thead><tbody>' +
     '<tr><td>v1</td><td>2026-12-01</td><td>Initial version</td><td></td><td>Design input written.</td></tr>' +

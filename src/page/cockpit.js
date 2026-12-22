@@ -9,6 +9,7 @@ const ACTS = require('../acts.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
+const VERSION_ORDER = require('../version-order.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -1080,22 +1081,9 @@ function startCockpit() {
         }
       }
     }
-    const mine = [];
-    for (const a of personAnswers(comments)) {
-      if (!HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
-      mine.push({ kind: 'person', date: String(a.c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], by: '', what: a.text });
-    }
-    // Time order: an answer goes after the version it answered (the k-th answer after the k-th version), unless
-    // its date is earlier than that version's date.
-    const rows = [];
-    let k = 0;
-    agent.forEach((r, idx) => {
-      while (k < mine.length && mine[k].date < r.date) rows.push(mine[k++]);
-      rows.push(r);
-      const next = agent[idx + 1];
-      if (k < mine.length && k <= idx && (!next || mine[k].date <= next.date)) rows.push(mine[k++]);
-    });
-    while (k < mine.length) rows.push(mine[k++]);
+    const mine = personAnswers(comments).filter((a) => HUMAN[a.tab] && HUMAN[a.tab][a.act]);
+    const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
