@@ -9,10 +9,10 @@ const levels = ['requirement', 'use case', 'story', 'value'];
 const req = (...way) => ({ kind: 'requirement', up: [], way });
 const items = {
   F1: req('UC1', 'S1', 'Safe'), 'F1.a': { up: ['F1'], way: ['UC1', 'S1', 'Safe'] }, 'F1.b': { up: ['F1'], way: ['UC1', 'S1', 'Safe'] }, 'F1.c': { up: ['F1'], way: ['UC2', 'S2', 'Fast'] },
-  F2: req('UC1', 'S1', 'Safe'), F3: req('UC1', 'S1', null), F4: req('UC1', 'S1', 'Fast'), F5: req('UC2', 'S2', 'Fast'), F6: req(null, null, 'Fast'), F7: req(null, null, null), F8: req('UC2', 'S2', 'Safe'),
+  F2: req('UC1', 'S1', 'Safe'), F3: req('UC1', 'S1', null), F4: req('UC1', 'S1', 'Fast'), F5: req('UC2', 'S2', 'Fast'), F6: req(null, null, 'Fast'), F7: req(null, null, null), F8: req('UC2', 'S2', 'Safe'), F9: req('UC2', 'S2', 'Good'),
   Q1: { ...req('UC2', 'S2', 'Safe'), every: true }, Q2: { ...req('UC1', 'S1', 'Safe'), every: true },
   UC1: { kind: 'use case', up: ['S1'] }, UC2: { kind: 'use case', up: ['S1', 'S2'] },
-  S1: { kind: 'story', up: ['Safe'] }, S2: { kind: 'story', up: [] }, Safe: { kind: 'value', up: [] }, Fast: { kind: 'value', up: [] },
+  S1: { kind: 'story', up: ['Safe'] }, S2: { kind: 'story', up: [] }, Safe: { kind: 'value', up: [] }, Fast: { kind: 'value', up: [] }, Good: { kind: 'value', up: [], implied: true },
 };
 const box = (b) => (b.id || '-') + (b.units.length ? '(' + b.units + ')' : '');
 const draw = (serves) => {
@@ -42,6 +42,7 @@ test('R5.s: what holds for every card is no box; only where a card serves nothin
 
 test('R5.s: a step nobody names is a box with no id; a line the file does not name is marked', () => {
   assert.deepStrictEqual(draw(['F5']).lines, ['F5>UC2', 'UC2>S2', 'S2~Fast'], 'the story does not name the value');
+  assert.deepStrictEqual(draw(['F9']).lines, ['F9>UC2', 'UC2>S2', 'S2>Good'], 'a story need not name an implied value');
   assert.deepStrictEqual(draw(['F3']), { rows: ['F3', 'UC1', 'S1', '-'], lines: ['F3>UC1', 'UC1>S1', 'S1~'], every: [] });
   assert.deepStrictEqual(draw(['F6']), { rows: ['F6', '-', '-', 'Fast'], lines: ['F6~', '~', '~Fast'], every: [] });
   assert.deepStrictEqual(draw(['F7']).rows, ['F7', '-', '-', '-']);

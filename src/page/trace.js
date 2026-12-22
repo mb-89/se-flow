@@ -1,8 +1,8 @@
 // What a card is for (SPEC R5.s), read from the project's trace file (the setting `trace`): `levels` names the steps, bottom
-// to top, and `items` maps an id to { kind, title, text, why, path, up, way, every, quality }. `up` names the items it
+// to top, and `items` maps an id to { kind, title, text, why, path, up, way, every, quality, implied }. `up` names the items it
 // serves. The project states the `way` of each requirement and part: the item on each step above it, null where nobody
-// names one; `every` marks what holds for every card, and `quality` is the ISO quality of a quality requirement. `chain`
-// picks from that file; `draw` makes the diagram of it.
+// names one; `every` marks what holds for every card, and `quality` is the ISO quality of a quality requirement, and
+// `implied` marks a value that a story serves without naming it. `chain` picks from that file; `draw` makes the diagram of it.
 'use strict';
 
 // A value of another form in the file counts as none.
@@ -31,7 +31,7 @@ function chain(trace, serves) {
   const rows = [{ level: levels[0], boxes: [...boxes.values()] }], lines = [];
   for (let k = 1; k <= top; k++) {
     const id = main.way[k - 1], key = k + ':' + id;
-    for (const b of rows[k - 1].boxes) lines.push([b.key, key, !id || !b.id || (k > 1 && !list((items[b.id] || {}).up).includes(id))]);
+    for (const b of rows[k - 1].boxes) lines.push([b.key, key, !id || !b.id || (k > 1 && !(items[id] || {}).implied && !list((items[b.id] || {}).up).includes(id))]);
     rows.push({ level: levels[k], boxes: [{ key, id, units: [] }] });
   }
   return { rows, lines, every: units.filter((x) => x !== main && x.every).map((x) => x.u) };
