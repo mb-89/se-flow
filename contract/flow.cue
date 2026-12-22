@@ -347,7 +347,7 @@ setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/wo
 	}
 	settings: [...{id: string, value: _, does: string, new?: bool}]
 	procedures: {[string]: {
-		nodes: [...{id: string, label: string, kind?: "end" | "decision", new?: bool}]
+		nodes: [...{id: string, label: string, kind?: "end" | "decision", person?: bool, new?: bool}]
 		edges: [...([string, string] | [string, string, string])]
 	}}
 	// `reserved`: an act of the person, which no agent gets as a tool.
