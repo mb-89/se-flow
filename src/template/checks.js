@@ -234,7 +234,7 @@ function whyNotProblems(p, w) {
   } else if (p.needs === 'design') {
     const ids = new Set(Object.values(w.chapters).flatMap((c) => c.rows.map((r) => r.id)));
     const named = (why.match(/\b[ODM]\d+\b/g) || []).filter((x) => ids.has(x));
-    if (!named.length && !/#\d+/.test(why)) need('name the row of this card that is wrong (such as D3), or the issue');
+    if (!named.length && !/#\d+/.test(why)) need('name the row of this issue that is wrong (such as D3), or the other issue');
   } else if (p.needs === 'access') {
     if (INSTALL.test(why) && !REFUSED.test(why)) need('to install something, install it yourself and report it in the Field report; an access point quotes what refused the run');
   }
@@ -242,7 +242,7 @@ function whyNotProblems(p, w) {
 }
 const TRUE = (v) => String(v).trim().toLowerCase() === 'true';
 const FACET_REMEDY = 'else add one to the verification column of the trace the project keeps';
-const O2_UNTIED = 'row O2: tie each test to a requirement the card serves (such as F56.c or R4.a), not a sentence on the card; ' + FACET_REMEDY;
+const O2_UNTIED = 'row O2: tie each test to a requirement the issue serves (such as F56.c or R4.a), not a sentence on the issue; ' + FACET_REMEDY;
 // The trace (SE's TR1): `serves` names facets with a sentence in the trace; O2 names only their units. trace is
 // { facets: { <unit>: <sentence> } }, given by the project (SE: ch6/i2/trace65.json). With no trace, nothing is judged.
 function traceProblems(body, trace) {
@@ -255,7 +255,7 @@ function traceProblems(body, trace) {
   const o2 = w.chapters.Overview && w.chapters.Overview.rows.find((r) => r.id === 'O2');
   if (o2 && o2.met !== 'n/a') {
     for (const u of new Set(String(o2.evidence).match(UNITS) || [])) {
-      if (!serves.includes(u)) out.push('row O2 names ' + u + ', which is not a facet the card serves');
+      if (!serves.includes(u)) out.push('row O2 names ' + u + ', which is not a facet the issue serves');
     }
   }
   return out;
@@ -282,7 +282,7 @@ function workItemProblems(body, st) {
     for (const t of w.tables.filter((x) => x.chapter === def.name)) {
       const known = [HEADS[def.shape], ...(def.points || []).map((l) => HEADS[l.shape] + ' (### ' + l.name + ')')];
       if (!t.shape) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '"; the template knows ' + known.join(', '));
-      else if (t.shape === 'legacy points' && !legacy) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '" of template version 1; this card is version ' + TEMPLATE.version + ': write ' + known.slice(1).join(', '));
+      else if (t.shape === 'legacy points' && !legacy) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '" of template version 1; this issue is version ' + TEMPLATE.version + ': write ' + known.slice(1).join(', '));
       else if (!POINT_SHAPES.includes(t.shape) && t.shape !== def.shape) out.push('a ' + t.shape + ' table in ' + def.name + '; this chapter has a ' + def.shape);
     }
     const want = questionsOf(def, kind).filter((q) => !(legacy && ADDED_IN_2.includes(q.id)));
@@ -324,7 +324,7 @@ function workItemProblems(body, st) {
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
         if (!legacy) out.push(...whyNotProblems(p, w));
-        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this card');
+        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this issue');
       } else {
         if (!TEMPLATE.legacy.criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
         if (!p.disp) out.push('point ' + p.id + ' has no disposition: an issue such as #12, or none');

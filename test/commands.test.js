@@ -56,7 +56,7 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
   const gone = flow('why', '215');
   assert.strictEqual(gone.status, 2);
   assert.match(gone.stderr, /unknown command "why".*remedy: .*help <card> says what keeps a card from being pulled/);
-  assert.match(flow('help').stdout, /help <card> +Which filter or key/);
+  assert.match(flow('help').stdout, /help <issue> +Which filter or key/);
   assert.strictEqual(json('help', '215', '--as', 'runner', '--fixture', fixture).held.id, 'within_depth');
   assert.strictEqual(json('help', '208', '--as', 'runner', '--fixture', fixture).held.id, 'box_may_take');
   assert.strictEqual(json('help', '210', '--as', 'runner', '--fixture', fixture).held.id, 'bless fits body');

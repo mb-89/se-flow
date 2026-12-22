@@ -134,11 +134,11 @@ test('T1p implementation_trivial holds only with nothing open, no changed contra
 });
 test('T1q O2 ties each check to the unit of a 6.5 verification sentence; a sentence written on the card is refused (TR1, F56.a)', () => {
   const p = probs(edit(BODY, ' (Q5)', ''));
-  assert(has(p, 'O2', 'requirement the card serves'), 'O2 without a tie: ' + p);
+  assert(has(p, 'O2', 'requirement the issue serves'), 'O2 without a tie: ' + p);
   eq(probs(edit(BODY, '(Q5)', '(F56.c)')), [], 'a unit');
   // A project names its requirements its own way: what serves names is one.
   eq(probs(edit(edit(BODY, 'serves: [Q5]', 'serves: [R4.a]'), '(Q5)', '(R4.a)')), []);
-  assert(has(probs(edit(BODY, '(Q5)', '(R4.a)')), 'O2', 'requirement the card serves'), 'one the card does not serve ties nothing');
+  assert(has(probs(edit(BODY, '(Q5)', '(R4.a)')), 'O2', 'requirement the issue serves'), 'one the card does not serve ties nothing');
   const q = probs(edit(BODY, '(Q5)', '(new 6.5 sentence: every error of notes and the log carries an ID)'));
   assert(has(q, 'O2', 'verification column'), 'a new sentence on the card is refused, with the remedy: ' + q);
 });
@@ -241,7 +241,7 @@ test('T7b the trace: serves names requirement facets with a 6.5 sentence; O2 nam
   eq(tprobs(BODY), [], 'the sample is traced');
   const p = tprobs(edit(BODY, 'serves: [Q5]', 'serves: [DEC-U81]'));
   assert(has(p, 'serves DEC-U81', 'verification column'), 'a decision is no facet: ' + p);
-  assert(has(p, 'O2', 'Q5', 'not a facet the card serves'), 'O2 names a unit outside serves: ' + p);
+  assert(has(p, 'O2', 'Q5', 'not a facet the issue serves'), 'O2 names a unit outside serves: ' + p);
   const q = tprobs(edit(BODY, 'serves: [Q5]', 'serves: [Q5, F99.z]'));
   assert(has(q, 'serves F99.z'), 'a facet without a sentence: ' + q);
   eq(tprobs(edit(edit(BODY, 'serves: [Q5]', 'serves: [Q5, F56.a]'), '(Q5)', '(Q5; F56.a)')), [], 'two facets');

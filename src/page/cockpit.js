@@ -148,7 +148,9 @@ function startCockpit() {
   const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: (sort) => (sort ? inPlace(render) : render()), last: 'Answer', by: 'status',
     columns: [
       { key: 'rank', label: 'Rank', short: '#', shown: true, unique: true, value: (i) => at(i).rank },
-      { key: 'title', label: 'Ticket', cls: 'title', shown: true, stays: true, value: (i) => i.title },
+      { key: 'title', label: 'Issue', cls: 'title', shown: true, stays: true, also: 'ticket', value: (i) => i.title,
+        // Its number too, so that the filter `issue: 2512` finds it.
+        marks: (i) => ['#' + i.number] },
       // By green: the least green first, for the work is there.
       { key: 'shares', label: '%', menu: '% green', name: 'Green, yellow and red lines', cls: 'flow', shown: true, value: (i) => (sharesOf(i) || {}).g, draw: (cell, i) => drawShares(cell, i) },
       { key: 'group', label: 'Group', cls: 'group', shown: true, pick: true, groups: true, value: (i) => groupOf(i) },
@@ -157,7 +159,7 @@ function startCockpit() {
       { key: 'step', label: 'Step', pick: true, groups: true, value: (i) => stepOf(i) },
       { key: 'repo', label: 'Repository', pick: true, groups: true, em: 10, value: (i) => i._repo },
       { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },
-      { key: 'issue', label: 'Issue', em: 5, value: (i) => i.number, text: (i) => '#' + i.number },
+      { key: 'issue', label: 'Number', em: 7, value: (i) => i.number, text: (i) => '#' + i.number },
       { key: 'time', label: 'Time', em: 7, value: (i) => rowMin(i), text: (i) => (rowMin(i) == null ? '' : fmtMin(rowMin(i))) },
       { key: 'buffer', label: 'Buffer', em: 5, value: (i) => flowOf(i).buf, text: (i) => orUnread(flowOf(i).buf) },
       { key: 'depends', label: 'Dependencies', em: 8, value: (i) => flowOf(i).dep, text: (i) => orUnread(flowOf(i).dep) },
@@ -936,7 +938,7 @@ function startCockpit() {
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
-      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' package' : ' packages') : 'not read yet') })));
+      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' issue' : ' issues') : 'not read yet') })));
       const box = el('div', { class: 'plan-list' });
       group.append(box);
       list.append(group);
@@ -1244,7 +1246,7 @@ function startCockpit() {
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': String(ln.open), 'aria-controls': 'ln-' + id },
       el('span', { class: 'dot ' + l.colour, role: 'img', 'aria-label': COLOUR_WORD[l.colour] }), el('span', { class: 'lid', text: l.id }),
       el('span', { class: 'ltext', text: l.kind === 'point' ? l.text : l.question }));
-    const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the item.' });
+    const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
     ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
     const bubble = el('div', { class: 'bubble', role: 'group', 'aria-label': 'Comment on ' + l.id },
@@ -1625,7 +1627,7 @@ function startCockpit() {
     drawShares(span, i);
     // Like the status band's cells (DEC-U61): label and two digits, 99 means 99 or more.
     const two = (n) => (n == null ? '?' : String(Math.min(99, n)).padStart(2, '0')), tag = (name, n, title) => el('span', { class: name + (n ? '' : ' zero'), title: n == null ? 'Not read yet' : title, text: name.toUpperCase() + two(n) });
-    span.append(tag('buf', f.buf, 'Done, this frees ' + f.buf + ' package(s)'), ' ', tag('dep', f.dep, f.dep + ' open package(s) depend on this'));
+    span.append(tag('buf', f.buf, 'Done, this frees ' + f.buf + ' issue(s)'), ' ', tag('dep', f.dep, f.dep + ' open issue(s) depend on this'));
     return span;
   }
 

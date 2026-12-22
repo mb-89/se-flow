@@ -1269,7 +1269,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   eq(await page.textContent('#where .conn[data-repo="acme/proj"] .why'), 'Not read yet.', 'the list of repositories: GitHub answers, and nothing is read');
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
   // No header before its first card, and no "nothing": the list only says that the page reads.
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Reading…', 'the list before the first page');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Issue % Group Answer ☷ Reading…', 'the list before the first page');
   // Page 1 (25 items) is drawn while page 2 is still on its way.
   release('first page');
   await until(async () => (await count(page, 'buffer')) > 0, 5000, 'first page drawn');
@@ -1563,7 +1563,7 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
   assert(!fake.log.some((r) => r.path.endsWith('/issues/comments')), 'no read of comments for accepted items');
   await page.click('#tabs [data-tab="plan"]');
   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
-  assert(/· 1 package$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
+  assert(/· 1 issue$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
   assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
 });
 
@@ -1915,8 +1915,8 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
   assert(!/accept/i.test(r.stdout), 'check.cjs lines: ' + r.stdout);
 });
 
-test('R5.d: the page says issue, never card: its views, the help, the steps of a repository and what it answers', async (b, fake) => {
-  fake.add({ number: 1, title: 'TPL1.1 One', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY.replace('a new card', 'a new issue') }); // its own text is not the page's
+test('R5.d: the page says issue, never card, item, ticket or package: its views, the help, the steps of a repository and what it answers', async (b, fake) => {
+  fake.add({ number: 1, title: 'TPL1.1 One', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY.replace(/\b(card|package)\b/g, 'issue') }); // its own text is not the page's
   fake.issuesOf('acme/empty');
   const { page, ctx } = await open(b, fake, { view: null, poll: 60000, storage: { 'se-flow.repos': 'acme/proj\nacme/empty' } });
   await ready(page);
@@ -1924,9 +1924,11 @@ test('R5.d: the page says issue, never card: its views, the help, the steps of a
   const said = [];
   const look = async () => { said.push(...await page.evaluate(() => {
     const c = document.body.cloneNode(true);
-    c.querySelectorAll('script, style, #agents-text').forEach((x) => x.remove());
+    c.querySelectorAll('script, style').forEach((x) => x.remove());
     // The words, and what a reader of the screen hears.
-    return [c.textContent, ...[...c.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap((x) => ['aria-label', 'title', 'placeholder'].map((a) => x.getAttribute(a) || ''))].flatMap((t) => t.match(/.{0,40}\bcards?\b.{0,40}/gi) || []);
+    return [c.textContent, ...[...c.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap((x) => ['aria-label', 'title', 'placeholder'].map((a) => x.getAttribute(a) || ''))].flatMap((t) => t
+      // A label, a file, a template by its name, and items that are no issue.
+      .replace(/se:package|[\w-]*work-item[\w.-]*|work item template|is a work item;|guidance items|items of each|<item>|package\.json/gi, '').match(/.{0,40}\b(cards?|items?|tickets?|packages?)\b.{0,40}/gi) || []);
   })); };
   await look();
   await page.evaluate(() => { for (const d of document.querySelectorAll('#sw-body details')) d.open = true; });
@@ -3432,10 +3434,10 @@ test('R5.s: GitHub stops the read of the list: each count says that there are mo
   assert(/^\d+\+$/.test(await page.textContent('[data-field="group"] small')), 'the filter');
   await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
-  assert((await page.textContent('#plan h3')).includes('25+ packages'), 'the plan: ' + await page.textContent('#plan h3'));
+  assert((await page.textContent('#plan h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan h3'));
   eq(await emptyText(page) === 'Nothing waits for you.', false, 'MVP does not say that nothing waits');
   stop = false;
-  await until(async () => (await page.textContent('#plan h3')).includes('40 packages'), 15000, 'all of them');
+  await until(async () => (await page.textContent('#plan h3')).includes('40 issues'), 15000, 'all of them');
   eq(await page.textContent('[data-queue="buffer"] .count'), '40', 'and no sign any more');
 });
 
@@ -4193,7 +4195,7 @@ test('R5.k: the token of an earlier cockpit is found, also after a stored list w
   await page.click('#menu [data-action="forget"]');
   await page.waitForSelector('#help[open]');
   await page.click('#help [data-action="close"]');
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Not read yet', 'no header of what is gone, and no word that nothing waits');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Issue % Group Answer ☷ Not read yet', 'no header of what is gone, and no word that nothing waits');
   await page.reload();
   await page.waitForSelector('#first[open]', { timeout: 5000 });
   // The same for Remove of the last one.
@@ -4274,6 +4276,14 @@ async function openDocs(b, viewport, dagre = true, device = {}) {
   await page.waitForSelector('body[data-docs]', { timeout: 10000 });
   return { ctx, page, errors };
 }
+test('R1.d: the drawn flow says issue too; the names that programs read stay', async (b) => {
+  const { page } = await openDocs(b, { width: 1280, height: 900 });
+  const said = await page.$eval('#docs', (d) => [d.textContent, ...[...d.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label'))].join('\n')
+    .replace(/se:package|--card\b|the\s*inputs\s*card\s*and\s*ask|"card"/g, '').match(/.{0,40}\b(cards?|items?|tickets?|packages?)\b.{0,40}/gi) || []);
+  eq(JSON.stringify(said), '[]', 'no other word for an issue');
+  eq(FLOW.github.card, 'se:package', 'the label');
+});
+
 test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every setting and command', async (b) => {
   const { page, errors } = await openDocs(b, { width: 390, height: 844 });
   eq(await page.isVisible('#view-queues'), false, 'the queues are hidden');
@@ -4320,7 +4330,7 @@ const ranks = (page) => page.$$eval('#queues .item', (l) => l.map((x) => [Number
 test('R5.s: "the list becomes tables with collapsible headers": one line of column heads, and each header folds its rows', async (b, fake) => {
   const { page } = await inTable(b, fake);
   eq((await page.$$('#queues .list-head')).length, 1, 'one line of heads');
-  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷', 'the columns');
+  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Rank↑ Issue % Group Answer ☷', 'the columns');
   eq(JSON.stringify(await page.$$eval('#queues details:not(.item)', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.querySelector('.name').textContent))), '["Waiting for you","Being worked on","Buffer","Blocked"]', 'one level of headers, by state; one with no card is not there');
   eq(await page.isVisible('#queues > .unread'), false, 'all is read');
   for (const [head, n] of [['[data-queue="working"]', 6], ['[data-queue="waiting"]', 2]]) {
@@ -4499,6 +4509,17 @@ test('R5.s: "Filter table" reads the filter language; a text that cannot be read
   eq(await why(), 'false||', 'an empty field shows all');
   eq(await page.inputValue('[data-item="2"] .bubble textarea'), 'My words', 'the typed comment is there');
   eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.s: the column of the titles is Issue, the one of the numbers Number; the filter finds an issue by both, and by the old name', async (b, fake) => {
+  const { page } = await inList(b, fake);
+  for (const words of ['issue: 2', 'issue: TPL1.2', 'number: 2', 'ticket: TPL1.2']) {
+    await page.evaluate((x) => { const f = document.querySelector('.list-find'); f.value = x; f.dispatchEvent(new Event('input')); }, words);
+    eq((await items(page, 'waiting')).join(), '2', words);
+  }
+  await page.evaluate(() => document.querySelector('.list-menu [aria-label="Properties"] [data-pill="issue"]').click());
+  await page.click('[data-sort="issue"]');
+  eq(await page.$eval('[data-sort="issue"]', (x) => x.scrollWidth <= x.clientWidth), true, 'its head has room for the arrow');
 });
 
 test('R5.s: the menu shows and hides the columns; the title stays', async (b, fake) => {

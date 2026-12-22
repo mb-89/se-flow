@@ -85,24 +85,24 @@ const MARKUP = `
 <h2>1. The whole way</h2>
 <div class="panel"><figure><svg id="f-overview" role="img" aria-label="The whole way: from the bell over the dispatcher, the integrator and the work to the merge, the retro and the brake"></svg></figure></div>
 
-<h2>2. The life of a card</h2>
-<div class="panel"><figure><svg id="f-life" role="img" aria-label="The states of a card from creation to merge, with each act, who may do it and its guard"></svg></figure></div>
-<p class="note">Each arrow is one transition: the act, who may do it, and its guard. A card that fails its checks is never skipped: the tool sends it back for rework, so the pool only holds cards that pass. Only a card that waits for a person can be parked, and only by a person.</p>
+<h2>2. The life of an issue</h2>
+<div class="panel"><figure><svg id="f-life" role="img" aria-label="The states of an issue from creation to merge, with each act, who may do it and its guard"></svg></figure></div>
+<p class="note">Each arrow is one transition: the act, who may do it, and its guard. An issue that fails its checks is never skipped: the tool sends it back for rework, so the pool only holds issues that pass. Only an issue that waits for a person can be parked, and only by a person.</p>
 
 <h2>3. Putting work in</h2>
-<div class="panel"><figure><svg id="f-put" role="img" aria-label="How a new card or milestone is checked against its template and lands in the backlog or in a plan"></svg></figure></div>
+<div class="panel"><figure><svg id="f-put" role="img" aria-label="How a new issue or milestone is checked against its template and lands in the backlog or in a plan"></svg></figure></div>
 <p class="note">The template comes first, so neither a person nor an agent works by trial and error. A milestone is met when everything it depends on is met; an iteration is one milestone.</p>
 
 <h2>4. Pulling work out</h2>
-<div class="panel"><figure><svg id="f-pull" role="img" aria-label="The decisions of pull: by role, then the filters a card must pass, then the order, then the claim"></svg></figure></div>
-<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 5. Parked cards are the second half of the review queue: none is shown while an unparked one waits.</p>
+<div class="panel"><figure><svg id="f-pull" role="img" aria-label="The decisions of pull: by role, then the filters an issue must pass, then the order, then the claim"></svg></figure></div>
+<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 5. Parked issues are the second half of the review queue: none is shown while an unparked one waits.</p>
 
 <h2>5. The pick algorithm</h2>
-<p>Tiers come first. A card a person marks urgent goes first, and so does every open card on its path, even a tool in no milestone: marking the goal prioritizes the way there. Then the current milestone, then the next. Inside a tier, each card gets a score: what its wait costs, divided by its size. The cost is a weighted sum of what the card moves: work behind it, the border of what is done, a blessed design or started work waiting on it. How long a card has waited does not count: a card planned for later may wait. A project sets the weights; the tiers and terms are code, and the exact shape can change later.</p>
+<p>Tiers come first. An issue a person marks urgent goes first, and so does every open issue on its path, even a tool in no milestone: marking the goal prioritizes the way there. Then the current milestone, then the next. Inside a tier, each issue gets a score: what its wait costs, divided by its size. The cost is a weighted sum of what the issue moves: work behind it, the border of what is done, a blessed design or started work waiting on it. How long an issue has waited does not count: an issue planned for later may wait. A project sets the weights; the tiers and terms are code, and the exact shape can change later.</p>
 <div class="cols">
 <div><h3 class="h3">Work queue weights</h3><div id="w-work" class="weights"></div></div>
-<div><h3 class="h3">Try it: the work queue on six sample cards</h3>
-<table id="t-sample"><thead><tr><th>#</th><th>Card</th><th>Tier</th><th>Size</th><th>Score</th></tr></thead><tbody></tbody></table>
+<div><h3 class="h3">Try it: the work queue on six sample issues</h3>
+<table id="t-sample"><thead><tr><th>#</th><th>Issue</th><th>Tier</th><th>Size</th><th>Score</th></tr></thead><tbody></tbody></table>
 <p class="note">Change a weight and the order changes here. What waits for the person has an order of its own, the same on the page and in <code>waiting</code>: <span id="f-review"></span>.</p></div>
 </div>
 
@@ -111,8 +111,8 @@ const MARKUP = `
 <p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). The bell, one hourly task that the person asks for, is all that rings. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
 <h2>7. The runner on GitHub</h2>
-<div class="panel"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
-<p class="note">A run works one card. The integrator's round starts it, or a person. Nothing else does. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
+<div class="panel"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one issue it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
+<p class="note">A run works one issue. The integrator's round starts it, or a person. Nothing else does. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the issue, or why not. An API with no credits releases the issue, and it is no failure of the issue.</p>
 
 <h2>8. Where Git comes in</h2>
 <div class="panel"><figure><svg id="f-git" role="img" aria-label="The transitions that touch Git: the branch at the build claim, the pull request at the build push, the merge at the output bless"></svg></figure></div>
@@ -136,7 +136,7 @@ const MARKUP = `
 <ol start="4">
 <li><b>The template follows the state.</b> The chapters a push must fill come from the target state, so <code>pull</code> names them before work starts.</li>
 <li><b>Pictures, help and roles are renders.</b> This page, <code>help</code> and <code>how &lt;role&gt;</code> draw from the same data.</li>
-<li><b>Checks are a transition, not a filter.</b> A card that fails is sent back by the tool. Nothing waits in the pool that a worker would have to step over.</li>
+<li><b>Checks are a transition, not a filter.</b> An issue that fails is sent back by the tool. Nothing waits in the pool that a worker would have to step over.</li>
 </ol>
 </div>
 
@@ -228,7 +228,7 @@ function drawAll() {
     {id: 'role', text: [['Role?', 24]], kind: 'decision'},
     {id: 'rv', text: [['Takes ' + R.takes, 24]], person: true},
     {id: 'ro', text: F.order[R.order].keys.map((k, i) => (i ? 'Then ' : 'First ') + k.label).concat('Ties: ' + F.order[R.order].ties).map((l) => [l, 30]), person: true},
-    {id: 'rg', text: [['The card to review', 24]], kind: 'end'}];
+    {id: 'rg', text: [['The issue to review', 24]], kind: 'end'}];
   const pe = [{from: 'p0', to: 'role'}, {from: 'role', to: 'rv', text: [['review · person', 24]]}, {from: 'rv', to: 'ro'}, {from: 'ro', to: 'rg'}];
   const filters = [{id: 'state', label: 'in ' + pullable.map(label).join(', ') + '?'}].concat(Wk.filters.map((f) => ({id: f.id, label: f.label + '?'})));
   let prev = 'role';
@@ -240,7 +240,7 @@ function drawAll() {
   });
   pn.push({id: 'wo', text: orderLines(F.order[Wk.order])},
     {id: 'wc', text: [['Claim: ' + Wk.claim, 24]]}, {id: 'wg', text: [['Gives ' + Wk.gives, 24]], kind: 'end'},
-    {id: 'skip', text: [['Next card; none left: nothing, and why', 22]]});
+    {id: 'skip', text: [['Next issue; none left: nothing, and why', 22]]});
   pe.push({from: prev, to: 'wo', text: [['yes', 24]]}, {from: 'wo', to: 'wc'}, {from: 'wc', to: 'wg'});
   draw('f-pull', pn, pe);
 

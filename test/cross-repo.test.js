@@ -97,7 +97,7 @@ test('R3.a: pull names the card\'s repository first, and how agent says that is 
   const a = JSON.parse(r.stdout);
   assert.deepStrictEqual([a.next.card.repo, a.next.card.number, a.next.card.ref], ['mb-89/se-flow', 9, 'mb-89/se-flow#9']);
   assert.strictEqual(Object.keys(a.next.card)[0], 'repo');
-  assert.match(roles.text(roles.how('agent', values)), /clones, branches and opens the pull request in the card's repository/);
+  assert.match(roles.text(roles.how('agent', values)), /clones, branches and opens the pull request in the issue's repository/);
 });
 
 test('R3.c: the provider sees the consumer\'s urgent card: its own blocker goes first', async () => {
@@ -135,5 +135,5 @@ test('R6.e: the dispatcher looks at each repository where an agent has work, and
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {
   const t = roles.text(roles.how('runner', values));
   assert.match(t, /pull --as runner --card <n>, at the claim, right before the agent starts/);
-  assert.match(t, /the integrator's round, or a person, starts it for one card of the repository it runs in/);
+  assert.match(t, /the integrator's round, or a person, starts it for one issue of the repository it runs in/);
 });
