@@ -485,3 +485,24 @@ test('R8.b: a flag the command does not know is refused with the flags it knows'
   assert.deepStrictEqual(act.parse(['7', '--as=agent', '--off'], { as: 'role', off: true }), { _: ['7'], as: 'agent', off: true });
   assert.throws(() => act.numberOf('x7'), /no card number.*remedy:/);
 });
+
+test('R4.b: a session\'s build is handed in only with its commits on GitHub, or with the word that nothing had to change', async () => {
+  const [old, sha] = ['a', 'b'].map((x) => x.repeat(40));
+  const world = (files, notes = []) => fake({
+    'GET issues/7': issue(7, [L('build')]), 'GET issues/7/comments?per_page=100&page=1': notes, 'GET branches/work/ER1.4': { commit: { sha } },
+    'GET compare/main...work%2FER1.4': { files }, 'GET pulls?state=open&head=o:work%2FER1.4': [], 'POST pulls': { number: 31 },
+  });
+  const push = (gh, built) => run(gh, 7, 'push', { body: BODY, role: 'agent', built: { nothing: false, local: () => sha, ...built } });
+  const refused = async (gh, built, why) => { await assert.rejects(push(gh, built), why); assert.deepStrictEqual(gh.writes(), []); };
+  await refused(world([]), {}, /work\/ER1\.4 on GitHub holds no work of this build.*remedy: git push origin HEAD:work\/ER1\.4/s);
+  await refused(world([{ filename: 'a' }]), { local: () => old }, /your checkout has work\/ER1\.4 at aaaaaaa, and GitHub has it at bbbbbbb.*git push origin HEAD/s);
+  // A rework: the commits of the hand-in before are there, and nothing new.
+  const before = [{ id: 1, body: `Handed in (wait-output).${require('../src/merge.js').headMark(sha)}`, author_association: 'OWNER', user: { login: 'person' } }];
+  await refused(world([{ filename: 'a' }], before), {}, /holds no work of this build/);
+  await push(world([{ filename: 'a' }]), {});
+  await push(world([{ filename: 'a' }]), { local: () => '' });
+  const none = world([]);
+  await push(none, { nothing: true });
+  assert.match(none.writes().pop().body.body, /nothing had to change: this hand-in brings no commit/);
+  await refused(world([]), { nothing: true, local: () => old }, /git push origin/);
+});

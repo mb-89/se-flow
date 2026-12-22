@@ -33,7 +33,9 @@ which guidance you follow (\`guidance\`).
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed. Write
    no model name anywhere on the card: a session may not.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
-7. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
+7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
+   Where nothing had to change, hand in with \`--nothing-changed\` instead.
+8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 
 ## What the person decides

@@ -39,4 +39,10 @@ function client(opts = {}) {
   return { repo, request: inCloudSession(env) ? pushDoor(request, env.FLOW_PROJECT || '.', () => ofCheckout(repo.full, env)) : request };
 }
 
-module.exports = { client, repoOf };
+// The commit of a branch in the project's checkout; '' where there is none, or the checkout is of another repository.
+function localTip(full, branch, env = process.env) {
+  if (!ofCheckout(full, env)) return '';
+  try { return execFileSync('git', ['-C', env.FLOW_PROJECT || '.', 'rev-parse', '-q', '--verify', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; }
+}
+
+module.exports = { client, repoOf, localTip };

@@ -97,7 +97,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a branch through GitHub's
   API, so there the claim makes it with `git push`. Each text that an agent gets names the project's own base
-  branch. (UC4)
+  branch. A session pushes its commits itself. Its hand-in of a build is refused where the branch on GitHub holds no work
+  of it, or not the commit of the checkout, and names the command; or the worker says that nothing had to change, and the
+  card says so. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
   question with no options is refused. A choice the worker made in place of a question is a row of its own (`Choices`),

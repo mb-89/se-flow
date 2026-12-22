@@ -139,6 +139,17 @@ const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] :
 
 // ---------- the acts ----------
 
+// A session pushes its commits itself, and may forget it. `o.built`: { local(branch): the commit of the checkout's branch, or '',
+// nothing: the worker says that nothing had to change }.
+const pushFirst = (card, branch) => `git push origin HEAD:${branch}, then push #${card.number} again; where nothing had to change, say so: push with nothing_changed (--nothing-changed)`;
+const noWork = (card, branch) => refuse(`the branch ${branch} on GitHub holds no work of this build`, 'your commits on it: the merge takes what is there', pushFirst(card, branch));
+function unpushed(card, branch, there, o) {
+  const [sha, mine] = [(there.commit || {}).sha, o.built.local(branch)];
+  if (mine && mine !== sha) return refuse(`your checkout has ${branch} at ${mine.slice(0, 7)}, and GitHub has it at ${String(sha).slice(0, 7)}`, 'the same commit in both', pushFirst(card, branch));
+  // A rework: the commit of the hand-in before it is no new work.
+  return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
+}
+
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
@@ -239,7 +250,9 @@ const ACTS = {
       // Pushing the build opens its pull request; one that is open already stays.
       branch = branchOf(card);
       const base = o.base || 'main';
-      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch' });
+      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => o.built && unpushed(card, branch, r.branch, o) });
+      // The claim makes the branch, so a branch that is there says nothing of the work.
+      if (o.built && !o.built.nothing) steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => ((r.work.files || []).length ? null : noWork(card, branch)) });
       steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
@@ -251,6 +264,7 @@ const ACTS = {
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
+    if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
@@ -416,7 +430,9 @@ async function perform(list, request, seed) {
       }
     }
     if (s.save) results[s.save] = answer;
-    if (s.stop) throw s.stop(results);
+    // `stop`: why the act ends here, or nothing.
+    const why = s.stop && s.stop(results);
+    if (why) throw why;
   }
   return results;
 }
