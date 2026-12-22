@@ -16,16 +16,17 @@ const MIN_COVER = 0.18;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// Breaks a text into as few lines as `n` characters allow, and makes them as even as they get: no word stands alone.
+// Breaks a text into as few lines as `n` characters allow, and makes them as even as they get: no word stands alone, and
+// the dot between two parts stays with the part before it.
 function wrap(text, n) {
-  const words = String(text).split(' ');
+  const words = String(text).replace(/ ·/g, '\u00a0·').split(' ');
   // From the last word back: the best lines for the rest of the text, by their number and then by their squares.
   const best = [];
   best[words.length] = { cost: 0, lines: [] };
   for (let i = words.length - 1; i >= 0; i--) {
     for (let j = i + 1, line = words[i]; j <= words.length && (j === i + 1 || line.length <= n); line += ' ' + words[j++]) {
       const cost = 1e6 + line.length ** 2 + best[j].cost;
-      if (!best[i] || cost < best[i].cost) best[i] = { cost, lines: [line, ...best[j].lines] };
+      if (!best[i] || cost <= best[i].cost) best[i] = { cost, lines: [line, ...best[j].lines] };
     }
   }
   return best[0].lines;
@@ -62,7 +63,9 @@ function byDagre(dagre, { nodes, edges }) {
   dagre.layout(g);
   for (const n of nodes) Object.assign(n, { x: g.node(n.id).x, y: g.node(n.id).y });
   for (const e of edges) {
-    const at = g.edge(e.from, e.to, 'e' + e.i);
+    const at = g.edge(e.from, e.to, 'e' + e.i), from = nodes.find((n) => n.id === e.from);
+    // dagre takes each step for a box. The foot of a decision is its lower tip.
+    if (from.kind === 'decision') at.points[0] = { x: from.x, y: from.y + from.h / 2 };
     Object.assign(e, { x: at.x, y: at.y, paths: [{ d: line(at.points), arrow: true }] });
   }
   return { w: Math.ceil(g.graph().width), h: Math.ceil(g.graph().height), nodes, edges };

@@ -48,11 +48,13 @@ const CSS = `
 #docs table{border-collapse:collapse;width:100%;font-size:14px}
 #docs th,#docs td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 15%,transparent)}
 #docs th{font-weight:600;color:var(--mute)}
-#docs code{overflow-wrap:anywhere}
+#docs code{overflow-wrap:anywhere}#docs td code{white-space:nowrap}
 @media (max-width:700px){
+#docs #t-sample :is(th,td){padding:8px 3px}
+#docs #t-sample td:nth-child(2){overflow-wrap:anywhere}
 #docs table[data-stack] thead{display:none}
 #docs table[data-stack] tr{display:block;padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 15%,transparent)}
-#docs table[data-stack] td{display:block;padding:2px 0;border:0}
+#docs table[data-stack] td{display:block;padding:2px 0;border:0}#docs td code{white-space:normal}
 #docs table[data-stack] td[data-head]::before{content:attr(data-head) ': ';color:var(--mute)}
 }
 #docs svg .n.tool rect,#docs svg .n.tool polygon{stroke:var(--mute)}
@@ -181,11 +183,13 @@ function drawAll() {
   }
   const draw = (id, nodes, edges) => { specs[id] = { nodes, edges }; };
 
+  // The most characters in a line of a decision.
+  const ASK = 22;
   // A procedure of the definition, drawn as it is listed.
   const proc = (name, n = 24) => {
     const p = F.procedures[name];
     return [
-      p.nodes.map((x) => ({id: x.id, text: [[x.label, x.kind === 'decision' ? 16 : n]], kind: x.kind, new: x.new, person: x.person})),
+      p.nodes.map((x) => ({id: x.id, text: [[x.label, x.kind === 'decision' ? ASK : n]], kind: x.kind, new: x.new, person: x.person})),
       p.edges.map(([a, b, l]) => ({from: a, to: b, text: l ? [[l, 24]] : []}))];
   };
 
@@ -223,7 +227,7 @@ function drawAll() {
   const filters = [{id: 'state', label: 'in ' + pullable.map(label).join(', ') + '?'}].concat(Wk.filters.map((f) => ({id: f.id, label: f.label + '?'})));
   let prev = 'role';
   filters.forEach((f, i) => {
-    pn.push({id: f.id, text: [[f.label, 16]], kind: 'decision'});
+    pn.push({id: f.id, text: [[f.label, ASK]], kind: 'decision'});
     pe.push({from: prev, to: f.id, text: [[i ? 'yes' : 'work · ' + by(Wk.by), 28]]});
     pe.push({from: f.id, to: 'skip', text: [['no', 24]]});
     prev = f.id;

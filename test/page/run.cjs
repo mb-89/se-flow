@@ -3640,9 +3640,9 @@ const FLOW = require('../../flow.json');
 const DAGRE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js';
 // The flow page, with dagre from cdnjs when this machine reaches it, and with none when `dagre` is false.
 let dagreText;
-async function openDocs(b, viewport, dagre = true) {
+async function openDocs(b, viewport, dagre = true, device = {}) {
   if (dagreText === undefined) { try { const r = await fetch(DAGRE_URL); dagreText = r.ok ? await r.text() : null; } catch (e) { dagreText = null; } }
-  const ctx = await b.newContext({ viewport });
+  const ctx = await b.newContext({ viewport, ...device });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -3678,6 +3678,7 @@ const DRAWN = {
   'f-git': { count: [2 + 2 * GIT, 1 + 2 * GIT] },
 };
 test('R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too', async (b) => {
+  assert(!require('../../src/page/draw.js').wrap('lease ends · tool', 12).some((l) => l.startsWith('·')), 'the dot stays with the part before it');
   for (const dagre of [true, false]) {
     const { page, ctx, errors } = await openDocs(b, { width: WIDTHS[0], height: 900 }, dagre);
     for (const width of WIDTHS) {
@@ -3693,6 +3694,22 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
           id: svg.id, left: box.left - panel.left, right: panel.right - box.right, out: seen.x < -1 || seen.y < -1 || seen.x + seen.width > svg.viewBox.baseVal.width + 1 || seen.y + seen.height > svg.viewBox.baseVal.height + 1,
           small: Math.min(...[...svg.querySelectorAll('text')].map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
           nodes: [...svg.querySelectorAll('.n')].map((n) => n.dataset.node), edges: [...svg.querySelectorAll('.e[data-move]')].map((e) => e.dataset.move).sort(),
+          // In a tree, a line leaves and reaches a decision on its outline, not in the air beside a tip.
+          loose: svg.dataset.by !== 'tree' ? [] : [...svg.querySelectorAll('.e[data-move]')].flatMap((e) => {
+            const path = e.querySelector('path'), ends = [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())];
+            return e.dataset.move.split(' ').filter((id, i) => {
+              const tip = svg.querySelector('[data-node="' + id + '"] polygon');
+              if (!tip) return false;
+              const o = tip.getBBox(), at = Math.abs(ends[i].x - o.x - o.width / 2) / (o.width / 2) + Math.abs(ends[i].y - o.y - o.height / 2) / (o.height / 2);
+              return Math.abs(at - 1) > 0.03;
+            }).map((id) => e.dataset.move + ' at ' + id);
+          }),
+          // A word that stands alone in a line of a long text, and a label whose line starts with the dot. From 390 px up a box
+          // has the width for its text; only a word as long as the line itself may stand alone.
+          alone: [...svg.querySelectorAll('.n')].concat([...svg.querySelectorAll('.lab')].map((l) => l.parentNode)).flatMap((n) => {
+            const lines = [...n.querySelectorAll('text:not(.sub)')].map((t) => t.textContent), longest = Math.max(...lines.map((l) => l.length));
+            return lines.filter((l) => l.startsWith('·') || (n.dataset.node && lines.length > 2 && !l.includes(' ') && l.length < longest)).map((l) => l + ' in ' + (n.dataset.node || lines.join(' / ')));
+          }),
           over: boxes.flatMap((p, i) => boxes.slice(i + 1).filter((q) => over(p.r, q.r)).map((q) => p.id + ' and ' + q.id)),
         };
       }));
@@ -3703,6 +3720,8 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
         assert(d.small >= 11 - 0.01, where + 'text of ' + d.small + ' px');
         assert(!d.out, where + 'something lies outside the drawing');
         eq(d.over.join('; '), '', where + 'boxes or labels that lie over each other');
+        eq(d.loose.join('; '), '', where + 'lines that miss the outline of a decision');
+        if (width >= 390) eq(d.alone.join('; '), '', where + 'words that stand alone');
         if (want.count) eq(d.nodes.length + ' ' + d.edges.length, want.count.join(' '), where + 'its steps and moves');
         else {
           eq(d.nodes.slice().sort().join(), want.nodes.map((n) => n.id || n).sort().join(), where + 'its steps');
@@ -3734,6 +3753,8 @@ const sideways = (page) => page.evaluate(() => {
   }
   return out;
 });
+// A phone whose text is set to 150 %.
+const BIG_TEXT = { content: 'html { -webkit-text-size-adjust: 150% !important; text-size-adjust: 150% !important }' };
 const WORD = 'averyveryverylongwordwithoutspaces'.repeat(3), LONG_PATH = 'packages/some-product/src/node/runner/a-folder-with-a-long-name/another-folder/file.with.a.long.name.test.js';
 const row = (cell, cells) => '<tr>' + cells.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>';
 const WIDE = '<table><thead>' + row('th', ['#', 'Requirement', 'Criticality', 'Responsible', 'Description', 'Verification', 'Location', 'Consequence']) + '</thead><tbody>' +
@@ -3743,8 +3764,8 @@ const WIDE_BODY = H(1, 'CP9 ' + WORD) + H(2, 'For the person') + '<ol><li>One th
   H(2, 'Tests') + '<pre><code>node flow.html push 123 ./a-file-with-a-long-name.md --repo owner/a-repository-with-a-long-name --as agent --by session_0123456789abcdef\n    ' + WORD + '</code></pre>';
 test('no view of the tool needs a sideways scroll, in the page or in any part of it, from 360 to 1848 px', async (b, fake) => {
   const found = [];
-  const look = async (page, view) => {
-    for (const width of WIDTHS) {
+  const look = async (page, view, widths = WIDTHS) => {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => { for (const d of document.querySelectorAll('main details, #docs details, dialog[open] details')) d.open = true; });
       await page.waitForTimeout(100);
@@ -3792,7 +3813,49 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await first.ctx.close();
   const docs = await openDocs(b, { width: 360, height: 900 });
   await look(docs.page, 'the flow page');
+  const phone = await openDocs(b, { width: 360, height: 900 }, true, { isMobile: true, hasTouch: true });
+  await phone.page.addStyleTag(BIG_TEXT);
+  assert(await phone.page.$eval('#t-sample td', (td) => parseFloat(getComputedStyle(td).lineHeight) > 0 && td.getBoundingClientRect().height > 40), 'the text is larger');
+  await look(phone.page, 'the flow page with text at 150 %', [360, 390]);
+  // On a tablet and wider, the name of a setting and of a command stands in one line, and the tables still fit.
+  for (const width of [701, 768, 1280]) {
+    await docs.page.setViewportSize({ width, height: 900 });
+    eq(await docs.page.$$eval('#docs table[data-stack] td:first-child code', (all) => all.filter((c) => c.getClientRects().length > 1).map((c) => c.textContent).join('; ')), '', 'names that break at ' + width + ' px');
+    for (const f of await sideways(docs.page)) found.push('the flow page at ' + width + ' px: ' + f);
+  }
   assert(!found.length, 'places that need a sideways scroll:\n' + [...new Set(found)].join('\n'));
+});
+test('R5.e: a table of a card that fits stays as it was, also with a path in it, and so do the names of the metadata', async (b, fake) => {
+  const table = '<table><thead>' + row('th', ['File', 'Lines', 'Change']) + '</thead><tbody>' + row('td', ['src/page/cockpit.js', '120', 'Reads the list once']) + row('td', ['test/page/run.cjs', '88', 'Two tests']) + '</tbody></table>';
+  fake.add({ number: 1, title: 'CP1 A table', body: '---\nestimate_min: 10\n---\nx', body_html: H(2, 'Decisions') + table, labels: ['se:package', 'se:iter-2', 'se:wait-input'] });
+  fake.add({ number: 2, title: 'CP2 A work item', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  for (const n of [1, 2]) await openItem(page, n);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
+    await page.waitForTimeout(100);
+    // Beside it, the same table as it came, in the same box: that is how it looked before.
+    const [now, plain] = await page.$eval('#panel-1 .table-wrap', (wrap, html) => {
+      const box = document.createElement('div');
+      box.className = 'table-wrap'; box.innerHTML = html;
+      wrap.after(box);
+      const cells = (w) => [...w.querySelectorAll('th, td')].map((c) => { const r = c.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }).join(' ');
+      const both = [cells(wrap), box.scrollWidth > box.clientWidth ? 'does not fit' : cells(box)];
+      box.remove();
+      return both;
+    }, table);
+    eq(now, plain, 'the table at ' + width + ' px');
+  }
+  // The names of the metadata stand in one line each wherever 9em are left for the values.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const names = await page.$$eval('#panel-2 dl.meta-list dt', (all) => all.map((dt) => {
+    const lines = document.createRange(); lines.selectNodeContents(dt);
+    return lines.getClientRects().length > 1 ? dt.textContent : '';
+  }));
+  assert(names.length > 3, 'the metadata is read');
+  eq(names.filter(Boolean).join('; '), '', 'names that break at 600 px');
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").

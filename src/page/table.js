@@ -1,6 +1,6 @@
-// A table of a card never needs a sideways scroll (SPEC R5.d): its long words break, and where its columns still do not
-// fit the width it has, each row stands as a block, with the name of its column before each cell. A table that fits
-// stays as it is.
+// A table of a card never needs a sideways scroll (SPEC R5.d). A table that fits stays as it is. In one that does not, the
+// long words break; where its columns still do not fit, each row stands as a block, with the name of its column before
+// each cell.
 'use strict';
 
 const LONG = /(\S{15,})/;
@@ -9,8 +9,8 @@ const watch = new ResizeObserver((seen) => {
   for (const { target: wrap, contentRect } of seen) {
     if (!contentRect.width || wrap._width === contentRect.width) continue;
     wrap._width = contentRect.width;
-    wrap.classList.remove('stacked');
-    wrap.classList.toggle('stacked', wrap.scrollWidth > wrap.clientWidth);
+    wrap.classList.remove('tight', 'stacked');
+    for (const step of ['tight', 'stacked']) if (wrap.scrollWidth > wrap.clientWidth) wrap.classList.add(step);
   }
 });
 
