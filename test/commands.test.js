@@ -36,7 +36,7 @@ test('R3.a: pull --all gives the whole queue; an agent and the person get their 
   assert.ok(all.order.length > 5);
   assert.deepStrictEqual(all.order.slice(0, 2).map((x) => x.card.number), [217, 216]);
   const review = json('pull', '--as', 'person', '--fixture', fixture, '--all');
-  assert.deepStrictEqual(review.order.map((x) => x.card.number), [221, 206, 207]);
+  assert.deepStrictEqual(review.order.map((x) => x.card.number), [206, 221, 207]);
   assert.strictEqual(review.waiting, 3);
   assert.deepStrictEqual(Object.keys(review.work), ['mb-89/se'], 'where an agent has work');
   assert.ok(review.work['mb-89/se'] >= all.order.length);

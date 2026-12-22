@@ -109,6 +109,8 @@ function fromIssue(issue, more) {
     marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person') },
     blockedBy: sortRefs((more.blockedBy || []).map((x) => R.ref(x, repo))),
     blocking: sortRefs((more.blocking || []).map((x) => R.ref(x, repo))),
+    // The open cards that wait on it, by the count of GitHub's list; null where the answer does not say.
+    opens: issue.issue_dependencies_summary ? issue.issue_dependencies_summary.blocking || 0 : null,
     milestone: null,
     updatedAt: issue.updated_at || null,
     kind: has(gh.card) ? 'card' : isMilestone ? 'milestone' : 'issue',

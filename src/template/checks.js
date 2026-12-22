@@ -416,10 +416,6 @@ function lineAnswers(comments) {
   }
   return out;
 }
-// The order of the swipe deck: the cards that are not parked in the given order, then the parked ones in it.
-function swipeOrder(items, isParked, order) {
-  return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
-}
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, swipeOrder };
+  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf };

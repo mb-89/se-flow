@@ -73,3 +73,8 @@ test('R5.r: the page for a new token is filled in with the rights the page needs
   assert.strictEqual(hidden.contents, 'read', 'a private repository shows its files only to a token with this right');
   assert.ok(q(tokenUrl('acme/' + 'n'.repeat(60), false)).name.length <= 40);
 });
+
+test('R5.r: a 403 that asks to wait is no missing right: the look ends with it', async () => {
+  const waits = (e) => e.status === 403;
+  for (const path of ['', '/labels?per_page=100']) await assert.rejects(look(github({ [path]: 403 }), waits), (e) => e.status === 403, path);
+});

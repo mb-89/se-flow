@@ -23,6 +23,7 @@ const money = require('./runner/money.js');
 const merge = require('./runner/merge.js');
 const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
+const { apart, order } = require('../pull.js');
 const { judge } = require('../merge.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
@@ -198,6 +199,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     ...released.map((r) => `A worker gave #${r.card} back: ${r.why}. It starts again once that is repaired.`),
     unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
     shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
+    apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
     ...cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => { const t = stands(c, settings, now()); return t && `#${c.number}: ${t}`; }),
   ].filter(Boolean);

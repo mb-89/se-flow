@@ -9,12 +9,13 @@ const FILES = Object.values(parts.WORKFLOWS).map((w) => w.file);
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 
 // ask(path below the repository) -> data, or an error with `status`. A list is null where the token may not see it.
-async function look(ask) {
-  const list = async (path) => { try { return await ask(path); } catch (e) { if (e.status === 404) return []; if (e.status === 403) return null; throw e; } };
+// waits(error): whether GitHub asks to wait, which says nothing of a right.
+async function look(ask, waits = () => false) {
+  const list = async (path) => { try { return await ask(path); } catch (e) { if (e.status === 404) return []; if (e.status === 403 && !waits(e)) return null; throw e; } };
   // Page by page: a project may have more than a hundred labels.
   const all = async (path, n = 1) => { const l = await list(path + (n > 1 ? '&page=' + n : '')); return l && l.length === 100 ? l.concat(await all(path, n + 1) || []) : l; };
   let repo;
-  try { repo = await ask(''); } catch (e) { if (![401, 403, 404].includes(e.status)) throw e; return { found: false }; }
+  try { repo = await ask(''); } catch (e) { if (![401, 403, 404].includes(e.status) || waits(e)) throw e; return { found: false }; }
   const [flows, tool, labels, rules] = await Promise.all([list('/contents/.github/workflows'), list('/contents/' + FILE.split('/')[0]),
     all('/labels?per_page=100'), list('/rules/branches/' + encodeURIComponent(repo.default_branch))]);
   const names = (l) => l && l.map((x) => String(x.name).toLowerCase());

@@ -174,7 +174,8 @@ const ACTS = {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
       }
-      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too. A branch from an
+      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too; a cloud session
+      // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
       const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;

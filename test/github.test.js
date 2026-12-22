@@ -121,7 +121,7 @@ test('R3.a: pull reads the comments of the card it gives, and passes a card a ru
   const pullCmd = require('../src/commands/pull.js');
   const { mk, world } = require('./helpers.js');
   const card = require('../src/card.js');
-  const a = mk(1, [], { body: '---\nsize: 1\n---\n' });
+  const a = mk(1, [], { body: '---\nestimate_min: 10\n---\n' });
   const b = mk(2, []);
   a.commentCount = 1;
   const w = world([a, b]);

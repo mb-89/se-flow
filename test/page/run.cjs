@@ -294,6 +294,18 @@ test('T10 401 opens help; 403 Retry-After pauses', async (b, fake) => {
   }
 });
 
+test('T10b R5.r: GitHub asks to wait while the page looks at the setup: it pauses and says so, and no right is missing', async (b, fake) => {
+  seedStates(fake);
+  let hit = 0;
+  fake.failFn = (r) => (/\/labels$/.test(r.path) && r.method === 'GET' && !hit++ ? { status: 403, headers: { 'Retry-After': '2' }, body: { message: 'secondary rate limit' } } : null);
+  const { page } = await open(b, fake, { poll: 100 });
+  await until(async () => (await page.textContent('#banner')).includes('paused'), 5000, 'pause banner');
+  const n0 = fake.log.length;
+  await new Promise((r) => setTimeout(r, 1000));
+  eq(fake.log.length, n0, 'no request while paused');
+  await until(async () => fake.log.length > n0, 4000, 'polls again after the wait');
+});
+
 test('T11 the API base stays local; the token goes nowhere else', async (b, fake) => {
   seedStates(fake);
   const { page, outside } = await open(b, fake, { hash: '#api=https://example.com&poll=150' });
@@ -3084,6 +3096,18 @@ test('R5.m: MVP and Queues show the cards with no open blocker first, those that
   await page.click('#tabs [data-tab="queues"]');
   eq(JSON.stringify(await partItems(page, 'mvps')), '[2,4,1,3]', 'the same order in Queues');
   assert(!/front|later/i.test(await page.innerText('#queues')), 'and no word of it');
+});
+
+test('R3.e: an urgent card and every open card on its path come first, in MVP and in Queues', async (b, fake) => {
+  const add = (n, title, blockedBy, labels = WAITS) => fake.add({ number: n, title, labels, body: CALM, blockedBy });
+  add(1, 'TPL1.1 Opens two'); add(2, 'TPL1.2 Behind', [1]); add(3, 'TPL1.3 Behind too', [1]);
+  // 7 waits for 6, and 6 for 5: the page reads the links of each, one after the other.
+  add(5, 'TPL1.5 First on the path'); add(6, 'TPL1.6 On the path', [5]); add(7, 'TPL1.7 Urgent', [6], WAITS.concat('se:urgent'));
+  const { page } = await inSwipe(b, fake, { poll: 200, list: 5000 });
+  await until(async () => (await swDeck(page)) === '5,6,7,1,2,3', 5000, 'the path first').catch(async (e) => { throw new Error(e.message + ': ' + await swDeck(page)); });
+  assert(!fake.log.some((r) => /issues\/[23]\/dependencies/.test(r.path)), 'MVP reads no other links');
+  await page.click('#tabs [data-tab="queues"]');
+  await until(async () => JSON.stringify(await partItems(page, 'mvps')) === '[5,6,7,1,2,3]', 5000, 'the same order in Queues').catch(async (e) => { throw new Error(e.message + ': ' + JSON.stringify(await partItems(page, 'mvps'))); });
 });
 
 test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down, the menu and the buttons', async (b, fake) => {

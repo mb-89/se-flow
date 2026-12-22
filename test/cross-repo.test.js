@@ -14,7 +14,7 @@ const { tmp } = require('./tmp.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
-const BODY = '---\nid: A1\n---\n\n## Overview\n\nO.\n\n## Design\n\nD.\n';
+const BODY = '---\nid: A1\nestimate_min: 40\n---\n\nO.\n\n## Design\n\nD.\n';
 const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(BODY, 'input')) })} --\x3e`;
 
 function issue(repo, number, labels, sum, more) {

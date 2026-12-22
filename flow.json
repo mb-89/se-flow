@@ -385,7 +385,14 @@
         "person"
       ],
       "takes": "cards that wait for a person",
-      "order": "review"
+      "order": "review",
+      "filters": [
+        {
+          "id": "good_form",
+          "label": "its form holds: a broken card is named apart",
+          "new": true
+        }
+      ]
     },
     "work": {
       "by": [
@@ -415,6 +422,11 @@
           "label": "a design: within depth"
         },
         {
+          "id": "good_form",
+          "label": "its form holds: a broken card is named apart",
+          "new": true
+        },
+        {
           "id": "review_ceiling",
           "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
           "new": true
@@ -426,7 +438,7 @@
     }
   },
   "order": {
-    "algorithm": "tiers first; inside a tier, cost of delay divided by size: the card whose wait costs most per hour of work goes first",
+    "algorithm": "the work: tiers first; inside a tier, cost of delay divided by size: the card whose wait costs most per hour of work goes first. The person's queue: the first key in which two cards differ decides",
     "work": {
       "tiers": [
         {
@@ -468,44 +480,39 @@
       }
     },
     "review": {
-      "tiers": [
-        {
-          "id": "urgent",
-          "label": "urgent, or on the path to an urgent card",
-          "best": "high"
-        },
+      "keys": [
         {
           "id": "unparked",
           "label": "not parked",
           "best": "high"
         },
         {
-          "id": "milestone",
-          "label": "the current milestone, then the next, then the rest",
+          "id": "urgent",
+          "label": "urgent, or on the path to an urgent card",
+          "best": "high"
+        },
+        {
+          "id": "front",
+          "label": "on the front: no open blocker",
+          "best": "high"
+        },
+        {
+          "id": "opens",
+          "label": "the most open cards wait on it",
+          "best": "high"
+        },
+        {
+          "id": "estimate",
+          "label": "the shorter estimate",
+          "best": "low"
+        },
+        {
+          "id": "changed",
+          "label": "unchanged for longer",
           "best": "low"
         }
       ],
-      "terms": [
-        {
-          "id": "behind",
-          "label": "open cards behind it, up to 10",
-          "weight": 3
-        },
-        {
-          "id": "frontier",
-          "label": "1 when all it depends on is done",
-          "weight": 6
-        },
-        {
-          "id": "output",
-          "label": "1 for an output: a finished pull request waits on it",
-          "weight": 6
-        }
-      ],
-      "size": {
-        "id": "read",
-        "label": "minutes to read the part to bless, 1 at least"
-      }
+      "ties": "plan order: repository, package id, number"
     },
     "ties": "plan order, then the lower issue number",
     "sample": [
@@ -575,7 +582,7 @@
     {
       "id": "order",
       "value": "the weights in section 4",
-      "does": "A project sets its own weights. The terms and the tiers are code; a new term is a change to the tool."
+      "does": "A project sets its own weights for the work order. The terms and the tiers are code; a new term is a change to the tool."
     },
     {
       "id": "price_urgent_behind",

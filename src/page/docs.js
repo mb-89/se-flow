@@ -93,7 +93,7 @@ const MARKUP = `
 <div><h3 class="h3">Work queue weights</h3><div id="w-work" class="weights"></div></div>
 <div><h3 class="h3">Try it: the work queue on six sample cards</h3>
 <div class="tw"><table id="t-sample"><thead><tr><th>#</th><th>Card</th><th>Tier</th><th>Size</th><th>Score</th></tr></thead><tbody></tbody></table></div>
-<p class="note">Change a weight and the order changes here. The review queue works the same way, with its own terms: <span id="f-review"></span>.</p></div>
+<p class="note">Change a weight and the order changes here. What waits for the person has an order of its own, the same on the page and in <code>waiting</code>: <span id="f-review"></span>.</p></div>
 </div>
 
 <h2>5. The dispatcher and the integrators</h2>
@@ -254,7 +254,7 @@ function drawAll() {
     {id: 'p0', lines: ['pull'], kind: 'end'},
     {id: 'role', lines: ['Role?'], kind: 'decision'},
     {id: 'rv', lines: wrap('Takes ' + R.takes, 24), person: true},
-    {id: 'ro', lines: orderLines(F.order[R.order]), person: true},
+    {id: 'ro', lines: F.order[R.order].keys.map((k, i) => (i ? 'Then ' : 'First ') + k.label).flatMap((l) => wrap(l, 30)).concat(wrap('Ties: ' + F.order[R.order].ties, 30)), person: true},
     {id: 'rg', lines: ['The card to review'], kind: 'end'},
     {id: 'skip', lines: wrap('Next card; none left: nothing, and why', 22)}];
   const pe = [{from: 'p0', to: 'role'}, {from: 'role', to: 'rv', lines: ['review · person']}, {from: 'rv', to: 'ro'}, {from: 'ro', to: 'rg'}];
@@ -294,7 +294,7 @@ function drawAll() {
   document.getElementById('w-work').innerHTML = WQ.terms.map((t) =>
     '<label><input type="number" min="0" max="50" step="1" inputmode="numeric" value="' + t.weight + '" data-term="' + t.id + '" aria-label="Weight of ' + esc(t.id) + '"><span><code>' + esc(t.id) + '</code>: ' + esc(t.label) + '</span></label>').join('') +
     '<p class="note">Divided by <code>' + esc(WQ.size.id) + '</code>: ' + esc(WQ.size.label) + '.</p>';
-  document.getElementById('f-review').textContent = formula(F.order.review) + ', with ' + F.order.review.size.id + ' = ' + F.order.review.size.label;
+  document.getElementById('f-review').textContent = F.order.review.keys.map((k) => k.label).join('; then ') + '; then ' + F.order.review.ties;
   const rank = () => {
     const tierCmp = (a, b) => { for (const t of WQ.tiers) { const d = (b[t.id] || 0) - (a[t.id] || 0); if (d) return t.best === 'high' ? d : -d; } return 0; };
     const ms = ['current', 'next', 'later'];

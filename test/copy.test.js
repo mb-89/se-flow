@@ -158,6 +158,9 @@ test('R3.g: after a write from this machine the next command asks GitHub', async
   assert.deepStrictEqual(await w.cost('pull'), [0, 7]);
 });
 
+// Whether `waiting` names a card: in order, or apart, for a card that a test only relabels has a broken form (R3.h).
+const names = (a, ref) => [...a.order.map((x) => x.card.ref), ...a.broken.map((x) => x.card)].some((r) => r.endsWith(ref));
+
 test('R3.g: a write of this machine during a read of another command leaves the copy of that read old', async () => {
   for (const start of ['no copy', 'an old copy', 'a new copy']) {
     const w = begin();
@@ -178,8 +181,7 @@ test('R3.g: a write of this machine during a read of another command leaves the 
       assert.ok(last, 'the write came after the lists');
       w.h.meanwhile = null;
     }
-    const { order } = await w.run(COMMANDS.waiting);
-    assert.ok(order.some((x) => x.card.number === n), start);
+    assert.ok(names(await w.run(COMMANDS.waiting), `#${n}`), start);
   }
 });
 
@@ -201,7 +203,7 @@ test('R3.g: a write to another repository counts for each plan that holds a card
   const n = ready(w.h)[3].number;
   w.h.link(n, 7, 'o/far');
   w.h.elsewhere.set('o/far#7', far('o/far', 7, ['se:package', 'se:wait-input']));
-  const waits = async () => (await w.run(COMMANDS.waiting)).order.some((x) => x.card.ref === 'o/far#7');
+  const waits = async () => names(await w.run(COMMANDS.waiting), 'o/far#7');
   assert.strictEqual(await waits(), true);
   w.h.elsewhere.set('o/far#7', far('o/far', 7, ['se:package', 'se:input-blessed'], { updated_at: '2026-12-21T10:00:00Z' }));
   assert.strictEqual(await waits(), true, 'the copy answers');
