@@ -3287,7 +3287,11 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
   add(1); add(2, [1]); add(3, [1]); add(4, [1, 3]); add(5);
   fake.failFn = (r) => (/\/dependencies\//.test(r.path) ? WAITS_A_BIT[0] : null);
   const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, errors } = await open(b, fake, { poll: 200, site });
+  // As on a phone: MVP first, which asks for no link; the list asks when it opens.
+  const { page, errors } = await open(b, fake, { poll: 200, site, view: 'mvp' });
+  await ready(page);
+  eq(await page.textContent('#banner'), '', 'MVP needs no link');
+  await page.click('#tabs [data-tab="queues"]');
   await until(async () => (await page.textContent('#banner')).includes('paused'), 8000, 'GitHub refuses the links');
   for (const c of ['buffer', 'depends']) await pill(page, 'Properties', c);
   await menuShut(page);

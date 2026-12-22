@@ -1788,12 +1788,15 @@ function startCockpit() {
   async function inPool(tasks, more = () => null) {
     let next = 0;
     let failure = null;
+    const going = new Set();       // an answer on its way may name the next task
     const worker = async () => {
       while (!failure) {
         const t = tasks[next], first = more(t && t.r != null ? t.r : 3) || (t && tasks[next++]);
-        if (!first) return;
-        try { await (first.run || first)(); } catch (e) { failure = failure || e; return; }
-        renderSoon();
+        if (!first && !going.size) return;
+        if (!first) { await Promise.race(going); continue; }
+        const run = (async () => { try { await (first.run || first)(); renderSoon(); } catch (e) { failure = failure || e; } finally { going.delete(run); } })();
+        going.add(run);
+        await run;
       }
     };
     await Promise.all(Array.from({ length: POOL }, worker));
@@ -1808,7 +1811,7 @@ function startCockpit() {
       await inPool(detailTasks(force).concat(swipeOn() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))), swipeOn() ? undefined : linkTasks());
       // The links just read may name one more card on the path.
       for (let more; (more = pathTasks(asked)).length;) await inPool(more);
-    } finally { computeFlow(); }
+    } catch (e) { partial = true; throw e; } finally { computeFlow(); } // whoever asked: the next poll reads the rest
     const path = urgentPath();
     for (const k of far.keys()) if (!path.has(k)) far.delete(k);
   }
