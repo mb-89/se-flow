@@ -19,7 +19,6 @@ const WAITS = 'Waits for you: ';
 const byTool = (r) => r.by === 'tool';
 const ofPerson = (r) => !r.bad && !r.integrator && !byTool(r);
 const saysYes = (r) => r.act === 'bless' || r.act === 'bless-with-changes';
-const isBot = (c) => def.github.bots.includes((c.user || {}).login);
 
 // ---------- what a person sees ----------
 
@@ -97,14 +96,15 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
 
 // The open cards that the merge looks at: those with the yes, and those that wait and may need none.
 const comes = (card) => card.open && (card.state === 'done' || (card.state === 'wait-output' && !card.marks.parked));
-// Whether a look of the merge may move the card with no word of the person: then a round has work with it, though no worker
+// Whether a look of the merge may merge the card with no word of the person: then a round has work with it, though no worker
 // has. What it changes only the merge can see, so an output that hangs on that alone counts.
 function moves(card, settings) {
   if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
   if (card.state === 'done') return true;
-  const j = judge(card, { visible: settings.visible, marked: 'tool' });
-  return j.to === 'back' || j.why === UNSEEN;
+  return judge(card, { visible: settings.visible, marked: 'tool' }).why === UNSEEN;
 }
+// Whether its comments may still say so: without them an output is not asked about in vain.
+const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || !!String(settings.visible).trim());
 
 // ---------- the commit ----------
 
@@ -142,7 +142,7 @@ function tries(comments) {
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (r && byTool(r)) n += r.act === 'send-back' ? 1 : 0;
-    else if (!isBot(c) && !(r && r.act === 'bless') && !/^(Claimed by|Handed in|Released)/.test(c.body || '')) n = 0;
+    else if (!answers.ofTool(c) && !(r && r.act === 'bless')) n = 0;
   }
   return n;
 }
@@ -150,9 +150,9 @@ function tries(comments) {
 // The sentence the tool asks the person with, or '' where it asks nothing or somebody has written since.
 function waitsFor(comments) {
   const all = (comments || []).filter(answers.trusted);
-  const i = all.findLastIndex((c) => isBot(c) && String(c.body || '').startsWith(WAITS));
-  if (i < 0 || all.slice(i + 1).some((c) => !isBot(c) || answers.parse(c))) return '';
+  const i = all.findLastIndex((c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS));
+  if (i < 0 || all.slice(i + 1).some((c) => !answers.ofTool(c) || answers.parse(c))) return '';
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-module.exports = { TRIES, WAITS, visible, markedBy, judge, comes, moves, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

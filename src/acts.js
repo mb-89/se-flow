@@ -103,7 +103,7 @@ function relabel(n, add, remove) {
 }
 // The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
 const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
-const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: Array.isArray(text) ? new Text([text[0], text[1]]) : text } });
+const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: Array.isArray(text) ? new Text([text[0], text[1]]) : answers.marked(text) } });
 const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404: true });
 // How long a claim's label may come after its comment.
 const SETTLE = 120000;

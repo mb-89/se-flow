@@ -40,11 +40,11 @@ function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
-// The outputs that a look of the merge may move with no word of the person (src/merge.js `moves`): a round has work with them.
+// The outputs that a look of the merge may take with no word of the person (src/merge.js `moves`): a round has work with them.
 // The comments say so for one that waits; where they cannot be read, it waits for the person.
 async function merges(plan, settings, readComments) {
-  const own = [...plan.cards.values()].filter((c) => c.kind === 'card' && merge.comes(c));
-  const got = await pool(settings.merge === 'on' ? own : [], POOL, async (c) => {
+  const own = [...plan.cards.values()].filter((c) => c.kind === 'card' && merge.mayMove(c, settings));
+  const got = await pool(own, POOL, async (c) => {
     if (c.state !== 'done') try { await readComments(c); } catch (e) { return false; }
     return merge.moves(c, settings);
   });

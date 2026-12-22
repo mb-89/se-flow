@@ -157,7 +157,7 @@ test('R6.e: an output that the merge may move with no word of the person is work
   assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), S), true, 'it has its yes');
   assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), { ...S, merge: 'off' }), false);
   assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null, { blockedBy: [3] }), S), false, 'its merge waits for another one');
-  assert.strictEqual(merge.moves(it('se:wait-output', BODY, []), S), true, 'a check is not green: it goes back');
+  assert.strictEqual(merge.moves(it('se:wait-output', BODY, []), S), false, 'a check is not green: the round of its hand-in sends it back');
   assert.strictEqual(merge.moves(it('se:wait-output', BODY, [], { labels: ['se:parked'] }), S), false);
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), S), true, 'only what it changes decides');
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), { ...S, visible: '' }), false, 'every output waits for the person');
