@@ -1536,6 +1536,24 @@ test('T56b R5.p: what stands still without an integrator is a list of its own, o
   eq((await page.textContent('#needs-list .count')).trim(), '2', 'the count');
 });
 
+test('R5.p: the first tab says in one line how many cards stand still without the person, and the line opens their list', async (b, fake) => {
+  fake.add({ number: 1, title: 'Ready one' });
+  const { page } = await open(b, fake, { poll: 150, view: null });
+  await ready(page);
+  eq(await page.isVisible('#swipe'), true, 'the page opens on Now');
+  eq(await page.isVisible('#sw-needs'), false, 'nothing stands still, so no line');
+  fake.add({ number: 3, title: 'In a session', labels: ['se:package', 'se:iter-2', 'se:build'] });
+  await page.waitForSelector('#sw-needs', { state: 'visible' });
+  eq((await page.textContent('#sw-needs')).trim(), '1 card stands still without you', 'one card');
+  fake.add({ number: 2, title: 'Marked', labels: ['se:package', 'se:iter-2', 'se:with-person'] });
+  await until(async () => (await page.textContent('#sw-needs')).trim() === '2 cards stand still without you', 3000, 'two cards');
+  await page.click('#sw-needs button');
+  eq(await page.isVisible('#needs [data-needs-item="3"]'), true, 'the list with its sentences');
+  await page.click('#tabs [data-tab="mvp"]');
+  for (const n of [2, 3]) fake.change(n, (i) => { i.labels = ['se:package', 'se:iter-2']; });
+  await until(async () => !(await page.isVisible('#sw-needs')), 3000, 'the line goes');
+});
+
 test('T56 Blocked and Problems: own lists with a count, folded at each start, opened with a click (CP1.4)', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 13, title: 'Two states', labels: ['se:package', 'se:iter-2', 'se:design', 'se:build'] });

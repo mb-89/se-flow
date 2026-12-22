@@ -756,6 +756,8 @@ function startCockpit() {
     // What stands still until the person does something (SPEC R5.p): first on the screen, and gone when there is none.
     $('#needs-list').hidden = !still.length;
     $('#needs-list .count').textContent = String(still.length);
+    $('#sw-needs').hidden = !still.length;
+    $('#sw-needs button').textContent = still.length === 1 ? '1 card stands still without you' : still.length + ' cards stand still without you';
     $('#needs').replaceChildren(...still.map(([iss, text]) => el('li', { 'data-needs-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + text)));
     $('#problems-list .count').textContent = String(problems.length);
     const pl = $('#problems');
@@ -2322,6 +2324,7 @@ function startCockpit() {
   });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
+  $('#sw-needs button').addEventListener('click', () => { showView('queues'); $('#needs-list').open = true; $('#needs-list').scrollIntoView(); });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));

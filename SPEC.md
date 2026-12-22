@@ -153,7 +153,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. The job that merges runs no agent and no
   code of the project. (UC4, UC5, UC7)
 - p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
-  sentence for each card, with what sets it going again. (UC5)
+  sentence for each card, with what sets it going again. The first tab says in one line how many they are, and the line
+  opens the list. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.

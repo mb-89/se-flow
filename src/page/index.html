@@ -473,7 +473,7 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 #tabs { display: flex; gap: 4px; max-width: 980px; margin: 0 auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); }
 #tabs button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 6px 12px; cursor: pointer; }
 #tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
-#banner button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+#banner button, .repo-error button, #sw-needs button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 #plan-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 10px; }
 #plan-filters label { display: inline-flex; gap: 4px; align-items: center; }
 .plan-list { border: 1px solid var(--line); border-radius: 8px; }
@@ -488,7 +488,6 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 .plan-row[data-cat="problem"] .state { color: var(--bad); }
 details.item .repo { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
-.repo-error button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
 details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
 #agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
@@ -628,6 +627,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .sw-last button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
 .sw-top { margin: 0 0 6px; color: var(--muted); }
 .sw-top b { color: var(--fg); }
+#sw-needs { margin: 8px 0 0; }
+#sw-needs button { min-height: 40px; }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .sw-card { position: relative; }
 .sw-card[hidden] { display: none; }
@@ -699,6 +700,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </div>
   <div id="swipe" hidden>
     <p id="sw-last" class="sw-last" role="status" hidden><span></span><button type="button" data-act="undo">Undo</button></p>
+    <p id="sw-needs" class="sw-top" hidden><button type="button"></button></p>
     <div id="sw-bar" class="sw-bar">
       <p id="sw-front" class="sw-top"></p>
       <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
