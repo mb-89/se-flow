@@ -158,3 +158,30 @@ test('R5.j, R5.p: waiting names first where a result differs from what was bless
   const { tell } = JSON.parse(said(talk(p, [as('integrator'), call(1, 'round', {})]).by[1]));
   assert.ok(tell.some((l) => /^#3: Bless it again: .*conflicts with main.*DV1: /.test(l)), JSON.stringify(tell));
 });
+
+test('R8.f: the server restarts, the first call is a round, and it answers', () => {
+  const p = project();
+  const home = { FLOW_CACHE: path.join(p.beside, 'cache') };
+  talk(p, [HELLO, as('integrator')], home);
+  const { by, lines } = talk(p, [HELLO, call(1, 'round', {})], home);
+  assert.strictEqual(by[1].result.isError, false, said(by[1]));
+  assert.strictEqual(JSON.parse(said(by[1])).repo, 'o/r');
+  assert.strictEqual(lines.length, 2, 'nothing else is asked for');
+});
+
+test('R6.e, R6.g, R5.o: a closed issue that keeps its label is open work for no list, no count and no round', async () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const comments = {};
+  const closed = ['se:output-blessed', 'se:wait-output', 'se:wait-input', 'se:sent-back', 'se:build', 'se:urgent'].map((l, i) => issue(30 + i, [l], { state: 'closed' }));
+  const p = project({ hub: { issues: closed, comments } });
+  const w = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', { all: true })]).by[1]));
+  assert.deepStrictEqual([w.next, w.waiting, w.work, w.repos, w.broken, w.order], [null, 0, {}, {}, [], []]);
+  const { by } = talk(p, [as('integrator'), call(1, 'round', {})]);
+  const r = JSON.parse(said(by[1]));
+  assert.deepStrictEqual([r.start, r.look, r.released, r.tell, r.idle], [[], [], [], [], true]);
+  assert.deepStrictEqual(r.did, []);
+  assert.deepStrictEqual(p.writes(), [], 'no merge starts either');
+  // GitHub's list is asked for open issues; one that closes between two answers is left out all the same.
+  const { candidates } = require('../src/node/runner/merge.js');
+  assert.deepStrictEqual(await candidates({ api: async () => closed }, 'o/r'), []);
+});
