@@ -7,7 +7,8 @@ const https = require('https');
 const { EventEmitter } = require('events');
 
 const file = process.env.FAKE_HUB;
-const hub = JSON.parse(fs.readFileSync(file, 'utf8'));
+// `node --test` runs each file under test/ by itself: without FAKE_HUB this one does nothing.
+const hub = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 
 function answer(method, url, body) {
   const [, repo, p] = /^\/repos\/([^/]+\/[^/]+)\/?(.*)$/.exec(url.pathname) || [null, '', url.pathname];
@@ -29,7 +30,7 @@ function answer(method, url, body) {
   return [];
 }
 
-https.request = (target, init, done) => {
+if (hub) https.request = (target, init, done) => {
   const url = new URL(target);
   const req = new EventEmitter();
   let body = '';
