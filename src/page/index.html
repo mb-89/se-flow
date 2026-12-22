@@ -195,6 +195,7 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
 - **Question rows**, one table per chapter, with the header `| ID | Question | Met | ! | Evidence |`. Every question
   of the template is a row, with its ID. Met is `yes`, `partly`, `no` or `n/a`; each Met but `yes` needs its
   explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
+  A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
   `!` marks an important row; leave it empty otherwise. The Field report has the header
   `| ID | Question | ! | Answer |`, and every row has an answer.
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from

@@ -3,7 +3,7 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY } = require('./work-item.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
 const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
@@ -34,6 +34,8 @@ which guidance you follow (\`guidance\`).
      had not been done: act on each line sent back, keep what the person blessed, keep every ID.
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`
    says \`Met: <item>; <item>. Missing: <item>; <item>.\`
+   A check of the Implementation that is not \`yes\` and cannot be made so now ends its Evidence with
+   \`${IN_WAY} <why it cannot be done now>.\` The person then reads it at once; without it the card comes back to a worker.
    A row that is for one kind only stands only on a card of that kind: ${ONLY}. Any other card leaves the row out.
    An ID is its letters and a number, counted from 1: ${IDS}.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.

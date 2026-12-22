@@ -192,6 +192,12 @@ function partsOf(text) {
   const met = items(s.slice(i + a.length, j)), missing = items(s.slice(j + b.length));
   return met.length && missing.length ? { before: s.slice(0, i).trim(), met, missing } : null;
 }
+// What a row says stands in the way of its check, or '' where it says nothing: what is missing is not yet why.
+function inWay(text) {
+  const [, said = ''] = String(text || '').split(TEMPLATE.in_way);
+  const why = said.trim().replace(/[.\s]+$/, '');
+  return /^(none|nothing|n\/a)?$/i.test(why) ? '' : why;
+}
 // Whether a path lies inside one of the card's `where` entries: the entry itself, or under a folder entry.
 function inWhere(path, where) {
   const p = String(path).replace(/^\.\//, '');
@@ -420,4 +426,4 @@ function lineAnswers(comments) {
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWhere };
+  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };

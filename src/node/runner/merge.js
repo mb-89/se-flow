@@ -19,6 +19,7 @@ const { again } = require('../door.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
 const checks = require('../../template/checks.js');
+const { in_way: IN_WAY } = require('../../template/work-item.js');
 const held = require('./held.js');
 const { trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
@@ -214,12 +215,13 @@ async function one(ctx, n) {
       const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
       if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
       say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
-      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, say in that row what stands in the way: the person reads it then.` });
+      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, end the Evidence of that row with "${IN_WAY} <why>.": the person reads it then.` });
       return !ctx.dryRun;
     }
     if (got.to === 'ask') {
-      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, after a worker had it once more: ${got.why}`);
-      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: 'A worker had it once more, and a check of it is still not green. Bless it as it is, or send it back with a word on how to go on.', detail: got.why, head: tip || head });
+      const why = got.stands.length ? `A check of it is not green, and its worker says what stands in the way: ${plainer(got.stands.join('; '))}.` : 'A worker had it once more, and a check of it is still not green.';
+      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, ${got.stands.length ? 'its worker says what stands in the way' : 'after a worker had it once more'}: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: `${why} Bless it as it is, or send it back with a word on how to go on.`, detail: got.why, head: tip || head });
       return !ctx.dryRun;
     }
     const names = files.map((f) => `- \`${plain(f.file)}\``);

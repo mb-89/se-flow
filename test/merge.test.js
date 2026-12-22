@@ -56,6 +56,20 @@ test('R5.o: a check that is not green, and a branch that is not there, go back t
   assert.match(why(c('se:wait-output', red, [blessed, back, asked])), /^wait: the tool asked/, 'asked once');
 });
 
+test('R5.o: a check that is not green goes to the person at once where its row says what stands in the way, and only then', () => {
+  const M1 = /(\| M1 \|[^|]*\|) yes \| \| Met:[^|]*\|/;
+  assert.match(PLAIN, M1);
+  const row = (met, evidence) => PLAIN.replace(M1, `$1 ${met} | | ${evidence} |`);
+  const look = (body, o) => why(c('se:wait-output', body, [yes('input', body, 1)]), o);
+  const told = 'Met: the tests; the gate. Missing: a run of an agent. In the way: the case is written and needs a paid run; nobody has started it.';
+  assert.match(look(row('partly', told)), /^ask: M1 is not green \(partly: Missing: a run of an agent\. In the way: the case is written/, 'the reason, not what is met');
+  assert.match(look(row('no', 'It ran nowhere. In the way: no machine here has Windows.')), /^ask: M1 /);
+  assert.deepStrictEqual(merge.judge(c('se:wait-output', row('partly', told), [yes('input', row('partly', told), 1)])).stands, ['M1: the case is written and needs a paid run; nobody has started it']);
+  // What is missing is no reason, and an empty reason is none.
+  for (const e of ['Met: the tests. Missing: a run of an agent.', 'Met: the tests. Missing: a run, for the case has not run.', 'Met: the tests. Missing: a run. In the way:', 'Met: the tests. Missing: a run. In the way: nothing.']) assert.match(look(row('partly', e)), /^back: M1 /, e);
+  assert.match(look(row('partly', told), { branch: false }), /^back: it has no branch, so there is nothing to merge$/, 'the worker gets only what it can do');
+});
+
 test('R5.o: only a mark with-person that the person set waits; one the tool set ends with the bless of the design', () => {
   const marked = c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)], ['se:with-person']);
   const event = (login, n, e = 'labeled') => ({ event: e, label: { name: 'se:with-person' }, actor: { login }, created_at: `2026-12-22T0${n}:00:00Z` });

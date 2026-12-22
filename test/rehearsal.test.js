@@ -508,6 +508,22 @@ test('R5.o: a check that is not green goes back to a worker before the person se
   } finally { await w.close(); }
 });
 
+test('R5.o: a check that is not green waits for the person at once where its row says what stands in the way', async () => {
+  const card = cardOf(1, { plain: true, labels: ['se:wait-input'] });
+  card.body = card.body.replace(/\| yes \| \| Met:[^|]*\|/, '| partly | | Met: the tests. Missing: a run of an agent. In the way: the case needs a paid run. |');
+  const w = await rehearsal([card]);
+  try {
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), OUTPUT, w.log.join('\n'));
+    assert.doesNotMatch(w.words(1), /Sent back by the tool/);
+    assert.match(w.words(1), /Waits for you: A check of it is not green, and its worker says what stands in the way: M1: the case needs a paid run\. Bless it as it is, or send it back with a word on how to go on\./);
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', 'the person takes it as it is');
+  } finally { await w.close(); }
+});
+
 test('R5.o: a dry run names what the rule would accept and why the others wait, and writes nothing', async () => {
   const w = await built({}, [cardOf(1, { plain: true }), cardOf(2)]);
   try {

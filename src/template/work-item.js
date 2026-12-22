@@ -27,6 +27,8 @@ module.exports = {
   met: ['yes', 'partly', 'no', 'n/a'],
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
+  // Starts the last sentence of a row whose check is not green and cannot be made green now: the reason, for the person.
+  in_way: 'In the way:',
   trivial: 'nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial',
   // What "Why not you" names per need, and one cell filled as the worker writes it: what the need asks comes first,
   // the reason may follow. worker.js and the checks read both from here.
