@@ -19,8 +19,8 @@ which guidance you follow (\`guidance\`).
 1. Get the format: \`node flow.html template work-item\`.
 2. Find your phase from the card's state:
    - \`design\`: write the Design chapter. Do not argue choices the Overview made. Write no code.
-   - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge main into it first. Read the
-     Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
+   - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
+     the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
      code, then the tests green.
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
      checked and what you found (the command and its result). It is your hand-in; without it a build with no commit

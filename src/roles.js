@@ -132,6 +132,9 @@ function proceduresOf(role) {
   return out;
 }
 
+// A text with the project's own base branch, where it speaks of one: a repository need have no branch main.
+const withBase = (text, values) => text.replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
+
 // A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
 function how(role, values, repo = '<owner>/<name>') {
   // The older name of a role gives the role's steps.
@@ -148,7 +151,7 @@ function how(role, values, repo = '<owner>/<name>') {
   for (const t of def.transitions) {
     if (!t.by.includes(role)) continue;
     const from = [].concat(t.from).join(' or ');
-    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${t.git}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
+    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${withBase(t.git, values)}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
     if (!seen.has(line)) { seen.add(line); moves.push(line); }
   }
   // Where flow.json names the role in a step or a Git note (the integrator has no procedure of its own).
@@ -158,7 +161,7 @@ function how(role, values, repo = '<owner>/<name>') {
     if (name === role) continue;
     for (const n of p.nodes) if (word.test(n.label)) named.push(`${name}: ${n.label}`);
   }
-  for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${t.git}`);
+  for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${withBase(t.git, values)}`);
   const marks = Object.entries(def.marks).filter(([, m]) => m.by.includes(role)).map(([id, m]) => `${id} (${m.label}): ${m.means}`);
   const prompts = (PROMPTS_OF[role] || []).map(([title, id]) => ({ title, text: PROMPTS[id](repo) }));
   const refused = (STOPS[role] || []).map(([what, then]) => `${what}: ${then}`);
@@ -179,4 +182,4 @@ function text(h) {
   return out.join('\n');
 }
 
-module.exports = { steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker };
+module.exports = { withBase, steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker };

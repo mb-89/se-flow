@@ -166,3 +166,20 @@ test('R9.c: a setting the tool reads no more (runner_switch, ...) is left out, n
   assert.strictEqual(file.status, 'todo');
   assert.match(file.says.join(' '), /names runner_switch, which the tool reads no more; remove them/);
 });
+
+test('R4.b: every text an agent gets names the base branch of the project, and none takes it for main', () => {
+  const p = require('./project.js').project({ files: { 'flow.yaml': 'runner_base: flow-trial\n' } });
+  const run = (...args) => { const r = p.flow(args); assert.strictEqual(r.status, 0, r.stderr); return r.stdout; };
+  const { promptFor } = require('../src/node/runner/run.js');
+  const def = require('../flow.json');
+  const claim = { number: 1, title: 'T', phase: 'build', branch: 'work/X', base: 'flow-trial', runUrl: 'R', chapters: [] };
+  const texts = {
+    worker: run('template', '--worker'), runner: promptFor({ repo: 'o/r', flow: 'flow.html', claim, inputs: 'in', outputs: 'out' }), sweep: require('../src/node/runner/sweep.js').SYSTEM,
+    ...Object.fromEntries(Object.keys(def.roles).map((r) => [`how ${r}`, run('how', r)])),
+    ...Object.fromEntries(template.kinds().map((k) => [`template ${k}`, run('template', k)])),
+    'flow.json': JSON.stringify(def),
+  };
+  for (const [name, t] of Object.entries(texts)) assert.doesNotMatch(t, /\b(?:from|into|to|of|on|in|with|merge|fetch|origin) [`"]?main\b(?! )|\bmain (?:branch|into)\b|origin\/main/i, name);
+  assert.match(texts.worker, /Merge\s+`flow-trial`, the base branch \(runner_base\) into it first/);
+  for (const n of ['how agent', 'runner']) assert.match(texts[n], /flow-trial/, n);
+});

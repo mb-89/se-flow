@@ -267,7 +267,7 @@
         "person"
       ],
       "guard": "bless fits body",
-      "git": "branch work/<id> from main; first commit: the blessed text"
+      "git": "branch work/<id> from the base branch (runner_base); first commit: the blessed text"
     },
     {
       "from": "build",
