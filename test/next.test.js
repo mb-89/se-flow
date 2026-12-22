@@ -282,6 +282,20 @@ test('R7.g: an event asks for a look only where it makes a card ready for the ru
   assert.strictEqual(calls.length, n, 'and asks GitHub nothing for the others');
 });
 
+test('R7.g, R6.d: an event asks for a look where it frees a place in the person\'s queue, lifts its mark for a card, or ends a claim', async () => {
+  const { settings } = world([]);
+  const { api } = answers({ 1: issueOf(1, [def.github.card]), 3: issueOf(3, [def.github.card, 'se:wait-input']), 4: issueOf(4, [def.github.card, 'se:output-blessed']), 5: issueOf(5, [def.github.card, 'se:backlog']) });
+  const at = (action, n, label, labels = []) => makesWork({ action, issue: { number: n, labels: labels.map((name) => ({ name })) }, label: { name: label } }, { repo: 'o/r', api, settings });
+  assert.match(await at('unlabeled', 4, 'se:wait-output', ['se:output-blessed']), /#4 left the person's queue/);
+  assert.match(await at('unlabeled', 5, 'se:wait-input', ['se:backlog']), /#5 left the person's queue/);
+  assert.match(await at('closed', 6, undefined, ['se:wait-output']), /#6 left the person's queue/);
+  assert.strictEqual(await at('labeled', 5, 'se:backlog', ['se:backlog']), '', 'a new card of the backlog');
+  assert.strictEqual(await at('unlabeled', 3, 'se:wait-input', ['se:input-blessed']), '', 'its new label asked already');
+  assert.match(await at('labeled', 1, 'se:urgent'), /#1 is urgent/);
+  assert.strictEqual(await at('unlabeled', 1, 'se:design'), '#1 is ready', 'a session gave its claim up');
+  assert.strictEqual(await at('unlabeled', 3, 'se:design'), '', 'a session handed it in');
+});
+
 test('R7.g: a project with older workflow files keeps its gate: the event says what is missing', async () => {
   const { settings } = world([]);
   const { api } = answers({ 1: issueOf(1, [def.github.card]) });
