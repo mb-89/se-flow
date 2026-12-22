@@ -136,11 +136,13 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     // The claim ends (flow.json's "lease ends"): the card goes back where it was claimed from, with the runner's own
     // reason; with the mark with-person where a session or the person takes it next, and any labels the runner adds
     // (a tier). The newest answer in its comments says where it came from.
-    // `owner`: the owner the caller looked at. Where the claim is somebody else's by now, nothing is written (to: null).
+    // `owner`: the owner the caller looked at. Where the claim is somebody else's by now, or the card is closed, nothing is
+    // written (to: null).
     async release(repo, n, { withPerson = false, addLabels = [], note, owner } = {}) {
       const acts = need(mods, 'acts', 'src/acts.js', 'A3');
       const { request: rq, repo: r } = door(repo);
       const card = acts.cardOf(await rq('GET', `issues/${n}`));
+      if (!card.open) return { from: card.state, to: null };
       const comments = await act().comments(rq, n);
       if (owner !== undefined && !(need(mods, 'engine', 'src/engine.js', 'A2').held(card) && claimOwner.ownerOf(comments) === owner)) return { from: card.state, to: null };
       const plan = acts.steps(card, 'lease ends', {

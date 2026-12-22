@@ -521,6 +521,16 @@ test('R7.d: one claim that is lost ends no sweep: the others go on', async () =>
   assert.deepStrictEqual(r.rows.map((x) => [x.number, x.result]), [[1, 'not claimed'], [2, 'pushed']]);
 });
 
+test('R7.d: a card that somebody closed while its batch ran ends no sweep: the others go on', async () => {
+  const gh = github([[1, []], [2, []]]);
+  const api = claude(() => `<card>\n${good}</card>`);
+  api.create = (b) => { api.made.push(b); gh.issues.get(1).state = 'closed'; };
+  const r = await sweep(gh, 31, api, { numbers: [1, 2], out: tmp() });
+  assert.deepStrictEqual(r.rows.map((x) => [x.number, x.result]), [[1, 'refused'], [2, 'pushed']]);
+  assert.match(r.rows[0].note, /#1 is closed/);
+  assert.strictEqual(gh.labels(2), 'se:wait-input');
+});
+
 test('R7.d: a submit whose answer was lost is looked for before it is sent again; a poll that is lost is asked again', async () => {
   let t = 0;
   const door = (c) => batch.batchDoor(c, { model: 'm', pollS: 60, waitMin: 330, sleep: async (s) => { t += s * 1000; }, clock: () => t });
