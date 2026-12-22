@@ -389,38 +389,54 @@ test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a 
 // ---------- the gate (SE's tools/card_gate.py) ----------
 
 const event = (action, labels, over = {}, extra = {}) => Object.assign({ action, issue: issue(7, labels, over) }, extra);
+// GitHub as the gate finds it: the issue of the event as it is by now, and the gate's own comment.
+const nowIs = (e, over = {}, notes = []) => fake({ 'GET issues/7': { ...e.issue, ...over }, 'GET issues/7/comments?per_page=100&page=1': notes });
+const judge = async (e, over, notes) => { const gh = nowIs(e, over, notes); await act.gate(e, gh); return gh.writes(); };
+const BOT = { user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
 
 test('R2.a: the gate lets a good body pass and writes nothing', async () => {
-  const gh = fake();
-  assert.deepStrictEqual(await act.gate(event('edited', [L('design')]), gh), []);
-  assert.deepStrictEqual(gh.writes(), []);
+  assert.deepStrictEqual(await judge(event('edited', [L('design')])), []);
 });
 
 test('R2.a: the gate undoes a failing edit where the body before it passed', async () => {
   gapsFor = (c) => (c.body.includes('BROKEN') ? ['row O1 has no Met'] : []);
-  const gh = fake();
-  await act.gate(event('edited', [L('wait-input')], { body: BODY + 'BROKEN' }, { changes: { body: { from: BODY } } }), gh);
-  const [revert, note] = gh.writes();
+  const [revert, note] = await judge(event('edited', [L('wait-input')], { body: BODY + 'BROKEN' }, { changes: { body: { from: BODY } } }));
   assert.deepStrictEqual(revert, { method: 'PATCH', path: 'issues/7', body: { body: BODY } });
   assert.match(note.body.body, /^Template check: [\s\S]*The edit is undone[\s\S]*- row O1 has no Met[\s\S]*node flow.html new/);
 });
 
 test('R2.a: the gate closes a failing new card as not planned', async () => {
   gapsFor = () => ['row O1 has no Met'];
-  const gh = fake();
-  await act.gate(event('opened', [L('backlog')]), gh);
-  assert.deepStrictEqual(gh.writes()[0].body, { state: 'closed', state_reason: 'not_planned' });
+  const closed = { state: 'closed', state_reason: 'not_planned' };
+  assert.deepStrictEqual((await judge(event('opened', [L('backlog')])))[0].body, closed);
+  // The card label makes an issue a card: that card is new too.
+  assert.deepStrictEqual((await judge(event('labeled', [L('backlog')], {}, { label: { name: 'se:package' } })))[0].body, closed);
+});
+
+test('R2.a: the gate closes no card that was there: a claim, a bless or a step to the backlog of a card that fails gets the comment only', async () => {
+  gapsFor = () => ['row O1 has no Met'];
+  for (const state of ['design', 'input-blessed', 'backlog']) {
+    const writes = await judge(event('labeled', [L(state)], {}, { label: { name: L(state) } }));
+    assert.deepStrictEqual(writes.map((c) => c.method), ['POST'], state);
+  }
+});
+
+test('R2.a: the gate judges the text the card has now: an event that waited undoes no newer text and closes no card that is right by now', async () => {
+  gapsFor = (c) => (c.body.includes('BROKEN') ? ['row O1 has no Met'] : []);
+  const bad = { body: BODY + 'BROKEN' };
+  const mended = { body: BODY + 'mended' };
+  assert.deepStrictEqual(await judge(event('edited', [L('wait-input')], bad, { changes: { body: { from: BODY } } }), mended), []);
+  assert.deepStrictEqual(await judge(event('opened', [L('backlog')], bad), mended), []);
+  assert.deepStrictEqual(await judge(event('opened', [L('backlog')], bad), { state: 'closed' }), []);
 });
 
 test('R2.a: a body that failed before the edit too stays, with one comment; a fixed one gets the comment it passes', async () => {
   gapsFor = () => ['row O1 has no Met'];
-  const gh = fake();
-  await act.gate(event('edited', [L('design')], {}, { changes: { body: { from: 'old' } } }), gh);
-  assert.deepStrictEqual(gh.writes().map((c) => c.method), ['POST']);
+  assert.deepStrictEqual((await judge(event('edited', [L('design')], {}, { changes: { body: { from: 'old' } } }))).map((c) => c.method), ['POST']);
   gapsFor = () => [];
-  const fixed = fake({ 'GET issues/7/comments?per_page=100&page=1': [{ id: 55, body: 'Template check: the body breaks its template.' }] });
-  await act.gate(event('edited', [L('design')]), fixed);
-  assert.deepStrictEqual(fixed.writes(), [{ method: 'PATCH', path: 'issues/comments/55', body: { body: 'Template check: the body passes.' } }]);
+  const said = { id: 55, body: 'Template check: the body breaks its template.', ...BOT };
+  const stranger = { id: 56, body: 'Template check: mine.', user: { login: 'mallory' }, author_association: 'NONE' };
+  assert.deepStrictEqual(await judge(event('edited', [L('design')]), {}, [said, stranger]), [{ method: 'PATCH', path: 'issues/comments/55', body: { body: 'Template check: the body passes.' } }]);
 });
 
 test('R2.a: the gate judges only open cards, never pull requests or plain issues', async () => {
