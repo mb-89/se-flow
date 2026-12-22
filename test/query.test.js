@@ -6,7 +6,8 @@ const { compile } = require('../src/page/query.js');
 const { items, cases } = require('./language.json');
 
 test('R5.s: one filter language: each case of the table finds the same items, or is refused with what is missing', () => {
-  for (const { filter, finds, refused } of cases.slice(1)) {
+  // The page reads no /pattern/: the table holds them for the others.
+  for (const { filter, finds, refused } of cases.slice(1).filter((c) => !c.filter.includes('/'))) {
     if (refused) { assert.throws(() => compile(filter), /^Error: (.+ is missing|cannot read ".*")$/, filter); continue; }
     const { match } = compile(filter);
     assert.deepStrictEqual(items.filter(match).map((x) => x.id), finds, filter);
@@ -22,4 +23,15 @@ test('R5.s: plain words find what they found before: each word somewhere in what
     const { match } = compile(words);
     assert.deepStrictEqual(texts.filter((text) => match({ text, fields: {} })), before(words), words);
   }
+});
+
+test('R5.s: a word before a colon that names no column is a word; no text of a filter keeps the page busy', () => {
+  const record = { text: 'R5.d: the page says issue', fields: { group: 'R5' } };
+  const finds = (words) => compile(words, ['group']).match(record);
+  for (const words of ['R5.d: the page says issue', 'group: r5 page', 'says: issue', 'page::', '"R5.d": page', 'the*issue', '*']) assert.strictEqual(finds(words), true, words);
+  for (const words of ['R5.d: nothing', '-R5.d: page', 'group: r6', 'issue*the', '/page/']) assert.strictEqual(finds(words), false, words);
+  assert.throws(() => compile('group:', ['group']), /the value after "group:" is missing/);
+  const t = Date.now();
+  for (const words of ['/^(\\w+\\s?)*$/', '*a'.repeat(200) + 'b']) compile(words, []).match({ text: 'a'.repeat(5000), fields: {} });
+  assert.ok(Date.now() - t < 1000);
 });

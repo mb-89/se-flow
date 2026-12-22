@@ -46,9 +46,10 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
   const nameOf = (c) => c.menu || c.label;
   const textOf = (c, card) => { const v = c.text ? c.text(card) : c.value(card); return none(v) ? '' : String(v); };
   // The filter language reads the words. A text that it cannot read keeps the filter of the last one that it could (`good`).
+  const names = columns.flatMap((c) => [nameOf(c), c.also]).filter(Boolean).map(small);
   let query, unread;
   function read(text) {
-    try { query = compile(text); st.good = text; unread = ''; } catch (e) { unread = e.message; }
+    try { query = compile(text, names); st.good = text; unread = ''; } catch (e) { unread = e.message; }
   }
   // What the filter finds in a card: each column by its name in the menu; one with nothing in it is not there.
   function record(card) {

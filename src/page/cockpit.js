@@ -41,7 +41,8 @@ function startCockpit() {
   // The estimate calibration, in Git in each repository (DEC-U72). The page reads it; the integrator writes it.
   const CALIBRATION = '.se/calibration.yaml';
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  // Whether the browser kept it: its storage may be blocked, or full.
+  function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   const loadJson = (k, empty) => { try { const v = JSON.parse(load(k) || 'null'); return v == null ? empty : v; } catch (e) { return empty; } };
   // The list of tokens. The old single token of this page is read as its first entry, once. An empty list takes the one
   // of SE's cockpit, whatever emptied it, except the person: "Forget tokens", or Remove of the last one.
@@ -263,7 +264,7 @@ function startCockpit() {
   // ---------- Classification ----------
   const baseLabels = (i) => SEChecks.canon(i.labels.map((l) => (typeof l === 'string' ? l : l.name)));
   // An answer moves its item at once: the page shows the new state label until a poll confirms it.
-  const overrides = new Map();     // key -> {remove, add}
+  const overrides = new Map();     // key -> {id: of the answer, remove, add}
   function labelsOf(i) {
     const ls = baseLabels(i);
     const o = overrides.get(i._key);
@@ -551,6 +552,7 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
+      await hearOthers();
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -594,13 +596,13 @@ function startCockpit() {
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
     sayKept();
   }
-  // While GitHub cannot be asked: what becomes of the answers that the person gives.
+  // While GitHub cannot be asked: what becomes of the answers that the person gives. Where the browser cannot keep them, always.
   function sayKept() {
     const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
-    const text = n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
     if (was && was.textContent === text) return;
     if (was) was.remove();
-    if (n) banner.append(el('span', { class: 'kept', text }));
+    if (text) banner.append(el('span', { class: 'kept', text }));
   }
   // Without a token nothing is asked: the page shows the copy it saved, if there is one (SPEC R5.k).
   function noToken() {
@@ -1431,7 +1433,7 @@ function startCockpit() {
         traces: [...traces],
         far: [...far], miles: [...miles],
         // The answers that are out, and that no read has shown yet: a start before the next one lists none of them again.
-        moved: [...overrides].filter(([k]) => !outbox.find(k)),
+        moved: [...overrides].filter(([, ov]) => isOut(ov.id)),
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1494,7 +1496,7 @@ function startCockpit() {
     for (const [k, v] of snap.far || []) far.set(k, v);
     for (const [k, v] of snap.miles || []) miles.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
-    for (const [k, ov] of snap.moved || []) if (issues.has(k) && !overrides.has(k)) overrides.set(k, ov);
+    for (const [k, ov] of snap.moved || []) if (issues.has(k) && !overrides.has(k) && isOut(ov.id)) overrides.set(k, ov);
     computeFlow();
     calibrate();
     // Answers and replies come from the cached comments; no request. The saved comments lack the answers just given.
@@ -2090,6 +2092,8 @@ function startCockpit() {
     const r = await going;
     if (r.ok || r.gone) return;
     if (r.fresh || o.etag) opened.set(k, r.fresh || o);
+    // Another tab has read the new text of the card, and this one has not.
+    if (r.other && r.note === CHANGED) { opened.delete(k); try { await ensureRead(k, msg); } catch (e) { opened.set(k, o); } }
     if (ui) { ui.back(k, o.issue.title, r.note, typed); return; }
     // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
     drawPanel(k, r.note, typed);
@@ -2307,21 +2311,25 @@ function startCockpit() {
     }[e.act]();
   }
   function move(e) {
-    overrides.set(e.k, planOf(e).ov);
+    overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
     if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, ownProof());
   }
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   // The acts that write a label and no record.
   const NO_RECORD = ['later', 'unpark'];
-  let memory = [];
-  const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
     // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
-    // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
-    write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
-    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); }, alone: oneTab,
+    read: () => loadJson(KEY.outbox, []).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
+    // With no room for all, those that it holds already stay, and one that is over goes.
+    write: (l) => {
+      if (store(KEY.outbox, JSON.stringify(l))) return true;
+      const had = new Set(loadJson(KEY.outbox, []).map((e) => e.id));
+      store(KEY.outbox, JSON.stringify(l.filter((e) => had.has(e.id))));
+      return false;
+    },
+    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
+    over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
   // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
   // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
@@ -2330,6 +2338,56 @@ function startCockpit() {
     let on = false;
     try { return await navigator.locks.request(KEY.outbox, { signal: AbortSignal.timeout(30000) }, () => { on = true; return f(); }); } catch (e) { if (on) throw e; return f(); }
   }
+  // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
+  // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
+  const RESULTS = 'answers';
+  const results = new Map();       // id -> { id, k, title, act, text, ok, gone, note, seen: whether a page in sight has said it }
+  const isOut = (id) => (results.get(id) || {}).ok === true;
+  const inSightNow = () => document.visibilityState === 'visible';
+  // The list; undefined where the browser keeps none.
+  const readResults = async () => { try { return (await stateDo('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
+  // Changed in one transaction, so no other tab comes between.
+  const changeResults = async (f) => { try { await stateDo('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
+  const fromOther = (r) => Object.assign({ other: true }, r);
+  // This tab has sent an answer, and it is over.
+  async function tellAll(e, r) {
+    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
+    results.set(x.id, x);
+    if (!x.ok) comeBack(x);
+    await changeResults((l) => l.concat(x));
+  }
+  // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
+  // answer, at the top, and the card keeps the words.
+  function comeBack(r) {
+    const mine = outbox.mine(r.id);
+    if ((overrides.get(r.k) || {}).id === r.id) { overrides.delete(r.k); proof.delete(r.k); }
+    if (r.gone) sayLost(r);
+    else if (!mine) {
+      if (r.text && r.k !== swTop && !swTexts.has(r.k)) swTexts.set(r.k, r.text);
+      sayAtTop(r.title, r.note);
+    }
+    render();
+  }
+  // What other tabs have sent: at the start of the page, when the outbox changes, before each answer goes out and with each poll.
+  // Whether the browser could tell.
+  async function hearOthers() {
+    const all = await readResults(), said = [];
+    for (const r of all || []) {
+      if (results.has(r.id)) continue;
+      results.set(r.id, r);
+      const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
+      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) lineState.delete(r.k); opened.delete(r.k); }
+      if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
+      outbox.hear(r.id, fromOther(r));
+    }
+    if (said.length && inSightNow()) await changeResults((l) => l.map((r) => (said.includes(r.id) ? Object.assign(r, { seen: true }) : r)));
+    let back = false;
+    const waits = new Set(outbox.list().map((e) => e.id));
+    for (const [k, ov] of [...overrides]) if (!waits.has(ov.id) && !isOut(ov.id)) { overrides.delete(k); proof.delete(k); back = true; }
+    if (back) renderSoon();
+    return !!all;
+  }
+  window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
   const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
   function sayLost(e) {
@@ -2344,8 +2402,7 @@ function startCockpit() {
   async function sendAnswer(e) {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
-    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
+    const back = (note, more) => Object.assign({ ok: false, note }, more);
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
@@ -2355,15 +2412,15 @@ function startCockpit() {
         overrides.delete(k);
         merge(e.repo, [now]);
         if (e.sent) return done();
-        const away = !here || earlier.has(e.id);
-        if (away) sayLost(e);
-        return back(away ? '' : CHANGED, { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+        return back(here ? CHANGED : '', { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
       for (const s of ACTS.steps(ACTS.cardOf(issue), p.act, Object.assign({ role: 'person' }, p.opts)).steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
-        if (!record) outbox.note(e, { sent: true });
+        // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
+        if (record && now.comments > e.had && await isWritten(path, e, s.body.body)) { outbox.note(e, { sent: true }); continue; }
+        outbox.note(e, record ? { had: now.comments } : { sent: true });
         await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
       }
       mayWrite(e.repo, true);
@@ -2386,10 +2443,20 @@ function startCockpit() {
       return { ok: true };
     }
   }
-  function enqueue(e, title) {
+  // Whether a comment with these words stands on the card since the answer was given; a day for a clock that is wrong.
+  async function isWritten(path, e, words) {
+    for (let p = path + '/comments?per_page=100&since=' + new Date(e.at - 864e5).toISOString(); p;) {
+      const r = await gh(p);
+      if (r.data.some((c) => String(c.body).trim() === words.trim())) return true;
+      p = nextLink(r.link);
+    }
+    return false;
+  }
+  function enqueue(x, title) {
+    const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
     move(e);
     renderSoon();
-    return outbox.add(Object.assign({ title }, e));
+    return outbox.add(e);
   }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
@@ -2699,6 +2766,7 @@ function startCockpit() {
     }
     if (!tokens().length || !repos().length) {
       const snap = issues.size ? null : await loadSnap();
+      await hearOthers();
       if (snap && snap.repos === repos().join('\n')) restore(snap);
       render();
       if (tokens().length) { $('#first').close(); showHelp(); } else { noToken(); showFirst(); }
@@ -2712,6 +2780,7 @@ function startCockpit() {
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
+      await hearOthers();
       if (!fresh && snap && snap.repos === repos().join('\n') && snap.tokenTag === tag) {
         restore(snap);
         // Drawn at once. Until GitHub confirms it, the lights stay grey: that is the only sign of an old state.
@@ -2740,7 +2809,7 @@ function startCockpit() {
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
-  for (const e of outbox.list()) { earlier.add(e.id); move(e); }
+  for (const e of outbox.list()) move(e);
   start();
 }
 
