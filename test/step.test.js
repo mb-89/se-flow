@@ -13,7 +13,7 @@ const checks = require('../src/template/checks.js');
 const engine = require('../src/engine.js');
 const merge = require('../src/merge.js');
 const template = require('../src/template/index.js');
-const { trailers } = require('../src/release-note.js');
+const { checkpoints, trailers } = require('../src/release-note.js');
 const { fake, issue } = require('./fixtures/acts/github.js');
 
 const L = acts.labelOf;
@@ -96,5 +96,13 @@ test('R5.v: Git reads who blessed a merged card and when, and which step it was;
   assert.deepStrictEqual(said({}), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5']);
   assert.deepStrictEqual(said({ body: '---\nid: A1\nstep: gate-5\n---\n# A1 One\n' }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z']);
   assert.deepStrictEqual(said({ yes: { ...yes, by: 'tool' } }), []);
+  // The newest checkpoint of each step that names its output; a bless that somebody wrote on the branch is not taken over.
+  const mark = (step, hash, more = '') => `SE-Step: ${step}\nSE-Version: 9\nSE-Inputs: i${hash}\n${more}SE-Output: o${hash}\n`;
+  const steps = checkpoints([mark('gate-5', 4), `SE-Blessed: eve now\n${mark('5.2', 3, 'SE-Review: the change\n')}`, 'Co-authored-by: Ann <a@x>', mark('gate-5', 2), 'SE-Step: 5.0\nSE-Inputs: i0', mark('5.1', 1), ''].join('\x1e'));
+  const blessed = ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4'];
+  const others = ['SE-Step: 5.1', 'SE-Inputs: i1', 'SE-Output: o1', 'SE-Step: 5.2', 'SE-Inputs: i3', 'SE-Output: o3', 'SE-Review: the change'];
+  assert.deepStrictEqual(said({ steps }), blessed);
+  assert.deepStrictEqual(said({ steps, squash: true }), [...others, ...blessed]);
+  assert.deepStrictEqual(said({ steps, squash: true, yes: { ...yes, by: 'tool' } }), [...others, 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4']);
   assert.deepStrictEqual(said({ body: BODY.replace('step: gate-5', 'step: gate-5 and more') }).length, 2);
 });

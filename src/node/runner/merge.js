@@ -20,7 +20,7 @@ const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
 const checks = require('../../template/checks.js');
 const held = require('./held.js');
-const { trailers } = require('../../release-note.js');
+const { checkpoints, trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
@@ -79,6 +79,8 @@ function repository(ctx) {
     push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
     // The co-authors that the commits of a branch name.
     authors: (base, commit) => run(['log', '--format=%(trailers:key=Co-authored-by,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
+    // The checkpoints of the process on a branch, which SE writes into its commits.
+    steps: (base, commit) => checkpoints(run(['log', '--format=%(trailers:only,unfold)%x1e', `${base}..${commit}`])),
     tree: (commit) => at(commit) && run(['rev-parse', `${commit}^{tree}`]),
     run,
     // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
@@ -312,8 +314,8 @@ async function one(ctx, n) {
       for (const context of c.passed) await gh.api('POST', `repos/${ctx.repo}/statuses/${tip}`, { state: 'success', context, target_url: c.url, description: 'green on this commit, run by flow-merge' });
       // A title may hold words that would close another issue.
       for (const way of [...ctx.ways.ways]) {
-        // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them.
-        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip), yes, issue: `${ctx.repo}#${n}` });
+        // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
+        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip), yes, issue: `${ctx.repo}#${n}`, steps: repo.steps(from, tip), squash: way === 'squash' });
         try {
           done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
           break;

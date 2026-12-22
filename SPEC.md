@@ -263,8 +263,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
 
 - v. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and `SE-Blessed: <login> <time>`, beside the
-  note of a release; for a step also `SE-Step: <step>`. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes
-  them. (UC4, UC5)
+  note of a release; for a step also `SE-Step: <step>` with the evidence that was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest
+  checkpoint of the step on the branch. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines.
+  A squash drops the commits of the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output` and,
+  where it has one, `SE-Review`), oldest first and before `SE-Issue`. (UC4, UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
