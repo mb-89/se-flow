@@ -145,10 +145,11 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 
 **What only a real run shows.** The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
 against a GitHub on this machine. Only GitHub itself shows:
-- that the rules of `main` let GitHub Actions push a commit whose check is green;
-- that it takes the trial branch where `main` has brought a changed workflow file since the card began;
-- that a run started by the tool on the trial branch counts as the required check of that commit;
-- that the pull request shows as merged after the push;
+- that a rule of `main` takes the status the tool reports for its check (the page says that a check started by
+  `workflow_dispatch` does not count there, and names a status as the way);
+- that the token of the workflow may merge the pull request with the rights `flow-merge` has;
+- that it takes the push to the card's branch where `main` has brought a changed workflow file since the card began;
+- that the runs GitHub holds for approval, after that push, do not hold up the merge;
 - how long the queue is between a bless and its merge.
 
 **Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first

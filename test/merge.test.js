@@ -20,23 +20,41 @@ const yes = (tab, body, n, more) => ({ ...OWNER, ...at(n), body: bless.record({ 
 const c = (state, body, comments, labels = []) => card.fromIssue(issue(7, [state, ...labels], { body }), { comments });
 const PLAIN = TRIVIAL.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
 
-test('R5.k: an output needs no person where the person blessed its design as trivial and it went to plan', () => {
-  assert.strictEqual(merge.needsPerson(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)])), '');
-  const no = {
-    'is not marked implementation_trivial': c('se:wait-output', PLAIN.replace('implementation_trivial: true', 'implementation_trivial: false'), [yes('input', PLAIN.replace('implementation_trivial: true', 'implementation_trivial: false'), 1)]),
-    'no bless of the person': c('se:wait-output', PLAIN, []),
-    'its design has changed since': c('se:wait-output', PLAIN, [yes('input', PLAIN.replace('implementation_trivial: true', 'implementation_trivial: false'), 1)]),
-    'with-person': c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)], ['se:with-person']),
-    'sent it back': c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }]),
-  };
-  for (const [why, x] of Object.entries(no)) assert.match(merge.needsPerson(x), new RegExp(why), why);
-  // A bless of an account outside, and one the integrator wrote, are no word of the person.
-  assert.match(merge.needsPerson(c('se:wait-output', PLAIN, [{ ...yes('input', PLAIN, 1), author_association: 'NONE' }])), /no bless/);
-  assert.match(merge.needsPerson(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /no bless/);
-  // An output that did not go to plan: a deviation, a choice, a line that is not green, or loose words under a list.
+const LOOK = 'README.md docs/ **/help.go !**/*_test.go !**/testdata/**';
+const diff = (file, text = '+x := 1') => ({ file, text, whole: text });
+const inside = [diff('se/count.go', '-x := 1\n+x := 2 // counts from two'), diff('se/count_test.go', '+t.Fatal("this text is for nobody but us")')];
+test('R5.k: an output is accepted by one rule: its design has the yes, it went to plan, and nothing a person sees has changed', () => {
+  for (const b of [PLAIN, PLAIN.replace('implementation_trivial: true', 'implementation_trivial: false')]) {
+    assert.strictEqual(merge.needsPerson(c('se:wait-output', b, [yes('input', b, 1)]), { files: inside, visible: LOOK }), '', 'the old flag says nothing any more');
+  }
+  const ok = [yes('input', PLAIN, 1)];
+  const why = (x, o = {}) => merge.needsPerson(x, { files: inside, visible: LOOK, ...o });
+  assert.match(why(c('se:wait-output', PLAIN, [])), /no bless of the person/);
+  assert.match(why(c('se:wait-output', PLAIN, [yes('input', `${PLAIN}x`.replace('One table', 'Two tables'), 1)])), /design has changed since/);
+  assert.match(why(c('se:wait-output', PLAIN, ok, ['se:with-person'])), /with-person/);
+  assert.match(why(c('se:wait-output', PLAIN, [...ok, { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /sent it back/);
+  assert.match(why(c('se:wait-output', PLAIN, [{ ...yes('input', PLAIN, 1), author_association: 'NONE' }])), /no bless/);
+  assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /no bless/);
   const off = PLAIN.replace(/(### Deviations\n+)([\s\S]*?)(?=\n### )/, '$1| ID | Deviation | Why |\n|---|---|---|\n| DV1 | Another name | the old one was taken |\n');
-  assert.notStrictEqual(off, PLAIN);
-  assert.match(merge.needsPerson(c('se:wait-output', off, [yes('input', off, 1)])), /DV1/);
+  assert.match(why(c('se:wait-output', off, [yes('input', off, 1)])), /DV1/);
+  const x = c('se:wait-output', PLAIN, ok);
+  assert.match(why(x, { visible: '' }), /setting visible/, 'a project that names nothing leaves all to the person');
+  assert.match(why(x, { files: null }), /what it changes/);
+  assert.match(why(x, { files: [] }), /changes nothing/);
+});
+
+test('R5.k: what a person sees: a path the project names, a text in the code, and in doubt', () => {
+  const seen = (...files) => merge.visible(files, LOOK);
+  assert.deepStrictEqual(seen(...inside), []);
+  assert.match(seen(diff('README.md'))[0], /README\.md/);
+  assert.match(seen(diff('docs/a/b.go'))[0], /docs\/a\/b\.go/);
+  assert.match(seen(diff('se/cmd/help.go'))[0], /help\.go/);
+  assert.match(seen(diff('se/a.go', '+return fmt.Errorf("the file %s is gone", f)'))[0], /se\/a\.go.*a text/);
+  assert.match(seen(diff('se/a.go', "-say('one word more')"))[0], /a text/, 'a text that goes is a change too');
+  assert.match(seen({ file: 'se/a.go', text: '+never seen before', whole: 'x := `\nnever seen before\n`' })[0], /over several lines/);
+  assert.match(seen(diff('se/limits.yaml', '+max: 3'))[0], /nothing says whether/, 'no code, and no pattern names it');
+  assert.deepStrictEqual(seen(diff('se/testdata/x.yaml', '+a: "two words here"')), []);
+  assert.deepStrictEqual(seen(diff('se/a.go', '+import "a/b"\n+key := "id"')), [], 'a name is no text');
 });
 
 const SHA = 'a'.repeat(40);
@@ -64,7 +82,7 @@ test('R5.k, R4.b: a hand-in of a build names the commit of its branch', async ()
 });
 
 test('R5.k: the tool passes, sends back and hands over only by the moves of flow.json, and its record is no word of the person', async () => {
-  const passed = acts.steps(c('se:wait-output', PLAIN, []), 'pass', { text: 'It is trivial.' });
+  const passed = acts.steps(c('se:wait-output', PLAIN, []), 'pass', { text: 'Nothing visible changed.' });
   assert.strictEqual(passed.to, 'done');
   const rec = { ...BOT, ...at(4), body: passed.steps[0].body.body };
   assert.match(rec.body, /\*\*Passed by the tool\*\*/);

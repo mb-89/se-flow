@@ -405,17 +405,24 @@ test('R5.k, R7.g: a look starts one merge where a yes waits, and no second one w
   await r.look();
   assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
   r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
+  r.issues[1].labels.push({ name: 'se:with-person' });
   assert.match(await r.look(), /Started flow-merge for #5/);
   assert.match(await r.look(), /flow-merge is on its way for #5/);
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 5 * MIN;
-  assert.match(await r.look(), /looked at #5 within the hour/);
-  r.issues.push(waiting(7, 'se:wait-output', r.now, '---\nimplementation_trivial: true\n---\n'));
-  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'a trivial output may need no yes');
+  assert.match(await r.look(), /has looked at #5, and nothing has changed since/);
+  r.issues.push(waiting(7, 'se:wait-output', r.now));
+  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'an output may need no yes: the merge judges it');
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 61 * MIN;
   assert.match(await r.look(), /Started flow-merge/, 'what GitHub did not answer is tried again');
+  // One that waits for the person is judged once, not each hour.
+  r.issues = [r.issues[2]];
+  r.runs['flow-merge.yml'][0].status = 'completed';
+  r.now += 90 * MIN;
+  assert.match(await r.look(), /has looked at #7, and nothing has changed since/);
   const off = repository([build(1)], { runs_per_hour: 0, merge: 'off' });
+  r.issues = [waiting(5, 'se:output-blessed', r.now)];
   off.issues = r.issues;
   assert.doesNotMatch(await off.look(), /flow-merge/);
 });
@@ -452,7 +459,7 @@ test('R7.i: a run that the tool started gets at most what the day has left, and 
   const writes = [];
   const comments = [cost(88, Date.now() - HOUR)];
   const ctx = {
-    repo: 'o/r', settings: S, work: dir(), runUrl: 'RUN', path: [], byItself: true, say: () => {}, log: () => {},
+    repo: 'o/r', settings: { ...S, day_budget_usd: 100 }, work: dir(), runUrl: 'RUN', path: [], byItself: true, say: () => {}, log: () => {},
     entry: { card: mk(1, []), phase: 'design', chapters: [] },
     gh: { comments: async () => [], api: async () => comments },
     deps: { claim: async () => ({}), release: async (repo, n, o) => { writes.push(o); }, claimOf: async () => ({ held: true, owner: ctx.claim.owner }) },

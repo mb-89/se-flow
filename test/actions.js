@@ -62,7 +62,7 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
 
 
@@ -83,7 +83,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   commit({ 'README.md': 'the project\n', ...files }, 'base');
   for (const [name, own] of Object.entries(branches)) { sh(['checkout', '-q', '-b', name, 'main'], seed); commit(own, `the start of ${name}`); }
   sh(['push', '-q', git, '--all'], seed);
-  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], shift: 0, checks: [], check: () => 'success' };
+  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };
   const now = () => new Date(Date.now() + world.shift).toISOString();
   const quiet = (...args) => { const r = spawnSync('git', args, { cwd: git, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : ''; };
   const summary = (i) => ({ blocked_by: (i.blockedBy || []).filter((n) => issues[n].state === 'open').length, blocking: Object.values(issues).filter((x) => x.state === 'open' && (x.blockedBy || []).includes(i.number)).length });
@@ -134,8 +134,28 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
-    if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, { number: 31, html_url: 'https://github.com/o/r/pull/31' }]; }
-    if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.filter((h) => decodeURIComponent(p).endsWith(`:${h}`)).map((head) => ({ number: 31, head }))];
+    const pull = (i) => ({ number: 31 + i, head: world.pulls[i], html_url: `https://github.com/o/r/pull/${31 + i}` });
+    if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
+    if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`)).map(pull)];
+    if (/^statuses\//.test(p)) { world.statuses.push({ sha: p.slice(9), ...body }); return [201, {}]; }
+    // The merge of a pull request. `rules` stands for a rule of main: { check, strict }. The check of a run that was started by hand
+    // does not count for it (GitHub's page "Troubleshooting required status checks"), a status does.
+    const into = /^pulls\/(\d+)\/merge$/.exec(p);
+    if (into) {
+      const head = world.pulls[into[1] - 31];
+      const tip = world.tip(head);
+      if (world.onMerge) world.onMerge(head);
+      const main = world.tip('main');
+      if (body.sha !== tip) return [409, { message: 'Head branch was modified. Review and try the merge again.' }];
+      if (world.rules && world.rules.refuses) return [405, { message: world.rules.refuses }];
+      if (world.rules && !world.statuses.some((s) => s.sha === tip && s.state === 'success' && s.context === world.rules.check)) return [405, { message: `Required status check "${world.rules.check}" is expected.` }];
+      const base = quiet('merge-base', main, tip);
+      if (world.rules && world.rules.strict && base !== main) return [405, { message: 'The head branch is not up to date with the base branch.' }];
+      const tree = quiet('merge-tree', '--write-tree', main, tip).split('\n')[0];
+      const sha = sh(['commit-tree', tree, '-p', main, '-p', tip, '-m', `${body.commit_title}\n\n${body.commit_message}`], git);
+      sh(['update-ref', 'refs/heads/main', sha], git);
+      return [200, { sha, merged: true }];
+    }
     return [200, []];
   };
   const server = http.createServer((req, res) => {

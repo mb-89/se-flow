@@ -11,11 +11,11 @@ const { fromIssue } = require('../src/card.js');
 const { issue, body } = require('./fixtures/acts/github.js');
 
 const TEXT = Object.fromEntries(Object.entries(workflows.WORKFLOWS).map(([id, w]) => [w.file, workflows[id]()]));
-const PLAIN = body.replace(/^implementation_trivial: .*$/m, 'implementation_trivial: true').replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:').replace(/\| D4 \|[^\n]*/, '| D4 | Will the implementation be trivial? | yes | | nothing is open |');
+const PLAIN = body.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
 
-// A card: its number, the cards it waits on, and whether its build is trivial.
-const cardOf = (n, { blockedBy = [], trivial = false, labels = [] } = {}) => ({
-  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (trivial ? PLAIN : body).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
+// A card: its number, the cards it waits on, and whether its output goes to plan. The files of the agent are named as unseen.
+const cardOf = (n, { blockedBy = [], plain = false, labels = [] } = {}) => ({
+  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : body).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
 });
 // The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both.
 const AGENT = (shared) => `id=$(sed -n 's/^id: //p' .flow-runner/in/card.md)
@@ -28,7 +28,7 @@ case "$(git branch --show-current)" in work/*)
 esac`;
 
 async function rehearsal(cards, { shared = [], settings = '', files = {} } = {}) {
-  const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nruns_per_hour: 60\n${settings}`, 'shared.txt': 'base\n', ...files } });
+  const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nruns_per_hour: 60\nvisible: "README.md !ER*.txt"\n${settings}`, 'shared.txt': 'base\n', ...files } });
   world.plumbing = true;
   world.log = [];
   world.lines = [];
@@ -74,17 +74,20 @@ async function rehearsal(cards, { shared = [], settings = '', files = {} } = {})
   world.all = () => Object.fromEntries(Object.keys(world.issues).map((n) => [n, world.at(n)]));
   world.main = () => sh(['ls-tree', '-r', '--name-only', 'main'], world.git).split('\n').filter((f) => /^(ER|shared)/.test(f));
   world.words = (n) => world.issues[n].notes.map((c) => c.body).join('\n----\n');
-  // main holds only commits that a green check ran on.
+  // Whether a merge is on its way: the hand-in starts the check on the same branch.
+  world.merging = () => world.runs.some((r) => /flow-merge/.test(r.path) && r.status === 'in_progress');
+  // main holds only what a green check ran on.
   world.checked = () => {
-    const green = world.checks.filter((c) => c.conclusion === 'success').map((c) => c.sha);
-    for (const c of sh(['log', '--first-parent', '--format=%H', 'main'], world.git).split('\n').slice(0, -1)) assert.ok(green.includes(c), `${c} went into main unchecked`);
+    const tree = (c) => sh(['rev-parse', `${c}^{tree}`], world.git);
+    const green = world.checks.filter((c) => c.conclusion === 'success').map((c) => tree(c.sha));
+    for (const c of sh(['log', '--first-parent', '--format=%H', 'main'], world.git).split('\n').slice(0, -1)) assert.ok(green.includes(tree(c)), `${c} went into main unchecked`);
   };
   return world;
 }
 const OUTPUT = 'se:wait-output';
 
-test('R5.k, R7.g: from the first look to the last merge the person only answers: designs, builds side by side, a conflict, a trivial output, the next layer', async () => {
-  const w = await rehearsal([cardOf(1), cardOf(2), cardOf(3), cardOf(4, { blockedBy: [1], trivial: true })], { shared: ['ER1.2', 'ER1.3'], settings: 'max_workers: 4\n' });
+test('R5.k, R7.g: from the first look to the last merge the person only answers: designs, builds side by side, a conflict, an output the rule accepts, the next layer', async () => {
+  const w = await rehearsal([cardOf(1), cardOf(2), cardOf(3), cardOf(4, { blockedBy: [1], plain: true })], { shared: ['ER1.2', 'ER1.3'], settings: 'max_workers: 4\n' });
   try {
     await w.look();
     assert.deepStrictEqual(w.all(), { 1: 'se:wait-input', 2: 'se:wait-input', 3: 'se:wait-input', 4: 'se:wait-input' }, w.lines.join('\n'));
@@ -92,12 +95,12 @@ test('R5.k, R7.g: from the first look to the last merge the person only answers:
     await w.settle();
     assert.deepStrictEqual(w.all(), { 1: OUTPUT, 2: OUTPUT, 3: OUTPUT, 4: 'se:input-blessed' }, 'three builds at once; the fourth waits for the first');
     assert.deepStrictEqual(w.main(), ['shared.txt'], 'nothing goes in before a yes');
-    // One yes: its merge opens the next layer, which is trivial and needs no word more.
+    // One yes: its merge opens the next layer, which goes to plan and changes nothing a person sees.
     await w.answer(1, 'bless');
     await w.settle();
     assert.deepStrictEqual([w.at(1), w.at(4)], ['closed', 'closed'], w.log.join('\n'));
     assert.deepStrictEqual(w.main(), ['ER1.1.txt', 'ER1.4.txt', 'shared.txt']);
-    assert.match(w.words(4), /\*\*Passed by the tool\*\*[\s\S]*Merged into `main`/);
+    assert.match(w.words(4), /\*\*Passed by the tool\*\*[\s\S]*Accepted by the rule: nothing visible changed\.[\s\S]*- `ER1\.4\.txt`[\s\S]*Merged into `main`/);
     // Two that changed the same file: the first goes in, the second is reworked and comes back to the person.
     await Promise.all([2, 3].map((n) => w.answer(n, 'bless')));
     await w.settle();
@@ -110,7 +113,6 @@ test('R5.k, R7.g: from the first look to the last merge the person only answers:
     assert.deepStrictEqual(sh(['show', 'main:shared.txt'], w.git).split('\n').sort(), ['ER1.2', 'ER1.3']);
     w.checked();
     assert.deepStrictEqual(w.refused, [], 'each job has the rights it needs');
-    assert.strictEqual(sh(['for-each-ref', '--format=%(refname)', 'refs/heads/flow-merge'], w.git), '', 'no trial branch stays');
   } finally { await w.close(); }
 });
 
@@ -126,7 +128,7 @@ async function built(o = {}, cards = [cardOf(1)]) {
 test('R5.k: a red check sends the card back twice; then it waits for the person with one sentence, and nothing goes on by itself', async () => {
   const w = await built();
   try {
-    w.check = (ref) => (ref.startsWith('flow-merge/') ? 'failure' : 'success');
+    w.check = () => (w.merging() ? 'failure' : 'success');
     for (const n of [1, 2]) {
       await w.answer(1, 'bless');
       await w.settle();
@@ -195,12 +197,12 @@ test('R5.k: a base that moves while the check runs is merged and checked again, 
   const w = await built();
   try {
     let moved = 0;
-    w.check = (ref) => { if (ref.startsWith('flow-merge/') && moved < 2) { moved += 1; w.checks.push({ sha: add(w, 'main', `other${moved}.txt`), conclusion: 'success' }); } return 'success'; };
+    w.check = (ref) => { if (w.merging() && moved < 2) { moved += 1; w.checks.push({ sha: add(w, 'main', `other${moved}.txt`), conclusion: 'success' }); } return 'success'; };
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), 'closed');
     assert.match(w.lines.join('\n'), /main moved while the check ran; again with the newest/);
-    assert.strictEqual(w.checks.filter((c) => /^flow-merge/.test(c.ref)).length, 3);
+    assert.strictEqual(w.checks.filter((c) => c.ref === 'work/ER1.1').length, 4, 'one of the hand-in, three of the merge');
     w.checked();
   } finally { await w.close(); }
 });
@@ -210,11 +212,12 @@ test('R5.k, R5.a: the tool merges nothing the person did not bless, takes a yes 
   try {
     // The label alone, with no word of the person, is no yes.
     w.issues[1].labels = [{ name: 'se:package' }, { name: 'se:output-blessed' }];
+    w.issues[1].updated_at = new Date(Date.now() + 1000).toISOString();
     await w.look();
     assert.deepStrictEqual([w.at(1), w.main()], [OUTPUT, ['shared.txt']]);
     assert.match(w.words(1), /Waits for you: Read its output again and bless it/);
     // The person sends it back while the check runs.
-    w.check = (ref) => { if (ref === 'flow-merge/2') Object.assign(w.issues[2], { labels: [{ name: 'se:package' }, { name: 'se:sent-back' }] }); return 'success'; };
+    w.check = (ref) => { if (ref === 'work/ER1.2' && w.merging()) Object.assign(w.issues[2], { labels: [{ name: 'se:package' }, { name: 'se:sent-back' }] }); return 'success'; };
     await w.answer(2, 'bless');
     w.queue = w.queue.filter((x) => x.file === 'flow-merge.yml');
     const first = w.queue.splice(0, 1);
@@ -222,13 +225,13 @@ test('R5.k, R5.a: the tool merges nothing the person did not bless, takes a yes 
     await w.settle(1).catch(() => {});
     assert.deepStrictEqual(w.main(), ['shared.txt']);
     assert.match(w.lines.join('\n'), /#2: it has changed while the check ran; left as it is/);
-    // GitHub refuses the push into main: a rule of the branch.
+    // GitHub refuses the merge: a rule of the branch the tool cannot meet.
     w.queue = [];
     w.check = () => 'success';
-    require('node:fs').writeFileSync(`${w.git}/hooks/update`, '#!/bin/sh\n[ "$1" = refs/heads/main ] && { echo "a rule of main"; exit 1; }; exit 0\n', { mode: 0o755 });
+    w.rules = { refuses: 'At least 1 approving review is required.' };
     await w.answer(1, 'bless');
     await w.settle();
-    assert.match(w.words(1), /Waits for you: Merge its pull request yourself: GitHub does not let the tool write on main\./);
+    assert.match(w.words(1), /Waits for you: Merge its pull request yourself \(https:\S*\/31\): GitHub does not let the tool do it\.[\s\S]*approving review/);
   } finally { await w.close(); }
 });
 
@@ -248,10 +251,58 @@ test('R7.g, R3.f: a day in which nothing runs: a dead claim, a blessed output wh
   } finally { await w.close(); }
 });
 
+test('R5.k: a rule of main that asks for the check and for the newest base holds for the tool, and the tool meets it; it names no check that did not run', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2)]);
+  try {
+    w.rules = { check: 'check', strict: true };
+    await Promise.all([1, 2].map((n) => w.answer(n, 'bless')));
+    await w.settle();
+    assert.deepStrictEqual([w.at(1), w.at(2)], ['closed', 'closed'], w.words(1));
+    w.checked();
+    // Another check that the rule asks for is not the tool's to report.
+    w.issues[3] = cardOf(3);
+    await w.look();
+    await w.answer(3, 'bless');
+    await w.settle();
+    w.rules.check = 'security';
+    await w.answer(3, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(3), OUTPUT);
+    assert.match(w.words(3), /GitHub does not let the tool do it\.[\s\S]*Required status check \?security\? is expected/);
+    assert.deepStrictEqual([...new Set(w.statuses.map((s) => s.context))], ['check']);
+  } finally { await w.close(); }
+});
+
+test('R5.k: with no rule on main, a base that moves in the moment of the merge gets the check once more, and the card says so', async () => {
+  const w = await built();
+  try {
+    w.onMerge = () => { w.onMerge = null; add(w, 'main', 'late.txt'); };
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed');
+    assert.match(w.words(1), /`main` moved in the same moment, so the check runs once more on `main`/);
+    assert.strictEqual(w.checks.filter((c) => c.ref === 'main').length, 1);
+  } finally { await w.close(); }
+});
+
+test('R5.k: a dry run names what the rule would accept and why the others wait, and writes nothing', async () => {
+  const w = await built({}, [cardOf(1, { plain: true }), cardOf(2)]);
+  try {
+    // The rule took the first one already, with no word of the person on its output.
+    assert.deepStrictEqual([w.at(1), w.at(2)], ['closed', OUTPUT]);
+    const [refs, calls] = [sh(['for-each-ref'], w.git), w.calls.length];
+    const dry = TEXT['flow-merge.yml'].replace('--job merge', '--job merge --dry-run');
+    const r = await runFlow(dry, { world: w, runId: 'dry', beside: true });
+    assert.match(r.jobs.merge.log, /#2: waits for the person: its output did not go to plan \(/);
+    assert.deepStrictEqual(w.calls.slice(calls).filter((c) => !c.startsWith('GET')), []);
+    assert.strictEqual(sh(['for-each-ref'], w.git), refs);
+  } finally { await w.close(); }
+});
+
 test('R5.k, R7.h: the job that merges has the rights for that alone, and no job that runs an agent can write on main', () => {
   const { parse } = require('./actions.js');
   const { jobs } = parse(workflows.merge());
-  assert.deepStrictEqual(jobs.merge.permissions, { actions: 'write', contents: 'write', issues: 'write' });
+  assert.deepStrictEqual(jobs.merge.permissions, { actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'read', statuses: 'write' });
   assert.doesNotMatch(workflows.merge(), /secrets\.|id-token/, 'it signs in to nothing');
   assert.strictEqual(parse(workflows.runner()).jobs.work.permissions.contents, 'read');
   assert.match(workflows.merge(), /concurrency:\n {2}group: flow-merge\n {2}cancel-in-progress: false/);

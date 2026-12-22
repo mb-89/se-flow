@@ -410,11 +410,14 @@ env:
 
 jobs:
   merge:
-    # actions: start the check, and read how it ended. contents: the base branch. issues: the card.
+    # actions: start the check, and read how it ended. contents: the branch of the card, and the merge. issues: the card.
+    # pull-requests: find the one of the card. statuses: say on the commit that its check was green.
     permissions:
       actions: write
       contents: write
       issues: write
+      pull-requests: read
+      statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
