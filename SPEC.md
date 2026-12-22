@@ -58,9 +58,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   with every missing field at once. Nothing of the front matter is dropped in silence: `new` links the card to each
   issue that `blocked_by` names, here or in another repository, and refuses a name that is no issue, a key that does
   nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
+- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. One case needs no plan: an agent
+  writes a card for what it found, and marks it trivial by the template's rule (`design_trivial` and `implementation_trivial`),
+  with the reason in row O3. That card is ready at once. The tool refuses the mark where it can see that it does not hold. The person
+  still blesses its design, and its output where they see the change. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
+- d. An agent attaches a find to an open card that it fits (`new --attach`): one comment, which the next worker of the card and the
+  person read. A card that no worker starts again takes none. (UC1)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,

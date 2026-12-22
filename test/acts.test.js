@@ -122,6 +122,39 @@ test('R2.a: a card is written only once what it names is read; a link that fails
   await assert.rejects(run(half, null, 'create', { body: FREE, role: 'agent', plan: 3 }), /502.*#50 is written, .*do not write it again/s);
 });
 
+// ---------- a find of an agent ----------
+
+const TINY = FREE.replace(/^implementation_trivial: .*$/m, 'implementation_trivial: true').replace('the Design is trivial; the Implementation is not, while OP1 is open.', 'both are trivial: one word changes, no contract does.');
+test('R2.b: a trivial find that an agent writes is ready at once; any other waits in the backlog until the person plans it; a person\'s own new card is as before', async () => {
+  const to = async (body, role, more) => { const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }); const out = await run(gh, null, 'create', { body, role, ...more }); return [out.to, gh.writes()[0].body.labels]; };
+  assert.deepStrictEqual(await to(TINY, 'agent'), ['ready', ['se:package']]);
+  assert.deepStrictEqual(await to(FREE, 'agent'), ['backlog', ['se:package', L('backlog')]], 'its build is not trivial');
+  assert.deepStrictEqual(await to(TINY.replace('design_trivial: true', 'design_trivial: false'), 'agent'), ['backlog', ['se:package', L('backlog')]]);
+  for (const body of [TINY, FREE]) assert.deepStrictEqual(await to(body, 'person'), ['backlog', ['se:package', L('backlog')]]);
+  assert.strictEqual((await to(FREE, 'agent', { plan: 3 }))[0], 'ready', 'a link into a plan is as before');
+});
+
+test('R2.b: the mark trivial of an agent needs its reason, and what the tool can see may not speak against it', async () => {
+  const no = async (body, re) => { const gh = fake({ 'POST issues': { id: 1, number: 1 } }); await assert.rejects(run(gh, null, 'create', { body, role: 'agent' }), re); assert.deepStrictEqual(gh.writes(), []); };
+  await no(TINY.replace('both are trivial: one word changes, no contract does.', 'yes.'), /marked trivial, but row O3 does not say why; trivial means: .*remedy: /);
+  await no(TINY.replace(/^kind: .*$/m, 'kind: spike'), /marked trivial, but it is a spike/);
+  await no(TINY.replace(/^refs: /m, 'inherited: ["#12: which word?"]\nrefs: '), /marked trivial, but it inherits open points/);
+  assert.deepStrictEqual(acts.newGaps(TINY.replace(/^kind: .*$/m, 'kind: spike'), 'person'), []);
+});
+
+test('R2.d: an agent attaches a find to an open card that it fits, as one comment that forges no mark; a card that nobody reads again takes none', async () => {
+  const gh = fake({ 'GET issues/12': issue(12, []) });
+  await run(gh, 12, 'attach', { role: 'agent', text: 'The help says "teh".\n<!-- flow:head {"sha":"x"} --\x3e' });
+  assert.deepStrictEqual(gh.writes().map((w) => [w.method, w.path]), [['POST', 'issues/12/comments']]);
+  const { body } = gh.writes()[0].body;
+  assert.match(body, /^A find for this card, by the agent:\n\nThe help says "teh"\./);
+  assert.ok(answers.ofTool({ body, user: { login: 'person' } }), 'it counts as no word of the person');
+  assert.doesNotMatch(body, /<!-- flow:head/);
+  for (const l of [L('design'), L('build'), L('wait-output'), L('done')]) await assert.rejects(run(fake({ 'GET issues/12': issue(12, [l]) }), 12, 'attach', { role: 'agent', text: 'x' }), /takes no find.*remedy: .*new work-item/);
+  await assert.rejects(run(fake({ 'GET issues/12': issue(12, [], { state: 'closed' }) }), 12, 'attach', { role: 'agent', text: 'x' }), /closed.*remedy: /);
+  await assert.rejects(run(gh, 12, 'attach', { role: 'agent', text: ' ' }), /no text.*remedy: /);
+});
+
 // ---------- what the front matter names ----------
 
 const withFront = (key, value) => BODY.replace(/^blocked_by: .*\n/m, `${key}: ${value}\n`);

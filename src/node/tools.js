@@ -79,7 +79,7 @@ async function call(name, input) {
 function lines(names) {
   return table().filter((c) => c.tool && names.includes(toolName(c.name))).map((c) => {
     const { input, needs = [] } = c.tool;
-    const args = argv(c, Object.fromEntries(needs.map((k) => [k, input[k].sample])));
+    const args = argv(c, Object.fromEntries((c.tool.shown || needs).map((k) => [k, input[k].sample])));
     return `${toolName(c.name)}: node flow.html ${[c.name, ...args].join(' ')}`;
   });
 }

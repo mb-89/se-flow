@@ -125,7 +125,7 @@ module.exports = {
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
       const out = C.problems(issue, comments, trace).concat(more);
       // A new card: what `new` refuses beside.
-      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body));
+      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'));
       if (was) out.push(...kept.gaps(was, issue.body, { comments }));
       const st = C.stateIdsOf(issue)[0];
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');

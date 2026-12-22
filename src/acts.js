@@ -36,6 +36,7 @@ const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
 const blockers = require('./blockers.js');
+const trivial = require('./template/trivial.js');
 const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -112,8 +113,9 @@ const SETTLE = 120000;
 const pathOf = (r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.numberOf(r)}`;
 const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => pathOf(R.ref(x)));
 
-// What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on.
-const newGaps = (body) => template.strays(body).concat([blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
+// What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on, and a mark trivial of an
+// agent that does not hold.
+const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
@@ -157,12 +159,16 @@ function unpushed(card, branch, there, o) {
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
 }
 
+// The states from which a worker still starts a phase of the card.
+const TAKES_FINDS = ['backlog', 'ready', 'wait-input', 'input-blessed', 'sent-back'];
+
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = issuesOf(o.plan)[0];
-    const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
-    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body)), t.to);
+    // A trivial find of an agent needs no plan of the person.
+    const t = transition(null, 'create', o.role, plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role)), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names
@@ -332,6 +338,13 @@ const ACTS = {
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+  },
+  // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
+  // end, it would be lost.
+  attach(card, o) {
+    if (!String(o.text || '').trim()) throw refuse('the find has no text', 'what is wrong, where, and how it shows', 'write it into the file');
+    if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
+    return { from: card.state, to: null, steps: [comment(card.number, `A find for this card, by the ${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {

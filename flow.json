@@ -136,6 +136,16 @@
   "transitions": [
     {
       "from": "new",
+      "to": "ready",
+      "act": "create",
+      "by": [
+        "agent"
+      ],
+      "guard": "trivial, with its reason",
+      "new": true
+    },
+    {
+      "from": "new",
       "to": "backlog",
       "act": "create",
       "by": [
@@ -674,7 +684,7 @@
         },
         {
           "id": "linked",
-          "label": "Linked into a plan?",
+          "label": "Linked into a plan, or an agent's trivial find?",
           "kind": "decision"
         },
         {
@@ -1074,7 +1084,7 @@
     {
       "cmd": "new <kind> <file>",
       "who": "person, agent",
-      "says": "Checks it like the page form; refused with every missing field at once.",
+      "says": "Checks it like the page form; refused with every missing field at once. With attach, puts a find on an open card that it fits instead.",
       "json": true
     },
     {

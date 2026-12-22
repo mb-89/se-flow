@@ -39,6 +39,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /"work" in the answer of mcp__flow__waiting/,
     /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
     /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
+    /mcp__flow__new with attach puts a find on an open card that it fits/,
     /end your turn, so you are free/,
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
   const h = roles.how('dispatcher', values);
@@ -56,6 +57,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /Tell the person each line of the list/,
     /archive_session for each entry of "archive", .*only a session that you started yourself or took over with a round, never one that holds a claim, and none that says it has work that is not on GitHub/,
     /its workers are yours, the sessions titled worker mb-89\/SE#<n> that are not archived\. Name each to the first round in started, as <n>=<session id>/,
+    /A fault you find yourself is no work of yours: tell it too, and the dispatcher attaches it to an open card or writes one/,
     /archiving a worker \(archive_session\), or the tool is missing: say once/,
     /Where "then" says that the tool on the base is newer, .*send_message to the dispatcher, and do no more rounds/,
     /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/,

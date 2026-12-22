@@ -6,6 +6,7 @@ const card = require('./card.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
 const merge = require('./merge.js');
+const trivial = require('./template/trivial.js');
 
 // The transitions, one per source state ("from" may be a list).
 const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) => Object.assign({}, t, { from })));
@@ -34,6 +35,8 @@ function checked(ctx, name, c, target) {
 const guards = {
   'no plan link': (c, ctx) => (linked(c, ctx) ? 'it is linked into a plan' : null),
   'linked into a plan': (c, ctx) => (linked(c, ctx) ? null : 'it is linked into no plan; remedy: link it into a milestone or a card, or create it into the backlog'),
+  // An agent's own find: the mark of the card, by the template's rule (src/template/trivial.js).
+  'trivial, with its reason': (c) => (c && trivial.isTrivial(c.body) && !trivial.gaps(c.body).length ? null : 'it is not marked trivial with its reason'),
   // The pick rule is pull's filters; pull checks them (src/pull.js), and an act with a ctx.pick answer uses it.
   'pick rule': (c, ctx) => {
     if (!ctx || !ctx.plan) return null;

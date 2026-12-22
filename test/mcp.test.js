@@ -150,6 +150,15 @@ test('R3.e, R6.g: with 226 designs and 29 outputs that wait, waiting and round a
   }
 });
 
+test('R2.d: the tool new attaches a find to an open card, or writes a card', () => {
+  const p = project({ files: { 'find.md': 'The help says "teh".' } });
+  const { by } = talk(p, [as('agent'), call(1, 'new', { attach: '1', file: 'find.md' }), call(2, 'new', { file: 'find.md' }), call(3, 'new', { attach: '1', kind: 'work-item', file: 'find.md' })]);
+  assert.strictEqual(JSON.parse(said(by[1])).number, 1);
+  assert.deepStrictEqual(p.writes().map((w) => [w.method, w.path]), [['POST', 'issues/1/comments']]);
+  assert.match(said(by[2]), /no kind.*remedy: /);
+  assert.match(said(by[3]), /attach.*kind.*remedy: /);
+});
+
 test('R6.e: waiting names a repository where only a merge is to do, so that the dispatcher wakes its integrator', () => {
   const { issue } = require('./fixtures/acts/github.js');
   const work = (labels) => { const { by } = talk(project({ hub: { issues: [issue(3, labels)], comments: {} } }), [as('dispatcher'), call(1, 'waiting', {})]); return JSON.parse(said(by[1])).work; };
