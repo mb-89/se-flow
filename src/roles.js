@@ -37,9 +37,9 @@ const steps = {
     started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${noShell}`,
     talk: () => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro`,
     bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
-    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: end your turn. They named other projects too? Give them in "repos": the ones in "unseen" this session may not read, and you wake or start their integrators all the same, for those look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word`,
+    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: tell the person so in one line, with what waits for them (say nothing where only the timer rang), and end your turn. They named other projects too? Give them in "repos": the ones in "unseen" this session may not read, and you wake or start their integrators all the same, for those look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
     wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below; for another repository its own name stands in all of these. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one. One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces, and tell the person that they can close the old one`,
-    sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
+    sleep: () => 'for example: "Started the integrator of <owner>/<name>: 2 issues are ready." Or: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
   },
   agent: {
     started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
@@ -94,6 +94,8 @@ const PROMPTS_OF = {
 
 // What Auto mode may refuse a role, although it is its work, and what the role does then (SPEC R6.f). README.md says which
 // of them an allow rule covers.
+// What a careful agent would else ask at each step (SPEC R6.e). It speaks to the agent only: a refusal still stops the call.
+const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card. When they say stop, or name less, that holds.';
 const REFUSED = 'A call may be refused, by a rule or by the check of Auto mode. Then say in one plain sentence what was refused and what stays undone, once, and go on with the rest. Do not try the same act another way, and do not ask another session to do it.';
 const STOPS = {
   dispatcher: [
@@ -182,6 +184,7 @@ function how(role, values, repo = '<owner>/<name>') {
 
 function text(h) {
   const out = [`${h.role}: ${h.means}.`];
+  if (STOPS[h.role]) out.push('', GOES_ON);
   for (const p of h.procedures) out.push('', `Procedure ${p.name}:`, ...p.steps.map((s) => '  ' + s));
   if (h.queues.length) out.push('', 'Pull:', ...h.queues.map((s) => '  ' + s));
   if (h.moves.length) out.push('', 'Moves you may make:', ...h.moves.map((s) => '  ' + s));

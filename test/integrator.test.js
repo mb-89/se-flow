@@ -33,7 +33,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   const t = text('dispatcher');
   all(t,
     /Started by the person: the one agent they talk to/,
-    /The person comes first: answer them, .*Work no card, claim none, merge none/,
+    /The person comes first\. They want to work on a project or its issues\? That sentence is the go: do the look at once, with no question\. Else answer them, .*Work no card, claim none, merge none/,
     /Only when the person asks for the bell: make it, one scheduled task .*Nothing else starts by itself/,
     /mcp__claude-code-remote__create_trigger with that name, cron_expression 0 \* \* \* \*/,
     /"work" in the answer of mcp__flow__waiting/,
@@ -45,6 +45,14 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   const h = roles.how('dispatcher', values);
   assert.deepStrictEqual([h.queues, h.moves, h.marks], [[], [], []], 'it pulls no card and makes no move');
   assert.doesNotMatch(t, /mcp__flow__(claim|push|release|round|pull)/);
+});
+
+test('R6.e: no agent asks for a go-ahead: the person\'s sentence starts the integrator, and a refusal or their "no" still holds', () => {
+  for (const role of ['dispatcher', 'integrator', 'agent']) {
+    all(text(role), /Do each one when it comes, and ask neither the person nor another session for a go-ahead\. Ask the person only for what is theirs: a bless/, /When they say stop, or name less, that holds/, /A call may be refused, .*Do not try the same act another way/);
+  }
+  all(text('dispatcher'), /The bell rings \(the person wants to work on a project, says look or go on, asks later how it stands/, /Do not ask whether to: the bell was the go/, /They said to look only, or to start nothing\? Then tell them what is there, and start nothing/);
+  assert.doesNotMatch(text('runner'), /go-ahead/);
 });
 
 test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the round, its list done with the session tools, never ends itself', () => {

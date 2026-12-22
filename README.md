@@ -59,7 +59,8 @@ back to its phase; after `sent_back_limit` send-backs a worker session on the ne
 says what keeps a card from being pulled now.
 
 **What starts by itself.** Nothing, until you ask the dispatcher for the bell: one scheduled task that writes to it once an
-hour, so it looks for work. Tell it to stop the bell, or delete the task, and nothing looks. Without the bell, tell it to look.
+hour, so it looks for work. Tell it to stop the bell, or delete the task, and nothing looks. Without the bell, tell it to look, or that you want to
+work on the project: that starts the work.
 On an event only one thing runs: when a card changes, the workflow `flow-gate` judges it and undoes a write that breaks its
 template. It starts nothing. Switch it off in the Actions tab. A merge comes with a round: it takes the outputs that have
 your yes, those that need none (only where the project sets `visible`), and gives one with a check that is not green back
@@ -102,7 +103,7 @@ nothing until you add `--write`.
      put it into `CLAUDE.md` yourself. Until then it counts for nothing.
 
    Then start a session in the Claude app with the repository as its only source, in Auto mode, and say what you want: "I want to work on this project." It
-   becomes the dispatcher by itself.
+   becomes the dispatcher by itself, looks, and starts the integrator where there is work, without a question.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
