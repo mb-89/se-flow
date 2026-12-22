@@ -18,19 +18,29 @@ const partOf = (body) => sha256(bless.blessedPart(body, 'input'));
 
 // ---------- the second look ----------
 
-// The word of a second agent on a design: { by: its session, part: the hash of the text it read, nothing, evidence }.
+// The word of a second agent on a design: { by: its session, part: the hash of the text it read, found, evidence }. Two questions, apart:
+// would a person notice it, and would the build be right? The first is the person's, so in doubt it is seen; the second is a worker's.
+const FOUND = {
+  nothing: 'a person would notice nothing, and it is right',
+  seen: 'a person would notice something',
+  fix: 'a person would notice nothing, and it is wrong or weak',
+};
 const MARK = 'flow:look';
 const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');
-const lookRecord = ({ by, body, nothing, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), nothing: !!nothing })} --` + `>\n**A second look at the design** (${by}): ${nothing ? 'a person would notice nothing' : 'a person may notice something'}.\n\n${unmarked(String(evidence).trim())}`;
+const lookRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found]}.\n\n${unmarked(String(evidence).trim())}`;
 function looks(card) {
   return (card.comments || []).filter(answers.trusted).flatMap((c) => {
     const m = LOOK.exec(String(c.body || ''));
     if (!m) return [];
-    try { return [{ ...JSON.parse(m[1]), evidence: c.body.split('\n\n').slice(1).join('\n\n').trim() }]; } catch (e) { return []; }
+    // A look of the first days said only whether it found nothing.
+    const read = (r) => ({ ...r, found: FOUND[r.found] ? r.found : r.nothing ? 'nothing' : 'seen' });
+    try { return [{ ...read(JSON.parse(m[1])), evidence: c.body.split('\n\n').slice(1).join('\n\n').trim() }]; } catch (e) { return []; }
   });
 }
 // The look at the text as it stands, or null.
 const lookAt = (card) => looks(card).filter((l) => l.part === partOf(card.body)).pop() || null;
+// How often a second agent's word sent the design back to a worker.
+const fixes = (card) => answers.records(card.comments).filter((r) => !r.bad && r.by === 'tool' && r.tab === 'input' && r.act === 'send-back').length;
 // Who wrote the design: the owner of the claim before its last hand-in, '' where nobody is named.
 function authorOf(card) {
   const list = card.comments || [];
@@ -78,6 +88,7 @@ function documents(files, visible, hasCode) {
 // { to, why, by }:
 //   pass   it starts by the rule; `by`: who looked, and what the look found
 //   look   all but the second look is there
+//   fix    a second agent found it wrong or weak, and nobody would notice: a worker gets it back with the remark, and no person is asked
 //   wait   the person decides, and why; `says`: the design says itself that nobody notices it, so the reason is worth a word
 // `ctx`: { visible, byRule, unserved(list) -> why the requirements are none or '', group: what the person did to its group or '', hasCode }.
 // A card whose comments are not read yet is judged without them, so most cost no read.
@@ -112,8 +123,9 @@ function judge(card, ctx = {}) {
   if (!look) return { to: 'look', why: 'no second agent has looked at it', says: true };
   const author = authorOf(card);
   if (!author || !look.by || look.by === author) return wait('nothing says that the second look came from another agent than its author');
-  if (!look.nothing) return wait(`a second agent found something that a person may notice: ${look.evidence.replace(/\s+/g, ' ').slice(0, 200)}`);
+  if (look.found === 'seen') return wait(`a second agent found something that you would notice: ${look.evidence.replace(/\s+/g, ' ')}`);
+  if (look.found === 'fix') return { to: 'fix', why: 'a second agent found it wrong or weak', by: look };
   return { to: 'pass', why: '', by: look, serves: to };
 }
 
-module.exports = { judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };
+module.exports = { FOUND, fixes, judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };

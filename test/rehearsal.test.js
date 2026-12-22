@@ -149,7 +149,7 @@ test('R5.s, R5.o: a card that nobody would notice goes from ready to merged with
     await w.look();
     assert.strictEqual(w.at(1), 'se:wait-input', w.log.join('\n'));
     assert.match(w.lines.join('\n'), /\(second look\)/, 'the round asks for a second agent');
-    w.issues[1].notes.push({ id: 900, body: require('../src/design-rule.js').lookRecord({ by: 'session:second', body: w.issues[1].body, nothing: true, evidence: 'It adds one file that nothing shows.' }), author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    w.issues[1].notes.push({ id: 900, body: require('../src/design-rule.js').lookRecord({ by: 'session:second', body: w.issues[1].body, found: 'nothing', evidence: 'It adds one file that nothing shows.' }), author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
     w.issues[1].updated_at = new Date(Date.now() + 1000).toISOString();
     await w.settle();
     assert.strictEqual(w.at(1), 'closed', `${w.log.join('\n')}\n${w.words(1)}`);

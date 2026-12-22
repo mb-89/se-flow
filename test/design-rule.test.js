@@ -22,7 +22,7 @@ const at = (n) => ({ id: n, created_at: `2026-12-22T0${n}:00:00Z`, author_associ
 const GOOD = BODY.slice(0, BODY.indexOf('## Implementation')).replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
 const claim = { ...at(1), body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}` };
 const handed = { ...at(2), body: 'Handed in (wait-input).' };
-const look = (body, o = {}) => ({ ...at(3), body: rule.lookRecord({ by: 'session:second', body, nothing: true, evidence: 'I read the table of IDs and the door: only the log module changes.', ...o }) });
+const look = (body, o = {}) => ({ ...at(3), body: rule.lookRecord({ by: 'session:second', body, found: 'nothing', evidence: 'I read the table of IDs and the door: only the log module changes.', ...o }) });
 const mk = (body = GOOD, comments = [claim, handed, look(body)], labels = []) => card.fromIssue(issue(7, ['se:wait-input', ...labels], { body }), { repo: 'o/r', comments });
 const CTX = { visible: 'README.md docs/ se/page/', byRule: 'on', unserved: (l) => (l.includes('Q5') ? '' : 'no such requirement'), group: '', hasCode: () => false };
 const says = (c, o = {}) => { const j = rule.judge(c, { ...CTX, ...o }); return `${j.to}: ${j.why}`; };
@@ -44,7 +44,8 @@ for (const [name, c, o, why] of [
   ['at this text', mk(GOOD, [claim, handed, look(`${GOOD}\nold`.replace('Outcome: a person', 'Outcome: somebody'))]), {}, /^look: no second agent/],
   ['it was another one than the author', mk(GOOD, [claim, handed, look(GOOD, { by: 'session:author' })]), {}, /^wait: nothing says that the second look came from another/],
   ['the author is known', mk(GOOD, [handed, look(GOOD)]), {}, /^wait: nothing says that the second look/],
-  ['and it found nothing', mk(GOOD, [claim, handed, look(GOOD, { nothing: false, evidence: 'The help lists the IDs.' })]), {}, /^wait: a second agent found something.*The help lists the IDs/],
+  ['and it found nothing', mk(GOOD, [claim, handed, look(GOOD, { found: 'seen', evidence: `${'The help lists the IDs, '.repeat(20)}and this is the reason.` })]), {}, /^wait: a second agent found something that you would notice.*and this is the reason\.$/],
+  ['and found it right', mk(GOOD, [claim, handed, look(GOOD, { found: 'fix', evidence: 'The name says nothing.' })]), {}, /^fix: /],
   ['it names no document', mk(front('where', '[se/internal/log/, README.md]')), {}, /^wait: a person reads what it changes: README\.md/],
   ['no folder of documents', mk(front('where', '[docs/]')), {}, /^wait: a person reads what it changes: docs\//],
   ['not the tool or a workflow', mk(front('where', '[.github/workflows/a.yml]')), {}, /^wait: a person reads what it changes/],
@@ -55,6 +56,11 @@ for (const [name, c, o, why] of [
   ['nor its group', mk(), { group: 'the person sent back #8 of its group ER1' }, /^wait: the person sent back #8/],
   ['the setting lets it', mk(), { byRule: 'off' }, /^wait: the setting by_rule is off/],
 ]) test(`R5.s: only where ${name}`, () => assert.match(says(c, o), why));
+
+test('R5.s: a look of the first days, which said only nothing or not, is read as nothing or seen', () => {
+  const old = (nothing) => ({ ...at(3), body: `<!-- flow:look ${JSON.stringify({ v: 1, by: 'session:second', part: rule.partOf(GOOD), nothing })} ${CLOSE}\n**A second look**\n\nx` });
+  assert.deepStrictEqual([true, false].map((n) => rule.judge(mk(GOOD, [claim, handed, old(n)]), CTX).to), ['pass', 'wait']);
+});
 
 test('R5.s: code in a folder that a person sees may start: its build is judged by what it changes', () => {
   const c = mk(front('where', '[se/page/]'));
@@ -114,6 +120,7 @@ test('R5.t: the retro counts what went in by the rule, and names what the person
   const comments = [
     pass(1, 1, 'input'), pass(2, 2, 'input'), pass(3, 1, 'output'), pass(3, 3, 'output'), pass(3, 4, 'output'),
     note(4, 2, bless.record({ tab: 'output', act: 'send-back', body: 'x', lines: { CH2: 'send-back', DV1: 'bless' }, text: 'no' })),
+    note(3, 8, bless.record({ tab: 'input', act: 'send-back', by: 'tool', body: 'x', text: 'weak' }), 'github-actions[bot]'),
     note(5, 9, bless.record({ tab: 'input', act: 'send-back', body: 'x', text: 'never went in by the rule' })),
     note(5, 1, bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: 'x', text: 'red' }), 'github-actions[bot]'),
   ];
@@ -124,7 +131,7 @@ test('R5.t: the retro counts what went in by the rule, and names what the person
   const events = [{ event: 'reopened', actor: { login: 'person' }, created_at: '2026-12-22T08:00:00Z' }, { event: 'reopened', actor: { login: 'github-actions[bot]' }, created_at: '2026-12-22T08:30:00Z' }];
   const api = async (m, p) => (/comments\?/.test(p) ? comments : /events/.test(p) ? events : issues);
   const r = await count(api, 'o/r', { now: Date.parse('2026-12-22T12:00:00Z') });
-  assert.deepStrictEqual([r.designs, r.builds], [2, 3]);
+  assert.deepStrictEqual([r.designs, r.builds, r.fixes], [2, 3, 1]);
   assert.deepStrictEqual(r.changed.map((c) => [c.card, c.went, c.how, c.kind]), [
     [2, 'design', 'sent back', 'a choice (CH2)'], [3, 'build', 'reopened', 'the whole build'], [4, 'build', 'corrected by #10', 'ER2.1 The name was wrong'],
   ]);

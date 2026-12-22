@@ -121,6 +121,8 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     // The tool's own yes to a design, by the rule (src/design-rule.js).
     pass: (repo, n, { text, bodySha }) => act().run(n, 'pass', { role: 'tool', text, bodySha }, door(repo)),
 
+    fix: (repo, n, { text, bodySha }) => act().run(n, 'look fails', { role: 'tool', text, bodySha }, door(repo)),
+
     // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
     // claim goes), then the runner's report.
     // `owner` and `bodySha`: the claim and the text the work was done on (src/acts.js).

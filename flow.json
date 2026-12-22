@@ -249,6 +249,16 @@
     {
       "from": "wait-input",
       "to": "sent-back",
+      "act": "look fails",
+      "by": [
+        "tool"
+      ],
+      "guard": "a second agent found it weak",
+      "new": true
+    },
+    {
+      "from": "wait-input",
+      "to": "sent-back",
       "act": "send back",
       "by": [
         "person"
@@ -1161,7 +1171,7 @@
         },
         {
           "id": "second",
-          "label": "A second agent looks for something noticeable. Does it find nothing?",
+          "label": "A second agent looks. Would the person notice it, and would the build be right?",
           "kind": "decision"
         },
         {
@@ -1252,12 +1262,17 @@
         [
           "second",
           "design_starts",
-          "yes"
+          "nothing"
         ],
         [
           "second",
           "design_waits",
-          "no"
+          "seen"
+        ],
+        [
+          "second",
+          "integrator",
+          "fix: back to a worker"
         ],
         [
           "design_starts",
@@ -1379,7 +1394,7 @@
     {
       "cmd": "look <card>",
       "who": "agent",
-      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes what this agent found, with its evidence.",
+      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it).",
       "json": true,
       "new": true
     },

@@ -111,6 +111,8 @@ async function run(number, act, opts, how = {}) {
     throw e;
   }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
+  // What a worker reads first, so that it asks GitHub for nothing again.
+  if (opts.give) Object.assign(out, { text: card.body, comments: notes.filter(trusted).map((c) => ({ by: (c.user || {}).login || '', at: c.created_at, text: c.body })) });
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
   if (results.new) out.number = results.new.number;
