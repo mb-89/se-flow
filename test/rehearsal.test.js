@@ -13,9 +13,12 @@ const { issue, body } = require('./fixtures/acts/github.js');
 const TEXT = Object.fromEntries(Object.entries(workflows.WORKFLOWS).map(([id, w]) => [w.file, workflows[id]()]));
 const PLAIN = body.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
 
+// An output that asks the person: its one open question stays, and its checks are green.
+const ASKS = body.replace('| partly | | Met:', '| yes | | Met:');
+
 // A card: its number, the cards it waits on, and whether its output goes to plan. The files of the agent are named as unseen.
 const cardOf = (n, { blockedBy = [], plain = false, labels = [] } = {}) => ({
-  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : body).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
+  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : ASKS).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
 });
 // The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both.
 const AGENT = (shared) => `id=$(sed -n 's/^id: //p' .flow-runner/in/card.md)
@@ -285,6 +288,37 @@ test('R5.o: with no rule on main, a base that moves in the moment of the merge g
   } finally { await w.close(); }
 });
 
+test('R5.o: no more cards wait for a rework at once than max_workers, and the others get theirs after', async () => {
+  const cards = [1, 2].map((n) => { const c = cardOf(n, { plain: true, labels: ['se:wait-output'] }); c.body = c.body.replace('| yes | | Met:', '| partly | | Met:'); return c; });
+  const w = await rehearsal(cards, { settings: 'max_workers: 1\n' });
+  try {
+    await w.look();
+    assert.match(w.lines.join('\n'), /goes back to a worker later, 1 cards wait for their rework already \(max_workers is 1\)/);
+    for (const n of [1, 2]) assert.match(w.words(n), /Waits for you: A worker had it once more/, `#${n}:\n${w.log.join('\n')}`);
+  } finally { await w.close(); }
+});
+
+test('R5.o: a check that is not green goes back to a worker before the person sees it, once; the second time it waits with one sentence', async () => {
+  const card = cardOf(1, { plain: true });
+  card.body = card.body.replace('| yes | | Met:', '| partly | | Met:');
+  card.labels.push({ name: 'se:with-person' });
+  const w = await rehearsal([card]);
+  try {
+    // The design is there already, and its mark is the tool's.
+    w.issues[1].labels = [{ name: 'se:package' }, { name: 'se:wait-input' }];
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), OUTPUT, w.log.join('\n'));
+    assert.strictEqual(w.words(1).match(/\*\*Sent back by the tool\*\*/g).length, 1);
+    assert.match(w.words(1), /Not ready for the person: M1 is not green \(partly: /);
+    assert.match(w.words(1), /Waits for you: A worker had it once more, and a check of it is still not green\./);
+    assert.deepStrictEqual(w.main(), ['shared.txt']);
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', 'the person takes it as it is');
+  } finally { await w.close(); }
+});
+
 test('R5.o: a dry run names what the rule would accept and why the others wait, and writes nothing', async () => {
   const w = await built({}, [cardOf(1, { plain: true }), cardOf(2)]);
   try {
@@ -293,7 +327,7 @@ test('R5.o: a dry run names what the rule would accept and why the others wait, 
     const [refs, calls] = [sh(['for-each-ref'], w.git), w.calls.length];
     const dry = TEXT['flow-merge.yml'].replace('--job merge', '--job merge --dry-run');
     const r = await runFlow(dry, { world: w, runId: 'dry', beside: true });
-    assert.match(r.jobs.merge.log, /#2: waits for the person: its output did not go to plan \(/);
+    assert.match(r.jobs.merge.log, /#2: waits for the person: OP3 asks the person/);
     assert.deepStrictEqual(w.calls.slice(calls).filter((c) => !c.startsWith('GET')), []);
     assert.strictEqual(sh(['for-each-ref'], w.git), refs);
   } finally { await w.close(); }

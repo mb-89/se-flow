@@ -427,7 +427,7 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   await r.look();
   assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
   r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
-  r.issues[1].labels.push({ name: 'se:with-person' });
+  r.issues[1].labels.push({ name: 'se:parked' });
   assert.match(await r.look(), /Started flow-merge for #5/);
   assert.match(await r.look(), /flow-merge is on its way for #5/);
   r.runs['flow-merge.yml'][0].status = 'completed';

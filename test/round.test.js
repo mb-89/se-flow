@@ -112,3 +112,10 @@ test('R6.g: what the person should hear comes once', async () => {
   assert.deepStrictEqual((await h.go()).tell, []);
   assert.strictEqual((await hub([]).go()).idle, true);
 });
+
+test('R6.g, R5.o: the person hears how many outputs go back to a worker', async () => {
+  const h = hub([[1, ['se:wait-output']], [2, ['se:wait-output']]], { settings: { merge: 'on' } });
+  assert.match(h.issues.get(1).body, /\| partly \| \| Met:/, 'a check of the card is not green');
+  const r = await h.go();
+  assert.ok(r.tell.some((l) => /^Up to 2 output\(s\).*at most 3 \(max_workers\) at once/.test(l)), JSON.stringify(r.tell));
+});

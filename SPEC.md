@@ -140,11 +140,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
 - o. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. One
-  rule accepts it without: the person blessed its design, it went to plan (no deviation, no choice, no open point, no line
-  that is not green), and nothing a person sees has changed. The worker does not say so: the tool reads the difference of
-  the build. The setting `visible` names the paths a person sees; a text in the code that changed is seen too, and in
-  doubt a file is seen. The record says "Accepted by the rule: nothing visible changed" and names the files. A card with
-  the mark with-person, one the person sent back before, and each card of a project with no `visible` wait for the person.
+  rule accepts it without: the person blessed its design, each check of it is green, and nothing a person sees has changed.
+  The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
+  sees; a text in the code that changed is seen too, and in doubt a file is seen. The record says "Accepted by the rule:
+  nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. An
+  output waits for the person where they see the change, where an open point asks them for a decision, where they set the
+  mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
+  A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
+  second time it waits for them, with the reason. At most `max_workers` cards wait for a rework at once, the one that most
+  others wait for first; `round` names how many there are.
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
   the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base

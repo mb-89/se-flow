@@ -1,6 +1,6 @@
 // The merge of the blessed outputs, with no integrator (SPEC R5.c, R5.o): the job of the workflow flow-merge. One look
 // takes the cards whose output has its yes, one after the other, until none is left:
-//   0. an output with no yes gets the tool's, where the one rule accepts it (needsPerson): it reads the difference;
+//   0. an output with no yes gets the tool's, where the one rule accepts it (src/merge.js judge), or goes back to a worker: the rule reads the difference;
 //   1. the newest base is merged into the card's branch here, by git;
 //   2. the check (runner_check) runs on exactly that commit;
 //   3. green: its pull request is merged, for that commit alone. Where the base has moved, it starts again at 1. A rule of
@@ -14,7 +14,7 @@ const acts = require('../../acts.js');
 const merge = require('../../merge.js');
 const answers = require('../../answers.js');
 const bless = require('../../template/bless.js');
-const { fromIssue } = require('../../card.js');
+const { fromIssue, unmarked } = require('../../card.js');
 const { again } = require('../door.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 
@@ -32,15 +32,16 @@ const LOOK_MIN = 200;
 
 const plain = (x) => String(x).replace(/[^\w./:'() -]+/g, '?').slice(0, 300);
 const short = (sha) => sha.slice(0, 7);
+// The label of a card that waits for its rework.
+const REWORK = def.states.find((s) => s.id === 'sent-back').labels[0];
 const labels = (i) => (i.labels || []).map((l) => l.name || l);
 const isDone = (i) => labels(i).some((l) => DONE.includes(l));
-const HELD = [def.marks.parked.label, def.marks['with-person'].label];
 
 // The open cards that may have a merge coming: those with the yes, and those that wait and may need none.
 async function candidates(gh, repo) {
   const lists = await Promise.all([...DONE, ...WAITS].map((l) => gh.api('GET', `repos/${repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${l}`)}&per_page=100`)));
   const by = new Map(lists.flat().filter((i) => i && !i.pull_request).map((i) => [i.number, i]));
-  return [...by.values()].filter((i) => isDone(i) || (WAITS.some((l) => labels(i).includes(l)) && !HELD.some((l) => labels(i).includes(l))));
+  return [...by.values()].filter((i) => isDone(i) || (WAITS.some((l) => labels(i).includes(l)) && !labels(i).includes(def.marks.parked.label)));
 }
 
 // ---------- git ----------
@@ -130,6 +131,16 @@ async function check(ctx, branch, commit) {
 const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
 const act = (ctx, card, name, o) => acts.perform(acts.steps(card, name, o).steps, ctx.request);
 
+// The label events of a card, oldest first.
+async function events(ctx, n) {
+  const out = [];
+  for (let page = 1; ; page += 1) {
+    const got = (await ctx.gh.api('GET', `repos/${ctx.repo}/issues/${n}/events?per_page=100&page=${page}`)) || [];
+    out.push(...got);
+    if (got.length < 100) return out;
+  }
+}
+
 // One card: true where something has changed on it.
 async function one(ctx, n) {
   const { gh, settings, say } = ctx;
@@ -139,15 +150,33 @@ async function one(ctx, n) {
   const branch = acts.branchOf(card);
   await repo.fetch();
   if (card.state === 'wait-output') {
+    if (card.marks.parked) return false;
     const head = merge.handedHead(card.comments);
     const tip = repo.tip(branch);
+    const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
     const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
-    const why = (card.marks.parked && 'it is parked') || merge.needsPerson(card, { files, visible: settings.visible });
-    if (why) { ctx.quiet(`#${n}: waits for the person: ${files || !tip ? why : why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
+    const got = merge.judge(card, { files, visible: settings.visible, branch: !!tip, marked });
+    const o = { unmark: marked === 'tool' };
+    if (got.to === 'wait') { ctx.quiet(`#${n}: waits for the person: ${files ? got.why : got.why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
+    if (got.to === 'back') {
+      // Each rework is a paid run: a project's old cards go back a few at a time, and the hand-in of one asks for the next look.
+      const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
+      if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
+      say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, say in that row what stands in the way: the person reads it then.` });
+      return !ctx.dryRun;
+    }
+    if (got.to === 'ask') {
+      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, after a worker had it once more: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: 'A worker had it once more, and a check of it is still not green. Bless it as it is, or send it back with a word on how to go on.', detail: got.why, head: tip || head });
+      return !ctx.dryRun;
+    }
     const names = files.map((f) => `- \`${plain(f.file)}\``);
-    const text = `Accepted by the rule: nothing visible changed. The person blessed its design, it went to plan, and it changes only these files:\n\n${names.slice(0, 50).join('\n')}${names.length > 50 ? `\n- and ${names.length - 50} more` : ''}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+    const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
+    const own = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
+    const text = `Accepted by the rule: nothing visible changed. The person blessed its design, its checks are green, and it changes only these files:\n\n${some(names)}${own}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
     if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: nothing visible changed (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
-    await act(ctx, card, 'pass', { text });
+    await act(ctx, card, 'pass', { ...o, text });
     say(`#${n}: accepted by the rule: nothing visible changed.`);
     card = await read(ctx, n);
   }
@@ -269,7 +298,9 @@ async function look(o) {
     }
     if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next look.`); return out; }
     const urgent = (i) => labels(i).includes(def.marks.urgent.label);
-    const next = free.sort((a, b) => urgent(b) - urgent(a) || String(a.updated_at).localeCompare(String(b.updated_at)) || a.number - b.number)[0].number;
+    // The card that most others wait for comes first.
+    const opens = (i) => (i.issue_dependencies_summary || {}).blocking || 0;
+    const next = free.sort((a, b) => urgent(b) - urgent(a) || opens(b) - opens(a) || String(a.updated_at).localeCompare(String(b.updated_at)) || a.number - b.number)[0].number;
     seen.add(next);
     try { if (await one(ctx, next)) out.changed += 1; } catch (e) {
       out.failed += 1;

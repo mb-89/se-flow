@@ -17,6 +17,7 @@ const { stands } = require('../stands.js');
 const { settled } = require('./runner/propose.js');
 const { going } = require('./runner/next.js');
 const merge = require('./runner/merge.js');
+const { judge } = require('../merge.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
@@ -120,7 +121,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
   });
 
+  // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
+  const again = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
   const words = [
+    again ? `Up to ${again} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
     ...cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => { const t = stands(c, settings, now()); return t && `#${c.number}: ${t}`; }),

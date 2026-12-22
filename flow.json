@@ -330,7 +330,10 @@
       "new": true
     },
     {
-      "from": "done",
+      "from": [
+        "done",
+        "wait-output"
+      ],
       "to": "sent-back",
       "act": "merge fails",
       "by": [
@@ -340,7 +343,10 @@
       "new": true
     },
     {
-      "from": "done",
+      "from": [
+        "done",
+        "wait-output"
+      ],
       "to": "wait-output",
       "act": "merge waits",
       "by": [
