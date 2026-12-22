@@ -72,3 +72,11 @@ test('R3.g: what a round asks besides the cards is conditional, and within an ho
   assert.deepStrictEqual(seen.map((x) => x[1]), [false, true]);
   assert.strictEqual(seen[0][0], seen[1][0]);
 });
+
+test('R3.g: a folder that went before the count is written is not made again', () => {
+  const env = { FLOW_CACHE: path.join(tmp(), 'gone') };
+  here.count({}, null, env);
+  fs.rmSync(env.FLOW_CACHE, { recursive: true, force: true });
+  here.lastHour(env);
+  assert.ok(!fs.existsSync(env.FLOW_CACHE));
+});

@@ -18,7 +18,6 @@ function flush() {
   for (const [file, x] of open) {
     open.delete(file);
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       if (fs.existsSync(file) && fs.statSync(file).size > MOST) {
         const kept = read(file).filter((l) => sum(l.minutes).asked);
         fs.writeFileSync(`${file}.${process.pid}.tmp`, kept.map((l) => JSON.stringify(l) + '\n').join(''), { mode: 0o600 });
@@ -35,6 +34,8 @@ function count(call, get, env) {
   if (!file) return;
   if (!ends) { ends = true; process.on('exit', flush); }
   if (!open.size) setTimeout(flush, 1000).unref();
+  // The folder is made here: one that goes before the end of the process stays gone.
+  try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); } catch (e) { /* no count */ }
   const x = open.get(file) || { minutes: [], rates: {} };
   x.minutes = add(x.minutes, call);
   const rate = get && rateOf(get);

@@ -1,6 +1,8 @@
 // The saved copy of GitHub's answers (node only): one file per repository, each answer with its ETag. The reader
 // asks again with If-None-Match, and GitHub answers "304 Not Modified" for what has not changed, which costs no
-// request of the rate limit. The folder: FLOW_CACHE, else $XDG_CACHE_HOME/se-flow, else ~/.cache/se-flow.
+// request of the rate limit. Not so for the lists of the links of an issue (dependencies/...): each entry holds its
+// repository with `pushed_at`, so a push to any branch there changes every such list, and it is paid again. The mark of the
+// card spares them (github.js). The folder: FLOW_CACHE, else $XDG_CACHE_HOME/se-flow, else ~/.cache/se-flow.
 // FLOW_CACHE=off keeps no copy. A copy that cannot be read or written is no error: the reader asks in full, and no function
 // here throws. The time of the file is the time at which the last read of all cards began. A file is never replaced by an
 // older one. The names of the files are in lower case, as GitHub's names are case-blind.

@@ -5,7 +5,7 @@
 //   the card pull is about to give (a run may have stopped on it);
 // - the issues of other repositories that block a card, or wait on one, with their own links (card #12);
 // - each answer is kept in a saved copy (src/node/cache.js); the next run asks with If-None-Match, and GitHub's
-//   "304 Not Modified" costs no request of the rate limit, which the page shares;
+//   "304 Not Modified" costs no request of the rate limit, which the page shares (a list of links changes with each push: cache.js);
 // - the blockers and the comments of a card that the list shows unchanged come from the saved copy with no request.
 // One card (`readCard`) costs its issue, its comments and the chain of its open blockers, never the lists.
 // Requests go through the one door (door.js), with the token of token.js.
@@ -96,6 +96,8 @@ const issuePath = (r) => `repos/${R.repoOf(r)}/issues/${R.numberOf(r)}`;
 const linksOf = (i) => i.issue_dependencies_summary || {};
 // An unchanged issue: the same time of change and the same counts. No time: nobody can say, so the answer is asked. Some
 // changes show in neither (an edited comment, two cards that exchange their blockers), so a mark holds for one day.
+// `read` sees an exchange at the other end of the link. `readCard` has one end only, and a claim acts on it: where a blocker closes and another one
+// comes, the time and the counts stay, and the saved list names the closed one alone. So it asks for the links without a mark.
 const today = () => new Date().toISOString().slice(0, 10);
 const markOf = (i, ...counts) => (i.updated_at ? [today(), i.updated_at, ...counts].join(' ') : null);
 // The mark of links that other issues told. Such an answer has no ETag, so to ask again costs a request; and a changed text
