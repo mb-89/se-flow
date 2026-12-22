@@ -545,8 +545,12 @@ dialog h3 { font-size: 17px; }
 .ticket .tight .long { overflow-wrap: anywhere; }
 .ticket .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
 .ticket .stacked tr:not(:has(> td)) { display: none; }
-.ticket .stacked tr { margin: 0 0 8px; border: 1px solid var(--line); }
-.ticket .stacked :is(th, td) { border: 0; }
+.ticket .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
+.ticket .stacked :is(th, td) { border: 0; padding: 0; }
+.ticket .stacked td.in-line { display: inline; margin-right: 10px; }
+.ticket .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
+.ticket .stacked td.in-line:first-child { font-weight: 600; }
+.ticket .stacked td:empty { display: none; }
 .ticket .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
 .ticket pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }

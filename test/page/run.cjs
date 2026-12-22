@@ -2190,6 +2190,45 @@ test('T72l on a phone the metadata table of the Overview is readable: a long lab
   }
 });
 
+test('T72m on a phone no table of a card scrolls to the side or is cut: the rows of many columns stand as blocks, and a sentence has the whole width; a wide page keeps the table (R5.d)', async (b, fake) => {
+  const word = 'se/internal/a/very/long/path/WithATestNameThatHasNoSpace';
+  const rows = (cell, all) => all.map((r) => '<tr>' + r.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>').join('');
+  const tableOf = (head, ...body) => '<table><thead>' + rows('th', [head]) + '</thead><tbody>' + rows('td', body) + '</tbody></table>';
+  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file.', '']);
+  const two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
+  const rowsOf = tableOf(['ID', 'Question', 'Met', '!', 'Evidence'], ['O1', 'Is it one thing?', 'yes', '', 'It is.'], ['O2', 'Which checks show it is done?', 'partly', '', 'the check <code>' + word + '</code> passes, and ' + word]);
+  fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + two + small });
+  for (const view of ['queues', 'mvp']) {
+    const { page, ctx } = await open(b, fake, { poll: 60000, view, viewport: { width: 1280, height: 900 } });
+    await ready(page);
+    if (view === 'queues') await openItem(page, 1);
+    else await page.waitForSelector('#sw-body .ticket', { timeout: 5000 });
+    await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
+    const look = async (width) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(100);
+      return page.$$eval('.table-wrap', (ws) => ws.filter((w) => w.clientWidth).map((w) => {
+        const cells = [...w.querySelectorAll('td')].filter((c) => c.getClientRects().length), last = cells.filter((c) => /^(Evidence|Proposal)$/.test(c.dataset.head)).pop();
+        return { cols: w.querySelector('tr').children.length, line: cells.filter((c) => c.parentElement === cells[0].parentElement).map((c) => (getComputedStyle(c, '::before').content !== 'none' ? c.dataset.head + ': ' : '') + c.textContent).join(' '), text: w.textContent.slice(0, 20), stacked: w.matches('.stacked'), font: cells.map((c) => getComputedStyle(c).fontSize).join(),
+          cut: [w, ...cells].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline'), share: last ? last.getBoundingClientRect().width / w.clientWidth : 1 };
+      }));
+    };
+    const desk = await look(1280);
+    eq(desk.map((t) => t.stacked).join(), 'false,false,false,false', view + ': a wide page keeps each table');
+    for (const width of [360, 390, 430]) {
+      const got = await look(width);
+      eq(got.length, desk.length, view + ' at ' + width + ' px');
+      for (const [k, t] of got.entries()) {
+        assert(!t.cut && t.share > 0.85, view + ' at ' + width + ' px, cut or narrow: ' + JSON.stringify(t));
+        eq(t.stacked, t.cols > 2, view + ' at ' + width + ' px, ' + t.text);
+        eq(t.font.split(',')[0], desk[k].font.split(',')[0], 'the size of the text');
+        if (t.text.startsWith('IDQuestion')) eq(t.line, 'O1 Is it one thing? Met: yes Evidence: It is.', view + ' at ' + width + ' px: the first row, with no empty cell');
+      }
+    }
+    await ctx.close();
+  }
+});
+
 test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
   const said = async (repo) => (await page.textContent('#where .conn[data-repo="' + repo + '"] .why').catch(() => '')) || '';
   const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';
