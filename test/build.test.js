@@ -4,7 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { build, MAX_BYTES } = require('../build.js');
+const { spawn } = require('node:child_process');
+const { tmp } = require('./tmp.js');
+const { build, put, MAX_BYTES } = require('../build.js');
 
 test('R9.b: the size limit is one constant of build.js, 5 MB, and flow.html is within it', () => {
   assert.strictEqual(MAX_BYTES, 5 * 1024 * 1024);
@@ -16,4 +18,33 @@ test('R9.b: the build refuses a file over the limit, with cause, expectation and
   const before = fs.readFileSync(file, 'utf8');
   assert.throws(() => build(1000), /^Error: build: flow\.html would be \d+ bytes; expected at most 1000 \(MAX_BYTES, 5 MB: .*remedy: /);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'flow.html unchanged');
+});
+
+test('R9.b: a build that changes nothing writes nothing, and a change comes in one step', async () => {
+  const dir = tmp();
+  const file = path.join(dir, 'flow.html');
+  put(file, 'one');
+  fs.utimesSync(file, 1, 1);
+  put(file, 'one');
+  assert.strictEqual(fs.statSync(file).mtimeMs, 1000, 'the same text: the file is not written');
+  // Another start has the file open while this build puts the next one: Windows refuses it for that time.
+  const reader = spawn(process.execPath, ['-e', `const fs = require('fs'); const f = fs.openSync(process.argv[1], 'r');
+    console.log('open'); setTimeout(() => console.log(fs.readFileSync(f, 'utf8')), 500)`, file], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let read = '';
+  await new Promise((ok) => reader.stdout.on('data', (d) => { read += d; ok(); }));
+  put(file, 'two');
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'two');
+  await new Promise((ok) => reader.on('close', ok));
+  assert.strictEqual(read, 'open\none\n', 'the reader keeps the whole old file');
+  assert.deepStrictEqual(fs.readdirSync(dir), ['flow.html'], 'nothing is left beside it');
+});
+
+test('R9.b: a build waits while the system refuses to replace flow.html, and another build may be first', () => {
+  const file = path.join(tmp(), 'flow.html');
+  const refused = () => { throw Object.assign(new Error('open elsewhere'), { code: 'EPERM' }); };
+  let calls = 0;
+  put(file, 'one', (from, to) => (++calls < 3 ? refused() : fs.renameSync(from, to)));
+  assert.deepStrictEqual([calls, fs.readFileSync(file, 'utf8')], [3, 'one']);
+  put(file, 'two', () => { fs.writeFileSync(file, 'two'); refused(); });
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['flow.html'], 'nothing is left beside it');
 });

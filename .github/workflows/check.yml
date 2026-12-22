@@ -70,14 +70,56 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node contract/consumers.js --cue required
-  # The one name a rule of the branch asks for: green only when both are. A job that is left out would count as green, so this
+  # The start on Windows as a person makes it: RUNME.cmd in cmd and in PowerShell, from a folder with a space in its name.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: my tools/se-flow
+      - name: "cmd: the first start builds, the second one installs nothing, a wrong word gives its exit code"
+        shell: cmd
+        working-directory: my tools\se-flow
+        run: |
+          call .\RUNME.cmd help >..\help.txt || exit /b 1
+          findstr /b se-flow ..\help.txt || exit /b 1
+          call .\RUNME.cmd help >..\help.txt 2>..\second.txt || exit /b 1
+          type ..\second.txt
+          findstr installing ..\second.txt && exit /b 1
+          call .\RUNME.cmd no-such-word
+          if not %errorlevel%==2 exit /b 1
+          exit /b 0
+      - name: "PowerShell: writes a card's template from another folder"
+        shell: powershell
+        working-directory: my tools
+        run: |
+          .\se-flow\RUNME.cmd template work-item | Set-Content 'a card.md'
+          if ($LASTEXITCODE -or -not (Select-String 'template: work-item' 'a card.md')) { exit 1 }
+          .\se-flow\RUNME.cmd no-such-word
+          if ($LASTEXITCODE -ne 2) { exit 1 }
+          exit 0
+      # Each start builds, so one start replaces flow.html while another reads it. Windows refuses that for an open file.
+      - name: Starts at the same time, each time after a change
+        shell: bash
+        working-directory: my tools/se-flow
+        run: |
+          node --test test/build.test.js
+          for change in 1 2 3 4 5; do
+            echo "// $change" >>src/main.js
+            starts=
+            for start in 1 2 3 4; do sh RUNME.cmd help >/dev/null & starts="$starts $!"; done
+            for start in $starts; do wait $start; done
+          done
+          test "$(ls | grep -c '^flow\.html')" = 1
+  # The one name a rule of the branch asks for: green only when all are. A job that is left out would count as green, so this
   # one always runs.
   check:
-    needs: [page, tests]
+    needs: [page, tests, windows]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "$PAGE $TESTS" = "success success"
+      - run: test "$PAGE $TESTS $WINDOWS" = "success success success"
         env:
           PAGE: ${{ needs.page.result }}
           TESTS: ${{ needs.tests.result }}
+          WINDOWS: ${{ needs.windows.result }}

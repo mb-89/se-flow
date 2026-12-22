@@ -1,0 +1,5 @@
+# The start file RUNME.cmd reads this section: its head says what the lines mean.
+runme:
+  need: node
+  prepare: node build.js >/dev/null
+  run: node $here/flow.html
