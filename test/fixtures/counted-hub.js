@@ -1,6 +1,7 @@
 // A GitHub for the counts (copy.test.js): the recorded plan of about 290 open cards, with ETags as GitHub gives them.
 // `counted` holds each answer that costs a call of the quota; a 304 costs none. `edit` changes a card as a person or a
-// worker does. It takes the place of `fetch` in src/node/https.js, so the commands run whole. Never the network.
+// worker does. `elsewhere` holds issues of other repositories, by their ref. A token that `refused` names reads nothing.
+// `meanwhile(path)` runs before each answer. It takes the place of `fetch` in src/node/https.js, so the commands run whole. Never the network.
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
@@ -29,7 +30,8 @@ function hub() {
     return { ...issues.get(n), issue_dependencies_summary: { blocked_by: by, total_blocked_by: by, blocking, total_blocking: blocking } };
   };
   // A blocker that the recording does not list: another repository's, or an issue that is no card.
-  const other = (n, repo) => ({ number: n, state: 'open', title: 'elsewhere', labels: [], comments: 0, repository_url: `${API}repos/${repo}` });
+  const elsewhere = new Map();
+  const other = (n, repo) => elsewhere.get(`${repo}#${n}`) || { number: n, state: 'open', title: 'elsewhere', labels: [], comments: 0, repository_url: `${API}repos/${repo}` };
   const page = (list, url) => { const [p, per] = ['page', 'per_page'].map((k) => Number(url.searchParams.get(k))); return list.slice((p - 1) * per, p * per); };
 
   function answer(url) {
@@ -41,8 +43,8 @@ function hub() {
     const [, repo, number, what] = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)(?:\/(?:dependencies\/)?(\w+))?$/.exec(p);
     const n = Number(number);
     const here = repo.toLowerCase() === recorded.repo.toLowerCase() && issues.has(n);
-    if (!what) return here ? shown(n) : null; // a 404: this token reads no other repository
-    if (!here) return [];
+    if (!what) return here ? shown(n) : elsewhere.get(`${repo}#${n}`) || null; // a 404: the token reads no other repository
+    if (!here) return what === 'blocking' ? edges.filter(([, b, r]) => b === n && r === repo).map(([a]) => shown(a)) : [];
     if (what === 'blocked_by') return page(edges.filter(([a]) => a === n).map(([, b, r]) => (r === recorded.repo && issues.has(b) ? shown(b) : other(b, r))), url);
     if (what === 'blocking') return page(edges.filter(([, b, r]) => b === n && r === recorded.repo).map(([a]) => shown(a)), url);
     if (what === 'comments') return comments.get(n) || Array.from({ length: issues.get(n).comments }, (_, i) => ({ id: i + 1, body: 'a word', author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-20T10:00:00Z' }));
@@ -50,10 +52,11 @@ function hub() {
   }
 
   const self = {
-    repo: recorded.repo, issues, counted: [], free: 0,
+    repo: recorded.repo, issues, comments, elsewhere, counted: [], free: 0, refused: '', meanwhile: null,
     async fetch(target, init) {
       const url = new URL(target);
-      const found = answer(url);
+      if (self.meanwhile) await self.meanwhile(url.pathname);
+      const found = self.refused && init.headers.Authorization === `Bearer ${self.refused}` ? null : answer(url);
       const text = JSON.stringify(found);
       const etag = `"${crypto.createHash('sha1').update(text).digest('hex')}"`;
       const same = (init.headers || {})['If-None-Match'] === etag;
@@ -64,7 +67,7 @@ function hub() {
     // A card changes now: its fields, and its time.
     edit(n, over) { issues.set(n, { ...issues.get(n), updated_at: new Date().toISOString(), ...over }); },
     label(n, from, to) { self.edit(n, { labels: issues.get(n).labels.filter((l) => l.name !== from).concat(to ? [{ name: to }] : []) }); },
-    link(a, b) { edges = edges.concat([[a, b, recorded.repo]]); },
+    link(a, b, repo = recorded.repo) { edges = edges.concat([[a, b, repo]]); },
     unlink(a, b) { edges = edges.filter((e) => e[0] !== a || e[1] !== b); },
     // What `run` cost: { counted, free }.
     async cost(run) {

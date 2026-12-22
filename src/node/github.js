@@ -31,8 +31,9 @@ function token(env) {
 }
 
 // A REST door for the reader: (method, path) -> the parsed answer (door.js). `opts.cache` (get/set) makes GET requests
-// conditional; `opts.fetch` replaces the transport.
-const restApi = (token, opts = {}) => door.github({ token, cache: opts.cache, fetchImpl: opts.fetch });
+// conditional; `opts.fetch` replaces the transport. `opts.who`: the sign of the token (cache.js), so what this token cannot
+// read is kept for it alone; `opts.now`: a read of the cards of now takes no such answer from the copy.
+const restApi = (token, opts = {}) => Object.assign(door.github({ token, cache: opts.cache, fetchImpl: opts.fetch }), { who: opts.who, now: opts.now });
 
 // A door that answers from a recording: { responses: { "GET <path>": answer } }. Paths match without regard to case,
 // as GitHub's do (refs are in lower case, src/ref.js). An issue of a recorded list answers for itself; one that no
@@ -107,7 +108,8 @@ const linksOf = (i) => i.issue_dependencies_summary || {};
 const today = () => new Date().toISOString().slice(0, 10);
 const markOf = (i, ...counts) => (i.updated_at ? [today(), i.updated_at, ...counts].join(' ') : null);
 // The mark of links that other issues told. Such an answer has no ETag, so to ask again costs a request; and a changed text
-// or label is no changed link. So the time does not count, only the day and the counts.
+// or label is no changed link. So the time does not count, only the day and the counts; a read of now looks at the time too
+// (`told` of each blocker), as what then acts by itself may not start behind the wrong one.
 const markOfTold = (i) => ['told', today(), linksOf(i).blocked_by, linksOf(i).total_blocked_by].join(' ');
 
 function named(repo) {
@@ -138,17 +140,19 @@ async function cardOf(api, i, repo, blockedBy) {
 }
 
 // An issue read by its ref: { i, c }. One this token cannot read still blocks: it is an open issue that is no card, and
-// `unread` names it; the saved copy keeps that for the hour, as such an answer costs a request each time. A limit or a lost
-// connection says nothing of the issue, so it ends the read.
+// `unread` names it; the saved copy keeps that for the hour and for this token, as such an answer costs a request each time.
+// Only what GitHub refused is kept so: a limit or a lost connection says nothing of the issue, so it ends the read, and after
+// any other fault the next read asks again.
+const REFUSED = [403, 404, 410];
 async function one(api, r, unread) {
-  const mark = `unread ${new Date().toISOString().slice(0, 13)}`;
-  let i = api.saved && api.saved(issuePath(r), { mark });
+  const mark = `unread ${new Date().toISOString().slice(0, 13)} ${api.who || ''}`;
+  let i = api.saved && !api.now && api.saved(issuePath(r), { mark });
   try {
     i = i || await api('GET', issuePath(r));
   } catch (e) {
     if (e.passing) throw e;
     i = { number: R.numberOf(r), state: 'open', title: '', labels: [], unread: true };
-    if (api.save) api.save(issuePath(r), i, mark);
+    if (api.save) api.save(issuePath(r), i, REFUSED.includes(e.status) ? mark : 'no answer');
   }
   if (i.unread) unread.push(r);
   return { i, c: await cardOf(api, i, R.repoOf(r)) };
@@ -224,31 +228,34 @@ async function linksBetween(api, home, issues, known, ask, waiters) {
 async function read(repo, api) {
   const home = named(repo);
   const byNumber = new Map();
-  const lists = await Promise.all([def.github.card, def.github.milestone].map((label) => paged(api, `repos/${repo}/issues?state=open&labels=${encodeURIComponent(label)}`)));
+  const lists = await Promise.all([def.github.card, def.github.milestone].map((label) => paged(api, `repos/${home}/issues?state=open&labels=${encodeURIComponent(label)}`)));
   for (const i of lists.flat()) if (!i.pull_request) byNumber.set(i.number, i);
   const issues = [...byNumber.values()].sort((a, b) => a.number - b.number);
-  // The saved blockers of an unchanged card are good while each open one is in the lists: a closed one has left them. A
-  // new link changes the counts of the card, not its time. A milestone is asked: a plan exchanges cards between two.
+  // The saved blockers of an unchanged card are good while each open one is in the lists: a closed one has left them. They
+  // are good for another token too, as the lists show that it reads this repository, but only where they are as many as the
+  // card counts: a token is not told of a blocker it cannot read. A new link changes the counts of the card, not its time.
+  // A milestone is asked: a plan exchanges cards between two.
   const listed = new Set(issues.map((i) => R.make(home, i.number)));
   const marks = new Map(issues.map((i) => [R.make(home, i.number), card.labelsOf(i).includes(def.github.card) ? markOf(i, linksOf(i).blocked_by, linksOf(i).total_blocked_by) : null]));
-  const holds = (list) => openRefs(list, home).every((b) => listed.has(b));
+  const holds = (i) => (list) => { const refs = openRefs(list, home); return refs.length === linksOf(i).blocked_by && refs.every((b) => listed.has(b)); };
+  const toldHolds = (i) => (list) => holds(i)(list) && (!api.now || list.every((b) => b.told === i.updated_at));
   const firstPage = (r) => `${blockersPath(r)}?per_page=${PAGE}&page=1`;
   const kept = new Map();
   for (const i of api.saved ? issues.filter((x) => linksOf(x).blocked_by > 0 && linksOf(x).blocked_by < PAGE) : []) {
     const r = R.make(home, i.number);
-    const list = marks.get(r) && (api.saved(firstPage(r), { mark: marks.get(r), holds }) || api.saved(firstPage(r), { mark: markOfTold(i), holds }));
+    const list = marks.get(r) && (api.saved(firstPage(r), { mark: marks.get(r), holds: holds(i) }) || api.saved(firstPage(r), { mark: markOfTold(i), holds: toldHolds(i) }));
     if (list) kept.set(r, openRefs(list, home));
   }
   const dependents = new Map();
   const asked = new Set(kept.keys());
-  const ask = (r) => { asked.add(r); return blockersOf(api, r, marks.get(r) && { mark: marks.get(r), holds }); };
+  const ask = (r) => { asked.add(r); return blockersOf(api, r, marks.get(r) && { mark: marks.get(r), holds: holds(byNumber.get(R.numberOf(r))) }); };
   const blockers = await linksBetween(api, home, issues, new Map(kept), ask, dependents);
   // The blockers that others told are saved like an answer, so the next read asks nothing for them.
   for (const i of api.save ? issues : []) {
     const r = R.make(home, i.number);
     const refs = blockers.get(r);
     if (!refs || asked.has(r) || !marks.get(r) || refs.length >= PAGE) continue;
-    api.save(firstPage(r), refs.map((b) => ({ number: R.numberOf(b), state: 'open', repository_url: `https://api.github.com/repos/${R.repoOf(b)}` })), markOfTold(i));
+    api.save(firstPage(r), refs.map((b) => ({ number: R.numberOf(b), state: 'open', told: i.updated_at, repository_url: `https://api.github.com/repos/${R.repoOf(b)}` })), markOfTold(i));
   }
   const cards = await pool(issues, POOL, (i) => cardOf(api, i, home, blockers.get(R.make(home, i.number)) || []));
   const known = new Map(cards.map((c) => [c.ref, c]));

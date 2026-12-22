@@ -1,10 +1,14 @@
 // The saved copy of GitHub's answers (node only): one file per repository, each answer with its ETag. The reader
 // asks again with If-None-Match, and GitHub answers "304 Not Modified" for what has not changed, which costs no
 // request of the rate limit. The folder: FLOW_CACHE, else $XDG_CACHE_HOME/se-flow, else ~/.cache/se-flow.
-// FLOW_CACHE=off keeps no copy. A copy that cannot be read or written is no error: the reader asks in full.
-// The time of the file is the time of the last read of all cards.
-// Beside it lies a small file for other programs, <owner>__<name>.waiting.json in lower case: the cards that wait for the
+// FLOW_CACHE=off keeps no copy. A copy that cannot be read or written is no error: the reader asks in full, and no function
+// here throws. The time of the file is the time at which the last read of all cards began. A file is never replaced by an
+// older one. The names of the files are in lower case, as GitHub's names are case-blind.
+// The file `last-write` has the time of the last write of this machine to GitHub, to any repository: a copy holds cards of
+// other repositories too. A read that began before it, or during it, may hold a card as it was.
+// Beside the copy lies a small file for other programs, <owner>__<name>.waiting.json: the cards that wait for the
 // person at that read (contract/flow.cue, #Waiting). SE shows their number from it, and never asks GitHub.
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -15,42 +19,63 @@ function folder(env) {
   env = env || process.env;
   if (env.FLOW_CACHE === 'off') return null;
   if (env.FLOW_CACHE) return env.FLOW_CACHE;
-  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'se-flow');
+  // A user id without a name has no home folder, and so no copy.
+  try { return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'se-flow'); } catch (e) { return null; }
 }
 
-const fileOf = (dir, repo) => dir && path.join(dir, repo.replace('/', '__') + '.json');
+// The file of a repository, `<owner>__<name>.<what>`; null where no copy is kept.
+function fileOf(repo, what, env) {
+  const dir = folder(env);
+  return dir && path.join(dir, `${repo.toLowerCase().replace('/', '__')}.${what}`);
+}
 
-// Writes the file whole, under a name of its own first: two commands may write at once.
-function write(file, text) {
+// The time of a file in ms; 0 for none.
+function timeOf(file) {
+  try { return Math.round(fs.statSync(file).mtimeMs); } catch (e) { return 0; }
+}
+
+// Writes the file whole with the time `at`, under a name of its own first: two commands may write at once. A newer one of
+// another command stays. Only this user reads it: it holds the texts of private cards.
+function write(file, text, at) {
+  const there = timeOf(file);
+  if (there > at && there <= Date.now()) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
+  fs.utimesSync(tmp, new Date(at), new Date(at));
   fs.renameSync(tmp, file);
+  return true;
 }
 
-// The copy of one repository: at, get(path), set(path, etag, data, mark), save(at). `at`: when all cards were read last, in
-// ms; 0 for never. `mark`: the change of the card that the answer belongs to (github.js); while the card has it, the
-// answer needs no request. Save drops an answer that no command used today or yesterday: each command uses its own ones.
-// Its `at` names the read of all cards that ends here; without it the time stays.
+// The copy of one repository: at, written, get(path), set(path, etag, data, mark), save(at). `at`: when all cards were read
+// last, in ms; 0 for never. `written`: when this machine wrote to GitHub last. `mark`: the change of the card that the answer
+// belongs to (github.js); while the card has it, the answer needs no request. Save drops an answer that no command used today
+// or yesterday: each command uses its own ones. Its `at` names the read of all cards that ends here; without it the time stays.
 function open(repo, env) {
-  const file = fileOf(folder(env), repo);
+  const file = fileOf(repo, 'json', env);
   let old = {};
   let at = 0;
+  let written = 0;
   if (file) {
+    // The folder is there before the first question goes out, so a write during the first read finds its place (`stale`).
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch (e) { /* no copy */ }
+    written = timeOf(lastWrite(env));
+    // The time first: a copy that another command puts there in between is newer than this says.
+    const time = timeOf(file);
     try {
-      old = JSON.parse(fs.readFileSync(file, 'utf8'));
-      at = fs.statSync(file).mtimeMs;
-    } catch (e) {
-      old = {};
-    }
+      const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (all && typeof all === 'object') [old, at] = [all, time];
+    } catch (e) { /* no copy */ }
   }
   const day = (ms) => new Date(ms).toISOString().slice(0, 10);
   const today = day(Date.now());
   const used = {};
   let changed = false;
+  let size = Object.keys(old).length;
   return {
     file,
     at,
+    written,
     get(p) {
       if (!used[p] && old[p]) {
         const { day: last, ...e } = old[p];
@@ -65,30 +90,41 @@ function open(repo, env) {
     },
     save(now = at) {
       if (!file) return false;
-      at = now;
       const kept = Object.entries(old).filter(([p, e]) => !used[p] && (e.day || today) >= day(Date.now() - DAY_MS));
-      const differs = changed || kept.length + Object.keys(used).length !== Object.keys(old).length;
+      const count = kept.length + Object.keys(used).length;
+      const differs = changed || count !== size;
+      if (!differs && now === at) return false;
+      at = now;
       try {
-        if (differs) write(file, JSON.stringify(Object.fromEntries([...kept, ...Object.entries(used).map(([p, e]) => [p, { ...e, day: today }])])));
-        fs.utimesSync(file, new Date(now), new Date(now));
-        return differs;
+        if (!write(file, JSON.stringify(Object.fromEntries([...kept, ...Object.entries(used).map(([p, e]) => [p, { ...e, day: today }])])), now)) return false;
       } catch (e) {
         return false;
       }
+      [changed, size] = [false, count];
+      return differs;
     },
   };
 }
 
-// This machine changed a card of the repository: the next command asks GitHub what changed, however new the copy is.
-function stale(repo, env) {
-  const file = fileOf(folder(env), repo);
-  try { if (file) fs.utimesSync(file, 0, 0); } catch (e) { /* no copy */ }
+const lastWrite = (env) => path.join(folder(env), 'last-write');
+
+// This machine writes to GitHub: the next command asks what changed, however new the copies are. The door says it before and
+// after each write (door.js). Without a folder nobody reads.
+function stale(env) {
+  if (!folder(env)) return;
+  const now = new Date();
+  try { fs.utimesSync(lastWrite(env), now, now); } catch (e) {
+    try { fs.writeFileSync(lastWrite(env), ''); fs.utimesSync(lastWrite(env), now, now); } catch (x) { /* no copy */ }
+  }
 }
+
+// A short sign of a token, which does not lead back to it: the copy says with it who read it.
+const signOf = (token) => crypto.createHash('sha256').update(`se-flow ${token}`).digest('hex').slice(0, 16);
 
 // The cards that wait for the person, for other programs: [{ card: ref, state }], as they were at the time `at`.
 function waiting(repo, at, cards, env) {
-  const file = fileOf(folder(env), `${repo.toLowerCase()}.waiting`);
-  try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards })); } catch (e) { /* the readers see the time of the last one */ }
+  const file = fileOf(repo, 'waiting.json', env);
+  try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards }), at); } catch (e) { /* the readers see the time of the last one */ }
 }
 
-module.exports = { open, folder, stale, waiting };
+module.exports = { open, folder, fileOf, stale, signOf, waiting };

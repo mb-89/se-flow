@@ -63,6 +63,9 @@ package flow
 // An issue: `owner/name#n` (lower case) or `#n` in a plan of one repository.
 #Ref: =~"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+$"
 
+// An answer that came from the saved copy: how many seconds ago GitHub was asked. Without it the cards are those of now.
+#Age: int & >=0
+
 #Marks: {parked: bool, urgent: bool, withPerson: bool}
 
 #CardBrief: {
@@ -163,6 +166,7 @@ package flow
 		either: [...#Dispatch]
 		probe: #Dispatch | null
 	}
+	age?: #Age
 	unread?: [...#Ref]
 	partial?: true
 }
@@ -199,7 +203,9 @@ package flow
 		holds:    bool
 		why:      string | null
 	}]
+	age?: #Age
 	unread?: [...#Ref]
+	partial?: true
 }
 
 // `why <card> --json`
@@ -213,6 +219,7 @@ package flow
 	of?:   int
 	ahead?: [...string]
 	key?: string
+	age?: #Age
 	unread?: [...#Ref]
 	partial?: true
 }

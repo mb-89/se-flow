@@ -89,7 +89,8 @@ module.exports = {
       const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
       for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
     }
-    Object.assign(answer, source.gaps(src));
+    // The age is in `read`.
+    Object.assign(answer, source.gaps({ ...src, copied: false }));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, age: src.age, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {

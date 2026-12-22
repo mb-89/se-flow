@@ -4,7 +4,6 @@
 'use strict';
 const { execFileSync } = require('child_process');
 const door = require('./door.js');
-const cache = require('./cache.js');
 
 function tokenOf(env) {
   if (env.GH_TOKEN) return env.GH_TOKEN;
@@ -39,7 +38,7 @@ function client(opts = {}) {
   const repo = repoOf(opts.repo, env);
   let token = opts.token;
   const api = door.github({
-    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait,
+    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,
     token: () => {
       if (token === undefined) token = tokenOf(env);
       if (!token) throw new Error('no GitHub token: GH_TOKEN, GITHUB_TOKEN and `gh auth token` gave none; remedy: set GH_TOKEN, or sign in with gh auth login');
@@ -48,13 +47,7 @@ function client(opts = {}) {
   });
   return {
     repo,
-    async request(method, path, body) {
-      try {
-        return await api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);
-      } finally {
-        if (method !== 'GET') cache.stale(repo.full, env);
-      }
-    },
+    request: async (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body),
   };
 }
 

@@ -7,6 +7,7 @@
 // A caller that sees fault 'platform' neither moves the card forward nor marks it.
 'use strict';
 const https = require('./https.js');
+const { stale } = require('./cache.js');
 
 // The version of GitHub's REST API every call names (src/node/platform.js watches its end).
 const GITHUB_VERSION = '2022-11-28';
@@ -110,10 +111,12 @@ function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method
 // keeps what other answers told. `api.stats` counts the requests, the ones answered from the saved copy (304), and the time.
 // A label is safe to repeat: it is there once. A Git commit no branch names yet is safe too. A comment is not: readers
 // count them (a send back, a release), so a lost one is looked for first, among those of the last minutes.
+// Each write marks the saved copies of this machine as old (`stale` of cache.js, in the folder that `env` names): before it, as
+// the process may end in the middle, and after it, as a read may have begun in the middle.
 const REPEATS = /\/issues\/\d+\/labels$|\/git\/commits$/;
 const COMMENT = /\/issues\/\d+\/comments$/;
 const LOOK_BACK_MS = 300000;
-function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say }) {
+function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say, env }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
   const counted = (u, i) => { stats.requests += 1; return fetchImpl(u, i); };
   function held(path, keep) {
@@ -135,6 +138,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
       return c && { ...r, text: JSON.stringify(c) };
     } : null;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (method !== 'GET') stale(env);
     try {
       const r = await send(`GitHub (${method} ${path})`, `${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
         { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), made: written, wait, say });
@@ -149,6 +153,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
       return data;
     } finally {
       stats.ms += Date.now() - t0;
+      if (method !== 'GET') stale(env);
     }
   }
   api.stats = stats;
