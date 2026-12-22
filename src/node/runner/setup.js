@@ -86,7 +86,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update.`);
+  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update. The repository variable FLOW_HTML_URL names another address, to try a version here: that file runs with the rights of the workflows, so take it out after the trial.`);
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {
     if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }

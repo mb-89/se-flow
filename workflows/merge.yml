@@ -40,9 +40,11 @@ jobs:
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
       - name: Merge
         env:

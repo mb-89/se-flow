@@ -37,13 +37,16 @@ const LIFT = `      lift:
         type: boolean
 `;
 
+// The repository variable FLOW_HTML_URL names another file, to try a version in one project: who may set it decides what runs.
 const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: \${{ vars.FLOW_HTML_URL || '${DEV_URL}' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "${DEV_URL}"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
 `;
 
