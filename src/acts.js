@@ -202,7 +202,7 @@ const ACTS = {
       const rival = before.some((c) => !ids.has(c.id) && claimOwner.isClaim(c)) || (last && claimOwner.isClaim(last) && Date.parse(r.mine.created_at) - Date.parse(last.created_at) < SETTLE);
       if (rival && by !== o.owner) return `was claimed by ${by || 'somebody who is not named'}`;
       const now = cardOf(r.now);
-      return now.state === card.state ? '' : `moved to ${now.open ? now.state || 'no one state' : 'closed'}`;
+      return now.state === (card.cut ? null : card.state) ? '' : `moved to ${now.open ? now.state || 'no one state' : 'closed'}`;
     };
     steps.push({ ...unsay('{mine.id}'), unless: (r) => !lost(r), stop: (r) => refuse(`#${n} ${lost(r)} at the same moment`, 'a card that nobody else moves', 'take another card; nothing but this claim was written, and it is gone again') });
     const runs = o.role === 'runner';
@@ -333,11 +333,22 @@ function mark(card, id, o) {
   return { from: card.state, to: card.state, steps, mark: id, on: !o.off };
 }
 
+// The card in the state the act starts from: a move that was cut between its two labels goes on from the first one.
+function standing(card, act) {
+  if (card.state || card.kind !== 'card' || !ACTS_OF_MOVES.has(act)) return card;
+  const engine = require('./engine.js');
+  const t = engine.cutMoves(card).find((x) => x.act === act);
+  if (t) return { ...card, state: t.from, cut: true };
+  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card));
+}
+// The moves; an act of the tool alone finds its state itself.
+const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r === 'tool')).map((t) => t.act));
+
 function steps(card, act, opts = {}) {
   const f = ACTS[act];
   if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
   if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
-  return f(card, opts);
+  return f(act === 'create' ? card : standing(card, act), opts);
 }
 
 // ---------- running the steps ----------

@@ -146,6 +146,30 @@ test('R3.f, R4.a: a session hands in only what it holds: the claim of another ow
   assert.strictEqual(gh.labels(1), 'se:wait-input');
 });
 
+test('R1.b, R3.f: a move that was cut between its two labels ends when the same command runs again; another one is told which', async () => {
+  const S = session('one');
+  const moves = {
+    push: (gh) => gh.act(7, 'push', { role: 'agent', body: good }, S), claim: (gh) => gh.act(7, 'pull', { role: 'agent' }, S),
+    bless: (gh) => gh.act(7, 'bless', { role: 'person' }), back: (gh) => gh.act(7, 'send back', { role: 'person', text: 'no' }),
+  };
+  const DESIGNED = ['claim', 'push'], BLESSED = [...DESIGNED, 'bless'], BUILT = [...BLESSED, 'claim', 'push'];
+  for (const path of [DESIGNED, BLESSED, [...DESIGNED, 'back'], [...DESIGNED, 'back', 'claim'], [...BLESSED, 'claim'], BUILT, [...BUILT, 'bless'], [...BUILT, 'back']]) {
+    const start = async () => { const gh = github([[7, []]]); gh.as = { user: { login: 'person' }, author_association: 'OWNER' }; for (const m of path.slice(0, -1)) await moves[m](gh); return gh; };
+    const last = moves[path.at(-1)];
+    const whole = await start();
+    await last(whole);
+    const cut = await start();
+    cut.down = (m, p) => m === 'DELETE' && p.startsWith('issues/7/labels');
+    await assert.rejects(last(cut), /no answer/);
+    cut.down = () => false;
+    assert.strictEqual(cut.labels(7).split(' ').length, 2, path.join(' '));
+    const other = { push: 'bless', bless: 'back', back: 'bless', claim: 'bless' }[path.at(-1)];
+    await assert.rejects(moves[other](cut), /#7 is in two states, .* and .*: a move was cut short.*remedy: run it again \((push|pull|bless|send back)\), or take one of the labels/);
+    await last(cut);
+    assert.strictEqual(cut.labels(7), whole.labels(7), path.join(' '));
+  }
+});
+
 test('R3.f: two looks at once: the second one leaves the claim that somebody made after the first', async () => {
   const gh = github([[1, []]]);
   await gh.doors(run(12)).claim('o/r', 1, {});
