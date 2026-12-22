@@ -15,7 +15,7 @@ const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
 const { MAX_BYTES } = require('../../build.js');
 
-const PAGE = path.resolve(__dirname, '..', '..', 'flow.html');
+const PAGE = require('../built.js');
 const PAGE_URL = 'file://' + PAGE;
 const TOKEN = 'tok-person';
 
@@ -1353,12 +1353,11 @@ const IN_EST = (est) => EST(est, INPUT_BODY.replace(/^---[\s\S]*?---\n/, ''));
 const NO_EST = (body) => body.replace(/^estimate_min: .*\n/m, '');
 const OUT_EST = (est) => EST(est, OUTPUT_BODY.replace(/^---[\s\S]*?---\n/, ''));
 const INTEGRATOR = 'Accepted by the integrator (DEC-U76): went to plan, no deviation.';
-const CHECK = path.resolve(__dirname, '..', '..', 'flow.html');
 function runCheck(args, input) {
   const { spawnSync } = require('child_process');
   // se-flow: `node flow.html check <issue> --comments <comments>` in place of SE's check.cjs <issue> [<comments>].
   const a = ['check', args[0]].concat(args[1] ? ['--comments', args[1]] : []);
-  return spawnSync(process.execPath, [CHECK, ...a], { input, encoding: 'utf8' });
+  return spawnSync(process.execPath, [PAGE, ...a], { input, encoding: 'utf8' });
 }
 
 test('T54 the design output: only the heading "## Design output" is read, and the page says "Design output"', async (b, fake) => {

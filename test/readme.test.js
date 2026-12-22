@@ -10,13 +10,14 @@ const settings = require('../src/settings.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const parts = require('../src/parts.js');
+const BUILT = require('./built.js');
 
 const README = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
 const codes = [...README.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 
 test('R8.a: every command the README runs is a command of the tool', () => {
   // The commands of the built file, from its manifest (the loader contract).
-  const manifest = JSON.parse(require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'manifest'], { encoding: 'utf8' }));
+  const manifest = JSON.parse(require('node:child_process').execFileSync(process.execPath, [BUILT, 'manifest'], { encoding: 'utf8' }));
   const known = new Set(manifest.commands.map((c) => c.name).concat(['help']));
   const used = new Set();
   for (const m of README.matchAll(/node flow\.html ([a-z][a-z-]*)/g)) used.add(m[1]);

@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { CLAUDE_CODE } = require('../src/node/runner/agent.js');
 const { tmp } = require('./tmp.js');
 
-const FLOW_HTML = path.join(__dirname, '..', 'flow.html');
+const FLOW_HTML = require('./built.js');
 const sh = (args, cwd) => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);

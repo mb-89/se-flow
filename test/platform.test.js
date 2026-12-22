@@ -15,6 +15,7 @@ const { TIERS } = require('../src/model.js');
 const { PRICE } = require('../src/node/runner/settings.js');
 const { CLAUDE_CODE } = require('../src/node/runner/agent.js');
 const door = require('../src/node/door.js');
+const BUILT = require('./built.js');
 
 const answer = (status, text) => ({ status, ok: status < 300, headers: { get: () => null }, text: async () => text });
 // A web of texts: the first key an address contains answers it; anything else is a 404.
@@ -174,7 +175,7 @@ test('R7.f: platform ends with an error when a row is broken, and with --strict 
 });
 
 test('R7.f: the command runs from flow.html: --only, --json, and an unknown id refused with the ids', () => {
-  const run = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'platform', ...a], { encoding: 'utf8' });
+  const run = (...a) => spawnSync(process.execPath, [BUILT, 'platform', ...a], { encoding: 'utf8' });
   const r = run('--only', 'programs', '--json');
   assert.strictEqual(r.status, 0, r.stderr);
   const got = JSON.parse(r.stdout);

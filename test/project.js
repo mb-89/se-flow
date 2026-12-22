@@ -9,7 +9,7 @@ const { FILE } = require('../src/manifest.js');
 const os = require('node:os');
 const { tmp } = require('./tmp.js');
 
-const HTML = path.join(__dirname, '..', 'flow.html');
+const HTML = require('./built.js');
 const SHIM = path.join(__dirname, 'fixtures', 'fake-hub.js');
 
 // The cards of the project: 1 may start, 7 is designed by a run that is gone, 8 waits for the person, 9 by session `me`.

@@ -10,7 +10,7 @@ const { FILE } = require('../src/manifest.js');
 const settings = require('../src/settings.js').defaults();
 const { tmp } = require('./tmp.js');
 
-const HTML = path.join(__dirname, '..', 'flow.html');
+const HTML = require('./built.js');
 const page = (version, built, more = '') => `${built == null ? '' : `<meta name="flow-built" content="${built}">\n`}<script type="application/json" id="flow-manifest">{"version":"${version}"}</script>${more}`;
 // A project, and beside it the file that runs; `there` is the project's file.
 function project(running, there) {

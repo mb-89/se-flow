@@ -11,6 +11,7 @@ const card = require('../src/card.js');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
 const { tmp } = require('./tmp.js');
+const BUILT = require('./built.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
@@ -91,7 +92,7 @@ test('R3.a: pull names the card\'s repository first, and how agent says that is 
   const fs = require('node:fs');
   const file = path.join(tmp(), 'world.json');
   fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [BUILT, 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const a = JSON.parse(r.stdout);
   assert.deepStrictEqual([a.next.card.repo, a.next.card.number, a.next.card.ref], ['mb-89/se-flow', 9, 'mb-89/se-flow#9']);

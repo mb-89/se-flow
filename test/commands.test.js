@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const BUILT = require('./built.js');
 
-const root = path.join(__dirname, '..');
 const fixture = path.join(__dirname, 'fixtures', 'se-shaped.json');
-const flow = (...args) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', FLOW_FIXTURE: '' }) });
+const flow = (...args) => spawnSync(process.execPath, [BUILT, ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', FLOW_FIXTURE: '' }) });
 const json = (...args) => {
   const r = flow(...args, '--json');
   assert.strictEqual(r.status, 0, r.stderr);

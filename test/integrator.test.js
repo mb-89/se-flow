@@ -6,9 +6,10 @@ const { spawnSync } = require('node:child_process');
 const def = require('../flow.json');
 const roles = require('../src/roles.js');
 const settings = require('../src/settings.js');
+const BUILT = require('./built.js');
 
 const values = settings.resolve(null).values;
-const flow = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), ...a], { encoding: 'utf8' });
+const flow = (...a) => spawnSync(process.execPath, [BUILT, ...a], { encoding: 'utf8' });
 
 test('R3.a: pull --json names the model the card\'s phase starts on, by the rule the runner runs', () => {
   const r = flow('pull', '--as', 'agent', '--fixture', path.join(__dirname, 'fixtures', 'se-shaped.json'), '--all', '--json');

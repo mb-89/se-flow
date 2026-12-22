@@ -13,11 +13,12 @@ const { look } = require('../src/commands/moves.js');
 const settings = require('../src/settings.js').defaults();
 const project = require('../src/node/project.js');
 const { tmp } = require('./tmp.js');
+const BUILT = require('./built.js');
 
 const recorded = path.join(__dirname, 'fixtures', 'se-recorded.json.gz');
 const fixture = JSON.parse(zlib.gunzipSync(fs.readFileSync(recorded)).toString('utf8'));
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
-const run = (args, opts = {}) => spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), ...args],
+const run = (args, opts = {}) => spawnSync(process.execPath, [BUILT, ...args],
   { encoding: 'utf8', ...opts, env: { ...process.env, FLOW_PROJECT: '', FLOW_FIXTURE: '', FLOW_CACHE: 'off', ...opts.env } });
 
 // A folder tree: { path: text }; `git` marks its top as a Git tree.

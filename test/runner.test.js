@@ -22,6 +22,7 @@ const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const parts = require('../src/parts.js');
 const { ownerHere } = require('../src/node/act.js');
+const BUILT = require('./built.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
 const S = settingsOf.load({});
@@ -182,7 +183,7 @@ test('R7: the agent finds no GitHub token, not in the process that started it ei
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n{ env; tr '\\0' '\\n' < /proc/$PPID/environ; } > ${seen}\necho '{"type":"result","is_error":false}'\n`, { mode: 0o755 });
   const env = { PATH: `${bin}:${process.env.PATH}`, HOME: bin, FLOW_PROJECT: tree, GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: path.join(bin, 'event.json'), RUNNER_TEMP: bin };
   for (const k of envOf(workflows.runner(), 'Work')) env[k] = k === 'VARS' ? '{}' : k === 'GH_TOKEN' ? 'ghs_FAKE' : /RULE|ORGAN/.test(k) ? '' : 'fake';
-  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--job', 'runner', '--step', 'work'], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [BUILT, 'run', '--job', 'runner', '--step', 'work'], { encoding: 'utf8', env });
   assert.strictEqual(r.status, 0, r.stderr);
   const got = fs.readFileSync(seen, 'utf8');
   assert.match(got, /ANTHROPIC_API_KEY=fake[\s\S]*ANTHROPIC_API_KEY=fake/, 'both environments were read');
@@ -191,18 +192,18 @@ test('R7: the agent finds no GitHub token, not in the process that started it ei
 
 test('R7.d: a dry run on a recorded fixture says whether the runner would take the card, and writes nothing', () => {
   const env = { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '', ANTHROPIC_API_KEY: '', FLOW_BATCH_KEY: '' };
-  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'), '--json'], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [BUILT, 'run', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'), '--json'], { encoding: 'utf8', env });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.deepStrictEqual([out.claim.number, out.claim.model], [13, tiers.TIERS.sonnet]);
   assert.deepStrictEqual(out.path, ['started', 'may_take', 'claim']);
   assert.match(out.lines.join('\n'), /Nothing is written/);
-  const none = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json')], { encoding: 'utf8', env });
+  const none = spawnSync(process.execPath, [BUILT, 'run', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json')], { encoding: 'utf8', env });
   assert.match(none.stderr, /expected --card <n>; remedy: pass --card/);
 });
 
 test('R7.d: a fixture without --dry-run is refused with the remedy', () => {
-  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--card', '13', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json')], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [BUILT, 'run', '--card', '13', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /remedy: add --dry-run/);
 });
@@ -610,7 +611,7 @@ test('R7.d: the batch door tries a passing fault again (a hang-up, a 5xx), never
 
 test('R7.a: the older workflow files keep working until setup --write: pick claims only a named card, next starts nothing', () => {
   const env = { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_OUTPUT: '' };
-  const flowRun = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', ...a], { encoding: 'utf8', env });
+  const flowRun = (...a) => spawnSync(process.execPath, [BUILT, 'run', ...a], { encoding: 'utf8', env });
   const hourly = flowRun('--stage', 'pick', '--event', 'schedule', '--chained', '', '--card', '', '--work', tmp(), '--run-url', 'R', '--batch-key', 'no', '--dry-run');
   assert.strictEqual(hourly.status, 0, hourly.stderr);
   assert.match(hourly.stdout, /Nothing to pick: the round of the integrator starts each run for one card now/);
@@ -830,14 +831,14 @@ test('R9.d: setup checks the sign-in and names the missing labels', async () => 
 });
 
 test('R9.a: setup, run and sweep run from flow.html', () => {
-  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'setup', '--root', tmp(), '--repo', 'o/r', '--json'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
+  const r = spawnSync(process.execPath, [BUILT, 'setup', '--root', tmp(), '--repo', 'o/r', '--json'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.match(out.steps.find((s) => s.id === 'file').says[0], /takes \.flow\/flow\.html of the default branch/);
-  const bad = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--stage', 'nope'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [BUILT, 'run', '--stage', 'nope'], { encoding: 'utf8' });
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stderr, /remedy: pass --stage/);
-  const door = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'sweep', '--door', 'nope'], { encoding: 'utf8' });
+  const door = spawnSync(process.execPath, [BUILT, 'sweep', '--door', 'nope'], { encoding: 'utf8' });
   assert.match(door.stderr, /remedy: pass one of them/);
 });
 

@@ -4,17 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { tmp } = require('./tmp.js');
 const { build, put, MAX_BYTES } = require('../build.js');
+const BUILT = require('./built.js');
 
 test('R9.b: the size limit is one constant of build.js, 5 MB, and flow.html is within it', () => {
   assert.strictEqual(MAX_BYTES, 5 * 1024 * 1024);
-  assert.ok(fs.statSync(path.join(__dirname, '..', 'flow.html')).size <= MAX_BYTES);
+  assert.ok(fs.statSync(BUILT).size <= MAX_BYTES);
 });
 
 test('R9.b: the build refuses a file over the limit, with cause, expectation and remedy, and writes nothing', () => {
-  const file = path.join(__dirname, '..', 'flow.html');
+  const file = BUILT;
   const before = fs.readFileSync(file, 'utf8');
   assert.throws(() => build(1000), /^Error: build: flow\.html would be \d+ bytes; expected at most 1000 \(MAX_BYTES, 5 MB: .*remedy: /);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'flow.html unchanged');
@@ -47,4 +48,13 @@ test('R9.b: a build waits while the system refuses to replace flow.html, and ano
   assert.deepStrictEqual([calls, fs.readFileSync(file, 'utf8')], [3, 'one']);
   put(file, 'two', () => { fs.writeFileSync(file, 'two'); refused(); });
   assert.deepStrictEqual(fs.readdirSync(path.dirname(file)), ['flow.html'], 'nothing is left beside it');
+});
+
+test('R9.b: a test file started without a built flow.html says so once, with the remedy', () => {
+  const dir = path.join(tmp(), 'test');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(__dirname, 'built.js'), path.join(dir, 'built.js'));
+  const r = spawnSync(process.execPath, [path.join(dir, 'built.js')], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /^Error: flow\.html is not there; expected .*; remedy: node build\.js$/m);
 });

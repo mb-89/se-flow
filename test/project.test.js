@@ -17,7 +17,7 @@ const template = require('../src/template/index.js');
 const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
-const FLOW = path.join(root, 'flow.html');
+const FLOW = require('./built.js');
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
 // A project with SE's se.yaml section.
 function seProject(section) {

@@ -13,7 +13,7 @@ const def = require('../flow.json');
 const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
-const file = path.join(root, 'flow.html');
+const file = require('./built.js');
 const cue = contract.cueBinary();
 // CI sets FLOW_CUE=required: there a missing cue binary is a failure, not a skip.
 const cueMode = process.env.FLOW_CUE === 'required' ? 'required' : 'auto';
