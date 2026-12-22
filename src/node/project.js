@@ -78,4 +78,25 @@ function trace(dir) {
   return t;
 }
 
-module.exports = { find, load, effective, trace };
+// Writes one setting into the project's section, as a line of its own, where the section does not name it yet: { file } or null.
+// It writes nothing where the text with the line does not read as the same settings and this one more: then a person writes it.
+function add(dir, id, value) {
+  const { root } = find(dir);
+  const texts = Object.fromEntries((root ? NAMES : []).filter((n) => fs.existsSync(path.join(root, n))).map((n) => [n, fs.readFileSync(path.join(root, n), 'utf8')]));
+  const before = settings.fromFiles(texts);
+  const file = before.from && before.from.startsWith('se.yaml') ? 'se.yaml' : 'flow.yaml';
+  const text = texts[file] || '';
+  const line = `${id}: ${JSON.stringify(value)}`;
+  const at = /^( *)flow:[ \t]*(?:#.*)?\n((?:[ \t]*(?:#.*)?\n)*)( +)\S/m.exec(text);
+  let next;
+  if (file === 'flow.yaml') next = `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`;
+  else if (at) next = `${text.slice(0, at.index + at[0].length - at[3].length - 1)}${at[3]}${line}\n${text.slice(at.index + at[0].length - at[3].length - 1)}`;
+  else return null;
+  let after;
+  try { after = settings.fromFiles({ ...texts, [file]: next }); } catch (e) { return null; }
+  if (JSON.stringify(after.values) !== JSON.stringify({ ...before.values, [id]: value })) return null;
+  fs.writeFileSync(path.join(root || path.resolve(dir), file), next);
+  return { file };
+}
+
+module.exports = { add, find, load, effective, trace };

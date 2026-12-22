@@ -202,3 +202,28 @@ test('R3.h, R2.a: a server that lives long checks against the trace of now, and 
     assert.strictEqual(lacks(), false, 'the trace that somebody else merged since');
   } finally { template.useTrace(() => null); }
 });
+
+test('R9.d: setup asks GitHub for the default branch once, and writes runner_base where it is not main', async () => {
+  const setup = require('../src/node/runner/setup.js');
+  const look = async (files, { main = 'trunk', has = () => true, write = true } = {}) => {
+    const root = tmp();
+    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(root, f), t);
+    const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [], secrets: async () => [], defaultBranch: async () => main, hasBranch: async (b) => has(b) };
+    const s = (await setup.walk({ root, repo: 'o/r', gh, write })).find((x) => x.id === 'base');
+    return { s, base: project.load(root).values.runner_base, text: (f) => fs.readFileSync(path.join(root, f), 'utf8') };
+  };
+  const none = await look({});
+  assert.deepStrictEqual([none.s.status, none.base, none.text('flow.yaml')], ['wrote', 'trunk', 'runner_base: "trunk"\n']);
+  assert.strictEqual((await look({ 'flow.yaml': '# ours\nmax_workers: 5' })).text('flow.yaml'), '# ours\nmax_workers: 5\nrunner_base: "trunk"\n');
+  const se = await look({ 'se.yaml': 'name: SE\ncomponents:\n  flow: # the tool\n    # its settings\n    depth: 2\n  other:\n    depth: 9\n' });
+  assert.deepStrictEqual([se.base, se.text('se.yaml')], ['trunk', 'name: SE\ncomponents:\n  flow: # the tool\n    # its settings\n    runner_base: "trunk"\n    depth: 2\n  other:\n    depth: 9\n']);
+  const odd = await look({ 'se.yaml': 'components: {flow: {depth: 2}}\n' });
+  assert.deepStrictEqual([odd.s.status, odd.base, odd.text('se.yaml')], ['todo', 'main', 'components: {flow: {depth: 2}}\n'], 'a file it cannot add to stays, and it says so');
+  const dry = await look({}, { write: false });
+  assert.deepStrictEqual([dry.s.status, dry.base], ['todo', 'main']);
+  assert.match(dry.s.says[0], /setup --write writes "runner_base: trunk"/);
+  const plain = await look({}, { main: 'main' });
+  assert.deepStrictEqual([plain.s.status, plain.base], ['ok', 'main']);
+  const wrong = await look({ 'flow.yaml': 'runner_base: gone\n' }, { has: () => false });
+  assert.match(wrong.s.says[0], /runner_base names gone, and the repository has no such branch.*remedy: correct it in flow\.yaml/);
+});

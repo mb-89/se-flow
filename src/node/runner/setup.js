@@ -65,6 +65,24 @@ function checkStep(root, wf) {
   return says.length ? { status: 'todo', says } : { says: [`${rel}: it reads only, and the runner can start it.`] };
 }
 
+// The integration branch, `runner_base`. The project says it: setup asks GitHub once for the default branch, and writes the
+// setting where that is not the one the tool takes by itself. No run and no session guesses it later.
+async function baseStep(s, { root, gh, write }) {
+  const { values, source } = project.load(root);
+  const base = values.runner_base;
+  const said = source.runner_base !== 'default';
+  if (!gh || !gh.defaultBranch) { s.says.push(`Work starts from ${base} and goes back into it (${said ? source.runner_base : 'no setting says otherwise'}). Without a token setup cannot ask GitHub whether that is right.`); if (!said) s.status = 'unknown'; return; }
+  try {
+    const main = said ? base : await gh.defaultBranch();
+    if (main && main !== base) {
+      const line = `runner_base: ${main}`;
+      const done = write && project.add(root, 'runner_base', main);
+      s.status = done ? 'wrote' : 'todo';
+      s.says.push(`The repository's default branch is ${main}, and no setting names it: ${done ? `${done.file} names it now (${line}). Commit it.` : write ? `write "${line}" into the project's section by hand; setup cannot add it to this file.` : `setup --write writes "${line}".`}`);
+    } else if (!(await gh.hasBranch(base))) { s.status = 'todo'; s.says.push(`The setting runner_base names ${base}, and the repository has no such branch: no build can start; remedy: correct it in ${said ? source.runner_base : 'flow.yaml'}, or push the branch.`); } else s.says.push(`Work starts from ${base} and goes back into it.`);
+  } catch (e) { s.status = 'unknown'; s.says.push(`GitHub did not answer for the base branch: ${e.message}. Remedy: run setup again later.`); }
+}
+
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
 // `tool`: the flow.html that runs, or null from the sources.
 async function walk({ root, repo, gh, write = false, tool = null, signedIn = null }) {
@@ -73,6 +91,7 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
 
   const file = step('file', 'The file');
   file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update. The repository variable FLOW_HTML_URL names another address, to try a version here: that file runs with the rights of the workflows, so take it out after the trial.`);
+  await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {
     if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }
