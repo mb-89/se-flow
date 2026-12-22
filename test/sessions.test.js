@@ -56,7 +56,7 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   const named = new Set(Object.keys(roles.STOPS).flatMap((r) => roles.text(roles.how(r, require('../src/settings.js').defaults())).match(/mcp__[\w-]+__[a-z_]+/g)));
   for (const n of named) assert.ok(allow.includes(n), n);
   for (const r of allow.filter((x) => /remote/.test(x))) assert.ok(named.has(r), `${r} is used`);
-  assert.ok(!allow.some((r) => /trigger|archive|delete/.test(r)));
+  assert.ok(!allow.some((r) => /delete|archive|update_trigger|fire/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);
   assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length);
 });
@@ -121,7 +121,7 @@ test('R9.g: the words of the person come as a draft in a file of its own, and co
   assert.strictEqual(p.read('CLAUDE.md'), '# Mine\n', 'setup never writes it there');
   const draft = p.read(sessions.DRAFT);
   assert.match(draft, /^Draft\. .*only once you have read it, corrected it, and put it into CLAUDE\.md yourself/);
-  for (const re of [/I start one agent, the dispatcher/, /one integrator/, /starts workers/, /ends dead claims/, /merges/, /Only I bless, send back, park, mark urgent/]) assert.match(draft, re);
+  for (const re of [/I start one agent, the dispatcher/, /one integrator/, /starts workers/, /ends dead claims/, /has the tool merge/, /Only I bless, send back, park, mark urgent/]) assert.match(draft, re);
   assert.match(s.says.join(' '), /setup does not/);
   fs.writeFileSync(path.join(p.root, sessions.DRAFT), 'changed by the person');
   setup(p, '--write');

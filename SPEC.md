@@ -173,15 +173,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
 - e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. It stays free for them: it works no card
   and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
-  `integrator <owner>/<name>`, so the person sees it. It looks whether each one lives, and replaces a dead one. (UC6)
+  `integrator <owner>/<name>`, so the person sees it. One scheduled task writes to the dispatcher every hour, and it is the
+  only thing that starts by itself. At that look `waiting` names where an agent has work; the dispatcher wakes the
+  integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
+  and the reports of its workers start its rounds. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
 - g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, asks `flow-next` for a look
-  where a run or a merge may start, and answers with what only a session can do: the workers to start, each with its title,
+  where a merge or, with `runs_per_hour` above 0, a run may start, and answers with what only a session can do: the workers to start, each with its title,
   model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once. The
-  integrator tells the next `round` which sessions it started and which have ended. A card that a look left, and one of a
-  project with no `flow-next`, goes to a session. The integrator works no card: one that was sent back `sent_back_limit` times
+  integrator tells the next `round` which sessions it started and which have ended. A card that a look left, one of a
+  project with no `flow-next`, and every card where `runs_per_hour` is 0, goes to a session. The integrator works no card: one that was sent back `sent_back_limit` times
   goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a shell in any step. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
@@ -210,17 +213,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
   broken. What only a session shows is not probed, and its row names the steps by hand. The runner installs one named
   version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
-- g. The runner starts on its own, and leans on no schedule. The look for work (`flow-next`) ends the claims of ended
-  runs and starts what `propose` gives the API box. The end of each run asks for a look, also of a run that died. An
+- g. Nothing runs by itself without the person's word. No workflow that `setup` writes has a schedule, and `runs_per_hour` is 0:
+  no run starts by itself, and `round` gives each card to a session. A person starts a run by hand. Where a project sets
+  `runs_per_hour` above 0, the look for work (`flow-next`) starts what `propose` gives the API box. It ends the claims of ended
+  runs in either case. The end of each run asks for a look, also of a run that died. An
   event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker; and where it
-  frees a place in the person's queue (R6.d) or makes a card urgent. A schedule at
-  minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
+  frees a place in the person's queue (R6.d) or makes a card urgent. The looks run one at a time, and many
   events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
   at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,
   that two runs gave back, or whose run was cancelled is not started again by itself before it is handed in or a person
   writes on it, in a comment or a label. A card that cannot be read is not started.
-  When nothing at all happens in a repository (no run, no event, no wake of the integrator, and GitHub drops the
-  schedule), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
+  When nothing at all happens in a repository (no run, no event, no round of the integrator), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
   `run --stage watchdog` or `release`. A session's claim ends by hand too: `flow-next` with the input `release`. Where cards
   wait only for time (the hour, the day's money, a closed API), the look waits an hour at most and asks for the next look
   itself. (UC7)

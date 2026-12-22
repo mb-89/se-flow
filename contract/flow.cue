@@ -119,6 +119,8 @@ package flow
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
+	// For the person's queue: the cards an agent may take now and those a worker holds, for each repository.
+	work?: {[string]: int}
 	order?: [...#Entry]
 	read?: {requests: int, notModified: int, seconds: number}
 	unread?: [...#Ref]

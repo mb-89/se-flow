@@ -19,14 +19,14 @@ through the same checks: the workflow `flow-gate` undoes a write that fails them
 
 **2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
 (`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
-session titled `integrator <owner>/<name>`, which the person sees in the list. It replaces one that is dead. The integrator
-starts the workers, keeps the hard cases moving (`how integrator`). A project goes on without one: see "With no integrator". It wakes
-itself every `integrator_check_min` minutes and asks for one `round`: the tool ends dead claims and has `flow-next` start the
-runs and the merges, and answers with the few things that only a session can do: which worker to start, which session to look
+session titled `integrator <owner>/<name>`, which the person sees in the list. Once an hour it looks where work is, wakes the
+integrator there, and replaces one that is dead. The integrator
+starts the workers, keeps the hard cases moving (`how integrator`). A project goes on without one: see "With no integrator". Woken by
+the dispatcher or by the report of a worker, it asks for one `round`: the tool ends dead claims and starts the merges, and answers with the few things that only a session can do: which worker to start, which session to look
 at, what to tell the person. It works no card, and neither it nor the dispatcher uses a shell. The person can start an
 integrator by hand too, and only the person closes one.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
-request, and the integrator reads them when it looks: work waits at most `integrator_check_min` minutes. Why there is
+request, and the integrator reads them when it looks: work waits an hour at most. Why there is
 no relay and no doorbell: PLAN.md, "Limits of today".
 
 **3. A worker in one of three boxes.** Agents call the commands as tools
@@ -41,11 +41,9 @@ A worker pulls with `node flow.html pull --as agent`, which names the card, the 
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
 update adds a row to the card's `## Versions` table with the model that wrote it. A claim names the run or the session
 that holds it and ends with it; `node flow.html release <card>` ends one by hand.
-The API box starts on its own: the end of each run, and each label or closed blocker that makes a card ready, start the
-workflow `flow-next`. It ends the claims of ended runs and starts what waits, at most `runs_per_hour` runs in an hour (0:
-nothing starts by itself). Its schedule is only the last net, for GitHub may run one late or never. When nothing at all
-happens in the repository, a claim of a dead run stays on its card until the next event or run, the integrator's next wake,
-or `node flow.html end-dead-claims`.
+No run starts by itself: `runs_per_hour` is 0, and each card goes to a session. A person starts a run by hand
+(`node flow.html start <card>`). A project that sets `runs_per_hour` above 0 lets the workflow `flow-next` start what waits,
+at most so many runs in an hour.
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
 While more cards wait for the person than `review_ceiling`, no new design starts: the answer says so, and builds,
@@ -62,10 +60,18 @@ merge. A card sent back goes
 back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html why <card>`
 says what keeps a card from being pulled now.
 
-**With no integrator.** The person only answers cards; the workflows do the rest. `flow-next` starts designs and builds,
-`flow-merge` merges what has its yes, and a merge opens the next cards. An output with green checks that changes
-nothing a person sees needs no yes; the setting `visible` names what a person sees. What no run may do waits in the page's list "Stands still without you", with one sentence each.
-The runs cost at most about `day_budget_usd` in any 24 hours.
+**What starts by itself.** One thing by the clock: the dispatcher's hourly look, a scheduled task on its session. Delete that
+task, and nothing looks for work. Three things on an event, in the project's workflows:
+
+| What starts it | What it does | How to switch it off |
+|---|---|---|
+| A change of a card (`flow-gate`) | Checks the card, and undoes a write that breaks its template | Disable the workflow `flow-gate` in the Actions tab; this stops the next row too |
+| Your yes to an output, or a card that comes free (`flow-gate` asks `flow-next`) | Ends the claims of ended runs, and starts `flow-merge`: it merges the outputs that have their yes, or that the rule accepts, and sends one with a check that is not green back once | `merge: "off"` in the project's section; for all of it, disable `flow-next` |
+| The end of a run that somebody started | Asks `flow-next` for the same look | Disable `flow-next` |
+
+**With no integrator.** With `runs_per_hour` above 0 the person only answers cards, and the workflows do the rest: `flow-next`
+starts designs and builds, `flow-merge` merges, and a merge opens the next cards. What no run may do waits in the page's list
+"Stands still without you", with one sentence each. The runs cost at most about `day_budget_usd` in any 24 hours.
 
 **When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
 `node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that

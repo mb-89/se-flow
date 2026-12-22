@@ -346,8 +346,8 @@ ${TOKEN}${VARS}        run: node "$FLOW" run --job events
 
 function next() {
   return `${HEAD('The look of se-flow for what is next (SPEC R7.g): ends the claims of ended runs, and starts what is ready.')}
-# The end of each run and the events of the issues start it. The schedule is the last net: GitHub may run it late or
-# never, so nothing leans on it but a claim or a card in a repository where nothing else happens.
+# The integrator, a person, the end of each run and the events of the issues start it. It has no schedule, and it starts a run
+# only where the project sets runs_per_hour above 0.
 name: ${WORKFLOWS.next.name}
 
 on:
@@ -357,8 +357,6 @@ on:
         description: "A card (issue number) that a session holds which has ended: its claim ends, and the card goes back"
         required: false
         type: string
-  schedule:
-    - cron: '23 * * * *'
 
 permissions:
   actions: write

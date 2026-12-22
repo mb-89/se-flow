@@ -34,30 +34,28 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   all(t,
     /Started by the person: the one agent they talk to/,
     /The person comes first: answer them, .*Work no card, claim none, merge none/,
-    /no: go to 5; yes: go to 7/,
-    /Dead is: archived, failed, or without an event \(updated_at\) for 90 min/,
-    /each as a session of its own that the person sees, titled integrator mb-89\/SE and tagged integrator \(mcp__claude-code-remote__create_session with title integrator mb-89\/SE, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
-    /End your turn, so you are free/,
+    /The only thing that starts by itself|It is the only thing that starts by itself/,
+    /mcp__claude-code-remote__create_trigger with that name, cron_expression 0 \* \* \* \*/,
+    /"work" in the answer of mcp__flow__waiting/,
+    /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
+    /end your turn, so you are free/,
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
-  assert.ok(roles.walk('dispatcher', { ...values, integrator_check_min: 20 }).some((s) => /without an event \(updated_at\) for 40 min/.test(s)));
   const h = roles.how('dispatcher', values);
   assert.deepStrictEqual([h.queues, h.moves, h.marks], [[], [], []], 'it pulls no card and makes no move');
   assert.doesNotMatch(t, /mcp__flow__(claim|push|release|round|pull)/);
 });
 
 test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the round, its list done with the session tools, never ends itself', () => {
-  assert.strictEqual(def.settings.find((s) => s.id === 'integrator_check_min').value, 45);
   const t = text('integrator');
   all(t,
     /Started by the dispatcher, or by the person in the Claude app: .*in Auto mode\. You work no card and use no shell/,
     /More living sessions with the same title than integrators_per_repo, without the one you replace\? \(mcp__claude-code-remote__list_sessions, found by the title integrator mb-89\/SE: it takes no tag/,
-    /send_later to your own session, 45 min/,
     /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
     /mcp__flow__round with started and ended, each as <card>=<session id>/,
-    /Never end yourself and make no scheduled task but the wake: the person closes you/);
-  assert.match(text('integrator', { ...values, integrator_check_min: 20 }), /send_later to your own session, 20 min/);
+    /Set no wake, make no scheduled task and never end yourself: the person closes you/);
+  assert.doesNotMatch(t, /send_later|create_trigger|integrator_check_min/, 'it sets no wake');
 });
 
 test('R6.g: the dispatcher and the integrator need no shell in any step: each step names tools of its role or session tools', () => {
@@ -68,7 +66,7 @@ test('R6.g: the dispatcher and the integrator need no shell in any step: each st
     const mine = new Set(def.tools[role].map((c) => `mcp__flow__${c.replace(/-/g, '_')}`));
     for (const s of h.procedures[0].steps) {
       assert.doesNotMatch(s, /\bBash\b|\bgh\b|\bgit\b|\bnode\b|\bcurl\b|\.html|workflow run/i, s);
-      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|send_message|send_later)$/.test(n), `${role}: ${n}`);
+      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|send_message|list_triggers|create_trigger)$/.test(n), `${role}: ${n}`);
     }
   }
 });

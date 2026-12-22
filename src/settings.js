@@ -16,7 +16,7 @@ const RUNNER = [
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
-  { id: 'runs_per_hour', value: 6, does: 'The most runs of the runner and the sweep in any 60 minutes, whoever started them, before the tool starts no more by itself (flow-next). 0: nothing starts by itself; the integrator and a run by hand still start one.' },
+  { id: 'runs_per_hour', value: 0, does: 'The most runs of the runner and the sweep in any 60 minutes, whoever started them, before the tool starts no more by itself (flow-next). 0, the default: no run starts by itself, and the round gives each card to a session; a person still starts a run by hand.' },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
   { id: 'visible', value: '', does: 'What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.' },
@@ -89,7 +89,7 @@ function check(id, value, dflt) {
 // The settings, from the project's section (a map, or null for none). `from` names where the section is.
 // Settings the tool read once and reads no more (the integrator starts each run; a claim ends with its owner): a project's section may
 // still hold them; they are left out, and setup names them for removal.
-const RETIRED = ['lease', 'runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s', 'heartbeat_s'];
+const RETIRED = ['integrator_check_min', 'lease', 'runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s', 'heartbeat_s'];
 
 // Answers { values, source: { id: 'default' | from }, retired: [ids the section names and the tool reads no more] }.
 function resolve(section, from) {

@@ -84,7 +84,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
     if (!owner.startsWith(SESSION)) continue;
     live += 1;
     const silent = now() - (Date.parse(c.updatedAt) || 0);
-    if (silent > 2 * settings.integrator_check_min * MIN) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round(silent / MIN)} min` });
+    if (silent > settings.claim_silent_min * MIN) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round(silent / MIN)} min` });
   }
   for (const [n, s] of Object.entries(st.sessions)) {
     // Handed in between two rounds, or gone from the queue.
@@ -94,13 +94,15 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   }
 
   // The cards a run may take are flow-next's. A look that has ended since a card last changed left it: a session takes it.
+  // With runs_per_hour 0 no run starts by itself, so every card is a session's.
   let looks = await looksOf(gh);
+  const byRuns = settings.runs_per_hour > 0;
   const runs = (await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => gh.runs(w.file, 100).catch((e) => { if (e.status !== 404) throw e; return []; })))).flat();
   const forRun = ready.filter((x) => x.box !== 'session' && !going(x, runs));
   const since = (t) => !looks.ended || looks.ended < (Date.parse(t) || 0);
   if (looks && !looks.going) {
     const merges = settings.merge === 'on' ? (await merge.candidates(gh, repo)).filter((i) => since(i.updated_at)) : [];
-    const n = forRun.filter((x) => since(by.get(x.number).updatedAt)).length;
+    const n = !byRuns ? 0 : forRun.filter((x) => since(by.get(x.number).updatedAt)).length;
     if (n || merges.length) {
       try {
         await gh.dispatch(WORKFLOWS.next.file, ref);
@@ -112,7 +114,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
       }
     }
   }
-  const left = (x) => !looks || (!looks.going && !since(by.get(x.number).updatedAt));
+  const left = (x) => !byRuns || !looks || (!looks.going && !since(by.get(x.number).updatedAt));
   const want = ready.filter((x) => !st.sessions[x.number] && (x.box === 'session' || (forRun.includes(x) && left(x))));
   const free = Math.max(0, settings.max_workers - live);
   const start = want.slice(0, free).map((x) => {

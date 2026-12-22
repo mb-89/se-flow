@@ -77,7 +77,8 @@ file. SE takes it in through one dependency list, with no second mechanism:
 ## How the work runs: the integrator and its workers (the person, 21 Dec, 18:25 and 22:00)
 
 Changed on 22 Dec by the person, and SPEC R6.e to R6.g hold where this section differs: the person starts one dispatcher, which
-starts the integrators; the integrator asks for one `round`, works no card and merges nothing.
+starts the integrators; the integrator asks for one `round`, works no card and merges nothing. Nothing runs by itself without
+the person's word but the dispatcher's hourly look (R6.e, R7.g): no schedule, no wake of the integrator, `runs_per_hour` 0.
 
 One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
 picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
@@ -131,7 +132,7 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    endpoint answers no browser: no CORS, A1's measurement).
 6. **The repository keeps five thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-next.yml` and `flow-merge.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
-   update. Only `flow-next.yml` holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
+   update. None holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
 
 **With no integrator** (SPEC R5.o, R5.p, R7.i). What `how integrator` does, and what does it when no session runs:
 
@@ -168,8 +169,7 @@ draft is gone too, see point 2):
   inference only) is refused: "can't be used for cloud sessions". The docs name no long-lived CI token for it, so a
   host would need `claude auth login` again every 30 days
   (https://code.claude.com/docs/en/self-hosted-environments-testing.md, "Authenticate from CI").
-- So the wake paths are: the integrator's own `send_later` every `integrator_check_min`, and pull request events by
-  `subscribe_pr_activity`.
+- So the wake paths are: the dispatcher's hourly task, its message to an integrator, and a worker's report.
 - A rule for every credential `setup` names: write down when it ends and who renews it, and `setup` warns before it
   ends. A doorbell that comes back on a 30-day login falls under it.
 

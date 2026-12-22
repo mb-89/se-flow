@@ -318,7 +318,7 @@ test('R7.g: a project with older workflow files keeps its gate: the event says w
   await assert.rejects(go(async () => { throw Object.assign(new Error('no answer'), { status: 500 }); }), /no answer/);
 });
 
-test('R7.g: the end of each run asks for the next look, also where the run died; looks run one at a time, and the schedule is the last net', () => {
+test('R7.g: the end of each run asks for the next look, also where the run died; looks run one at a time, and no workflow has a schedule', () => {
   for (const [id, job] of [['runner', 'hand-in'], ['sweep', 'sweep']]) {
     const text = workflows[id]();
     assert.match(text, new RegExp(`\\n {2}next:\\n {4}needs: ${job}\\n {4}if: \\$\\{\\{ always\\(\\) && !inputs\\.dry_run \\}\\}\\n`), id);
@@ -327,8 +327,8 @@ test('R7.g: the end of each run asks for the next look, also where the run died;
   }
   const text = workflows.next();
   assert.match(text, /concurrency:\n {2}group: flow-next\n {2}cancel-in-progress: false\n(?! {2}queue)/, 'GitHub keeps one waiting: many events ask for one look');
-  const [, minute] = /cron: '(\d+) \* \* \* \*'/.exec(text);
-  assert.ok(Number(minute) % 5, 'an odd minute');
+  for (const id of Object.keys(workflows.WORKFLOWS)) assert.doesNotMatch(workflows[id](), /schedule:|cron/, id);
+  assert.strictEqual(settingsOf.load({}).runs_per_hour, 0, 'no run starts by itself');
   assert.match(workflows.gate(), /actions: write/);
 });
 
@@ -355,7 +355,7 @@ async function job(name, { cards, comments = {}, events = {}, down = /^$/, env =
     return { status: 200, ok: true, headers: { get: () => null }, text: async () => (init.method === 'GET' ? JSON.stringify(got(url)) : '') };
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-next-'));
-  fs.writeFileSync(path.join(dir, 'flow.yaml'), 'max_workers: 3\n');
+  fs.writeFileSync(path.join(dir, 'flow.yaml'), 'max_workers: 3\nruns_per_hour: 6\n');
   fs.writeFileSync(path.join(dir, 'event.json'), JSON.stringify(ev || {}));
   const mine = { GH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '77', GITHUB_EVENT_NAME: ev ? 'issues' : 'schedule', GITHUB_EVENT_PATH: path.join(dir, 'event.json'), FLOW_PROJECT: dir, FLOW_CACHE: 'off', GITHUB_STEP_SUMMARY: '', ...env };
   const before = { env: { ...process.env }, fetch: https.fetch, log: console.log };

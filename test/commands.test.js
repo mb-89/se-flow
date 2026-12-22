@@ -38,6 +38,9 @@ test('R3.a: pull --all gives the whole queue; an agent and the person get their 
   const review = json('pull', '--as', 'person', '--fixture', fixture, '--all');
   assert.deepStrictEqual(review.order.map((x) => x.card.number), [221, 206, 207]);
   assert.strictEqual(review.waiting, 3);
+  assert.deepStrictEqual(Object.keys(review.work), ['mb-89/se'], 'where an agent has work');
+  assert.ok(review.work['mb-89/se'] >= all.order.length);
+  assert.strictEqual(all.work, undefined);
 });
 
 test('R8.a: moves names the open moves, who may make each, and whether the guard holds', () => {
@@ -58,9 +61,7 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
 test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.json, with the settings in them', () => {
   const r = flow('how', 'dispatcher');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /each as a session of its own that the person sees, titled integrator \S+\/\S+ and tagged integrator/);
-  assert.match(r.stdout, /integrators_per_repo is 1/);
-  assert.match(flow('how', 'integrator').stdout, /integrator_check_min\), 45 min|45 min \(integrator_check_min\)/);
+  assert.match(r.stdout, /Where none lives, start one, as a session of its own that the person sees/);
   for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(flow('how', role).stdout, /\bnode \S|flow\.html/, 'they use no shell');
   // The older name of the dispatcher gives the same steps.
   const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];

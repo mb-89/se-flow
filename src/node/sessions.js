@@ -60,11 +60,12 @@ I start one agent, the dispatcher. That is the one I talk to, and it always stay
 starts one integrator, as a session of its own, so I see it. The integrator keeps the loop running over its repository.
 The work of the loop is done by worker agents, which the integrator starts.
 
-- The dispatcher, by itself: starts one integrator for each repository with work, replaces a dead one, puts in the cards I
-  ask for, and tells me what waits for me. It works no card.
-- The integrator, by itself: starts workers (sessions, runs of the runner, the batch) for the cards the flow tool proposes,
-  ends dead claims, and merges the pull request of an output I blessed once its checks are green.
+- The dispatcher, by itself: starts one integrator for each repository with work, wakes it once an hour where
+  there is work, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
+- The integrator, by itself: starts workers for the cards the flow tool names, ends dead claims, and has the tool merge the
+  outputs that have my yes, or that the rule accepts, once their checks are green. It sets no wake of its own.
 - A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.
+- Nothing else runs by itself.
 - Only I bless, send back, park, mark urgent, plan a card out of the backlog, and answer the questions on a card. No agent
   does it for me or answers in my place.
 - When a call of an agent is refused, it tells me once, in one sentence, and goes on with the rest.

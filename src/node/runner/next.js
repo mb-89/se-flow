@@ -2,7 +2,8 @@
 // whose owner has ended, asks `propose` what the API box may take now, and starts that. What asks for a look:
 //   - the end of each run of the runner and of the sweep, also of a run that died: the job `next` of their workflows;
 //   - an event of an issue that makes a card ready: `makesWork`, asked by the gate's workflow;
-//   - a schedule, the last net: GitHub may run it late or never (src/node/platform.js, schedule-late).
+//   - the integrator's round, and a person by hand. No schedule: nothing looks for work by itself but the dispatcher.
+// It starts a run only where runs_per_hour is above 0; it ends dead claims and starts the merges all the same.
 // The looks run one at a time, and GitHub keeps one waiting: many events ask for one look.
 //
 // The bounds, all read from GitHub's own list of runs and from the cards, so no state is kept anywhere:

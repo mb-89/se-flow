@@ -3,9 +3,9 @@
   "roles": {
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: it keeps one integrator for each repository with work, as a session of its own that the person sees, and works no card itself",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: once an hour it looks which repositories have work, starts or wakes their integrators, each a session of its own that the person sees, and works no card itself",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it and replaces a dead one; it keeps the loop over its repository: it starts the workers the tool proposes, and keeps the hard cases moving; it wakes itself every integrator_check_min",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; it does one round when it is woken, starts the workers, and works no card itself",
     "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -612,9 +612,9 @@
       "new": true
     },
     {
-      "id": "integrator_check_min",
-      "value": 45,
-      "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
+      "id": "claim_silent_min",
+      "value": 90,
+      "does": "Minutes without a change on a card that a session holds, before the round asks the integrator to look whether that session still lives.",
       "new": true
     },
     {
@@ -739,71 +739,46 @@
           "new": true
         },
         {
+          "id": "hourly",
+          "label": "Make the hourly look, once: one scheduled task that writes to this session every hour. It is the only thing that starts by itself",
+          "new": true
+        },
+        {
           "id": "talk",
           "label": "The person comes first: answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
           "new": true
         },
         {
-          "id": "repos",
-          "label": "Which repositories have open cards on the plan, the urgent path included?",
-          "new": true
-        },
-        {
-          "id": "alive",
-          "label": "Does each of them have its integrator (integrators_per_repo), and does it live? Found in the session list by its title",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "start_integrator",
-          "label": "Start the ones that are missing or dead, each as a session of its own that the person sees, titled integrator <owner>/<name> and tagged integrator",
-          "new": true
-        },
-        {
-          "id": "tell",
-          "label": "Tell the person in one line what you started or replaced",
+          "id": "work",
+          "label": "At the hourly look: which repositories have work for an agent?",
           "new": true
         },
         {
           "id": "wake",
-          "label": "Set the next look: one scheduled message to this session, integrator_check_min from now",
+          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "End your turn, so you are free: the person, a message or the wake starts the next one",
+          "label": "Tell the person in one line what you started or replaced, else nothing, and end your turn, so you are free",
           "new": true
         }
       ],
       "edges": [
         [
           "started",
+          "hourly"
+        ],
+        [
+          "hourly",
           "talk"
         ],
         [
           "talk",
-          "repos"
+          "work"
         ],
         [
-          "repos",
-          "alive"
-        ],
-        [
-          "alive",
-          "start_integrator",
-          "no"
-        ],
-        [
-          "alive",
-          "wake",
-          "yes"
-        ],
-        [
-          "start_integrator",
-          "tell"
-        ],
-        [
-          "tell",
+          "work",
           "wake"
         ],
         [
@@ -905,11 +880,6 @@
           "new": true
         },
         {
-          "id": "wake",
-          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now, where none is set",
-          "new": true
-        },
-        {
           "id": "round",
           "label": "Ask for the round: it does all that needs no session, and answers with a short list",
           "new": true
@@ -937,7 +907,7 @@
         },
         {
           "id": "sleep",
-          "label": "End your turn, in one line. The wake or a worker's message starts the next round. Never end yourself and make no scheduled task but the wake: the person closes you",
+          "label": "End your turn, in one line. The dispatcher's message or a worker's report starts the next round. Set no wake, make no scheduled task and never end yourself: the person closes you",
           "new": true
         }
       ],
@@ -953,12 +923,8 @@
         ],
         [
           "twin",
-          "wake",
+          "round",
           "no"
-        ],
-        [
-          "wake",
-          "round"
         ],
         [
           "round",
@@ -988,7 +954,7 @@
         ],
         [
           "sleep",
-          "wake"
+          "round"
         ]
       ]
     },

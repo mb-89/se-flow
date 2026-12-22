@@ -30,13 +30,11 @@ const steps = {
   },
   dispatcher: {
     started: () => `the agent file .claude/agents/dispatcher.md starts you, in Auto mode. ${noShell}`,
+    hourly: () => `${session('list_triggers')}: where none named "flow: hourly look" writes to this session, ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "Hourly look: do the steps of how dispatcher from the look on."`,
     talk: () => `${tool('new')} puts a card in, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page`,
-    repos: () => `"repos" in the answer of ${tool('waiting')}`,
-    alive: (v) => `integrators_per_repo is ${v.integrators_per_repo}; ${session('list_sessions')}, found by the title: it takes no tag; then ${session('get_session')} for each. Dead is: archived, failed, or without an event (updated_at) for ${2 * v.integrator_check_min} min, two of its wakes. An idle one between two wakes lives`,
-    start_integrator: () => `${session('create_session')} with title integrator <owner>/<name>, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, effort high, permission_mode auto, and the prompt below. For a dead one, first ${session('send_message')} to it: a new integrator replaces it, and it starts nothing more`,
-    tell: () => 'for example: "Started the integrator of <owner>/<name>; the old one has been silent for two hours, you can close it."',
-    wake: (v) => `${session('send_later')}, ${v.integrator_check_min} min; only where none is set yet`,
-    sleep: () => 'never wait in a turn for an integrator or a worker',
+    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now and those a worker holds. None: end your turn`,
+    wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one`,
+    sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
   },
   agent: {
     started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
@@ -51,13 +49,12 @@ const steps = {
     started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode. You work no card and use no shell. ${noShell}`,
     twin: (v) => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag; integrators_per_repo is ${v.integrators_per_repo}. Your prompt names the dead one you replace, if there is one`,
     end_twin: () => `the older ones stay; ${session('send_message')} to the dispatcher`,
-    wake: (v) => `${session('send_later')} to your own session, ${v.integrator_check_min} min (integrator_check_min)`,
     round: () => `${tool('round')}; with lift only when the person asks for more designs. ${tool('watch')} says how one run goes, when somebody asks`,
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
     look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
     tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
     again: () => `${tool('round')} with started and ended, each as <card>=<session id>`,
-    sleep: () => 'for example: "No work waits in <owner>/<name>; next look at <time>."',
+    sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {
     started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-itself: the look for work started it); GitHub runs one run per card at a time',
@@ -91,12 +88,11 @@ const STOPS = {
   dispatcher: [
     ['starting the integrator (create_session)', 'tell the person: they can start it themselves in the Claude app, with the repository and the agent integrator'],
     ['a message to an integrator (send_message)', 'tell the person what it should know; the integrator sees the cards at its next look anyway'],
-    ['your next look (send_later)', 'tell the person that you look only when they or a session write to you'],
+    ['the hourly look (create_trigger)', 'tell the person that nothing looks for work by itself, and that you look when they ask'],
   ],
   integrator: [
-    ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; the cards of the API box still start'],
-    ['the round (round)', 'the look for work (flow-next) goes on with runs and merges by itself; tell the dispatcher that no session starts'],
-    ['your next wake (send_later)', 'tell the dispatcher that you wake only on messages'],
+    ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; nothing else starts them'],
+    ['the round (round)', 'tell the dispatcher that no worker starts'],
     ['a message (send_message)', 'say it in your own session; what matters for a card stands on the card'],
   ],
   agent: [

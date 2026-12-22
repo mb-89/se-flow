@@ -126,11 +126,9 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
   assert.strictEqual(pull.why(1, { role: 'agent', plan: r.plan, settings: values }).held.id, 'no_blocker');
 });
 
-test('R6.a: the dispatcher keeps integrators_per_repo integrators for each repository with work, and how says so', () => {
+test('R6.e: the dispatcher looks at each repository where an agent has work, and how says so', () => {
   const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
-  assert.match(steps, /Which repositories have open cards on the plan, the urgent path included\? \("repos" in the answer of mcp__flow__waiting/);
-  assert.match(steps, /Does each of them have its integrator \(integrators_per_repo\), and does it live\? Found in the session list by its title \(integrators_per_repo is 1/);
-  assert.match(roles.walk('dispatcher', Object.assign({}, values, { integrators_per_repo: 3 })).join('\n'), /integrators_per_repo is 3/, 'a count of 1 is a value, not a shape');
+  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now and those a worker holds/);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

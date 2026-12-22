@@ -34,7 +34,7 @@ function hub(cards, { looks = [], runs = [], settings = {}, noLook = false } = {
   let state = {};
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
-  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', ...settings }, now: () => NOW, ...o });
+  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', runs_per_hour: 6, ...settings }, now: () => NOW, ...o });
   return { go, asked, writes, issues, notes };
 }
 const HARD = ['se:with-person'];
@@ -118,4 +118,11 @@ test('R6.g, R5.o: the person hears how many outputs go back to a worker', async 
   assert.match(h.issues.get(1).body, /\| partly \| \| Met:/, 'a check of the card is not green');
   const r = await h.go();
   assert.ok(r.tell.some((l) => /^Up to 2 output\(s\).*at most 3 \(max_workers\) at once/.test(l)), JSON.stringify(r.tell));
+});
+
+test('R6.g, R7.g: with runs_per_hour 0, the default, each card goes to a session, and no look is asked for but one for a merge', async () => {
+  assert.strictEqual(defaults.runs_per_hour, 0);
+  const h = hub([[1, []], [2, []]], { settings: { runs_per_hour: 0 } });
+  const r = await h.go();
+  assert.deepStrictEqual([r.start.map((x) => x.card), h.asked], [[1, 2], []]);
 });
