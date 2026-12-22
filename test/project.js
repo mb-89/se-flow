@@ -15,7 +15,9 @@ const SHIM = path.join(__dirname, 'fixtures', 'fake-hub.js');
 // The cards of the project: 1 may start, 7 is designed by a run that is gone, 8 waits for the person, 9 by session `me`.
 const CLAIM = (owner) => [{ id: 1, body: `Claimed by it (design).\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: '2026-12-21T08:00:00Z' }];
 const HUB = {
-  issues: [issue(1, []), issue(7, ['se:design'], { comments: 1 }), issue(8, ['se:wait-input']), issue(9, ['se:design'], { comments: 1 })],
+  issues: [issue(1, []), issue(7, ['se:design'], { comments: 1 }), issue(8, ['se:wait-input']), issue(9, ['se:design'], { comments: 1 }),
+    // What their text names as the blocker.
+    issue(2773, [], { state: 'closed', labels: [] })],
   comments: { 7: CLAIM('run:5/1'), 9: CLAIM('session:session_me') },
   runs: { 1234567: { id: 1234567, name: 'flow-runner #1 abcd', status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/1234567' } },
 };

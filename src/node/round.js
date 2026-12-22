@@ -231,7 +231,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const unlinked = new Map();
   await github.pool(cards, github.POOL, async (c) => {
     const known = (r) => src.plan.card(r);
-    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r)));
+    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r).catch(() => false)));
     if (none.length) unlinked.set(c.number, none);
   });
   const words = [
