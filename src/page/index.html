@@ -570,6 +570,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .g-bar button { width: 44px; flex: none; font-size: 20px; line-height: 1; cursor: pointer; }
 .g-pick { flex: 1; min-width: 0; }
 .g-pick select { width: 100%; font-weight: 600; font-size: 16px; padding: 0 8px; }
+.g-title { margin: 12px 0 0; font-size: 19px; line-height: 1.25; }
+.gc-again { border-left: 3px solid var(--accent); padding-left: 12px; }
 .g-line { margin: 6px 0 0; font-size: 14px; }
 .g-keys { margin: 6px 0 0; font-size: 14px; }
 .g-keys p { margin: 6px 0; line-height: 1.9; }
@@ -668,7 +670,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </details>
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
-  <button type="button" role="tab" data-tab="mvp" aria-selected="true">MVP</button>
+  <button type="button" role="tab" data-tab="mvp" aria-selected="true">Now</button>
   <button type="button" role="tab" data-tab="groups" aria-selected="false">Groups</button>
   <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
   <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
@@ -708,6 +710,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <span class="g-pick"><select id="g-pick" aria-label="The group"></select></span>
       <button type="button" id="g-next" aria-label="The next group">›</button>
     </div>
+    <h2 id="g-title" class="g-title"></h2>
     <p id="g-progress" class="meta g-line" role="status"></p>
     <p id="g-what" class="meta g-line"></p>
     <details class="meta g-keys"><summary>Keys</summary><p id="g-keys"></p></details>
@@ -803,7 +806,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <h3>3. Serve it with GitHub Pages</h3>
     <p><b>The SE address.</b> SE publishes this page to <code>https://mb-89.github.io/SE/cockpit/</code> on each
        change in <code>main</code>. Open that address on your phone, set up the token there (chapter 1), and work
-       on the MVP tab.</p>
+       on the tab Now.</p>
     <p><b>Your own copy.</b> You can also serve the page from a GitHub repository of your own. Then you open it with an https address, also on
        your phone. The page holds no data: publishing it publishes no plan and no token.</p>
     <ol>
@@ -839,11 +842,11 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li><b>Every heading folds:</b> click a heading to fold or open it: a queue, a group in a queue (for example
           "Parked"), Blocked, Problems, and a repository in the Plan. The groups in the queues are open at each
           start; the page stores nothing about a fold.</li>
-      <li><b>Waiting for you:</b> "MVPs" comes first: the items of most value, ten by default (the setting "MVPs";
+      <li><b>Waiting for you:</b> "Most important" comes first: the items of most value, ten by default (the setting "Most important";
           0 turns the group off), design inputs and outputs mixed. The value of an item is the number of open cards
           that wait on it, directly or through other cards, by <code>blocked_by</code> in their front matter. Ties go to
-          the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer an MVP, the item of
-          next value fills the list from the bottom. An MVP is not listed again below.
+          the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer one, the item of
+          next value fills the list from the bottom. It is not listed again below.
           "Design inputs: bless the plan" holds what an agent wants to build. "Design outputs: bless the result"
           holds finished work. In an open item, the design input and the design output are each one fold group;
           the design input of a finished item, which you blessed before, is folded below the design output. "Parked" holds what you set aside. Its count is what the agents wait for, parked items included;
@@ -903,15 +906,15 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
-    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
-       That is the first card in the MVPs order over every waiting card that is not parked; the parked ones come
+    <p><b>Now</b> is the first tab, and the cockpit opens on it: it shows one card, the one that matters most now.
+       That is the first card in the order of "Most important" over every waiting card that is not parked; the parked ones come
        last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
        answers: up and down only scroll. Each button writes the same answer as the button of a queue row.
        <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
        comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
        while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
-       bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
+       bless and send back. Now reads the comments only of the card on screen and the next one, and no dependency
        links, so the phone spends little of the rate limit. <b>Queues</b> and <b>Plan</b> show everything else.</p>
     <p><b>Groups</b> shows all waiting cards of one group on one screen; the address <code>#view=groups</code> opens it.
        The group whose answers unlock most cards comes first. A card alone in its group stands with others of the same
@@ -1012,6 +1015,19 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </section>
 </dialog>
 
+<dialog id="renew" aria-labelledby="renew-title">
+  <h2 id="renew-title">GitHub refused the token</h2>
+  <p>It has run out, or it was revoked. What you typed here stays.</p>
+  <ol>
+    <li>Open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">your tokens on GitHub</a>, open the old one and tap <b>Regenerate token</b>. It keeps its repositories and its right "Issues: Read and write".</li>
+    <li>Copy the new token and paste it here.</li>
+  </ol>
+  <label for="r-token">New token</label>
+  <input id="r-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+  <p class="err" id="r-err"></p>
+  <div class="row"><button type="button" id="r-help">More help</button><button type="button" id="r-save">Go on</button></div>
+</dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
   <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
@@ -1025,7 +1041,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <button type="button" id="s-clear">Clear cache</button>
   <label for="s-workers">Workers: at most this many packages in se:build at once</label>
   <input id="s-workers" type="number" min="1" step="1">
-  <label for="s-mvps">MVPs: this many items of most value at the top of "Waiting for you" (0: none)</label>
+  <label for="s-mvps">Most important: this many items of most value at the top of "Waiting for you" (0: none)</label>
   <input id="s-mvps" type="number" min="0" step="1">
   <label for="s-iter">Iteration</label>
   <select id="s-iter"></select>

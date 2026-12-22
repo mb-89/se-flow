@@ -16,15 +16,18 @@ function renderMarkdown(md) {
   const out = [];
   let para = [];
   let list = null;
-  const inline = (t) => escapeHtml(t).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const inline = (t) => escapeHtml(t).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g, '<a href="$2">$1</a>').replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1<em>$2</em>');
   const flush = () => {
     if (para.length) out.push('<p dir="auto">' + inline(para.join(' ')) + '</p>');
     para = [];
     if (list) out.push('<' + list.tag + ' dir="auto">' + list.items.map((i) => '<li>' + inline(i) + '</li>').join('') + '</' + list.tag + '>');
     list = null;
   };
-  for (const line of (md || '').split('\n')) {
+  // GitHub shows no HTML comment, and a rule of three dashes as a line.
+  for (const line of (md || '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
     let m;
+    if (/^-{3,}$/.test(line)) { flush(); out.push('<hr>'); continue; }
     if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
       flush();
       const n = m[1].length;

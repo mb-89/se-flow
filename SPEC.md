@@ -114,6 +114,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
+- k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
+  back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
+  the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
+  page goes on with what it holds. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.

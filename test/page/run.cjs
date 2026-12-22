@@ -273,8 +273,8 @@ test('T10 401 opens help; 403 Retry-After pauses', async (b, fake) => {
   seedStates(fake);
   {
     const { page, ctx } = await open(b, fake, { storage: { 'se-flow.token': 'wrong' } });
-    await page.waitForSelector('#help[open]');
-    assert((await page.textContent('#help')).includes('refused'), 'help says token refused');
+    await page.waitForSelector('#renew[open]');
+    assert((await page.textContent('#renew')).includes('refused'), 'says token refused');
     await ctx.close();
   }
   {
@@ -2040,9 +2040,9 @@ test('T75 MVPs: the ten waiting items of most value, inputs and outputs mixed; t
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   eq(JSON.stringify(await partItems(page, 'mvps')), '[12,10,3,11,6,2,1,4,5,7]', 'the ten of most value, in order');
-  eq((await page.textContent('[data-queue="waiting"] [data-part="mvps"] .part-head')).trim(), 'MVPs', 'the head');
+  eq((await page.textContent('[data-queue="waiting"] [data-part="mvps"] .part-head')).trim(), 'Most important', 'the head');
   const help = await page.textContent('#help [data-chapter-body="queues"]');
-  assert(help.includes('MVPs') && help.includes('blocked_by') && help.includes('estimate_min') && help.includes('longer wait'), 'the help states the formula');
+  assert(help.includes('Most important') && help.includes('blocked_by') && help.includes('estimate_min') && help.includes('longer wait'), 'the help states the formula');
   // The number is a setting: 3 shows three.
   const { page: p3 } = await open(b, fake, { poll: 60000, storage: { 'se-flow.mvps': '3' } });
   await ready(p3);
@@ -2064,7 +2064,7 @@ test('T77 the parts of "Waiting for you": MVPs, Design inputs, Design outputs, P
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   const parts = await page.$$eval('[data-queue="waiting"] details.part', (ds) => ds.map((d) => d.dataset.part + ':' + d.querySelector('.part-head').textContent.trim()));
-  eq(JSON.stringify(parts), JSON.stringify(['mvps:MVPs', 'input:Design inputs: bless the plan', 'output:Design outputs: bless the result', 'parked:Parked']), 'the order of the parts');
+  eq(JSON.stringify(parts), JSON.stringify(['mvps:Most important', 'input:Design inputs: bless the plan', 'output:Design outputs: bless the result', 'parked:Parked']), 'the order of the parts');
   eq(JSON.stringify(await partItems(page, 'input')), '[9]', 'the inputs below');
   eq(JSON.stringify(await partItems(page, 'output')), '[8]', 'the outputs below');
   eq(JSON.stringify(await partItems(page, 'parked')), '[13]', 'a parked item stays parked, whatever its value');
@@ -2127,6 +2127,8 @@ test('T79 MVP is the first tab and the cockpit opens on it at every size: one ca
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
   eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent)).then((x) => x.slice(0, 2))), '["Now","Groups"]', 'its name says what it is');
+  assert((await page.textContent('.sw-top')).includes('Matters most now'), 'and so does its head: ' + await page.textContent('.sw-top'));
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'Queues is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
@@ -2731,7 +2733,7 @@ const writes = (fake) => fake.log.filter((r) => r.method !== 'GET');
 test('R5.e: Groups shows all waiting cards of one group on one screen; the group that unlocks most comes first', async (b, fake) => {
   seedGroups(fake);
   const { page, errors } = await inGroups(b, fake);
-  eq(JSON.stringify(await page.$$eval('#g-pick option', (os) => os.map((x) => x.textContent))), '["TPL1 · 3 cards · unlocks 2","PG12 · 2 cards"]', 'the groups');
+  eq(JSON.stringify(await page.$$eval('#g-pick option', (os) => os.map((x) => x.textContent))), '["Beta and 2 more (TPL1) · 3 cards · unlocks 2","Delta and 1 more (PG12) · 2 cards"]', 'the groups');
   eq(JSON.stringify(await gCards(page)), '[2,1,3]', 'the cards of the first group, the one that unlocks most on top');
   await until(async () => (await page.textContent(gc(2) + ' .gc-waits')).includes('ZZ1 First behind; ZZ2 Second behind'), 3000, 'what waits on it, by name');
   eq(fake.blockingReads, 1, 'only the card that others wait on was asked for them');
@@ -2824,7 +2826,7 @@ test('R5.g: bless, bless with a note, send back, later and drop: one record per 
   await page.click(gc(7) + ' [data-act="drop"]');
   await until(() => has(7, 'se:backlog'), 5000, 'in the backlog');
   eq(marker(fake.issues.get(7).comments[0]).act, 'drop', 'the record of the drop');
-  await until(async () => (await page.textContent('#g-foot')).includes('TPL1 is done.'), 3000, 'the group is done');
+  await until(async () => (await page.textContent('#g-foot')).includes('is done.'), 3000, 'the group is done');
   assert((await page.textContent('#g-progress')).includes('5 answered today'), 'the progress: ' + await page.textContent('#g-progress'));
   await page.click('#g-foot [data-group-act="next"]');
   eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', 'the next group');
@@ -3004,7 +3006,7 @@ test('R5.g: in a group\'s bless, a card whose labels GitHub refuses holds back n
   await until(() => [1, 3].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 5000, 'the others are blessed');
   await until(async () => (await page.textContent(gc(2) + ' .msg')).includes('the label change failed'), 5000, 'the one says so');
   fake.add({ number: 9, title: 'TPL9.1 New', labels: WAITS, body: gBody(CALM, 'TPL9') });
-  await until(async () => (await page.$$eval('#g-pick option', (o) => o.map((x) => x.textContent))).some((x) => x.startsWith('TPL9')), 5000, 'a new card shows');
+  await until(async () => (await page.$$eval('#g-pick option', (o) => o.map((x) => x.textContent))).some((x) => x.includes('TPL9')), 5000, 'a new card shows');
   await page.click(gc(2) + ' [data-act="bless"]');
   await page.waitForTimeout(400);
   eq(fake.issues.get(2).comments.length, 1, 'the same answer again is one record');
@@ -3069,6 +3071,58 @@ test('R5.h: a reply to the person\'s note shows on the card; only the group on s
   await until(async () => (await page.textContent(gc(1) + ' .replies').catch(() => '')).includes('We need it for the release.'), 3000, 'the reply');
   const asked = [...new Set(fake.log.filter((r) => /\/comments$/.test(r.path)).map((r) => r.path.split('/')[5]))];
   eq(JSON.stringify(asked), '["1"]', 'the comments of the group on screen, where there are any');
+});
+
+// ---------- A holiday with the cockpit on a phone (SPEC R5.k and on) ----------
+const FOOT = '\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_';
+const byTool = (body) => ({ body: body + FOOT, user: { login: 'pat-person', type: 'User' } });
+const sentBack = (why) => ({ body: answer('input', 'send-back', 'x') + '\n\n' + why });
+
+test('R5.k: only an answer to the person is a reply; the lines of the tool are none, and the outcome stands before it', async (b, fake) => {
+  seedGroups(fake);
+  const put = (n, ...cs) => fake.issues.get(n).comments.push(...cs.map((c) => fake.mkComment(c)));
+  put(1, sentBack('Why do we need this?'), byTool('Claimed by agent (design).\n\n<!-- flow:claim {"owner":"session:x"} -->'), byTool('Reply to your note: the release check reads it.'), byTool('Handed in (wait-input).'));
+  put(2, sentBack('Smaller, please.'), byTool('Heartbeat of the cloud runner: https://example.com/1'), byTool('Handed in (wait-input).'));
+  put(3, sentBack('Which file?'), byTool('Handed in (wait-input).\n\nThis hand-in changes the text the person blessed: the edits of the card show how.'));
+  const { page } = await inGroups(b, fake);
+  await until(() => page.$(gc(1) + ' .reply'), 3000, 'the reply');
+  eq(JSON.stringify(await page.$$eval(gc(1) + ' .reply-body', (es) => es.map((e) => e.textContent.trim()))), '["Reply to your note: the release check reads it."]', 'the one real answer, with no footer');
+  eq(await page.$(gc(2) + ' .reply'), null, 'lines of the tool are no reply');
+  eq(await page.textContent(gc(3) + ' .reply-body').then((t) => t.trim()), 'This hand-in changes the text the person blessed: the edits of the card show how.', 'what a hand-in says to the person stays');
+  assert((await page.textContent(gc(2) + ' .gc-again')).includes('You sent it back: “Smaller, please.”'), 'the person\'s own words: ' + await page.textContent(gc(2)));
+  const order = await page.$eval(gc(1), (e) => { const y = (s) => e.querySelector(s).getBoundingClientRect().top; return y('.gc-out') < y('.gc-see') && y('.gc-see') < y('.gc-again') && y('.gc-again') < y('.reply'); });
+  assert(order, 'the outcome and the plan first, then the person\'s words, then the reply');
+  eq(await page.$(gc(5) + ' .gc-again'), null, 'nothing on a card the person sees the first time');
+  await page.click('#tabs [data-tab="queues"]');
+  await until(async () => (await page.textContent('[data-item="1"] .tag')).includes('reply'), 3000, 'the mark in the queue');
+  assert(!(await page.textContent('[data-item="2"] .tag')).includes('reply'), 'no mark for lines of the tool');
+});
+
+test('R5.k: a group shows a plain title before its code', async (b, fake) => {
+  seedGroups(fake);
+  fake.add({ number: 20, title: 'TPL1 Every template written', body: EST(10) });
+  const { page } = await inGroups(b, fake);
+  eq(JSON.stringify(await page.$$eval('#g-pick option', (os) => os.map((x) => x.textContent))), '["Every template written (TPL1) · 3 cards · unlocks 2","Delta and 1 more (PG12) · 2 cards"]', 'the card of the group names it, else its first card');
+  eq(await page.textContent('#g-title'), 'Every template written', 'the title in full over the cards');
+});
+
+test('R5.k: a token that GitHub refuses asks for a new one, in one short dialog, and the page goes on where it was', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { viewport: PHONE, touch: true, poll: 200 });
+  await page.fill(gc(1) + ' .answer-text', 'Keep my words.');
+  fake.tokens = Object.assign(fake.tokens, { 'tok-new': 'pat-person' });
+  delete fake.tokens[TOKEN];
+  await page.waitForSelector('#renew[open]', { timeout: 5000 });
+  const t = await page.textContent('#renew');
+  assert(t.includes('refused') && t.includes('Issues') && t.length < 700, 'says why and what to do, short: ' + t);
+  eq(await page.$('#help[open]'), null, 'no wall of help');
+  assert(await page.$eval('#r-save', (e) => e.getBoundingClientRect().bottom <= window.innerHeight), 'everything on the first screen');
+  assert((await page.getAttribute('#renew a[href*="personal-access-tokens"]', 'href')).startsWith('https://github.com/settings/'), 'the link to GitHub');
+  await page.fill('#r-token', 'tok-new');
+  await page.click('#r-save');
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live', 5000, 'live again');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'Keep my words.', 'the note is still there');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '["tok-new"]', 'the refused token is gone');
 });
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
