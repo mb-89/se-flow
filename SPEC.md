@@ -198,7 +198,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   matter as it stands, else its ID up to the first dot. The list sorts by each column and filters by group. With no sort
   it keeps the order of m, the parked cards last. The device remembers the folds, the sort and the filter. A filter only
   hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap beside the open filter only closes
-  it. For half a second after an answer, a tap on a row that moved does nothing. One comment box is open at a time. (UC5)
+  it. Park and a sort leave the page where it is. One comment box is open at a time. (UC5)
+- t. A tap goes only to the card the finger aimed at. An answering button takes a tap only when it stood under that point, for
+  that card, for half a second before the finger came down. It does not matter what moved it: a poll, a message, a sort, an
+  answer or the person's own scroll. The same holds for the folds beside the buttons, in the list, its opened rows and MVP.
+  The keyboard is free of this. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

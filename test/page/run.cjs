@@ -52,6 +52,9 @@ async function until(fn, ms = 5000, what = 'condition') {
 function assert(c, msg) { if (!c) throw new Error('assert: ' + msg); }
 function eq(a, b, msg) { if (a !== b) throw new Error('assert ' + msg + ': got ' + JSON.stringify(a) + ', want ' + JSON.stringify(b)); }
 
+// The page asks the fake GitHub. still: how long a button stands before a tap on it counts (SPEC R5.t); 0, for a test aims
+// in no time.
+const hashOf = (fake, still = 0) => '#api=' + fake.url + '&still=' + still;
 // Opens the page with stored settings (unless fresh), against the fake.
 async function open(browser, fake, o = {}) {
   const ctx = await browser.newContext(Object.assign(o.viewport ? { viewport: o.viewport } : {}, o.touch ? { hasTouch: true, isMobile: true } : {}));
@@ -66,15 +69,13 @@ async function open(browser, fake, o = {}) {
   page.on('pageerror', (e) => errors.push(String(e)));
   // MVP waits for the whole order however busy the machine is; o.show: the short moment after which it shows what it knows.
   // Most tests work in the list; o.view: 'mvp' or 'plan', or null for the page's own first view.
-  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&show=' + (o.show || 60000) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
+  const hash = o.hash != null ? o.hash : hashOf(fake, o.still) + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&show=' + (o.show || 60000) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto((o.site ? o.site.url : PAGE_URL) + hash);
   return { ctx, page, outside, errors };
 }
 async function ready(page) { await page.waitForSelector('body[data-ready="1"]', { timeout: 5000 }); }
 async function count(page, q) { return Number(await page.textContent('[data-queue="' + q + '"] .count')); }
 async function items(page, q) { return page.$$eval('[data-queue="' + q + '"] [data-item]:not([hidden])', (els) => els.map((e) => Number(e.dataset.item))); }
-// The rows moved after an answer: for half a second a tap on one of them does nothing (SPEC R5.s).
-const settle = () => new Promise((r) => setTimeout(r, 600));
 // The cards with the mark "parked" in their row.
 const parkedIn = (page) => page.$$eval('[data-queue="waiting"] [data-item]', (els) => els.filter((e) => e.querySelector('.mark').textContent === 'parked').map((e) => Number(e.dataset.item)));
 async function polls(page) { return Number(await page.getAttribute('body', 'data-polls')); }
@@ -222,7 +223,6 @@ test('T5 bless writes one comment with hash, then the labels; text required', as
   const writes = fake.log.filter((r) => r.method !== 'GET').map((r) => r.method + ' ' + r.path.replace(/.*\/issues\/4/, ''));
   eq(writes[0], 'POST /comments', 'comment first');
   await until(async () => (await items(page, 'buffer')).includes(4), 5000, 'item moves to buffer');
-  await settle();
   // Output bless.
   await openItem(page, 7);
   await page.click('[data-item="7"] button[data-act="bless"]');
@@ -491,7 +491,7 @@ test('T19 the page reads on a phone 412 px wide', async (b, fake) => {
   const ctx = await b.newContext(devices['Pixel 7']);
   await ctx.addInitScript((p) => { if (!sessionStorage.getItem('preset')) { for (const k in p) localStorage.setItem(k, p[k]); sessionStorage.setItem('preset', '1'); } }, { 'se-flow.token': TOKEN, 'se-flow.repo': 'acme/proj' });
   const page = await ctx.newPage();
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=150');
+  await page.goto(PAGE_URL + hashOf(fake) + '&poll=150');
   await ready(page);
   eq(await page.evaluate(() => window.innerWidth), 412, 'phone width');
   // The cockpit opens on MVP (CP1.16).
@@ -594,7 +594,7 @@ test('T22 the agent block: inline, generic, complete, and the same text as the h
 test('T23 default poll every 10 s; several repositories are polled in turn, evenly spread', async (b, fake) => {
   seedStates(fake);
   {
-    const { page, ctx } = await open(b, fake, { hash: '#api=' + fake.url });
+    const { page, ctx } = await open(b, fake, { hash: hashOf(fake) });
     await ready(page);
     eq(await page.getAttribute('body', 'data-interval-ms'), '10000', 'default 10 s');
     await page.click('#menu > summary');
@@ -636,7 +636,6 @@ test('T24 an answer moves the item at once, before any poll; a failed write puts
   go();
   await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 10000, 'write done');
   // Bless an output: it leaves at once (done is not shown).
-  await settle();
   await openItem(page, 7);
   go = fake.hold();
   await page.click('[data-item="7"] button[data-act="bless"]');
@@ -650,7 +649,6 @@ test('T24 an answer moves the item at once, before any poll; a failed write puts
   await page.click('#menu > summary');
   await page.click('#menu [data-action="refresh"]');
   await until(async () => (await items(page, 'waiting')).includes(40), 5000, 'new item shown');
-  await settle();
   await openItem(page, 40);
   fake.failWrite = { status: 500, body: { message: 'Server Error' } };
   await comment(page, 40, 'Not like this.');
@@ -711,7 +709,7 @@ test('T26 the open ticket reads on a phone 412 px wide', async (b, fake) => {
   const ctx = await b.newContext(devices['Pixel 7']);
   await ctx.addInitScript((p) => { if (!sessionStorage.getItem('preset')) { for (const k in p) localStorage.setItem(k, p[k]); sessionStorage.setItem('preset', '1'); } }, { 'se-flow.token': TOKEN, 'se-flow.repo': 'acme/proj' });
   const page = await ctx.newPage();
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=150&view=queues');
+  await page.goto(PAGE_URL + hashOf(fake) + '&poll=150&view=queues');
   await ready(page);
   await openItem(page, 50);
   for (const d of await page.$$('[data-item="50"] details.fold')) await d.evaluate((x) => { x.open = true; });
@@ -1136,7 +1134,6 @@ test('T37 an answer collapses the item to its row and removes it; the next row t
   go();
   await until(() => fake.issues.get(5).labels.includes('se:sent-back'), 10000, 'write done');
   // The last row of a header: the next header takes its place.
-  await settle();
   await openItem(page, 12);
   await page.$eval('[data-item="12"] button[data-act="bless"]', (x) => x.scrollIntoView({ block: 'end' }));
   const z0 = Math.max(0, await page.$eval('[data-item="12"]', (x) => x.getBoundingClientRect().top));
@@ -1153,7 +1150,6 @@ test('T37 an answer collapses the item to its row and removes it; the next row t
   // The read empties the lists and fills them again, and a row opened in between folds: wait for its end.
   await ready(page);
   assert((await items(page, 'buffer')).includes(5), 'still in the buffer after a read');
-  await settle();
   await page.click('[data-item="5"] > summary');
   await page.waitForSelector('[data-item="5"] [data-your-answer]', { timeout: 5000 });
   const t = await page.textContent('[data-item="5"] .panel');
@@ -1389,7 +1385,6 @@ test('T44 park: a waiting item goes to the end by a label, with the mark "parked
   eq(JSON.stringify(acts3), '["bless","send-back","unpark","comment"]', 'Unpark on a parked item');
   await page.click('[data-item="3"] button[data-act="unpark"]');
   await until(async () => JSON.stringify(await parkedIn(page)) === '[1]', 3000, 'back in its place');
-  await settle();
   await until(() => !fake.issues.get(3).labels.includes('se:parked'), 3000, 'label removed');
   // An answer to a parked item removes the park label too. Park folds the row (CP1.5); it now has Unpark.
   eq(await page.$eval('[data-item="1"]', (d) => d.open), false, 'folded after the move');
@@ -1500,7 +1495,7 @@ test('T48 the buffer holds startable work only; a new dependency link shows with
   // A link that goes away while the page is closed shows after a reload.
   await page.goto('about:blank');
   fake.issues.get(5).blockedBy = [];
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=60000&list=300&view=queues');
+  await page.goto(PAGE_URL + hashOf(fake) + '&poll=60000&list=300&view=queues');
   await until(async () => (await items(page, 'buffer')).includes(5), 5000, 'free again after the reload');
 });
 
@@ -1600,7 +1595,7 @@ test('T52b a token that cannot read the file: the page reads the public file wit
   // The token has no Contents permission.
   fake.failFn = (rec) => (rec.auth && /\/contents\//.test(rec.path) ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
   fake.add({ number: 1, title: 'AA1 One', body: EST(5) });
-  const { page } = await open(b, fake, { hash: '#api=' + fake.url + '&poll=60000&src=acme/proj@night' });
+  const { page } = await open(b, fake, { hash: hashOf(fake) + '&poll=60000&src=acme/proj@night' });
   await ready(page);
   await until(async () => (await page.getAttribute('#version', 'data-newer')) === '1', 5000, 'asterisk without the token');
   eq((await page.textContent('#version')).trim(), 'v' + VERSION + ' *', 'version with an asterisk');
@@ -1616,7 +1611,7 @@ test('T52b a token that cannot read the file: the page reads the public file wit
 test('T52 the page shows its version; a newer one in Git gets an asterisk and links to the releases', async (b, fake) => {
   fake.files.set('acme/proj@night:package.json', JSON.stringify({ name: 'se-flow', version: bumped() }));
   fake.add({ number: 1, title: 'AA1 One', body: EST(5) });
-  const { page } = await open(b, fake, { hash: '#api=' + fake.url + '&poll=60000&src=acme/proj@night' });
+  const { page } = await open(b, fake, { hash: hashOf(fake) + '&poll=60000&src=acme/proj@night' });
   await ready(page);
   await until(async () => (await page.getAttribute('#version', 'data-newer')) === '1', 5000, 'asterisk');
   eq((await page.textContent('#version')).trim(), 'v' + VERSION + ' *', 'version with an asterisk');
@@ -1695,7 +1690,6 @@ test('T58 Bless on a folded row writes the answer, folds the row and removes it;
   eq(j.act, 'bless', 'a plain bless'); eq(j.body_sha256, sha256(INPUT_BODY), 'hash of the body read');
   eq(await page.$eval('[data-item="1"]', (d) => d.open), false, 'folded in its new queue');
   // With text in the bubble, Bless is a bless with changes; the text goes in the comment.
-  await settle();
   await page.click('[data-item="2"] > summary button[data-act="comment"]');
   await page.keyboard.type('Use the short name.');
   await page.click('[data-item="2"] > summary button[data-act="bless"]');
@@ -1706,7 +1700,6 @@ test('T58 Bless on a folded row writes the answer, folds the row and removes it;
   eq(JSON.stringify(await items(page, 'waiting')), '[3]', 'only row 3 waits');
   assert(!(await page.isVisible('[data-item="2"] .bubble')), 'the bubble closes with the answer');
   // Park folds the row and marks it.
-  await settle();
   await page.click('[data-item="3"] > summary button[data-act="park"]');
   await until(async () => JSON.stringify(await parkedIn(page)) === '[3]', 3000, 'parked');
   await until(() => fake.issues.get(3).labels.includes('se:parked'), 3000, 'park label');
@@ -2082,7 +2075,6 @@ test('T73 a red line not blessed, or a sent-back line, greys out Bless and names
   eq(JSON.stringify(j.notes), '{"M1":"Reach the notes errors live."}', 'notes');
   assert(fake.issues.get(1).comments[0].body.includes('M1'), 'the comment text names the line');
   // Nothing red, nothing answered: Bless blesses every line.
-  await settle();
   await openItem(page, 2);
   eq(JSON.stringify(await lineIds(page, 2)), '["OP1:y"]', 'lines of the design: D4 states a fact, grey');
   eq(await page.getAttribute(rowBless(2), 'aria-disabled'), null, 'Bless free');
@@ -2642,7 +2634,7 @@ test('T96 a saved state written by another page version is used as it is: the sa
   eq(JSON.stringify(fresh), '{"waiting":[1,2],"problems":[3]}', 'a fresh read: two waiting, one real problem');
   const n0 = fake.log.length;
   const go = fake.hold();
-  await page.goto(otherPage() + '#api=' + fake.url + '&poll=60000&view=queues');
+  await page.goto(otherPage() + hashOf(fake) + '&poll=60000&view=queues');
   await page.waitForSelector('body[data-ready="1"]');
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the new page draws the same queues before GitHub answers');
   go();
@@ -2837,7 +2829,6 @@ test('R5.g: a write that fails puts the card back with the reason and the note',
   await page.click(act(1, 'bless'));
   await until(async () => (await page.textContent('[data-item="1"] .msg')).includes('Not written: boom'), 5000, 'the reason');
   eq(await page.inputValue('[data-item="1"] .answer-text'), 'My note.', 'the note stays');
-  await settle();
   await page.click(act(1, 'bless'));
   await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'the second try');
 });
@@ -2846,7 +2837,7 @@ test('R5.g: a card whose labels GitHub refuses holds back no other card, and the
   const { page } = await inList(b, fake, { poll: 200 });
   let refuse = true;
   fake.failFn = (r) => (refuse && r.method === 'POST' && /issues\/2\/labels$/.test(r.path) ? { status: 403, body: { message: 'Issue is locked' } } : null);
-  for (const n of [2, 1]) { await page.click(act(n, 'bless')); await settle(); }
+  for (const n of [2, 1]) await page.click(act(n, 'bless'));
   await until(() => [1].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 5000, 'the other is blessed');
   await until(async () => /TPL1\.2.*the label change failed/.test(await page.textContent('#banner')), 5000, 'the one says so');
   fake.add(card(9));
@@ -2976,7 +2967,6 @@ test('R5.l: a card that changed somewhere else gets nothing written: the answer 
   await ctx.setOffline(true);
   await comment(page, 3, 'Why do we need this?');
   await page.click(act(3, 'send-back'));
-  await settle();
   await page.click(act(1, 'bless'));
   await page.waitForTimeout(300);
   fake.change(3, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
@@ -3346,7 +3336,7 @@ async function visit(b, fake, site) {
   const ctx = await b.newContext();
   await ctx.addInitScript((p) => { for (const k in p) if (!localStorage.getItem(k)) localStorage.setItem(k, p[k]); }, { 'se-flow.token': TOKEN, 'se-flow.repo': fake.owner + '/' + fake.repo });
   const page = await ctx.newPage();
-  await page.goto(site.url + '#api=' + fake.url + '&poll=60000');
+  await page.goto(site.url + hashOf(fake) + '&poll=60000');
   await ready(page);
   return page;
 }
@@ -3429,7 +3419,7 @@ test('R5.n: the page works as before where the host has no such file, and from t
 test('T101 R5.q: a link with #repos= adds its repositories to the list, and names an entry that is none', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
   fake.add({ repo: 'acme/other', number: 2, title: 'BB1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
-  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': 'acme/other', 'se-flow.repo': null }, hash: '#api=' + fake.url + '&poll=60000&view=queues&repos=acme/proj,not-a-repo' });
+  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': 'acme/other', 'se-flow.repo': null }, hash: hashOf(fake) + '&poll=60000&view=queues&repos=acme/proj,not-a-repo' });
   await ready(page);
   eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,2]', 'both are shown');
   assert((await page.textContent('#banner')).includes('not-a-repo'), 'the entry that is no owner/name is named: ' + await page.textContent('#banner'));
@@ -3471,7 +3461,7 @@ test('R5.q: the repositories are one drop-down: closed a number and a light, ope
 
 test('R5.q: remove takes a repository off the list and keeps its token; the link does not bring it back, the plus does', async (b, fake) => {
   twoRepos(fake);
-  const hash = '#api=' + fake.url + '&poll=150&view=queues&repos=acme/proj,acme/obs';
+  const hash = hashOf(fake) + '&poll=150&view=queues&repos=acme/proj,acme/obs';
   const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
   const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), hash, site });
   await ready(page);
@@ -3583,7 +3573,6 @@ test('R5.q: a token that may read and not write turns the light red', async (b, 
   await until(async () => (await page.textContent('#where .conn')).includes('The token may read it, not write.'), 5000, 'the reason: ' + await page.textContent('#where .conn'));
   eq(await page.getAttribute('#where .conn', 'data-state'), 'error', 'red');
   fake.failFn = null;
-  await settle();
   await page.click(act(1, 'bless'));
   await until(async () => (await page.getAttribute('#where .conn', 'data-state')) !== 'error', 5000, 'and a write that works ends it');
 });
@@ -3724,7 +3713,7 @@ test('R5.k: the box names another app or blocked storage only where the page kno
   for (const [ua, app] of [[ANDROID, true], [IPHONE + 'Mobile/15E148 [FBAN/FBIOS]', true], [IPHONE + 'Version/18.0 Mobile/15E148 Safari/604.1', false], [ANDROID.replace('; wv', ''), false]]) {
     const ctx = await b.newContext({ userAgent: ua });
     const page = await ctx.newPage();
-    await page.goto(PAGE_URL + '#api=' + fake.url + '&repos=acme/proj');
+    await page.goto(PAGE_URL + hashOf(fake) + '&repos=acme/proj');
     await page.waitForSelector('#first[open]', { timeout: 5000 });
     eq(await page.isVisible('#t-app'), app, ua);
     eq(await page.isVisible('#t-store'), false, 'storage works');
@@ -3734,7 +3723,7 @@ test('R5.k: the box names another app or blocked storage only where the page kno
   const ctx = await b.newContext();
   await ctx.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
   const page = await ctx.newPage();
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&view=queues&repos=acme/proj');
+  await page.goto(PAGE_URL + hashOf(fake) + '&view=queues&repos=acme/proj');
   await page.waitForSelector('#first[open]', { timeout: 5000 });
   eq(await page.isVisible('#t-store'), true, 'says that storage is blocked');
   await page.fill('#t-token', TOKEN);
@@ -4063,28 +4052,6 @@ test('R5.s: the open filter stays under its button: no pick moves the table, and
   await until(async () => { const [top, gap] = (await at()).split(','); return top !== before.split(',')[0] && gap === '4'; }, 3000, 'under its button after a scroll');
 });
 
-test('R5.s: after an answer, a tap within half a second on a row that moved under the finger does nothing', async (b, fake) => {
-  const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
-  await page.click('[data-sort="title"]');
-  eq(await listed(page), '[2,4,1,5,3]', 'the order');
-  for (const n of [4, 1]) { await openItem(page, n); await page.click('[data-item="' + n + '"] .fold-btn'); }
-  // Both taps at one spot, in the page itself, so that a slow machine does not stretch the time between them.
-  const hit = await page.evaluate(async () => {
-    const r = document.querySelector('[data-item="4"] [data-act="bless"]').getBoundingClientRect();
-    const tap = () => { const t = document.elementFromPoint(r.left + 9, r.top + 9); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); return t.closest('.item').dataset.item + ' ' + t.dataset.act; };
-    window.again = tap;
-    const first = tap();
-    while (document.querySelector('[data-queue="waiting"] [data-item="4"]')) await new Promise((f) => setTimeout(f, 0));
-    return [first, tap()];
-  });
-  eq(JSON.stringify(hit), '["4 bless","1 bless"]', 'the next row came under the finger');
-  await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 5000, 'the first tap counts');
-  await settle();
-  eq(await listed(page), '[2,1,5,3]', 'the second one did nothing');
-  await page.evaluate(() => window.again());
-  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'half a second later it counts');
-});
-
 test('R5.s: one comment box at a time; the other one keeps its text', async (b, fake) => {
   const { page } = await inTable(b, fake);
   await comment(page, 1, 'For the first.');
@@ -4166,6 +4133,335 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
   await page.tap('.list-filter');
   eq((await items(page, 'waiting')).sort((x, y) => x - y).join(), '7,47,87,127,167,207,247', 'the filter');
   eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+// ---------- A tap goes to the card the finger aimed at (SPEC R5.t) ----------
+// What a tap may answer is told by the page's own points, not by its rule: `aims` holds, for each tap, the button that stood
+// under the finger 300 ms before it came down; `lines` the answers to single lines that changed.
+const watchTaps = (page) => page.evaluate(() => {
+  const name = (t) => {
+    const x = t && t.closest('main [data-act]');
+    if (!x) return '';
+    const ln = x.closest('[data-line]'), act = x.dataset.act;
+    return [x.closest('#swipe') ? document.querySelector('#sw-card').dataset.card : x.closest('.item').dataset.item, ln ? ln.dataset.line : /park/.test(act) ? act : 'answer'].join(' ');
+  };
+  const w = window.taps = { at: null, seen: [], aims: [], lines: [], under: () => name(document.elementFromPoint(...w.at)) };
+  setInterval(() => { if (w.at) w.seen.push([performance.now(), w.under()]); }, 10);
+  window.addEventListener('pointerdown', (e) => { w.aims.push((w.seen.filter(([t]) => t <= e.timeStamp - 300).pop() || [0, ''])[1]); }, true);
+  new MutationObserver((l) => { for (const m of l) if (name(m.target)) w.lines.push(name(m.target)); }).observe(document.querySelector('main'), { subtree: true, attributeFilter: ['aria-pressed'] });
+});
+// What a list of requests answered: the card, and whether by an answer or by its park label.
+const wrote = (log) => log.filter((r) => /\/issues\/\d+\/(comments|labels)/.test(r.path) && r.method !== 'GET').map((r) => {
+  const n = /issues\/(\d+)/.exec(r.path)[1], one = log.filter((x) => x.path.includes('/issues/' + n + '/') && x.method !== 'GET');
+  return n + ' ' + (one.some((x) => x.path.endsWith('/comments')) ? 'answer' : r.method === 'POST' ? 'park' : 'unpark');
+});
+// Taps at one place of the page, while polls, banners, sorts and answers move it. Gives the answers that went where the
+// finger did not aim, and the taps on a page that stood which did nothing.
+async function randomTaps(b, place, viewport, still, seed) {
+  const fake = createFake({ owner: 'acme', repo: 'proj' });
+  await fake.start();
+  try {
+    let next = 1, x = seed;
+    const rnd = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor(x / 65536) % n; };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const add = () => { fake.add(Object.assign(card(next, place === 'lines' ? ASKS : CALM), { title: 'TPL' + rnd(90) + '.' + next })); next += 1; };
+    while (next <= 24) add();
+    const phone = viewport === PHONE;
+    const { page } = await open(b, fake, { poll: 150, still, viewport, touch: phone, view: place === 'mvp' ? 'mvp' : 'queues' });
+    await ready(page);
+    await watchTaps(page);
+    // A browser on an iPhone does not hold the place when a row above goes.
+    if (phone) await page.addStyleTag({ content: 'html { overflow-anchor: none; }' });
+    const wrong = [], lost = [];
+    const rowOf = (n) => '[data-item="' + n + '"]';
+    for (let k = 0; k < 10; k++) {
+      await page.evaluate(() => { document.querySelector('#banner').textContent = ''; window.scrollTo(0, 0); });
+      const event = (place === 'mvp' ? ['again', 'banner', 'again'] : place === 'lines' ? ['poll', 'sort', 'poll'] : ['again', 'poll', 'banner', 'sort'])[k % (place === 'list' ? 4 : 3)];
+      let sel;
+      if (place === 'mvp') { await page.waitForSelector('#sw-body .ticket'); sel = '#sw-acts [data-act="' + ['bless', 'park'][rnd(2)] + '"]'; }
+      else {
+        const n = (await items(page, 'waiting'))[2 + rnd(5)];
+        if (place === 'lines') {
+          await page.$$eval('[data-queue="waiting"] .item', (l) => l.slice(0, 8).forEach((d) => { d.open = true; }));
+          await page.waitForSelector(rowOf(n) + ' .ln [data-act]');
+          sel = rowOf(n) + ' .ln[data-line="OP1"] [data-act="' + ['bless', 'send-back'][rnd(2)] + '"]';
+        } else sel = rowOf(n) + ' > summary [data-act$="' + ['bless', 'park'][rnd(2)] + '"]';
+      }
+      await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
+      const from = fake.log.length;
+      await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); Object.assign(window.taps, { at: [r.left + r.width / 2, r.top + r.height / 2], seen: [], aims: [], lines: [] }); });
+      await wait(750);
+      const [px, py] = await page.evaluate(() => window.taps.at);
+      const tap = () => (phone ? page.touchscreen.tap(px, py) : page.mouse.click(px, py));
+      const under = await page.evaluate(() => window.taps.under());
+      const until2 = async () => { for (let i = 0; i < 20 && (await page.evaluate(() => window.taps.under())) === under; i++) await wait(20); };
+      if (event === 'again') await tap();
+      if (event === 'banner') { fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null); await tap(); await until2(); }
+      if (event === 'sort') await page.$eval('[data-sort="title"]', (e) => e.click());
+      if (event === 'poll') { for (const m of (await items(page, 'waiting')).slice(0, 1 + rnd(2))) fake.change(m, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; }); await until2(); }
+      await wait(rnd(180));
+      await tap();
+      // A folded row is read before its answer goes out: until then the outbox is empty.
+      if (event === 'again' || event === 'banner') await until(() => wrote(fake.log.slice(from)).includes(under), 3000).catch(() => {});
+      await wait(250);
+      await until(async () => !(JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.outbox')) || '[]')).length, 5000, 'all is written');
+      fake.failFn = null;
+      const { aims, lines } = await page.evaluate(() => window.taps);
+      const did = place === 'lines' ? lines : wrote(fake.log.slice(from));
+      if ((event === 'again' || event === 'banner') && !did.includes(under)) lost.push([event, under, 'did', ...did].join(' '));
+      for (const d of new Set(did)) if (!aims.includes(d)) wrong.push([event, d, 'aimed at', ...aims].join(' '));
+      const p0 = await polls(page);
+      add(); add();
+      await until(async () => (await polls(page)) >= p0 + 3, 5000, 'the new cards are read');
+    }
+    return { wrong, lost };
+  } finally { await fake.stop(); }
+}
+const DESKTOP = { width: 1280, height: 900 };
+for (const [place, name] of [['list', 'the rows of the list'], ['lines', 'the single lines of an opened row'], ['mvp', 'MVP']]) {
+  test('R5.t: whatever moves the page, a tap answers the card that stood under the finger, or none: ' + name, async (b) => {
+    const [phone, desk, off] = await Promise.all([randomTaps(b, place, PHONE, 500, 7), randomTaps(b, place, DESKTOP, 500, 8), randomTaps(b, place, PHONE, 0, 7)]);
+    eq(JSON.stringify(phone.wrong), '[]', 'on a phone');
+    eq(JSON.stringify(desk.wrong), '[]', 'on a desktop');
+    eq(JSON.stringify([phone.lost, desk.lost]), '[[],[]]', 'the first tap, on a page that stands, counts');
+    assert(off.wrong.length > 0, 'without the rule the same taps go wrong');
+  });
+}
+
+test('R5.t: in MVP, a line of the next card that comes under the finger takes no answer', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, ASKS));
+  const { page } = await open(b, fake, { poll: 60000, still: 500, view: 'mvp' });
+  await ready(page);
+  await page.waitForSelector('#sw-body .ln[data-line="OP1"]');
+  // The card is sent back by its key; the next one has its line at the same place.
+  await page.evaluate(() => { document.querySelector('#sw-text').value = 'Why?'; });
+  const line = '#sw-body .ln[data-line="OP1"] > summary [data-act="bless"]';
+  const tap = (first) => page.evaluate(async ([sel, go]) => {
+    const no = document.querySelector('#sw-card').dataset.card;
+    if (go) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); for (let k = 0; k < 500 && (document.querySelector('#sw-card').dataset.card === no || !document.querySelector(sel)); k++) await new Promise((r) => setTimeout(r, 0)); }
+    const r = document.querySelector(sel).getBoundingClientRect();
+    document.elementFromPoint(r.left + 9, r.top + 9).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 9, clientY: r.top + 9 }));
+    return document.querySelector(sel).getAttribute('aria-pressed');
+  }, [line, first]);
+  eq(await tap(true), 'false', 'at once: nothing');
+  await page.waitForTimeout(700);
+  eq(await tap(false), 'true', 'when it stands: the answer');
+});
+
+test('R5.t: a second tap on the close button of a dialog answers no card that stood under it', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500, viewport: { width: 1280, height: 900 } });
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="help"]');
+  const [x, y] = await page.evaluate(() => {
+    const mid = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const [to, from] = [mid('[data-item="3"] [data-act="park"]'), mid('#help [data-action="close"]')];
+    document.querySelector('#help').style.transform = 'translate(' + (to[0] - from[0]) + 'px, ' + (to[1] - from[1]) + 'px)';
+    return to;
+  });
+  await page.waitForTimeout(700);
+  await page.mouse.dblclick(x, y);
+  await page.waitForTimeout(700);
+  eq(await page.isVisible('#help') + JSON.stringify(await parkedIn(page)), 'false[]', 'the dialog is closed, and nothing is parked');
+  await page.mouse.click(x, y);
+  await until(async () => (await parkedIn(page)).join() === '3', 3000, 'a tap that means it counts');
+});
+
+test('R5.t: the keyboard answers at once, also on a row that has just moved', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500 });
+  await page.focus(act(3, 'park'));
+  await page.evaluate(() => document.querySelector('[data-sort="title"]').click());
+  await page.keyboard.press('Enter');
+  await until(async () => (await parkedIn(page)).join() === '3', 400, 'the key counts');
+});
+
+test('R5.t: a row or a header that comes under the finger does not fold', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500 });
+  await page.waitForTimeout(700);
+  const [opened, stood, header] = await page.evaluate(() => {
+    const top = (x) => Math.round(x.getBoundingClientRect().top), rows = [...document.querySelectorAll('[data-queue="waiting"] .item')], was = new Map(rows.map((d) => [d, top(d)]));
+    const tap = (x) => { const r = x.getBoundingClientRect(); x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 5, clientY: r.top + 5 })); };
+    const names = (l) => l.map((d) => d.dataset.item).join();
+    document.querySelector('[data-sort="title"]').click();
+    const stood = rows.filter((d) => top(d) === was.get(d));
+    // From the last one up: a row that opens moves only those below it.
+    for (const d of [...rows].sort((x, y) => top(y) - top(x))) tap(d.querySelector('.title'));
+    const header = document.querySelector('[data-queue="working"]');
+    tap(header.querySelector('.name'));
+    return [names(rows.filter((d) => d.open)), names(stood), header.open];
+  });
+  assert(stood && stood.split(',').length < 5, 'some rows moved: ' + stood);
+  eq(opened, stood, 'only a row that stood opens');
+  eq(header, true, 'a header that moved stays as it is');
+});
+
+// ---------- The place on the page, and what the rows keep ----------
+const manyCards = async (b, fake, viewport) => {
+  for (let n = 1; n <= 60; n++) fake.add(Object.assign(card(n, n % 3 ? CALM : ASKS), { title: 'TPL' + (n * 37 % 61) + '.1 Card' }));
+  const { page } = await open(b, fake, { poll: 60000, viewport, touch: viewport === PHONE });
+  await ready(page);
+  await until(() => page.$$eval('.item .flow', (l) => l.every((x) => x.textContent)), 5000, 'the shares');
+  return page;
+};
+const scrolled = async (page, y, go) => {
+  await page.evaluate((to) => window.scrollTo(0, to), y);
+  await page.waitForTimeout(100);
+  eq(await page.evaluate(() => Math.round(window.scrollY)), y, 'the place before');
+  await page.evaluate(go);
+  await page.waitForTimeout(400);
+  return page.evaluate(() => Math.round(window.scrollY));
+};
+for (const [name, viewport] of [['a phone', PHONE], ['a desktop', DESKTOP]]) {
+  test('R5.s: Park and a sort leave the page where it is, on ' + name, async (b, fake) => {
+    const page = await manyCards(b, fake, viewport);
+    eq(await scrolled(page, 300, () => [...document.querySelectorAll('.item [data-act="park"]')].find((x) => x.getBoundingClientRect().top > 200).click()), 300, 'after Park');
+    for (const key of ['shares', 'shares', 'title', 'group']) eq(await scrolled(page, 900, 'document.querySelector(\'[data-sort="' + key + '"]\').click()'), 900, 'after a sort by ' + key);
+  });
+}
+
+test('R5.s: after an answer the next row that shows takes the place of the answered one, and the focus', async (b, fake) => {
+  const page = await manyCards(b, fake, DESKTOP);
+  const rows = () => page.$$eval('[data-queue="waiting"] .item:not([hidden])', (l) => l.map((x) => x.dataset.item));
+  const all = await rows(), l = all.slice(all.findIndex((n, k) => k > 19 && n % 3) - 20);
+  await openItem(page, l[20]);
+  await page.$eval('[data-item="' + l[20] + '"]', (x) => window.scrollBy(0, x.getBoundingClientRect().bottom - 300));
+  const top = await page.$eval('[data-item="' + l[20] + '"]', (x) => x.getBoundingClientRect().top);
+  assert(top < 0, 'the head of the opened row is out of sight: ' + top);
+  await page.$eval('[data-item="' + l[20] + '"] .ln .fold-btn', (x) => x.focus({ preventScroll: true }));
+  await page.evaluate((n) => document.querySelector('[data-item="' + n + '"] > summary [data-act="bless"]').click(), l[20]);
+  await until(async () => !(await rows()).includes(l[20]), 5000, 'answered');
+  const at = await page.$eval('[data-item="' + l[21] + '"]', (x) => Math.round(x.getBoundingClientRect().top));
+  eq(at, 0, 'the next row is at the top');
+  eq(await page.evaluate(() => document.activeElement.closest('.item').dataset.item), l[21], 'with the focus');
+});
+
+test('R5.s: after an answer the focus goes to a row the filter shows', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await page.click('.list-filter');
+  await page.click('.list-values [data-value="ER1"]');
+  await page.click('.list-values [data-value="Forms"]');
+  await page.keyboard.press('Escape');
+  const l = await items(page, 'waiting');
+  const all = await page.$$eval('[data-queue="waiting"] .item', (x) => x.map((d) => Number(d.dataset.item)));
+  assert(all[all.indexOf(l[0]) + 1] !== l[1] || all.length > l.length, 'hidden rows are among them: ' + all);
+  await page.focus(act(l[0], 'send-back'));
+  await page.$eval('[data-item="' + l[0] + '"] .answer-text', (x) => { x.value = 'Why?'; });
+  await page.keyboard.press('Enter');
+  await until(async () => !(await items(page, 'waiting')).includes(l[0]), 5000, 'answered');
+  eq(await page.evaluate(() => { const d = document.activeElement.closest('.item'); return d ? d.dataset.item + d.hidden : document.activeElement.tagName; }), l[1] + 'false', 'on the next one that shows');
+});
+
+test('R5.s: a picked group whose last card has gone stays in the menu, to take it back', async (b, fake) => {
+  const { page } = await inTable(b, fake, { poll: 150 });
+  await page.click('.list-filter');
+  await page.click('.list-values [data-value="Forms"]');
+  fake.change(3, (i) => { i.state = 'closed'; });
+  await until(async () => (await groupsOf(page)).includes('Forms 0'), 5000, 'with 0');
+  await page.click('.list-values [data-value="Forms"]');
+  eq((await items(page, 'waiting')).sort().join(), '1,2,4,5', 'every row again');
+});
+
+test('R5.l: a comment typed in a row survives a reload, and its box stands as it was', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await comment(page, 1, 'For the first.');
+  await comment(page, 3, 'For the third.');
+  for (let k = 0; k < 2; k++) {
+    await page.reload();
+    await ready(page);
+    eq(await page.inputValue('[data-item="1"] .answer-text') + await page.inputValue('[data-item="3"] .answer-text'), 'For the first.For the third.', 'both texts');
+    eq(await page.$$eval('.item', (l) => l.filter((x) => !x.querySelector('.bubble').hidden).map((x) => x.dataset.item).join()), '3', 'the open box');
+  }
+  eq(await page.getAttribute(act(3, 'comment'), 'aria-expanded'), 'true', 'its button says so');
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).comments.length, 5000, 'written');
+  assert(fake.issues.get(1).comments[0].body.includes('For the first.'), 'with the comment');
+  await page.reload();
+  await ready(page);
+  await until(() => page.evaluate(() => !(localStorage.getItem('se-flow.typed') || '').includes('For the first')), 3000, 'what was sent is not kept');
+});
+
+test('R5.l: a refused answer on a card that is not in sight names its card: Bless and Park, behind a filter and in MVP', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null);
+  const says = (what) => until(async () => (await page.textContent('#banner')) === what, 5000, what);
+  const hide = async (n, a) => {
+    const go = fake.hold();
+    await page.click(act(n, a));
+    await page.click('.list-filter');
+    await page.click('.list-values [data-value="Forms"]');
+    go();
+  };
+  await hide(1, 'bless');
+  await says('TPL2 Second: Not written: nope.');
+  await page.click('.list-values [data-value="Forms"]');
+  await page.keyboard.press('Escape');
+  await hide(5, 'park');
+  await says('TPL2.1 Below the second: Not written: nope.');
+  await page.click('.list-values [data-value="Forms"]');
+  await page.keyboard.press('Escape');
+  await page.click('#tabs [data-tab="mvp"]');
+  await page.waitForSelector('#sw-body .ticket');
+  const n = await swCard(page);
+  await page.click('#sw-acts [data-act="park"]');
+  await says(fake.issues.get(n).title + ': Not written: nope.');
+  assert((await swCard(page)) !== n, 'the next card stays');
+  eq(await page.textContent('#sw-msg'), '', 'and says nothing of the other one');
+});
+
+test('R5.s: the sort arrow and the funnel do not touch', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await page.click('[data-sort="group"]');
+  for (const width of [320, 360, 390, 412, 480, 600, 601, 768, 900, 901, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const gap = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('[data-sort="group"] .dir')); return document.querySelector('.list-filter').getBoundingClientRect().left - r.getBoundingClientRect().right; });
+    assert(gap > 0, width + ' px: ' + gap);
+  }
+});
+
+test('R5.s: an opened row of the buffer shows its ticket once, and a poll takes no focus from it', async (b, fake) => {
+  fake.add({ number: 1, title: 'BB1 Ready', body: INPUT_BODY });
+  fake.add({ number: 2, title: 'BB2 Back', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: INPUT_BODY + '\n[A link](https://example.com/)\n', comments: [{ body: answer('input', 'send-back', INPUT_BODY) + '\n\nWhy?' }] });
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  const go = fake.hold();
+  await page.click('[data-item="2"] .fold-btn');
+  for (let k = 0; k < 3; k++) await page.evaluate(() => document.querySelector('[data-sort="group"]').click());
+  go();
+  await page.waitForSelector('[data-item="2"] .panel .ticket');
+  await page.waitForTimeout(400);
+  eq(await page.$$eval('[data-item="2"] .panel > *', (l) => l.map((x) => x.className).join()), 'your-answer,ticket', 'the answer and the ticket, once');
+  await page.focus('[data-item="2"] .panel summary');
+  fake.change(1, (i) => { i.title = 'BB1 New'; });
+  await until(async () => (await page.textContent('[data-item="1"] .title')) === 'BB1 New', 5000, 'a poll with a change');
+  eq(await page.evaluate(() => !!document.activeElement.closest('.panel')), true, 'the focus stays');
+  fake.change(2, (i) => { i.body = i.body.replace('one thing', 'two things'); });
+  await until(async () => (await page.textContent('[data-item="2"] .panel')).includes('two things'), 5000, 'a change of its own text shows');
+  eq((await page.$$('[data-item="2"] .ticket')).length, 1, 'once');
+});
+
+test('R5.s: a blessed card under Blocked says how many open blockers it has', async (b, fake) => {
+  fake.add({ number: 1, title: 'BB1' });
+  fake.add({ number: 2, title: 'BB2' });
+  const blessed = (n, blockedBy) => fake.add({ number: n, title: 'BB' + n, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, blockedBy, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
+  blessed(3, [1, 2]);
+  blessed(4, [1]);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  eq(await attr(page, 3, 'State'), 'blessed · 2 open blockers', 'two');
+  eq(await attr(page, 4, 'State'), 'blessed · 1 open blocker', 'one');
+});
+
+test('R5.s: two taps on Bless while the card is still read are one answer, and nothing false is said', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const go = fake.hold();
+  await page.click(act(1, 'bless'));
+  await page.click(act(1, 'bless'));
+  await page.click(act(1, 'park'));
+  go();
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed');
+  await page.waitForTimeout(500);
+  eq(await page.isVisible('#lost'), false, 'no "changed somewhere else"');
+  eq(await page.textContent('#banner'), '', 'no banner');
+  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.includes('se:parked'), '1 false', 'one record');
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").

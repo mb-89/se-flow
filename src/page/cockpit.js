@@ -6,6 +6,7 @@
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const { listTable } = require('./list.js');
+const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
@@ -139,7 +140,7 @@ function startCockpit() {
   ];
   // The buffer in the order a free worker takes it.
   const TAKEN = ['blessed', 'sent-back', 'ready'];
-  const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: () => render(), last: 'Answer',
+  const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: (sort) => (sort ? inPlace(render) : render()), last: 'Answer',
     columns: [{ key: 'title', label: 'Ticket', name: 'Ticket', value: (i) => i.title },
               { key: 'shares', label: '%', name: 'Green, yellow and red lines', value: (i) => { const sh = sharesOf(i); return sh && [sh.g, sh.y, sh.r]; } },
               { key: 'group', label: 'Group', name: 'Group', value: (i) => groupOf(i), filter: true }] });
@@ -158,6 +159,7 @@ function startCockpit() {
   // Each issue is keyed "owner/name#number"; i._repo holds its repository.
   const issues = new Map();        // key -> issue JSON from the list
   const itemEls = new Map();       // key -> <details>
+  const rowTexts = new Map();      // key -> [the comment typed in its row on an earlier visit, whether its box is open]
   const opened = new Map();        // key -> {etag, issue} of the copy the person reads
   const proof = new Map();         // key -> {ok, why, etag, updated}
   const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn}
@@ -289,7 +291,7 @@ function startCockpit() {
     if (!why) return { q: 'pending' };
     if (why.length) return { q: 'problem', why: why.join('; ') };
     if (st === LABEL['wait-input'] || st === LABEL['wait-output']) {
-      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : st === LABEL['wait-input'] ? 'input' : 'output' };
+      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : '' };
     }
     if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st };
     // The buffer is work a free worker can start now (DEC-U70): an open blocker puts any item under Blocked.
@@ -631,7 +633,10 @@ function startCockpit() {
       const bubble = el('div', { class: 'bubble', id: 'bubble-' + id, role: 'group', 'aria-labelledby': 'bubble-head-' + id },
         el('label', { class: 'bubble-head', id: 'bubble-head-' + id, for: 'comment-' + id, text: 'Your comment' }), ta,
         el('p', { class: 'bubble-ask', 'aria-live': 'polite' }), el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
-      bubble.hidden = true;
+      const [text, open] = rowTexts.get(i._key) || ['', false];
+      rowTexts.delete(i._key);
+      ta.value = text;
+      bubble.hidden = !open;
       const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer' }), bubble,
         el('div', { class: 'msg', role: 'status' }));
       d.append(sm, el('dl', { class: 'attrs' }), el('div', { class: 'panel', id: 'panel-' + id }));
@@ -667,6 +672,8 @@ function startCockpit() {
     const c = classify(i), pr = proof.get(i._key), m = rowMin(i), f = flowOf(i);
     const state = [STATE_WORD[stateOf(i)[0]] || planState(i)[1]];
     if (i._key === nextKey) state.push('next');
+    // The state of a card with no answer says it by itself.
+    if (c.q === 'blocked' && ANSWERED[stateOf(i)[0]]) { const n = i.issue_dependencies_summary.blocked_by; state.push(n + ' open ' + (n === 1 ? 'blocker' : 'blockers')); }
     if (c.q === 'buffer' && (i.labels || []).some((l) => (l && l.name || l) === WITH_PERSON)) state.push('for a session or you');
     const rows = [['Problem', c.why], ['State', state.join(' · ')], ['Held by', i.assignee && i.assignee.login],
       ['Answered by', c.q === 'buffer' && pr && pr.by && pr.by + (pr.via ? ' via ' + pr.via : '')],
@@ -718,6 +725,7 @@ function startCockpit() {
           const pn = $('.panel', d);
           pn.textContent = '';
           delete pn.dataset.loaded;
+          told.delete(pn);
           opened.delete(i._key);
         }
         d.dataset.inQueue = q.id;
@@ -819,26 +827,35 @@ function startCockpit() {
     render();
     saveSoon();
   }
-  function fillInfo(i, d) {
-    const p = $('.panel', d);
-    p.textContent = '';
-    p.dataset.loaded = '1';
-    // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
-    commentsOf(i).then((comments) => {
-      if (!d.open || $('.panel', d) !== p) return;
-      const a = personAnswers(comments).pop();
-      if (a) {
-        const words = (HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered';
-        p.append(el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : ''));
-        const after = repliesIn(comments);
-        if (after.length) { notes.set(i._key, after); const r = repliesEl(i._key); if (r) p.append(r); }
-      }
+  // The panel of an opened row that waits for no answer: the person's own answer, the replies after it, and the ticket, read
+  // only. Each draw of the list asks for it; it is read once for each change of the card, and drawn only where it says
+  // something else, so the focus in it stays.
+  const told = new WeakMap();      // panel -> { mark: the card it is read for, says: what it shows }
+  async function fillInfo(i, d) {
+    const p = $('.panel', d), mark = i.updated_at + '|' + stateOf(i)[0], was = told.get(p) || {};
+    if (was.mark === mark) return;
+    const now = { mark, says: was.says };
+    const here = () => told.get(p) === now;
+    told.set(p, now);
+    try {
+      const comments = await commentsOf(i);
+      const a = personAnswers(comments).pop(), after = a ? repliesIn(comments) : [];
+      const show = (html) => {
+        const says = JSON.stringify([a && [a.act, a.c.created_at, a.text], after.map((c) => c.body), html]);
+        if (!here() || says === now.says) return;
+        now.says = says;
+        if (after.length) notes.set(i._key, after);
+        p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
+        (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
+      };
+      if (!was.says) show('');
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
-      return (i.body_html ? Promise.resolve(i.body_html) : gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }).then((r) => (i.body_html = r.data.body_html)))
-        .then((html) => { if (html && d.open && $('.panel', d) === p) p.append(buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments)); });
-    }).catch((e) => handleError(e));
+      if (!i.body_html) i.body_html = (await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' })).data.body_html;
+      show(i.body_html);
+      if (here()) p.dataset.loaded = '1';
+    } catch (e) { if (here()) now.mark = null; handleError(e); }
   }
 
   // ---------- The plan order and the review order: src/page/order.js ----------
@@ -1574,8 +1591,7 @@ function startCockpit() {
   // real/estimate over the entries of `.se/calibration.yaml` in the repositories, once there are 3 or more; else 1.
   // The integrator writes the entries; the page only reads the file, with its ETag. Agents do not read it.
   function estimateOf(i) { return SEChecks.estimateOf(i.body); }
-  // A row's minutes: the estimate times the calibration factor, rounded to 5 minutes (CP1.9). A header sums these
-  // values, so the person's sum of the rows and the header agree. No estimate: null, never zero.
+  // A row's minutes: the estimate times the calibration factor, rounded to 5 minutes (CP1.9). No estimate: null, never zero.
   function rowMin(i) {
     const e = estimateOf(i);
     return e == null ? null : Math.round(Math.max(0, e * factor().f) / 5) * 5;
@@ -1867,25 +1883,26 @@ function startCockpit() {
     msg.textContent = '';
     return o;
   }
-  // After an answer the rows move: for half a second, a tap on a row or a header that moved under the finger does nothing.
-  // A click without a pointer (detail 0) is a key, and the keyboard's focus has not moved.
-  const MOVED_MS = 500;
-  const inTable = () => [...$('#queues').querySelectorAll('.queue:not([hidden]), .item:not([hidden])')];
-  const topOf = (d) => d.getBoundingClientRect().top;
-  let moved = { until: 0, was: new Map() };
-  function renderMoved() {
-    const was = new Map(inTable().map((d) => [d, topOf(d)]));
-    render();
-    // Nobody's finger is on the list while MVP shows.
-    moved = { until: swipeOn() ? 0 : performance.now() + MOVED_MS, was };
+  // A tap goes only to the card the finger aimed at (SPEC R5.t): each answering button, and each fold beside them, of the
+  // list, of its opened rows and of MVP. A test server may turn the rule off: its tests aim faster than a person.
+  guardTaps({
+    boxes: '#swipe, .item, .queue > summary',
+    selector: ['#swipe', '.item'].flatMap((x) => [x + ' [data-act]', x + ' .fold-btn']).concat('.queue > summary').join(', '),
+    idOf(b) {
+      const at = (sel) => (b.closest(sel) || { dataset: {} }).dataset, row = at('[data-key], [data-queue]');
+      return [b.closest('#swipe') ? swTop : row.key || row.queue, at('[data-line]').line, b.dataset.act || 'fold'].join('|');
+    },
+    ms: pollFloorMs < 2000 && hash.has('still') ? Number(hash.get('still')) : 500,
+  });
+  // Draws, and the page stays where it is: the browser would scroll after a row that went to another place.
+  function inPlace(draw) {
+    if (swipeOn()) { draw(); return; } // a new card starts at its top
+    const y = window.scrollY, root = document.documentElement.style;
+    root.overflowAnchor = 'none';
+    draw();
+    window.scrollTo(0, y);
+    root.overflowAnchor = '';
   }
-  window.addEventListener('click', (e) => {
-    if (!e.detail || e.timeStamp > moved.until || !e.target.closest) return;
-    const d = e.target.closest('#queues .item, #queues .queue');
-    if (!d || Math.abs(topOf(d) - moved.was.get(d)) <= 1) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }, true);
   // After a row leaves its place, the focus goes to the row that now has that place, so the keyboard stays there.
   function focusAfter(rowsBefore, d0, hadFocus) {
     if (!hadFocus) return;
@@ -1916,7 +1933,9 @@ function startCockpit() {
     return { waits: [], lines, notes };
   }
   // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
+  const reading = new Set();       // the cards whose answer waits for the read before it: a second tap is the same answer
   async function answer(k, act, ta, msg, buttons, ui) {
+    if (reading.has(k)) return;
     msg.className = 'msg';
     const block = writeBlock();
     if (block) { msg.textContent = block; return; }
@@ -1935,7 +1954,8 @@ function startCockpit() {
       return;
     }
     let o;
-    try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; }
+    reading.add(k);
+    try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
     const n = o.issue.number;
     const tab = tabOf(o.issue);
@@ -1960,7 +1980,7 @@ function startCockpit() {
     const hadFocus = d0 && d0.contains(document.activeElement);
     const y0 = d0 ? Math.max(0, d0.getBoundingClientRect().top) : 0;
     // A row that the filter hides leaves no place.
-    const rows = inTable();
+    const rows = [...$('#queues').querySelectorAll('.queue:not([hidden]), .item:not([hidden])')];
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
@@ -1968,38 +1988,47 @@ function startCockpit() {
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
-    renderMoved();
+    render();
     if (!ui && next && next.isConnected && !next.hidden) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
     const r = await going;
     if (r.ok || r.gone) return;
     opened.set(k, r.fresh || o);
-    if (ui) { ui.back(k, r.note, typed); return; }
+    if (ui) { ui.back(k, o.issue.title, r.note, typed); return; }
     // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
     drawPanel(k, r.note, typed);
     for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
     const d = itemEls.get(k);
     if (d) d.open = true;
+    if (!inSight(d)) sayAtTop(o.issue.title, r.note);
   }
+  // A card that is not in sight cannot say why its answer was not written: the top of the page says it, with its name.
+  const inSight = (d) => !!d && view === 'queues' && qEls.waiting.open && !d.hidden;
+  function sayAtTop(title, note) { if (note === CHANGED) sayLost({ title }); else setBanner(title + ': ' + note, 'error'); }
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
   // The row moves at once; a failed write puts it back with the reason.
-  async function parkItem(k, on, msg, buttons) {
+  async function parkItem(k, on, msg, buttons, ui) {
     const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
-    if (!i) return;
+    if (!i || reading.has(k)) return;
     for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
     // Park folds the row and moves it to "Parked"; the rows below move up. The comment text stays for later.
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
     const hadFocus = d0 && d0.contains(document.activeElement);
-    if (d0) { d0.open = false; closeBubble(d0, false); }
-    const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
-    if (on && swTop === k) swGo(null);
-    renderMoved();
+    let going;
+    inPlace(() => {
+      if (d0) { d0.open = false; closeBubble(d0, false); }
+      going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
+      if (on && swTop === k) swGo(null);
+      render();
+    });
     focusAfter(rowsBefore, d0, hadFocus && on);
     const r = await going;
     if (r.ok || r.gone) return;
+    if (ui) { ui.back(k, i.title, r.note); return; }
     for (const b of buttons.children) b.disabled = false;
     msg.textContent = r.note;
+    if (!inSight(itemEls.get(k))) sayAtTop(i.title, r.note);
   }
 
   // ---------- Swipe (CP1.13): one waiting card at a time, made for the phone ----------
@@ -2117,12 +2146,11 @@ function startCockpit() {
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
     // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
-    back(k, note, typed) {
+    back(k, title, note, typed) {
       if (typed) swTexts.set(k, typed);
       swNotes.set(k, note);
-      if (!swTop) { swGo(k); swDrawn = ''; drawSwipe(); return; }
-      const { title } = opened.get(k).issue;
-      if (note === CHANGED) sayLost({ title }); else setBanner(title + ': ' + note, 'error');
+      if (!swTop || swTop === k) { swGo(k); swDrawn = ''; drawSwipe(); return; }
+      sayAtTop(title, note);
     },
   };
   // The comment's speech bubble: open or closed; its tail points at the Comment button.
@@ -2149,9 +2177,10 @@ function startCockpit() {
       return;
     }
     if (act === 'park') {
+      if (reading.has(k)) return;
       swGo(null);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); drawSwipe(); return; }
-      return parkItem(k, true, swEl.msg, swEl.acts);
+      return parkItem(k, true, swEl.msg, swEl.acts, swUi);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
   }
@@ -2211,7 +2240,7 @@ function startCockpit() {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
     // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); renderMoved(); return Object.assign({ ok: false, note }, more); };
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
@@ -2263,15 +2292,18 @@ function startCockpit() {
     if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else if (timer) schedule(0);
   });
   window.addEventListener('pagehide', () => keepTyped());
-  // What the person typed and has not sent: the comments of MVP, and the answers to the lines with the text they are for.
+  // What the person typed and has not sent: the comments of MVP and of the rows, and the answers to the lines with the text they are for.
   const typed = loadJson(KEY.typed, { notes: [], lines: [] });
+  for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
   for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
   function keepTyped() {
     const some = (x) => Object.keys(x).length > 0;
     const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
-    store(KEY.typed, lines.length || notes.length ? JSON.stringify({ notes, lines }) : null);
+    const rows = [...rowTexts].map(([k, x]) => [k, ...x]);
+    for (const [k, d] of itemEls) { const text = $('.answer-text', d).value; if (text.trim()) rows.push([k, text, !$('.bubble', d).hidden]); }
+    store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
   }
   // The views: MVP, the list and Plan.
   function showView(name) {

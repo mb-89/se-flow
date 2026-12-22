@@ -26,14 +26,14 @@ function sorted(rows, valueOf, dir) {
   return rows.map((r) => [r, valueOf(r) || null]).sort(([, a], [, b]) => (!a || !b ? !a - !b : compare(a, b) * (dir === 'desc' ? -1 : 1))).map(([r]) => r);
 }
 
-// o: { el, root: the element of the table, state: what the device kept, keep(state), changed(): draws the list again,
+// o: { el, root: the element of the table, state: what the device kept, keep(state), changed(sort): draws the list again,
 //      columns: [{ key, label, name, value(card), filter }], last: the head over the buttons }; name is said where the
 //      label is only a sign.
 function listTable({ el, root, state, keep, changed, columns, last }) {
   const st = Object.assign({ folds: {}, sort: null, filter: [] }, state);
   const by = columns.find((c) => c.filter);
   const save = () => keep(st);
-  const redraw = () => { save(); drawHead(); changed(); };
+  const redraw = (sort) => { save(); drawHead(); changed(sort); };
 
   const heads = new Map();
   const head = el('div', { class: 'list-head' });
@@ -43,7 +43,7 @@ function listTable({ el, root, state, keep, changed, columns, last }) {
     b.addEventListener('click', () => {
       const dir = st.sort && st.sort.key === c.key ? st.sort.dir : null;
       st.sort = dir === 'desc' ? null : { key: c.key, dir: dir ? 'desc' : 'asc' };
-      redraw();
+      redraw(true);
     });
     heads.set(c, b);
     head.append(el('div', { class: 'list-col', 'data-col': c.key }, b));
