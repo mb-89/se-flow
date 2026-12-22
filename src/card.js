@@ -9,7 +9,9 @@
 const def = require('./definition.js');
 const B = require('./body.js');
 const R = require('./ref.js');
+const ANSWERS = require('./answers.js');
 
+const { trusted } = ANSWERS;
 const gh = def.github;
 const readyState = def.states.find((s) => s.labels.length === 0);
 
@@ -37,10 +39,6 @@ function labelOf(id) {
   throw new Error(`no state or mark "${id}"; expected one of ${ids.join(', ')}; remedy: use an id of flow.json`);
 }
 
-function trusted(item) {
-  return gh.trusted.includes(item.author_association) || gh.bots.includes((item.user || {}).login);
-}
-
 // The size estimate, 1 to 5: front matter `size`; else `estimate_min` (SE's cards) in steps of 30, 60, 120, 240
 // minutes; else null (pull takes 3).
 function sizeOf(body) {
@@ -52,38 +50,10 @@ function sizeOf(body) {
   return null;
 }
 
-// The newest bless or send-back of a card by a trusted writer (SE's answer_of): the page's answer comment with its
-// machine line, or the integrator's bless, which has none.
-function answerOf(comments) {
-  for (const c of (comments || []).slice().reverse()) {
-    if (!trusted(c)) continue;
-    const body = (c.body || '').replace(/\r\n/g, '\n');
-    const m = /^<!-- se:answer (\{.*?\}) --\>\n?/.exec(body);
-    if (m) {
-      try {
-        return Object.assign(JSON.parse(m[1]), { text: body.slice(m[0].length).trim() });
-      } catch (e) {
-        continue;
-      }
-    }
-    if (body.startsWith('Blessed by the integrator')) return { act: 'bless', tab: 'input', integrator: true, text: body.trim() };
-  }
-  return null;
-}
-
 // How often the person sent the card back, per tab (SE's sent_backs).
 function sentBacksOf(comments) {
   const out = { input: 0, output: 0 };
-  for (const c of comments || []) {
-    const m = /^<!-- se:answer (\{.*?\}) --\>/.exec((c.body || '').replace(/\r\n/g, '\n'));
-    if (!m || !trusted(c)) continue;
-    try {
-      const a = JSON.parse(m[1]);
-      if (a.act === 'send-back' && a.tab in out) out[a.tab] += 1;
-    } catch (e) {
-      // a broken machine line counts nothing
-    }
-  }
+  for (const a of ANSWERS.records(comments)) if (a.act === 'send-back' && a.tab in out) out[a.tab] += 1;
   return out;
 }
 
@@ -96,7 +66,7 @@ function stopOf(comments) {
   let at = -1;
   list.forEach((c, i) => { if (trusted(c) && gh.stopped.some((w) => (c.body || '').startsWith(w))) at = i; });
   if (at < 0) return null;
-  const lifted = list.slice(at + 1).some((c) => trusted(c) && (!gh.bots.includes((c.user || {}).login) || answerOf([c])));
+  const lifted = list.slice(at + 1).some((c) => trusted(c) && (!gh.bots.includes((c.user || {}).login) || ANSWERS.newest([c])));
   return lifted ? null : list[at].created_at || 'unknown';
 }
 const stoppedOf = (comments) => stopOf(comments) != null;
@@ -104,7 +74,7 @@ const stoppedOf = (comments) => stopOf(comments) != null;
 // The fields that come from a card's comments.
 function fromComments(comments) {
   const stopAt = stopOf(comments);
-  return { comments, answer: answerOf(comments), sentBack: sentBacksOf(comments), stopped: stopAt != null, stopAt };
+  return { comments, answer: ANSWERS.newest(comments), sentBack: sentBacksOf(comments), stopped: stopAt != null, stopAt };
 }
 
 // Refs in order: the home repository's first (no repository, then by name), then by number.
@@ -149,5 +119,5 @@ function fromIssue(issue, more) {
 }
 
 module.exports = {
-  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, sizeOf, answerOf, sentBacksOf,
+  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, sizeOf, sentBacksOf,
 };

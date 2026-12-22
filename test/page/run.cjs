@@ -1317,7 +1317,7 @@ test('T47 writer check: check.cjs runs the page\'s own item checks on one issue;
   r = runCheck([acc, put('c0.json', [{ body: 'Plain talk.', user: { login: 'se-bot' } }])]);
   eq(r.status, 1, 'no record: refused');
   assert(r.stdout.includes('has no answer comment'), 'says why: ' + r.stdout);
-  r = runCheck([acc, put('c1.json', [{ body: INTEGRATOR, user: { login: 'se-bot' } }])]);
+  r = runCheck([acc, put('c1.json', [{ author_association: 'OWNER', body: INTEGRATOR, user: { login: 'se-bot' } }])]);
   eq(r.status, 0, 'the integrator accept is a valid record: ' + r.stdout);
   r = runCheck([put('closed.json', iss(['se:package'], '', 'closed'))]);
   eq(r.status, 0, 'done is not checked');
@@ -1769,8 +1769,8 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
 });
 
 test('T65 the old label se:accepted and the new se:output-blessed show the same; both is one state (CP1.7)', async (b, fake) => {
-  const person = [{ body: answer('output', 'bless', OUT_EST(20)) }];
-  const by = (t) => [{ body: t, user: { login: 'se-bot', type: 'User' } }];
+  const person = [{ author_association: 'OWNER', body: answer('output', 'bless', OUT_EST(20)) }];
+  const by = (t) => [{ author_association: 'OWNER', body: t, user: { login: 'se-bot', type: 'User' } }];
   const cases = [
     [1, ['se:accepted'], person], [2, ['se:output-blessed'], person], [3, ['se:accepted', 'se:output-blessed'], person],
     [4, ['se:accepted'], by(OLD_INTEGRATOR)], [5, ['se:output-blessed'], by(NEW_INTEGRATOR)], [6, ['se:output-blessed'], by(OLD_INTEGRATOR)],
@@ -1793,7 +1793,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
   }
   // The old and the new name ask for the same record: an input bless does not fit either.
   for (const l of ['se:accepted', 'se:output-blessed']) {
-    const r = runCheck([putFile('w.json', { number: 9, title: 'AA9', state: 'open', labels: [{ name: 'se:package' }, { name: l }], body: OUT_EST(20) }), putFile('wc.json', [{ body: answer('input', 'bless', OUT_EST(20)) }])]);
+    const r = runCheck([putFile('w.json', { number: 9, title: 'AA9', state: 'open', labels: [{ name: 'se:package' }, { name: l }], body: OUT_EST(20) }), putFile('wc.json', [{ author_association: 'OWNER', body: answer('input', 'bless', OUT_EST(20)) }])]);
     eq(r.status, 1, l + ' with an input bless: refused');
     // se-flow: the check names the state by its flow.json id; SE's se:output-blessed is `done`.
     assert(r.stdout.includes('state done does not fit'), l + ' is named by its new name: ' + r.stdout);

@@ -84,7 +84,7 @@ function createFake(opts = {}) {
   };
   fake.mkComment = (c) => {
     fake.tick += 1;
-    return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', performed_via_github_app: null, created_at: fake.now() }, c);
+    return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', author_association: 'OWNER', performed_via_github_app: null, created_at: fake.now() }, c);
   };
   // Holds every request from now on; answers the function that lets them go. A test checks what the page shows
   // before GitHub answers this way, without timing it.

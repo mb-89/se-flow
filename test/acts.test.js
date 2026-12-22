@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const acts = require('../src/acts.js');
 const template = require('../src/template/index.js');
 const bless = require('../src/template/bless.js');
+const answers = require('../src/answers.js');
 const sha256 = require('../src/sha256.js');
 const act = require('../src/node/act.js');
 const { fake, issue, body: BODY } = require('./fixtures/acts/github.js');
@@ -149,7 +150,7 @@ test('R4.b: a pull request that is open already stays; a branch not on GitHub is
 });
 
 test('R4.b: claiming a build makes work/<id> from main, with the blessed text as its first commit', async () => {
-  const blessed = { id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'person' } };
+  const blessed = { id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } };
   const gh = fake({
     'GET issues/7': issue(7, [L('input-blessed')]),
     'GET issues/7/comments?per_page=100&page=1': [blessed],
@@ -172,7 +173,7 @@ test('R4.b: claiming a build makes work/<id> from main, with the blessed text as
 
 // SE run 50866118298: a claim of #2503 died on "POST git/refs: 422 Reference already exists", and left the card
 // labelled build. The branch of an earlier claim stays; the git steps come before the label.
-const blessedOf = () => ({ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'person' } });
+const blessedOf = () => ({ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } });
 const designMessage = () => `ER1.4: the blessed design (#7)\n\n${bless.blessedPart(BODY, 'input')}\n`;
 
 test('R4.b: a claim keeps the branch of an earlier claim and adds the blessed-design commit on its tip', async () => {
@@ -218,7 +219,7 @@ test('R4.b: a git step that fails leaves the card as it was: no label, no commen
 });
 
 test('R4.b: a claim whose bless no longer fits the body is refused; a design makes no branch', async () => {
-  const old = { body: bless.record({ tab: 'input', act: 'bless', body: BODY.replace('## Design', '## Design\n\nAn older text.') }) };
+  const old = { body: bless.record({ tab: 'input', act: 'bless', body: BODY.replace('## Design', '## Design\n\nAn older text.') }), author_association: 'OWNER' };
   const gh = fake({ 'GET issues/7': issue(7, [L('input-blessed')]), 'GET issues/7/comments?per_page=100&page=1': [old] });
   await assert.rejects(run(gh, 7, 'pull', { role: 'agent' }), /no bless of its design input as it stands/);
   assert.deepStrictEqual(gh.writes(), []);
@@ -229,7 +230,7 @@ test('R4.b: a claim whose bless no longer fits the body is refused; a design mak
 });
 
 test('R3.f: a card sent back goes back to the phase its send-back names', async () => {
-  const back = { body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'M1 fails.' }) };
+  const back = { body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'M1 fails.' }), author_association: 'OWNER' };
   const gh = fake({ 'GET issues/7': issue(7, [L('sent-back')]), 'GET issues/7/comments?per_page=100&page=1': [back] });
   assert.strictEqual((await run(gh, 7, 'pull', { role: 'agent' })).to, 'build');
 });
@@ -257,7 +258,7 @@ test('R5.a: a bless writes the record first, then the labels; a park goes with t
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-input'), L('parked')]) });
   const out = await run(gh, 7, 'bless', person);
   const [rec, add, ...rm] = gh.writes();
-  const r = bless.parse(rec.body);
+  const r = answers.parse(rec.body);
   assert.deepStrictEqual([r.v, r.tab, r.act], [1, 'input', 'bless']);
   assert.strictEqual(r.body_sha256, crypto.createHash('sha256').update(BODY).digest('hex'));
   assert.strictEqual(r.part_sha256, crypto.createHash('sha256').update(bless.blessedPart(BODY, 'input')).digest('hex'));
@@ -269,7 +270,7 @@ test('R5.a: a bless writes the record first, then the labels; a park goes with t
 test('R5.a: a bless with text is a bless with changes; an output bless ends in done', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
   const out = await run(gh, 7, 'bless', { role: 'person', text: 'Rename OP3.' });
-  const r = bless.parse(gh.writes()[0].body);
+  const r = answers.parse(gh.writes()[0].body);
   assert.deepStrictEqual([r.tab, r.act, r.text], ['output', 'bless-with-changes', 'Rename OP3.']);
   assert.strictEqual(out.to, 'done');
 });
@@ -278,7 +279,7 @@ test('R5.a: a send back needs its reason', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
   await assert.rejects(run(gh, 7, 'send back', person), /a send back needs a reason.*remedy: /);
   await run(gh, 7, 'send back', { role: 'person', text: 'M1 is not reached.' });
-  const r = bless.parse(gh.writes()[0].body);
+  const r = answers.parse(gh.writes()[0].body);
   assert.deepStrictEqual([r.act, r.text], ['send-back', 'M1 is not reached.']);
   assert.deepStrictEqual(gh.writes()[1].body, { labels: [L('sent-back')] });
 });
@@ -298,7 +299,7 @@ test('R5.g: a drop takes a design that waits into the backlog: one record with t
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-input'), L('parked')]) });
   const out = await run(gh, 7, 'backlog', { role: 'person', text: 'We do not need this.' });
   const [rec, add, ...rm] = gh.writes();
-  const r = bless.parse(rec.body);
+  const r = answers.parse(rec.body);
   assert.deepStrictEqual([r.tab, r.act, r.text], ['input', 'drop', 'We do not need this.']);
   assert.strictEqual(r.part_sha256, sha256(bless.blessedPart(BODY, 'input')));
   assert.deepStrictEqual(add.body, { labels: [L('backlog')] });
@@ -349,20 +350,20 @@ test('R5.a: the part a bless covers has the hashes SE records for the same card'
 });
 
 test('R5.a: a bless stands while its part stands; writing outside it leaves it standing', () => {
-  const rec = bless.parse({ body: bless.record({ tab: 'input', act: 'bless', body: BODY }) });
+  const rec = answers.parse({ body: bless.record({ tab: 'input', act: 'bless', body: BODY }) });
   assert.ok(bless.standsFor(BODY, rec));
   assert.ok(bless.standsFor(BODY + '\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n', rec));
   assert.ok(bless.standsFor(BODY.replace('Work 41 min', 'Work 42 min'), rec));
   assert.ok(!bless.standsFor(BODY.replace('learn/notes, log/write', 'learn/notes'), rec));
-  assert.ok(!bless.standsFor(BODY, bless.parse({ body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'x' }) })));
+  assert.ok(!bless.standsFor(BODY, answers.parse({ body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'x' }) })));
 });
 
 test('R5.a: the newest readable record counts; a broken one is skipped', () => {
-  const a = { body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'first' }), user: { login: 'p' } };
-  const b = { body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'q' } };
-  const broken = { body: '<!-- se:answer {nope} --' + '>' };
-  const n = bless.newest([a, b, broken, { body: 'a plain comment' }]);
-  assert.deepStrictEqual([n.act, n.by], ['bless', 'q']);
+  const a = { body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'first' }), author_association: 'OWNER', user: { login: 'p' } };
+  const b = { body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'q' } };
+  const broken = { author_association: 'OWNER', body: '<!-- se:answer {nope} --' + '>' };
+  const n = answers.newest([a, b, broken, { body: 'a plain comment' }]);
+  assert.deepStrictEqual([n.act, n.c.user.login], ['bless', 'q']);
 });
 
 test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a claim and an answer', async () => {

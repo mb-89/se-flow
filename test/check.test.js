@@ -95,7 +95,7 @@ test('R4.a: the writer check: estimate, state labels, answer records, standard i
   r = check([acc, '--comments', put('c0.json', [{ body: 'Plain talk.', user: { login: 'bot' } }])]);
   assert.strictEqual(r.status, 1);
   assert.match(r.stdout, /has no answer comment/);
-  r = check([acc, '--comments', put('c1.json', [{ body: OLD_INTEGRATOR, user: { login: 'bot' } }])]);
+  r = check([acc, '--comments', put('c1.json', [{ body: OLD_INTEGRATOR, author_association: 'OWNER', user: { login: 'bot' } }])]);
   assert.strictEqual(r.status, 0, 'the integrator\'s bless is a record: ' + r.stdout);
   assert.strictEqual(check([put('closed.json', iss(['se:package'], '', 'closed'))]).status, 0, 'closed is not checked');
   assert.strictEqual(check(['-'], JSON.stringify(iss(['se:package'], EST(3)))).status, 0, 'reads standard input');
@@ -106,8 +106,8 @@ test('R4.a: the writer check: estimate, state labels, answer records, standard i
 });
 
 test('R4.a: the old label se:accepted and se:output-blessed are one state and ask for the same record (SE T65)', () => {
-  const person = [{ body: answer('output', 'bless') }];
-  const by = (t) => [{ body: t, user: { login: 'bot' } }];
+  const person = [{ body: answer('output', 'bless'), author_association: 'OWNER' }];
+  const by = (t) => [{ body: t, author_association: 'OWNER', user: { login: 'bot' } }];
   const cases = [[['se:accepted'], person], [['se:output-blessed'], person], [['se:accepted', 'se:output-blessed'], person],
     [['se:accepted'], by(OLD_INTEGRATOR)], [['se:output-blessed'], by(NEW_INTEGRATOR)], [['se:output-blessed'], by(OLD_INTEGRATOR)], [['se:accepted'], by(NEW_INTEGRATOR)]];
   for (const [ls, cs] of cases) {
@@ -115,7 +115,7 @@ test('R4.a: the old label se:accepted and se:output-blessed are one state and as
     assert.strictEqual(r.status, 0, ls.join('+') + ': ' + r.stdout);
   }
   for (const l of ['se:accepted', 'se:output-blessed']) {
-    const r = check([put('w.json', iss(['se:package', l], EST(20))), '--comments', put('wc.json', [{ body: answer('input', 'bless') }])]);
+    const r = check([put('w.json', iss(['se:package', l], EST(20))), '--comments', put('wc.json', [{ body: answer('input', 'bless'), author_association: 'OWNER' }])]);
     assert.strictEqual(r.status, 1);
     assert.match(r.stdout, /state done does not fit the newest answer comment \(bless of the input\)/);
   }

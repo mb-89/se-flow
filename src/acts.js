@@ -30,6 +30,7 @@ const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
+const answers = require('./answers.js');
 
 // ---------- the card and its labels: card A2 ----------
 
@@ -137,8 +138,7 @@ const ACTS = {
   pull(card, o) {
     let to = null;
     if (card.state === 'sent-back') {
-      const r = bless.newest(o.comments);
-      to = r && r.tab === 'output' ? 'build' : 'design';
+      to = require('./engine.js').reworkPhase(Object.assign({}, card, { answer: answers.newest(o.comments) }));
     }
     const t = transition(card.state, 'pull', o.role, to);
     const n = card.number;
@@ -147,7 +147,7 @@ const ACTS = {
     const steps = [];
     if (t.to === 'build' && card.state === 'input-blessed') {
       // The guard "bless fits body": the newest bless covers the body as it stands.
-      const r = bless.newest(o.comments);
+      const r = answers.newest(o.comments);
       if (!bless.standsFor(card.body, r) || r.tab !== 'input') {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
@@ -252,7 +252,7 @@ const ACTS = {
     let to = other ? other.id : card.state;
     let add = [];
     if (claimed && !other) {
-      const back = (bless.newest(o.comments) || {}).act === 'send-back';
+      const back = (answers.newest(o.comments) || {}).act === 'send-back';
       to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back).to;
       add = [labelOf(to)];
     }

@@ -7,6 +7,7 @@ const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
 const STORE = require('./store.js');
+const ANSWERS = require('../answers.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
 const VERSION = require('../version.js');
@@ -291,7 +292,6 @@ function startCockpit() {
   const STATE_WORDS = { [LABEL['design']]: 'designing', [LABEL['wait-input']]: 'design input', [LABEL['input-blessed']]: 'input blessed', [LABEL['build']]: 'building', [LABEL['wait-output']]: 'built', [LABEL['sent-back']]: 'sent back', null: 'ready' };
 
   // ---------- The answer of an answered item (D14): who wrote it is shown, not judged ----------
-  const { parseAnswer } = SEChecks;
   // Comments: read with ETags for answered items (who answered) and waiting items (agent replies after the
   // person's latest answer). A read happens only when the issue changed; a 304 is free.
   const ccache = new Map();        // key -> {etag, updated, comments}
@@ -313,6 +313,12 @@ function startCockpit() {
     ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
     return comments;
   }
+  // The person's answers in a card's comments, oldest first; and the replies after the latest one, newest first.
+  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator);
+  function repliesIn(comments) {
+    const mine = personAnswers(comments).map((r) => r.c);
+    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).reverse() : [];
+  }
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
     const s = stateOf(i);
@@ -322,15 +328,10 @@ function startCockpit() {
   async function commentTask(i, force) {
     const s = stateOf(i);
     const comments = await commentsOf(i, force);
-    const answers = comments.filter((c) => parseAnswer(c.body));
     if (ANSWERED[s[0]]) {
       const j = SEChecks.judge(comments, s[0]);
       proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
-    } else {
-      // An agent's reply: every non-answer comment after the person's latest answer.
-      const last = answers.length ? comments.lastIndexOf(answers[answers.length - 1]) : -1;
-      notes.set(i._key, last < 0 ? [] : comments.slice(last + 1).filter((c) => !parseAnswer(c.body)).reverse());
-    }
+    } else notes.set(i._key, repliesIn(comments));
   }
 
   // ---------- Reading and polling (D4) ----------
@@ -781,17 +782,14 @@ function startCockpit() {
     // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
     commentsOf(i).then((comments) => {
       if (!d.open || $('.panel', d) !== p) return;
-      const ans = comments.filter((c) => parseAnswer(c.body));
-      const a = ans[ans.length - 1];
+      const a = personAnswers(comments).pop();
       if (a) {
-        const pa = parseAnswer(a.body) || {};
-        const words = (HUMAN[pa.tab] && HUMAN[pa.tab][pa.act]) || 'Answered';
-        const text = (a.body || '').replace(/^<!--[^\n]*-{2}>\n?[^\n]*\n?/, '').trim();
+        const words = (HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered';
         p.append(el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.created_at).toLocaleString() }),
-          text ? el('p', { class: 'answer-quote', text }) : ''));
-        const after = comments.slice(comments.lastIndexOf(a) + 1).filter((c) => !parseAnswer(c.body));
-        if (after.length) { notes.set(i._key, after.slice().reverse()); const r = repliesEl(i._key); if (r) p.append(r); }
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : ''));
+        const after = repliesIn(comments);
+        if (after.length) { notes.set(i._key, after); const r = repliesEl(i._key); if (r) p.append(r); }
       }
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
       return (i.body_html ? Promise.resolve(i.body_html) : gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }).then((r) => (i.body_html = r.data.body_html)))
@@ -1005,11 +1003,9 @@ function startCockpit() {
       }
     }
     const mine = [];
-    for (const c of comments || []) {
-      const a = parseAnswer(c.body);
-      if (!a || a.bad || !HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
-      const note = String(c.body).split('\n').slice(2).join(' ').trim();
-      mine.push({ kind: 'person', date: String(c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(note) });
+    for (const a of personAnswers(comments)) {
+      if (!HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
+      mine.push({ kind: 'person', date: String(a.c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(a.text.replace(/\n/g, ' ')) });
     }
     // Time order: an answer goes after the version it answered (the k-th answer after the k-th version), unless
     // its date is earlier than that version's date.
@@ -1349,12 +1345,8 @@ function startCockpit() {
       const s = stateOf(i);
       const c = ccache.get(i._key);
       if (!c || i.state !== 'open' || s.length !== 1) continue;
-      const answers = c.comments.filter((x) => parseAnswer(x.body));
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
-      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) {
-        const last = answers.length ? c.comments.lastIndexOf(answers[answers.length - 1]) : -1;
-        notes.set(i._key, last < 0 ? [] : c.comments.slice(last + 1).filter((x) => !parseAnswer(x.body)).reverse());
-      }
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
     }
   }
   // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues

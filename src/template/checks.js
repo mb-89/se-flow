@@ -4,6 +4,7 @@
 'use strict';
 const flowDef = require('../definition.js');
 const B = require('../body.js');
+const ANSWERS = require('../answers.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
@@ -33,39 +34,22 @@ function stateIdsOf(x) {
 // An answered state and the answers that fit it: [tab or null for either, acts]. The tab is the half of the card the
 // person blessed: input (the design) or output (the build).
 const ANSWERED = { 'input-blessed': ['input', ['bless', 'bless-with-changes']], 'sent-back': [null, ['send-back']], done: ['output', ['bless', 'bless-with-changes']] };
-// The integrator's bless is a plain comment that starts with this text, with no answer marker. The text may go on with
-// its reason in brackets or after a comma. Older comments start with SE's old text; they count the same, for good.
-const INTEGRATOR = 'Blessed by the integrator';
-const OLD_INTEGRATOR = 'Accepted by the integrator (DEC-U76)';
 // The states an integrator's bless fits: an output it blessed, and an input whose bless it carries over.
 const INTEGRATOR_STATES = ['input-blessed', 'done'];
 function estimateOf(body) {
   const n = B.front(body).fields.estimate_min;
   return typeof n === 'number' && n >= 0 ? n : null;
 }
-// The person's answer comment starts with `<!-- se:answer {json} --` and `>`. The marker keeps SE's name, so SE's records
-// stay readable.
-const ANSWER_MARK = 'se:answer';
-function parseAnswer(body) {
-  const m = /^<!-- se:answer (\{.*?\}) -{2}>/.exec(body || '');
-  if (!m) return null;
-  try { return JSON.parse(m[1]); } catch (e) { return { bad: true }; }
-}
-const isIntegratorBless = (c) => !!c && (/^Blessed by the integrator[\s(,:]/.test(String(c.body || '')) || String(c.body || '').startsWith(OLD_INTEGRATOR));
-// A record: the person's answer comment, or the integrator's bless.
-const isRecord = (c) => !!parseAnswer(c && c.body) || isIntegratorBless(c);
-// The newest record must fit the answered state. Who wrote it is shown, not judged.
+// The newest record must fit the answered state. Which trusted writer wrote it is shown, not judged.
 function judge(comments, st) {
-  const recs = (comments || []).filter(isRecord);
-  const c = recs[recs.length - 1];
-  if (!c) return { ok: false, why: 'has no answer comment' };
-  const app = c.performed_via_github_app;
-  const by = (c.user && c.user.login) || 'unknown';
+  const a = ANSWERS.records(comments).pop();
+  if (!a) return { ok: false, why: 'has no answer comment' };
+  const app = a.c.performed_via_github_app;
+  const by = (a.c.user && a.c.user.login) || 'unknown';
   const via = app ? (app.slug || app.name || 'an app') : null;
-  if (isIntegratorBless(c)) {
-    return INTEGRATOR_STATES.includes(st) ? { ok: true, by, via, integrator: true, at: c.created_at } : { ok: false, why: 'does not fit the newest answer comment (a bless by the integrator)' };
+  if (a.integrator) {
+    return INTEGRATOR_STATES.includes(st) ? { ok: true, by, via, integrator: true, at: a.c.created_at } : { ok: false, why: 'does not fit the newest answer comment (a bless by the integrator)' };
   }
-  const a = parseAnswer(c.body);
   if (a.bad || a.v !== 1) return { ok: false, why: 'has an answer comment that cannot be read' };
   const rule = ANSWERED[st];
   if (rule && ((rule[0] && a.tab !== rule[0]) || !rule[1].includes(a.act))) return { ok: false, why: 'does not fit the newest answer comment (' + a.act + ' of the ' + a.tab + ')' };
@@ -399,10 +383,8 @@ const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] =
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
 function lineAnswers(comments) {
   const out = {};
-  for (const c of (comments || []).slice().reverse()) {
-    const a = parseAnswer(c && c.body);
-    if (!a || a.bad || !a.lines) continue;
-    for (const id of Object.keys(a.lines)) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: c.created_at || '' };
+  for (const a of ANSWERS.records(comments).reverse()) {
+    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: a.c.created_at || '' };
   }
   return out;
 }
@@ -410,6 +392,6 @@ function lineAnswers(comments) {
 function swipeOrder(items, isParked, order) {
   return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
 }
-module.exports = { STATE_IDS, ANSWERED, ANSWER_MARK, INTEGRATOR, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  parseAnswer, isIntegratorBless, isRecord, judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
+module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
+  judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
   bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };
