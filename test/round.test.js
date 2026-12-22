@@ -91,6 +91,13 @@ test('R6.g: the sessions whose claim has ended are named once, to be archived; o
   assert.deepStrictEqual((await h.go()).archive, [], 'each once');
 });
 
+test('R6.g: a new integrator names the workers of the one before to its first round, and hears which are done', async () => {
+  const h = hub([[1, ['se:wait-input']], [2, [...HARD, 'se:design'], { comments: [claimed('session:session_b')] }], [3, HARD]], { settings: { max_workers: 3 } });
+  const r = await h.go({ started: '1=session_a 2=session_b 3=session_c 9=session_d' });
+  assert.deepStrictEqual(r.archive.map((x) => x.session), ['session_a', 'session_d'], 'one handed in, the card of one is closed');
+  assert.deepStrictEqual(r.start, [], 'the third may still claim its card, so nobody else starts on it');
+});
+
 test('R5.o, R6.g: a round says why the last look of the merge left a card, and that two tools run, once, and reads it once', async () => {
   const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
   const h = hub([[46, ['se:wait-output']], [47, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
