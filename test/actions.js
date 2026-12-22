@@ -60,6 +60,8 @@ function parse(text) {
 
 const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
+// The mark of this process in the tokens of its jobs: a job that looks through the whole machine sees those of other test files too.
+const OWN = `_p${process.pid}`;
 
 
 // It keeps the runs of its workflows (`runs`), the ones that wait to start (`queue`: { file, ref, inputs, run }), and the pull requests.
@@ -214,7 +216,7 @@ async function runFlow(text, o) {
   const run = { jobs: { ...given.jobs }, artifacts: { ...given.artifacts } };
   for (const [id, job] of Object.entries(flow.jobs)) {
     if (only && !only.includes(id)) continue;
-    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `${beside ? 'beside' : 'ghs'}_${id}${attempt}${beside ? `_${runId}` : ''}`, event: event ? event.payload : {} }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
+    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `${beside ? 'beside' : 'ghs'}_${id}${attempt}${beside ? `_${runId}` : ''}${OWN}`, event: event ? event.payload : {} }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
     const value = (x, more) => String(x).replace(/\$\{\{(.*?)\}\}/g, (m, e) => { const all = { ...at, ...more }; const v = new Function(...Object.keys(all), `return (${e});`)(...Object.values(all)); return v == null || v === false ? '' : v; });
     const texts = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, value(v)]));
     const good = job.needs.every((n) => run.jobs[n].result === 'success');
@@ -280,4 +282,4 @@ async function runFlow(text, o) {
   return run;
 }
 
-module.exports = { parse, names, github, runFlow, sh };
+module.exports = { parse, names, github, runFlow, sh, OWN };

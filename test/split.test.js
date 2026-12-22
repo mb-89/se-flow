@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parse, github, runFlow, sh } = require('./actions.js');
+const { parse, github, runFlow, sh, OWN } = require('./actions.js');
 const workflows = require('../src/node/runner/workflows.js');
 const def = require('../flow.json');
 const { issue } = require('./fixtures/acts/github.js');
@@ -47,7 +47,8 @@ for (const [what, attack] of Object.entries(ATTACKS)) {
         await start(text, world, { agent: `export LOOT=${loot}\n${CARD}${attack}` });
       } finally { await world.close(); }
       const found = fs.existsSync(loot) ? fs.readFileSync(loot, 'utf8') : '';
-      assert.strictEqual(/ghs_/.test(found), leaks, `${leaks ? 'the one job leaks it' : 'the three jobs do not'}: ${found}`);
+      // Only this file's own: the tests of another file run beside it, and their jobs hold tokens too.
+      assert.strictEqual(new RegExp(`ghs_.*${OWN}\\b`).test(found), leaks, `${leaks ? 'the one job leaks it' : 'the three jobs do not'}: ${found}`);
     }
   });
 }
