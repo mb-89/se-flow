@@ -2,7 +2,7 @@
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-runner
-run-name: "flow-runner #${{ inputs.card }} ${{ inputs.ask }}"
+run-name: "flow-runner #${{ inputs.card }} ${{ inputs.ask }}${{ inputs.dry_run && ' dry run' || '' }}"
 
 on:
   workflow_dispatch:

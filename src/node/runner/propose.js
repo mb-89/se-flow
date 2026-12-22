@@ -18,7 +18,8 @@ const { WORKFLOWS } = require('./workflows.js');
 
 const dispatch = (x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } });
 
-function propose({ plan, settings, now = Date.now() }) {
+// `left(card)`: why the caller starts nothing for the card, or ''. Such a card is not the one that tries a closed API.
+function propose({ plan, settings, now = Date.now(), left = () => '' }) {
   const o = pull.order({ role: 'agent', plan, settings });
   const state = api.state([...plan.cards.values()], { now, retryMin: settings.api_retry_min });
   let probe = !state.open && state.probe;
@@ -30,6 +31,11 @@ function propose({ plan, settings, now = Date.now() }) {
     const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings });
     if (held) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `it may need a person: ${held.why}` }));
+      continue;
+    }
+    const why = left(c);
+    if (why) {
+      cards.push(Object.assign(one, { box: 'session', door: null, left: why, why: `not started by itself: ${why}` }));
       continue;
     }
     if (!state.open) {
@@ -44,8 +50,8 @@ function propose({ plan, settings, now = Date.now() }) {
       cards.push(Object.assign(one, { box: 'api', door: 'batch', why: 'needs no person, not urgent: in one batch at half the price' }));
       continue;
     }
-    const why = urgent ? `urgent (${urgent}): at once` : phase === 'build' ? 'a build needs the agent with its checkout' : 'the setting batch is off';
-    cards.push(Object.assign(one, { box: 'either', door: null, why: `${why}; a session or its own runner workflow, whichever has fewer running` }));
+    const reason = urgent ? `urgent (${urgent}): at once` : phase === 'build' ? 'a build needs the agent with its checkout' : 'the setting batch is off';
+    cards.push(Object.assign(one, { box: 'either', door: null, why: `${reason}; a session or its own runner workflow, whichever has fewer running` }));
   }
   const batch = cards.filter((x) => x.door === 'batch').map((x) => x.number);
   const tried = cards.find((x) => x.door === 'probe');
@@ -60,19 +66,21 @@ function propose({ plan, settings, now = Date.now() }) {
 
 // The proposal over what a read of the cards gave (cards-source.js), with the comments of each card the API would take:
 // a run may have stopped on it. A card whose comments cannot be read (a recording without them) stays as proposed, and
-// `failed` names it.
-async function settled(src, settings, now) {
+// `failed` names it. With `left` (propose), such a card is left, and the person's label changes are read of each card
+// that is left: one after its last run sets it free.
+async function settled(src, settings, now, left) {
   const failed = new Set();
-  let proposal = propose({ plan: src.plan, settings, now });
-  for (let round = 0; round < 3; round += 1) {
-    const unread = proposal.cards.filter((x) => x.box !== 'session' && !failed.has(x.ref)).map((x) => src.plan.card(x.ref)).filter((c) => c && !c.comments && c.commentCount);
-    if (!unread.length || !src.api) break;
-    for (const c of unread) {
-      try { await github.comments(src.repo, src.api, c); } catch (e) { failed.add(c.ref); }
+  const leave = left && ((c) => (failed.has(c.ref) && !c.comments ? 'its comments could not be read' : left(c)));
+  const noted = (c) => c.comments || !c.commentCount;
+  for (;;) {
+    const proposal = propose({ plan: src.plan, settings, now, left: leave });
+    const unread = proposal.cards.filter((x) => x.box !== 'session' || x.left).map((x) => ({ c: src.plan.card(x.ref), held: x.left }))
+      .filter(({ c, held }) => c && !failed.has(c.ref) && (!noted(c) || (held && c.labelledAt == null)));
+    if (!unread.length || !src.api) return { proposal, plan: src.plan, failed: [...failed] };
+    for (const { c } of unread) {
+      try { await github[noted(c) ? 'labelledAt' : 'comments'](src.repo, src.api, c); } catch (e) { failed.add(c.ref); }
     }
-    proposal = propose({ plan: src.plan, settings, now });
   }
-  return { proposal, plan: src.plan, failed: [...failed] };
 }
 
 module.exports = { propose, settled };

@@ -158,7 +158,7 @@ test('R7.a: the runner workflow takes one card: no schedule, and it picks no nex
   const text = workflows.runner();
   assert.doesNotMatch(text, /schedule|cron|chain|slot/);
   assert.match(text, /card:\n {8}description: "The card to work \(issue number\)"\n {8}required: true/);
-  assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}"/);
+  assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}\$\{\{ inputs.dry_run && ' dry run' \|\| '' \}\}"/);
   assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.card \}\}\n {6}cancel-in-progress: false/);
   for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''} {8}env:[\\s\\S]*?run: node "\\$FLOW" run --job runner --step ${s.part}\\n`));
 });

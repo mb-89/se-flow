@@ -9,13 +9,15 @@
 //   - at most runs_per_hour runs of the runner and the sweep in any 60 minutes, whoever started them;
 //   - at most max_workers runs of the runner at once, and one sweep;
 //   - one run per ready card: a card whose run is on its way gets no second one;
-//   - no loop: a card whose run of the last hour brought nothing, and a card that two runs gave back, is not started
-//     again by itself until it is handed in or a person writes on it. The integrator may still start it.
+//   - no loop: a card whose run of the last hour brought nothing, one that two runs gave back, and one whose run a
+//     person cancelled, is not started again by itself until it is handed in or a person writes on it (a comment or a
+//     label). The integrator may still start it. A run that died before its claim leaves no comment: GitHub's list of
+//     the last 100 runs of each workflow names it.
 // Where work waits and only the hour is full, the look waits for room: nothing else would ask again.
 const pull = require('../../pull.js');
 const engine = require('../../engine.js');
 const def = require('../../definition.js');
-const { WORDS, API_CLOSED, kindOf } = require('../../api.js');
+const { WORDS, closes } = require('../../api.js');
 const { trusted } = require('../../card.js');
 const github = require('../github.js');
 const { settled } = require('./propose.js');
@@ -28,52 +30,68 @@ const HOUR = 3600000;
 const GIVEN_BACK = 2;
 // The ask of a start that nobody asked for: the run's name carries it.
 const ASK = 'by-itself';
+// How the name of a run that writes nothing ends (workflows.js).
+const DRY = / dry run$/;
 
 const state = (id) => def.states.find((s) => s.id === id);
 const at = (x) => Date.parse(x.created_at || '') || 0;
 
-// The comments of a card since it last moved on: since its last hand-in, or the last word of a person.
-function since(comments) {
-  const list = (comments || []).filter(trusted);
+// The comments of a card since it last moved on: since its last hand-in, or the last word or label of a person.
+function since(card) {
+  const list = (card.comments || []).filter(trusted);
   const i = list.findLastIndex((c) => String(c.body || '').startsWith('Handed in') || !def.github.bots.includes((c.user || {}).login));
-  return { moved: i < 0 ? 0 : at(list[i]), after: list.slice(i + 1) };
+  const moved = Math.max(i < 0 ? 0 : at(list[i]), Date.parse(card.labelledAt || '') || 0);
+  return { moved, after: list.slice(i + 1).filter((c) => at(c) >= moved) };
 }
 
-// Why the tool does not start this card by itself, or ''. `runs`: the runs of the last hour.
-function heldBack(card, runs) {
-  const mine = runs.filter((r) => cardsOf(r).includes(card.number));
-  if (mine.some((r) => r.status !== 'completed')) return 'its run is on its way';
-  const { moved, after } = since(card.comments);
-  if (mine.some((r) => at(r) > moved)) return 'its run of the last hour brought nothing';
-  const back = after.filter((c) => String(c.body).startsWith(WORDS.released) && kindOf(c.body) !== API_CLOSED && !String(c.body).startsWith(WORDS.apiClosed)).length;
-  return back >= GIVEN_BACK ? `${back} runs gave it back` : '';
+// The run a comment reports on: a run's own report ends with its address, and the look at the claims names the run that
+// ended (deps.js). A comment that names none stands for itself.
+const reportsOn = (body) => (/ Run: \S*\/runs\/(\d+)/.exec(body) || /\brun (\d+) (?:has ended|is gone)/.exec(body) || [])[1] || body;
+
+const worksOn = (card, runs) => runs.filter((r) => cardsOf(r).includes(card.number));
+const going = (card, runs) => (worksOn(card, runs).some((r) => r.status !== 'completed') ? 'its run is on its way' : '');
+
+// Why the tool does not start this card by itself, or ''. `runs`: the runs GitHub lists.
+function heldBack(card, runs, now) {
+  const { moved, after } = since(card);
+  const tried = worksOn(card, runs).filter((r) => r.status === 'completed' && at(r) > moved && !DRY.test(r.display_title || r.name));
+  if (tried.some((r) => r.conclusion === 'cancelled')) return 'its run was cancelled';
+  if (tried.some((r) => at(r) > now - HOUR)) return 'its run of the last hour brought nothing';
+  // Each run counts once: by its place in the list, or by what it wrote. One that the API took no work of, or that
+  // raised the card's model, gave nothing back.
+  const back = new Set(tried.map((r) => String(r.id)));
+  for (const { body = '' } of after) {
+    if (closes(body) || body.startsWith(WORDS.escalated)) back.delete(reportsOn(body));
+    else if (body.startsWith(WORDS.released)) back.add(reportsOn(body));
+  }
+  return back.size >= GIVEN_BACK ? `${back.size} runs gave it back` : '';
 }
 
 // What the runs of the last hour leave room for: { hour: runs that may still start now, slots: of the runner at once,
-// sweeping, runs: those of the last hour or on their way, opens: when the hour has room again }.
+// sweeping, runs: all that GitHub lists, opens: when the hour has room again }.
 async function room(gh, settings, now) {
   const [runs, sweeps] = await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => gh.runs(w.file, 100)));
   const recent = (list) => list.filter((r) => at(r) > now - HOUR);
   const hour = [...recent(runs), ...recent(sweeps)].map(at).sort((a, b) => a - b);
-  const going = (list) => list.filter((r) => r.status !== 'completed');
+  const live = (list) => list.filter((r) => r.status !== 'completed');
   const over = hour.length - settings.runs_per_hour;
   return {
     hour: Math.max(0, -over),
-    slots: Math.max(0, settings.max_workers - going(runs).length),
-    sweeping: going(sweeps).length > 0,
-    runs: [...runs, ...sweeps].filter((r) => at(r) > now - HOUR || r.status !== 'completed'),
+    slots: Math.max(0, settings.max_workers - live(runs).length),
+    sweeping: live(sweeps).length > 0,
+    runs: [...runs, ...sweeps],
     opens: over >= 0 && settings.runs_per_hour > 0 ? hour[over] + HOUR : null,
   };
 }
 
 // What to start now, in the order of `propose`: [{ workflow, inputs, what, runner }], and why a card is left out.
-function pick(proposal, plan, free) {
+function pick(proposal, free) {
   const starts = [];
   const left = [];
   const batch = [];
   for (const x of proposal.cards) {
-    if (x.box === 'session') continue;
-    const why = heldBack(plan.card(x.ref), free.runs);
+    if (x.box === 'session' && !x.left) continue;
+    const why = x.left || going(x, free.runs);
     if (why) { left.push(`#${x.number}: not started by itself, ${why}`); continue; }
     if (x.door === 'batch') {
       if (free.sweeping) { left.push(`#${x.number}: waits for the next sweep, one runs at a time`); continue; }
@@ -97,8 +115,8 @@ async function next(ctx) {
     await lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, say);
     if (!ctx.signedIn) { say('No sign-in for the Claude API, so nothing starts by itself (node flow.html setup).'); return made; }
     if (!settings.runs_per_hour) { say('runs_per_hour is 0: nothing starts by itself.'); return made; }
-    const { proposal, plan } = await settled(await ctx.read(), settings, now());
-    const { starts, left } = pick(proposal, plan, free);
+    const { proposal } = await settled(await ctx.read(), settings, now(), (c) => heldBack(c, free.runs, now()));
+    const { starts, left } = pick(proposal, free);
     left.forEach((l) => say(l));
     if (!starts.length) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }
     let slots = free.slots;

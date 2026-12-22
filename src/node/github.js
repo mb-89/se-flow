@@ -242,6 +242,15 @@ async function read(repo, api) {
   return { repo, cards: all, plan: plan.build(all, { repo: home }), api, partial, unread: unread.sort() };
 }
 
+// When a person last changed a label of the card (`labelledAt`, '' for never), read once.
+async function labelledAt(repo, api, c) {
+  if (c.labelledAt == null) {
+    const events = await paged(api, `${issuePath(c.ref || R.make(repo, c.number))}/events`);
+    c.labelledAt = events.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && !def.github.bots.includes((e.actor || {}).login)).map((e) => e.created_at || '').sort().pop() || '';
+  }
+  return c.labelledAt;
+}
+
 // Reads a card's comments where they are not read yet, and fills the fields that come from them. Where a run stopped
 // on the card, its label events too: a label a person changed after the stop lifts it (the person's rule, 21 Dec).
 // Only the card pull is about to give the runner costs these requests.
@@ -252,11 +261,10 @@ async function comments(repo, api, c) {
   }
   if (c.stopped && !c.stopChecked) {
     c.stopChecked = true;
-    const events = await paged(api, `${issuePath(c.ref || R.make(repo, c.number))}/events`);
-    const byPerson = events.some((e) => ['labeled', 'unlabeled'].includes(e.event) && !def.github.bots.includes((e.actor || {}).login) && (c.stopAt === 'unknown' || e.created_at > c.stopAt));
-    if (byPerson) Object.assign(c, { stopped: false, stopAt: null });
+    const at = await labelledAt(repo, api, c);
+    if (at && (c.stopAt === 'unknown' || at > c.stopAt)) Object.assign(c, { stopped: false, stopAt: null });
   }
   return c;
 }
 
-module.exports = { token, restApi, fixtureApi, recording, read, readCard, comments, pool, POOL, FOREIGN };
+module.exports = { token, restApi, fixtureApi, recording, read, readCard, comments, labelledAt, pool, POOL, FOREIGN };

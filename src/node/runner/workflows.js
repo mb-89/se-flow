@@ -75,10 +75,13 @@ const NEXT = (after) => `  next:
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/${WORKFLOWS.next.file}/dispatches"
 `;
 
+// A run that writes nothing says so in its name: it counts against no card (next.js).
+const DRY = "\${{ inputs.dry_run && ' dry run' || '' }}";
+
 function runner() {
   return `${HEAD('The runner of se-flow (SPEC R7): started for one card; one agent on API credits works it.')}
 name: ${WORKFLOWS.runner.name}
-run-name: "${WORKFLOWS.runner.name} #\${{ inputs.card }} \${{ inputs.ask }}"
+run-name: "${WORKFLOWS.runner.name} #\${{ inputs.card }} \${{ inputs.ask }}${DRY}"
 
 on:
   workflow_dispatch:
@@ -134,7 +137,7 @@ ${SECRETS}        run: node "$FLOW" run --job runner --step ${x.part}
 function sweep() {
   return `${HEAD('The batch sweep of se-flow (SPEC R7.d): the cards that are not urgent, in one batch at half the price.')}
 name: ${WORKFLOWS.sweep.name}
-run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}"
+run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}${DRY}"
 
 on:
   workflow_dispatch:

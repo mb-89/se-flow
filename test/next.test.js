@@ -23,10 +23,13 @@ const BOT = { author_association: 'NONE', user: { login: 'github-actions[bot]' }
 const said = (body, t) => Object.assign({ body, created_at: iso(t) }, BOT);
 const person = (body, t) => ({ body, created_at: iso(t), author_association: 'OWNER', user: { login: 'me' } });
 
+// What a run writes that gives its card back; `kind`: src/node/runner/verdict.js.
+const released = (run, t, kind = 'platform') => said(`${WORDS.released} (${kind}): no answer. The card is back in its queue.\n\nCost: not reported. Run: https://github.com/o/r/actions/runs/${run.id}\n\n${mark(kind)}`, t);
+
 // A repository: cards (the arguments of mk), its settings, and its runs. Each start becomes a run on its way.
 function repository(cards, section = {}) {
   const r = { now: T0, runs: { 'flow-runner.yml': [], 'flow-sweep.yml': [] }, started: [], looks: 0, notes: new Map(), cards };
-  r.add = (file, name, t, status = 'completed') => { const run = { id: r.started.length + 1, name, created_at: iso(t), status }; r.runs[file].unshift(run); return run; };
+  r.add = (file, name, t, status = 'completed') => { const run = { id: 1000 + r.runs['flow-runner.yml'].length + r.runs['flow-sweep.yml'].length, name, created_at: iso(t), status }; r.runs[file].unshift(run); return run; };
   r.gh = {
     runs: async (file) => r.runs[file].map((x) => ({ ...x })),
     dispatch: async (file, ref, inputs) => {
@@ -42,6 +45,7 @@ function repository(cards, section = {}) {
     await next({ repo: 'o/r', ref: 'main', gh: r.gh, deps: r.deps, settings: values, signedIn: true, say: (l) => lines.push(l), read: async () => ({ repo: 'o/r', plan: plan().plan }), now: () => r.now, sleep: async (ms) => { r.now += ms; }, ...more });
     return lines.join('\n');
   };
+  r.note = (n, c) => r.notes.set(n, [...(r.notes.get(n) || []), c]);
   r.numbers = () => r.started.map((s) => s.inputs.card || s.inputs.cards);
   return r;
 }
@@ -82,7 +86,7 @@ async function live(r, minutes, ends, limit = 500) {
     if (!run) return i;
     r.now = Math.max(r.now, Date.parse(run.created_at) + minutes * MIN);
     run.status = 'completed';
-    for (const n of w.cardsOf(run)) ends(n);
+    for (const n of w.cardsOf(run)) ends(n, run);
     await r.look();
   }
   return limit;
@@ -107,7 +111,7 @@ test('R7.g: no loop without an end: runs that bring nothing are not started agai
   const cards = [build(1), build(2), [3, []], [4, []]];
   const kinds = {
     'nothing at all (claim-lost, a dry run)': () => {},
-    'a release, of a run of minutes': (r) => (n) => r.notes.set(n, [...(r.notes.get(n) || []), said(`${WORDS.released}: the platform.`, r.now)]),
+    'a release, of a run of minutes': (r) => (n, run) => r.note(n, released(run, r.now)),
   };
   for (const [what, ends] of Object.entries(kinds)) {
     const r = repository(cards);
@@ -123,6 +127,67 @@ test('R7.g: no loop without an end: runs that bring nothing are not started agai
   slow.notes.get(1).push(person('Try again: the network is back.', slow.now));
   await slow.look();
   assert.strictEqual(slow.numbers().filter((n) => n === '1').length, 3);
+});
+
+// Looks once an hour, as the schedule does; each run ends after two minutes, with what `ends` does.
+async function hours(r, n, ends = () => {}) {
+  for (let i = 0; i < n; i += 1) {
+    await live(r, 2, ends);
+    r.now += HOUR;
+  }
+}
+
+test('R7.g: a run that dies before its claim leaves no comment, and is no reason to start its card for ever', async () => {
+  const r = repository([build(1), build(2), [3, []]]);
+  await hours(r, 48);
+  assert.deepStrictEqual(r.numbers().sort(), ['1', '1', '2', '2', '3', '3']);
+  assert.match(await r.look(), /#1: not started by itself, 2 runs gave it back/);
+  r.note(1, person('The branch main is there now.', r.now));
+  await r.look();
+  assert.strictEqual(r.numbers().filter((n) => n === '1').length, 3);
+});
+
+test('R7.g: a dry run counts against no card, and one run counts once, however often it says that it gave the card back', async () => {
+  const r = repository([build(1)]);
+  for (const t of [5, 4, 3]) r.add('flow-runner.yml', 'flow-runner #1 a dry run', T0 - t * HOUR + MIN);
+  const run = r.add('flow-runner.yml', 'flow-runner #1 b', T0 - 2 * HOUR);
+  for (const t of [1, 1]) r.note(1, released(run, T0 - t * HOUR));
+  await r.look();
+  assert.deepStrictEqual(r.numbers(), ['1']);
+  assert.match(workflows.runner(), /run-name: .*dry run/);
+});
+
+test('R7.g: a card whose run a person cancelled is not started by itself', async () => {
+  for (const after of [5, 70]) {
+    const r = repository([build(1), [2, []]]);
+    await r.look();
+    r.now += after * MIN;
+    for (const { run } of r.started) { Object.assign(run, { status: 'completed', conclusion: 'cancelled' }); r.note(w.cardsOf(run)[0], released(run, r.now)); }
+    await hours(r, 5);
+    assert.deepStrictEqual(r.numbers().sort(), ['1', '2'], `cancelled after ${after} min`);
+    assert.match(await r.look(), /#1: not started by itself, its run was cancelled/);
+  }
+});
+
+test('R7.g, R7.d: a sign-in the API refuses, and a setup that fails, count against no card: one card tries, and the work goes on once it works', async () => {
+  for (const kind of ['sign-in', 'setup']) {
+    const r = repository(Array.from({ length: 8 }, (_, i) => build(i + 1)));
+    await hours(r, 24, (n, run) => r.note(n, released(run, r.now, kind)));
+    assert.ok(r.started.length < 30, `${kind}: ${r.started.length} runs in a day`);
+    r.started.length = 0;
+    await hours(r, 6, (n, run) => { r.note(n, said(`${WORDS.handedIn} (build). Run: https://github.com/o/r/actions/runs/${run.id}`, r.now)); r.cards = r.cards.map((c) => (c[0] === n ? [n, ['se:wait-output']] : c)); });
+    assert.strictEqual(new Set(r.numbers()).size, 8, `${kind}: every card, with no word of a person`);
+  }
+});
+
+test('R7.d, R7.g: the card that tries a closed API is one that may start', async () => {
+  const shut = said(`${WORDS.apiClosed}: the API credits are used up. The card is back in its queue.\n\n${mark(API_CLOSED)}`, T0 - 3 * HOUR);
+  const back = [1, 2].map((id) => released({ id }, T0 - (6 - id) * HOUR));
+  const r = repository([[1, ['se:input-blessed', 'se:urgent'], { comments: [person('Blessed by the integrator', T0 - 9 * HOUR), ...back] }], [2, ['se:input-blessed'], { comments: [...blessed.comments, shut] }], build(3)]);
+  const text = await r.look();
+  assert.match(text, /#1: not started by itself, 2 runs gave it back/);
+  assert.strictEqual(r.started.length, 1, text);
+  assert.match(text, /as the probe of the API/);
 });
 
 test('R7.g: a card handed in and blessed within the hour goes on; one whose run brought nothing waits for an hour', async () => {
@@ -209,17 +274,18 @@ test('R7.g, R7.c: the run is over for watch when its work is, not when the last 
 });
 
 // The command `run --job <name>` as the workflow runs it, on a GitHub behind the one door: { code, said, calls }.
-async function job(name, { cards, comments = {}, env = {}, event: ev, args = [] }) {
+async function job(name, { cards, comments = {}, events = {}, down = /^$/, env = {}, event: ev, args = [] }) {
   const calls = [];
   const issues = cards.map(([n, labels, more]) => ({ ...issue(n, labels, more), comments: (comments[n] || []).length }));
   const got = (p) => {
-    const one = /issues\/(\d+)(\/comments)?/.exec(p);
-    if (one) return one[2] ? comments[one[1]] || [] : issues.find((i) => i.number === Number(one[1]));
+    const one = /issues\/(\d+)\/?(comments|events)?/.exec(p);
+    if (one) return one[2] ? (one[2] === 'events' ? events : comments)[one[1]] || [] : issues.find((i) => i.number === Number(one[1]));
     if (/actions\/workflows\/.*\/runs/.test(p)) return { workflow_runs: [] };
     return /labels=se%3Apackage/.test(p) ? issues : [];
   };
   const fetch = async (url, init) => {
     calls.push(`${init.method} ${url.replace(/^.*\/repos\/o\/r\//, '')}${init.body ? ` ${init.body}` : ''}`);
+    if (down.test(url)) return { status: 404, ok: false, headers: { get: () => null }, text: async () => '{"message":"Not Found"}' };
     return { status: 200, ok: true, headers: { get: () => null }, text: async () => (init.method === 'GET' ? JSON.stringify(got(url)) : '') };
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-next-'));
@@ -265,4 +331,21 @@ test('R7.b: the run that flow-next started claims no card that got the mark with
   const r = await job('runner', { args: ['--step', 'claim'], cards: [[1, ['se:with-person']]], event: { inputs: { card: '1', ask: ASK } } });
   assert.deepStrictEqual([r.code, r.calls.filter((c) => !c.startsWith('GET'))], [1, []], r.said);
   assert.match(r.said, /marked se:with-person/);
+});
+
+test('R7.g, R8.c: a card whose comments cannot be read is not started, and the look says so', async () => {
+  const comments = { 1: [1, 2].map((id) => released({ id }, Date.now() - id * HOUR)) };
+  const read = await job('next', { cards: [[1, []], [2, []]], comments });
+  assert.deepStrictEqual(starts(read), [['flow-sweep', { cards: '2' }]], read.said);
+  const unread = await job('next', { cards: [[1, []], [2, []]], comments, down: /issues\/1\/comments/ });
+  assert.deepStrictEqual(starts(unread), [['flow-sweep', { cards: '2' }]], unread.said);
+  assert.match(unread.said, /#1: not started by itself, its comments could not be read/);
+});
+
+test('R7.g: a person who changes a label of a card that runs gave back sets it free, as after a stop; the tool does not', async () => {
+  const comments = { 1: [1, 2].map((id) => released({ id }, Date.now() - id * HOUR)) };
+  const events = (login) => ({ 1: [{ event: 'unlabeled', created_at: iso(Date.now() - 5 * MIN), actor: { login } }] });
+  assert.deepStrictEqual(starts(await job('next', { cards: [[1, []]], comments, events: events('github-actions[bot]') })), []);
+  const r = await job('next', { cards: [[1, []]], comments, events: events('me') });
+  assert.deepStrictEqual(starts(r), [['flow-sweep', { cards: '1' }]], r.said);
 });

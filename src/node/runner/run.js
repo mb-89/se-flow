@@ -198,7 +198,7 @@ async function claim(ctx, entry) {
     fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
   } catch (e) {
     // The work could not start: the card goes back at once, not at the next look at the claims.
-    await ctx.deps.release(ctx.repo, c.number, { phase, why: e.message, note: `${WORDS.released}: the run could not start the work (${e.message}). No agent ran. A later run or a session takes the card.` });
+    await ctx.deps.release(ctx.repo, c.number, { phase, why: e.message, note: `${WORDS.released}: the run could not start the work (${e.message}). No agent ran. A later run or a session takes the card. Run: ${ctx.runUrl}` });
     ctx.claim = null;
     sign(ctx, 'released', `#${c.number} was released before the work: ${e.message}`);
     throw new Error(`runner: #${c.number} was released before the work: ${e.message}`);

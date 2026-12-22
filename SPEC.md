@@ -131,7 +131,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - d. The tool proposes the box of each card (`propose`): a session for a card that may need the person, one batch at
   half the price for designs that are not urgent, either box for the rest. An API that takes no work (no credits,
   the spend limit, billing) releases the card with the kind api-closed, which is no failure of the card. While it
-  lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. The sweep pushes each card
+  lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. The same holds where the
+  API refuses the sign-in or the project's setup of the agent fails. The sweep pushes each card
   as soon as its answer passes. Its saved state names every card it claimed until the card is pushed or released, and
   the batch that holds its answer: a sweep that ends early loses no answer. The next one goes on with it: the tool
   starts it once by itself, after that `resume` names the run. (UC7)
@@ -152,7 +153,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
   events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
   at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,
-  or that two runs gave back, is not started again by itself before it is handed in or a person writes on it.
+  that two runs gave back, or whose run was cancelled is not started again by itself before it is handed in or a person
+  writes on it, in a comment or a label. A card that cannot be read is not started.
   When nothing at all happens in a repository (no run, no event, no wake of the integrator, and GitHub drops the
   schedule), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
   `run --stage watchdog` or `release`. (UC7)
