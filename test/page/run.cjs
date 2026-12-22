@@ -1114,7 +1114,9 @@ test('T37 an answer collapses the item to its row and removes it; the next row t
   await until(() => fake.issues.get(12).labels.includes('se:input-blessed'), 10000, 'bless done');
   await page.click('#menu > summary');
   await page.click('#menu [data-action="refresh"]');
-  await until(async () => (await items(page, 'buffer')).includes(5), 5000, 'still in the buffer after a read');
+  // The read empties the lists and fills them again, and a row opened in between folds: wait for its end.
+  await ready(page);
+  assert((await items(page, 'buffer')).includes(5), 'still in the buffer after a read');
   await page.click('[data-item="5"] > summary');
   await page.waitForSelector('[data-item="5"] [data-your-answer]', { timeout: 5000 });
   const t = await page.textContent('[data-item="5"] .panel');
