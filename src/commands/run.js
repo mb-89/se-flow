@@ -18,6 +18,7 @@ const github = require('../node/github.js');
 const { ownerHere } = require('../node/act.js');
 const { WORKFLOWS, FILE } = require('../node/runner/workflows.js');
 const results = require('../node/runner/result.js');
+const money = require('../node/runner/money.js');
 
 const STAGES = ['all', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
@@ -114,7 +115,7 @@ function print(ctx, v, code) {
 // A yes/no input of a workflow comes as a boolean or as its text.
 const ticked = (x) => x === true || x === 'true';
 
-const JOBS = ['runner', 'sweep', 'events', 'next'];
+const JOBS = ['runner', 'sweep', 'events', 'next', 'merge'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
@@ -127,7 +128,8 @@ async function job(v) {
   v.ref = env.GITHUB_REF_NAME || v.ref;
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
-  if (v.job === 'next') return nextJob(v);
+  if (v.job === 'next') return nextJob(v, inputs);
+  if (v.job === 'merge') return mergeJob(v);
   if (v.job === 'runner' && !SIGNED.includes(v.step)) return runnerPart(v, inputs);
   const signed = await event.signIn(env, v['identity-in'] ? { ask: fs.readFileSync(0, 'utf8').trim().split(' ') } : {});
   try {
@@ -211,8 +213,11 @@ async function sweepJob(v, inputs, signed) {
   const dryRun = signed.way === 'none' || ticked(inputs.dry_run);
   // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
   const next = async (cards) => gh && gh.dispatch(WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
+  const settings = settingsOf.load(env, deps.settings());
+  // A new batch gets at most what the day has left.
+  if (!resume && gh) settings.batch_budget_usd = Math.min(settings.batch_budget_usd, Math.max(0, (await money.day(gh.api, v.repo, settings.day_budget_usd, Date.now())).left));
   const r = await sweeps.sweepOn({
-    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun, lift: ticked(inputs.lift),
+    repo: v.repo, deps, settings, out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun, lift: ticked(inputs.lift),
   }, next);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
@@ -220,12 +225,29 @@ async function sweepJob(v, inputs, signed) {
 }
 
 // The look for what is next (flow-next): it ends the claims of ended runs and starts what is ready.
-async function nextJob(v) {
+async function nextJob(v, inputs) {
   const ctx = context(v);
   ctx.path = [];
+  const card = String(inputs.release || '').trim().replace(/^#/, '');
+  if (card) {
+    if (!/^\d+$/.test(card)) throw new Error(`the input release is "${card}"; expected an issue number; remedy: give the number of the card whose session has ended`);
+    // As the command: a claim whose owner still runs stays.
+    const { owner } = await ctx.deps.claimOf(v.repo, Number(card));
+    await require('./release.js').run([card, '--repo', v.repo, '--owner', owner || 'none', '--why', 'a person says that its owner has ended'], ctx.deps);
+  }
   const read = () => ctx.deps.read(v.repo);
   await nextLook.next({ repo: v.repo, ref: v.ref, gh: ctx.gh, deps: ctx.deps, settings: ctx.settings, signedIn: event.hasSignIn(process.env), dryRun: ctx.dryRun, say: ctx.say, read });
   return print(ctx, v, 0);
+}
+
+// The merges (flow-merge): each blessed output, one after the other (src/node/runner/merge.js).
+async function mergeJob(v) {
+  const ctx = context(v);
+  ctx.path = [];
+  const { request } = require('../node/github-write.js').client({ repo: v.repo });
+  const say = (t) => { ctx.say(t); console.error(t); };
+  const { failed } = await require('../node/runner/merge.js').look({ repo: v.repo, tree: path.resolve(process.env.FLOW_PROJECT || '.'), token: ctx.token, gh: ctx.gh, settings: ctx.settings, request, dryRun: ctx.dryRun, say, quiet: say });
+  return print(ctx, v, failed ? 1 : 0);
 }
 
 // The events of the repository's issues (the gate's workflow): each goes to the gate, and one that makes a card ready

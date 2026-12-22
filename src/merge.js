@@ -76,7 +76,7 @@ function tries(comments) {
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (r && byTool(r)) n += r.act === 'send-back' ? 1 : 0;
-    else if (!isBot(c) && !(r && saysYes(r)) && !/^(Claimed by|Handed in|Released)/.test(c.body || '')) n = 0;
+    else if (!isBot(c) && !(r && r.act === 'bless') && !/^(Claimed by|Handed in|Released)/.test(c.body || '')) n = 0;
   }
   return n;
 }

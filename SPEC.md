@@ -33,7 +33,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
-| UC5 | Review | person | See what waits, one card or one group at a time, most valuable first; bless, send back, park or drop; the integrator merges a blessed output |
+| UC5 | Review | person | See what waits, one card or one group at a time, most valuable first; bless, send back, park or drop; the tool merges a blessed output |
 | UC6 | Run the loop | loop runner | Keep one integrator and the workers busy; keep something waiting for the person |
 | UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
 | UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
@@ -62,7 +62,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for the person, an agent and the runner. (UC3)
 - b. A worker gets only a card in a state it may pull from, with no claim on it, no open blocker, within the design
-  depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person. (UC3)
+  depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person and not marked as
+  work that cannot run in an API session (`design_api`, `implementation_api`). A bless of a design that says
+  `implementation_api: true` ends the mark with-person for its build (`bless_frees`). (UC3)
 - c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
   marks urgent puts every open card it depends on, directly or through others, in the urgent tier with it. (UC2, UC3)
 - d. Inside a tier, the score is the cost of delay divided by size: a weighted sum of the card's terms. How long a
@@ -88,9 +90,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answered, and for the requirements in `serves`. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
-- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. (UC5, UC2)
+- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
+  by itself (k) is a record of the tool, and says so. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
-- c. After an output's bless, the integrator merges the pull request once CI passes. (UC5)
+- c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
   GitHub again for cards that have not changed. (UC5, UC2)
 - e. The page shows all waiting cards of one group on one screen (`#view=groups`). A card's group is `group` of its
@@ -114,6 +117,20 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
+- k. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. It
+  needs none where the person blessed its design with `implementation_trivial: true` in it, and the output went to plan:
+  no deviation, no choice, no open point, no line that is not green, and the person never sent it back
+  (`merge_trivial`). The tool merges only the commit that the hand-in before the yes names. One merge at a time: it makes
+  the merge of that commit with the newest base, runs `runner_check` on exactly this merge, and moves the base to it only
+  where the base has not moved since; else it starts again. Then the card closes, and what waited on it may be built. A
+  blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
+  most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
+  output waits for a yes. The same holds for each merge the tool may not make: a branch
+  that changed after the hand-in, a text that changed after the yes, a base the tool may not write. The job that merges
+  has the rights to write on the base, on the cards and to start workflows; it runs no agent and no code of the project.
+  (UC4, UC5, UC7)
+- l. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
+  sentence for each card, with what sets it going again. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
@@ -162,7 +179,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   writes on it, in a comment or a label. A card that cannot be read is not started.
   When nothing at all happens in a repository (no run, no event, no wake of the integrator, and GitHub drops the
   schedule), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
-  `run --stage watchdog` or `release`. (UC7)
+  `run --stage watchdog` or `release`. A session's claim ends by hand too: `flow-next` with the input `release`. Where cards
+  wait only for time (the hour, the day's money, a closed API), the look waits an hour at most and asks for the next look
+  itself. (UC7)
 - h. An agent that was steered by a text it read cannot write on GitHub with the runner's rights. A run has three jobs,
   each on a machine of its own. The claim and the hand-in write on GitHub, and run no agent. The job of the agent has no
   right to write on GitHub, and what asks for its identity stands in no environment of the agent. The hand-in takes the
@@ -175,6 +194,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   closed API there. A job of the agent that leaves nothing hands nothing in: the next look ends the claim. What it left
   and the hand-in cannot get is the platform's fault. A workflow file that is newer than the tool ends its run before
   the claim. The check that the hand-in starts runs the agent's code, so `setup` asks that its workflow only reads. (UC7)
+- i. The runs of any 24 hours cost at most about `day_budget_usd`: the tool sums the costs that the runs report on the
+  cards. Above it, nothing starts by itself; one card says so once, with the time it goes on. A run or a sweep that the tool
+  starts gets at most what the day has left, so the runs that go on side by side may pass the ceiling by that much each. A
+  run that used up the rest of the day is no failure of the card. A run that died reports no cost. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

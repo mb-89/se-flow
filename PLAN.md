@@ -126,9 +126,30 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    (`subscribe_pr_activity`). A workflow run reports on the card's issue and its pull request, and the integrator reads
    them when it looks (`watch`). The doorbell's code is gone (the person, 21 Dec, 22:00); the page never rang (the fire
    endpoint answers no browser: no CORS, A1's measurement).
-6. **The repository keeps four thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`. Each takes
+6. **The repository keeps five thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-next.yml` and `flow-merge.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
    update. Only `flow-next.yml` holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
+
+**With no integrator** (SPEC R5.k, R5.l, R7.i). What `how integrator` does, and what does it when no session runs:
+
+| The integrator's step | Without one |
+|---|---|
+| Merge the blessed outputs | `flow-merge`, by itself |
+| End dead claims | A run's claim: each look of `flow-next`. A session's claim: the page names the card; `flow-next` by hand with `release` |
+| Watch the runs it started, and the start check | The end of each run asks for a look, also of a run that died; a card whose run brought nothing is tried again after an hour, twice at most |
+| Start what the tool proposes | `flow-next`: designs, builds and the sweep |
+| A card for a session: `design_api` or `implementation_api` is false, the mark with-person, a run that stopped | Waits; the page's list says why. A bless of a design with `implementation_api: true` ends the mark for its build (`bless_frees`) |
+| A card the person sent back twice in one phase | Waits; the page's list says why |
+| Tell the person that the API opened or closed | A comment on the card; the look tries one card again after `api_retry_min`, with no event |
+| Follow the pull requests | Nothing: the check runs inside `flow-merge` |
+
+**What only a real run shows.** The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
+against a GitHub on this machine. Only GitHub itself shows:
+- that the rules of `main` let GitHub Actions push a commit whose check is green;
+- that it takes the trial branch where `main` has brought a changed workflow file since the card began;
+- that a run started by the tool on the trial branch counts as the required check of that commit;
+- that the pull request shows as merged after the push;
+- how long the queue is between a bless and its merge.
 
 **Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first
 draft is gone too, see point 2):

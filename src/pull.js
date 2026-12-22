@@ -6,6 +6,7 @@ const engine = require('./engine.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
 const R = require('./ref.js');
+const { trusted } = require('./answers.js');
 
 // What the person's queue allows now (SPEC R6.b, R6.d): the one place that reads its two marks and the depth. The person
 // has the only slow step, so what workers make waits there. `waiting`: the cards that wait for the person, the
@@ -49,17 +50,7 @@ const filters = {
     // The runner on GitHub Actions takes only cards of the repository it runs in; a session worker takes the others
     // (card #12). Whether a session may write there is a matter of access rights, not of the flow.
     if (c.repo && ctx.plan.home && c.repo !== ctx.plan.home) return `it is a card of ${c.repo}, and the runner works only in ${ctx.plan.home}; a session worker takes it`;
-    if (c.marks.withPerson) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
-    if (c.stopped) return 'a run stopped on it before: a session takes it';
-    const limit = ctx.settings.sent_back_limit;
-    const tab = move.to === 'build' ? 'output' : 'input';
-    if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= limit) {
-      return `it was sent back ${c.sentBack[tab]} times in its ${move.to}; a session or the integrator takes it`;
-    }
-    if (move.to === 'build' && /\.github\/workflows/.test(B.front(c.body).fields.where || '')) {
-      return 'it is a build of a workflow file, which the runner may not push; a session takes it';
-    }
-    return null;
+    return forSession(c, move.to, ctx.settings);
   },
   within_depth: (c, ctx, move) => {
     if (move.to !== 'design') return null;
@@ -74,9 +65,31 @@ const filters = {
   },
 };
 
+// Why the runner leaves the phase `to` (design or build) of a card to a session, or null.
+function forSession(c, to, settings) {
+  const fields = B.front(c.body).fields;
+  const flag = to === 'build' ? 'implementation_api' : 'design_api';
+  if (String(fields[flag]).trim().toLowerCase() === 'false') return `its ${flag} is false: a session takes it`;
+  if (c.marks.withPerson && !freed(c, { settings })) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
+  if (c.stopped) return 'a run stopped on it before: a session takes it';
+  const tab = to === 'build' ? 'output' : 'input';
+  if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= settings.sent_back_limit) return `it was sent back ${c.sentBack[tab]} times in its ${to}; a session or the integrator takes it`;
+  if (to === 'build' && /\.github\/workflows/.test(fields.where || '')) return 'it is a build of a workflow file, which the runner may not push; a session takes it';
+  return null;
+}
+
+// Whether the mark with-person was of the design, and is answered (the setting bless_frees): the person blessed the design,
+// which says that the build can run in an API session, and nothing set the mark again since.
+function freed(c, ctx) {
+  const a = c.answer;
+  if (ctx.settings.bless_frees !== 'on' || c.state !== 'input-blessed' || !a || a.tab !== 'input' || a.integrator || a.by === 'tool') return false;
+  if (String(B.front(c.body).fields.implementation_api).trim().toLowerCase() !== 'true') return false;
+  return !(c.comments || []).slice(c.comments.indexOf(a.c) + 1).some((x) => trusted(x) && /with-person/.test(x.body || ''));
+}
+
 // Why the high mark holds a design back, and the work there is instead.
 const aboveCeiling = (l) => `no more new designs start: ${l.waiting} card(s) wait for the person, ${l.underWay} are under way${l.starting ? ` and ${l.starting} start first` : ''}, and review_ceiling is ${l.ceiling}; `
-  + 'remedy: build the blessed inputs, merge the blessed outputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
+  + 'remedy: build the blessed inputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
 
 // Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
 const tiers = {
@@ -271,4 +284,4 @@ function why(x, opts) {
   return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
-module.exports = { limits, needsWhole, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
+module.exports = { forSession, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };

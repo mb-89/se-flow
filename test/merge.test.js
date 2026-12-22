@@ -91,6 +91,7 @@ test('R5.k: two reworks of the tool, then the person; a word of the person start
   const back = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: BODY, text: 'red' }) });
   assert.strictEqual(merge.tries([back(1), yes('output', BODY, 2), back(3)]), 2);
   assert.strictEqual(merge.tries([back(1), back(2), { ...OWNER, ...at(3), body: 'Try once more.' }, back(4)]), 1);
+  assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'bless-with-changes', text: 'Shorter.' }), back(4)]), 1, 'changes the person asks for are a word of theirs');
   const g = engine.guards['a rework is left'];
   assert.strictEqual(g(c('se:output-blessed', BODY, [back(1)])), null);
   assert.match(g(c('se:output-blessed', BODY, [back(1), back(2)])), /2/);

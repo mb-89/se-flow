@@ -7,6 +7,11 @@ name: flow-next
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "A card (issue number) that a session holds which has ended: its claim ends, and the card goes back"
+        required: false
+        type: string
   schedule:
     - cron: '23 * * * *'
 

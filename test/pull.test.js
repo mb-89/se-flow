@@ -127,3 +127,22 @@ test('R8.a: why names the filter, or the tier or score of the cards ahead', () =
   assert.strictEqual(pull.why(3, opts).held.id, 'box_may_take');
   assert.match(pull.why(77, opts).why, /no open card/);
 });
+
+test('R3.b: the runner leaves a card whose phase cannot run in an API session; a bless of the design ends a mark with-person that was of the design', () => {
+  const pull = require('../src/pull.js');
+  const { mk, world } = require('./helpers.js');
+  const bless = require('../src/template/bless.js');
+  const text = (d, i) => `---\nid: AB1.2\nestimate_min: 40\ndesign_api: ${d}\nimplementation_api: ${i}\n---\n\n# AB1.2 T\n`;
+  const why = (n, labels, o, section) => { const w = world([mk(n, labels, o)], section); return (pull.held(w.plan.card(n), { role: 'runner', queue: 'work', ...w }) || {}).why || ''; };
+  assert.match(why(1, [], { body: text(false, true) }), /design_api is false: a session takes it/);
+  assert.strictEqual(why(1, [], { body: text(true, false) }), '');
+  const yes = (body) => ({ body: bless.record({ tab: 'input', act: 'bless', body }), author_association: 'OWNER', user: { login: 'me' }, created_at: '2026-12-20T01:00:00Z' });
+  const marked = ['se:input-blessed', 'se:with-person'];
+  const go = text(false, true);
+  assert.strictEqual(why(1, marked, { body: go, comments: [yes(go)] }), '', 'the mark was of the design');
+  assert.match(why(1, marked, { body: go, comments: [yes(go)] }, { bless_frees: 'off' }), /with-person/);
+  const stay = text(true, false);
+  assert.match(why(1, marked, { body: stay, comments: [yes(stay)] }), /implementation_api is false/);
+  const dead = { body: 'Released by the runner: its run ended without a hand-in. It is the second time; the card gets the mark with-person.', author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: '2026-12-20T02:00:00Z' };
+  assert.match(why(1, marked, { body: go, comments: [yes(go), dead] }), /is marked se:with-person/, 'set again since');
+});
