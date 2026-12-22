@@ -2296,7 +2296,7 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.click('[data-item="1"] .bottom-line .bls li:nth-child(2) a');
   await until(() => page.$eval('[data-item="1"] details.chapter[data-chapter="Design"]', (d) => d.open), 2000, 'the link opens Design');
-  await until(() => page.$eval('[data-item="1"] details.chapter[data-chapter="Design"] > summary', (s) => { const y = s.getBoundingClientRect().top; return y >= 0 && y < 60; }), 3000, 'the link scrolls to the Design header');
+  await until(() => page.$eval('[data-item="1"] details.chapter[data-chapter="Design"] > summary', (s) => { const y = s.getBoundingClientRect().top - document.querySelector('.list-head').getBoundingClientRect().bottom; return y >= -1 && y < 60; }), 3000, 'the link scrolls to the Design header, in sight under the fixed heads');
   await page.setViewportSize({ width: 1280, height: 720 });
   // The item's number links to the issue on GitHub; no separate link to the full text.
   eq(await page.getAttribute('[data-item="1"] > .attrs a.num', 'href'), 'https://github.com/acme/proj/issues/1', 'the number links to the issue');
