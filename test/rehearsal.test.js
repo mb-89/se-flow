@@ -12,7 +12,7 @@ const { issue, body } = require('./fixtures/acts/github.js');
 
 const TEXT = Object.fromEntries(Object.entries(workflows.WORKFLOWS).map(([id, w]) => [w.file, workflows[id]()]));
 // The integrator's round, as a job of its own on the stand-in: what it gives to a session, a run works here.
-const ROUND = TEXT['flow-merge.yml'].replace('run --job merge', 'round --json');
+const ROUND = TEXT['flow-merge.yml'].replace('run --job merge', 'round --json').replace('      actions: write\n', '      actions: write\n      checks: read\n');
 const PLAIN = body.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
 
 // An output that asks the person: its one open question stays, and its checks are green.
@@ -41,6 +41,7 @@ async function rehearsal(cards, { shared = [], settings = '', files = {} } = {})
   const start = async (file, o, id) => {
     const r = await runFlow(TEXT[file], { world, agent: AGENT(shared), runId: id, beside: true, ...o });
     world.log.push(`${file.replace(/flow-|\.yml/g, '')}${o.inputs && o.inputs.card ? ` #${o.inputs.card}` : ''}: ${Object.entries(r.jobs).map(([k, j]) => `${k} ${j.result}`).join(', ')}`);
+    (world.printed = world.printed || {})[id] = Object.values(r.jobs).map((j) => j.log).join('\n');
     world.lines.push(...Object.values(r.jobs).map((j) => j.log));
     return r;
   };
@@ -352,6 +353,7 @@ test('R5.o: a dry run names what the rule would accept and why the others wait, 
     const dry = TEXT['flow-merge.yml'].replace('--job merge', '--job merge --dry-run');
     const r = await runFlow(dry, { world: w, runId: 'dry', beside: true });
     assert.match(r.jobs.merge.log, /#2: waits for the person: OP3 asks the person/);
+    assert.match(w.lines.join('\n'), /::notice title=flow-left::#2: waits for the person: OP3 asks the person/, 'the next round reads it');
     assert.deepStrictEqual(w.calls.slice(calls).filter((c) => !c.startsWith('GET')), []);
     assert.strictEqual(sh(['for-each-ref'], w.git), refs);
   } finally { await w.close(); }

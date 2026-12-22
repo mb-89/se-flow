@@ -119,6 +119,7 @@ agent does when a call is refused is in its `how`.
 | Call | Who | What Claude Code's pages say |
 |---|---|---|
 | Start a session (create_session) | dispatcher, integrator | The check decides. A session that another session started may have to ask each time |
+| Archive a worker that is done (archive_session) | integrator | The check decides, each time: setup writes no allow rule for it |
 | Send a message, set a wake (send_message, send_later) | all three | The check decides |
 | The flow's own tools (`mcp__flow__...`) | all three | The check decides, by what the tool says it does. The server gives each role only its own tools |
 | Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |

@@ -42,7 +42,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
   const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', ...settings }, now: () => NOW, ...o });
-  return { go, asked, writes, issues, notes };
+  return { go, gh, asked, writes, issues, notes };
 }
 const HARD = ['se:with-person'];
 
@@ -67,6 +67,38 @@ test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no lin
   const [line] = r.tell.filter((t) => /no link/.test(t));
   assert.match(line, /^2 card\(s\) name a blocker in their text .*#48 \(#46, #47\), #49 \("ER1\.0"\); remedy: /);
   assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link/.test(t)), []);
+});
+
+test('R6.g: the sessions whose claim has ended are named once, to be archived; one that holds a card or is on its way to one is not', async () => {
+  const h = hub([1, 2, 3, 4].map((n) => [n, HARD]), { settings: { max_workers: 4 } });
+  await h.go();
+  const claim = (n, id) => { h.issues.get(n).labels.push({ name: 'se:design' }); h.notes.get(n).push(claimed(`session:${id}`)); };
+  claim(1, 'session_a');
+  claim(2, 'session_b');
+  assert.deepStrictEqual((await h.go({ started: '1=session_a 2=session_b 3=session_c 4=session_d' })).archive, []);
+  // One hands in, one gives its card back, one never claimed and has ended.
+  h.issues.get(1).labels = h.issues.get(1).labels.filter((l) => l.name !== 'se:design').concat({ name: 'se:wait-input' });
+  h.issues.get(2).labels = h.issues.get(2).labels.filter((l) => l.name !== 'se:design');
+  h.notes.get(2).push({ id: 9, body: 'Released: the design needs an answer (session:session_b). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(1) });
+  const r = await h.go({ ended: '4=session_d' });
+  assert.deepStrictEqual(r.archive.map((x) => [x.session, x.card]), [['session_a', 1], ['session_b', 2], ['session_d', 4]]);
+  assert.match(r.archive[0].why, /#1 is wait-input$/);
+  assert.match(r.archive[1].why, /#2 is ready, given back: the design needs an answer/);
+  assert.match(r.then, /Archive the sessions of "archive"\./);
+  assert.deepStrictEqual((await h.go()).archive, [], 'each once');
+});
+
+test('R5.o, R6.g: a round says why the last look of the merge left a card, and that two tools run, once, and reads it once', async () => {
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
+  const h = hub([[46, ['se:wait-output']], [47, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
+  const lines = require('../src/node/runner/merge.js').notes([{ card: 46, why: 'waits for the person: a person may see what it changes: 100% a.js,\nb.js.' }, { card: 5, why: 'gone' }], 'Two tools.');
+  assert.ok(lines.every((l) => !l.includes('\n')) && lines.length === 2, lines.join('\n'));
+  let reads = 0;
+  h.gh.annotations = async () => { reads += 1; return lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n').replace(/%25/g, '%') }; }); };
+  const r = await h.go();
+  assert.deepStrictEqual(r.tell.filter((t) => /left it|Two/.test(t)), ['Two tools.', '#46: flow-merge left it: waits for the person: a person may see what it changes: 100% a.js, b.js.']);
+  assert.deepStrictEqual((await h.go()).tell.filter((t) => /left it|Two/.test(t)), []);
+  assert.strictEqual(reads, 1);
 });
 
 test('R6.e, R6.g: a session whose tool is older than the one on the base starts no worker, and hands over to a new integrator', async () => {

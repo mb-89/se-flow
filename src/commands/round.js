@@ -30,7 +30,7 @@ module.exports = {
       ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), toolIsOld: (src, base) => isOld(src, repo, base, root),
     });
     if (o.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
-    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
+    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.archive.map((x) => `Archive ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
     return 0;
   },
 };

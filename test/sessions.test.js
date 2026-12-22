@@ -54,7 +54,7 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`));
   // Each tool the three roles' texts name is allowed, and each session tool that is allowed is named there.
   const named = new Set(Object.keys(roles.STOPS).flatMap((r) => roles.text(roles.how(r, require('../src/settings.js').defaults())).match(/mcp__[\w-]+__[a-z_]+/g)));
-  for (const n of named) assert.ok(allow.includes(n), n);
+  for (const n of named) assert.strictEqual(allow.includes(n), !/archive/.test(n), n);
   for (const r of allow.filter((x) => /remote/.test(x))) assert.ok(named.has(r), `${r} is used`);
   assert.ok(!allow.some((r) => /delete|archive|update_trigger|fire/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);

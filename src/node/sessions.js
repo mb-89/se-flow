@@ -25,7 +25,9 @@ const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mc
 // The tools a role's text names: what it needs, and nothing else.
 const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
 const flowTools = () => tools.list().map((t) => toolName(t.command));
-const sessionTools = () => named(...Object.keys(roles.STOPS)).filter((t) => !t.startsWith(toolName('')));
+// What ends a session gets no rule: the check of Auto mode looks at each one.
+const CHECKED = /__archive_session$/;
+const sessionTools = () => named(...Object.keys(roles.STOPS)).filter((t) => !t.startsWith(toolName('')) && !CHECKED.test(t));
 
 // The rules (Claude Code's pages, permission-modes: a rule that names a tool counts in Auto mode, a wildcard on an
 // interpreter is dropped). The deny rules stop the command as an agent usually writes it, and the tool refuses it too

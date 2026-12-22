@@ -227,7 +227,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
   gone: said once, it holds until a worker claims the card. A card on which two sessions ended with no claim is named the same
-  way, and starts no third one until then. What a call names is kept before the first question to GitHub. The integrator tells the next `round` which sessions it started and which have ended.
+  way, and starts no third one until then.
+  It names the sessions that the integrator started and whose claim has ended, each once, and the integrator archives them.
+  It says why the last look of `flow-merge` left a card waiting, and where the jobs run another tool than the sessions: the run
+  leaves both as annotations of its job, which the round reads once for each look. What a call names is kept before the first question to GitHub. The integrator tells the next `round` which sessions it started and which have ended.
   Nothing wakes the integrator when a merge ends. So each answer says in `then` what comes next: one more round, with `wait`
   where a merge is on its way, or the end of the turn. A round with `wait` returns once that merge has ended, and does the
   next steps; it waits at most 10 minutes, and `then` asks for it again. It works no card: one that was sent

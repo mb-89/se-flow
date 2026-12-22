@@ -51,7 +51,7 @@ const steps = {
     end_twin: () => `the older ones stay; ${session('send_message')} to the dispatcher`,
     round: () => `${tool('round')}; with lift only when the person asks for more designs. ${tool('watch')} says how one run goes, when somebody asks`,
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
-    look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
+    look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays. Then ${session('archive_session')} for each entry of "archive", so that the person's list holds no session that is done: only a session that you started yourself, never one that holds a claim, and none that says it has work that is not on GitHub: tell that instead`,
     tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
     again: () => `${tool('round')} with what "then" names: started and ended, each as <card>=<session id>, and wait. Where "then" says that the tool on the base is newer, tell it with ${session('send_message')} to the dispatcher, and do no more rounds, whoever wakes you. With wait the call itself waits until the merge has ended: look at nothing meanwhile. Where it goes on in the background, end your turn; its answer wakes you. Until then no other round starts. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
     sleep: () => 'for example: "No work waits in <owner>/<name>."',
@@ -93,6 +93,7 @@ const STOPS = {
   integrator: [
     ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; the runs go on'],
     ['the round (round)', 'tell the dispatcher that no worker starts'],
+    ['archiving a worker (archive_session), or the tool is missing', 'say once that the person can archive them; the rest goes on'],
     ['a message (send_message)', 'say it in your own session; what matters for a card stands on the card'],
   ],
   agent: [

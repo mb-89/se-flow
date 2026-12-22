@@ -60,6 +60,15 @@ async function isOld({ api, save }, repo, ref, root) {
   } catch (e) { return false; }
 }
 
+// What a job says where its tool is not the one that the sessions of the project run, or ''. No version stands in it: it is one
+// fact, said once, however often the dev file moves on.
+function differ(root, running) {
+  const [jobs, sessions] = [read(running), read(path.join(root, FILE))];
+  if (!about(jobs) || !about(sessions) || jobs === sessions) return '';
+  const is = { newer: 'a newer', older: 'an older', other: 'another' }[compare(about(jobs), about(sessions))];
+  return `The jobs of the workflows run ${is} flow.html than the sessions, which run ${FILE} of the project; remedy: node flow.html setup --write with the file of the jobs, or let the repository variable FLOW_HTML_URL name the file of the sessions.`;
+}
+
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).
 const ignored = (root, file = FILE) => spawnSync('git', ['-C', root, 'check-ignore', '-q', '--no-index', file]).status === 0;
 
@@ -111,4 +120,4 @@ function asRun(text, file = process.argv[1], cwd = process.cwd()) {
   return String(text).split('node flow.html').join(`node ${/\s/.test(at) ? `"${at}"` : at}`);
 }
 
-module.exports = { running, isOld, about, compare, look, ignored, asRun };
+module.exports = { differ, running, isOld, about, compare, look, ignored, asRun };

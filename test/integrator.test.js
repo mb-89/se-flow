@@ -54,6 +54,8 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
+    /archive_session for each entry of "archive", .*only a session that you started yourself, never one that holds a claim, and none that says it has work that is not on GitHub/,
+    /archiving a worker \(archive_session\), or the tool is missing: say once/,
     /Where "then" says that the tool on the base is newer, .*send_message to the dispatcher, and do no more rounds/,
     /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/,
     /Set no wake, make no scheduled task and never end yourself: the person closes you/);
@@ -68,7 +70,7 @@ test('R6.g: the dispatcher and the integrator need no shell in any step: each st
     const mine = new Set(def.tools[role].map((c) => `mcp__flow__${c.replace(/-/g, '_')}`));
     for (const s of h.procedures[0].steps) {
       assert.doesNotMatch(s, /\bBash\b|\bgh\b|\bgit\b|\bnode\b|\bcurl\b|\.html|workflow run/i, s);
-      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|send_message|list_triggers|create_trigger)$/.test(n), `${role}: ${n}`);
+      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|archive_session|send_message|list_triggers|create_trigger)$/.test(n), `${role}: ${n}`);
     }
   }
 });

@@ -58,7 +58,7 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^statuses/, 'statuses']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
 
 
@@ -102,8 +102,11 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
       if (act[2]) return [200, { workflow_runs: world.runs.filter((r) => r.path.endsWith(`/${act[1]}`)) }];
       const r = world.runs.find((x) => String(x.id) === act[3]);
-      return act[4] ? [200, { jobs: [{ name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
+      return act[4] ? [200, { jobs: [{ id: r.id, name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
     }
+    // The annotations of a job, from the lines it printed (`printed`: by the run's id).
+    const notes = /^check-runs\/(\d+)\/annotations/.exec(p);
+    if (notes) return [200, [...((world.printed || {})[notes[1]] || '').matchAll(/^::(?:notice|error) title=([\w-]+)::(.*)$/gm)].map(([, title, text]) => ({ title, message: text.replace(/%0A/g, '\n').replace(/%25/g, '%') }))];
     const part = /^git\/(ref|refs|commits)(?:\/(?:heads\/)?(.*))?$/.exec(p);
     if (part && world.plumbing) {
       const [, what, name] = part;

@@ -96,6 +96,15 @@ test('R6.e: the tool that runs is old where the base holds another one; any othe
   assert.deepStrictEqual(ask(p.file, "[{ name: 'flow.html', sha: 'x' }]"), [false, []], 'it is not the file of the project');
 });
 
+test('R9.d: a job says that it runs another tool than the sessions of the project', () => {
+  const says = (jobs, sessions) => { const p = project(jobs, sessions); return toolfile.differ(p.root, p.file); };
+  assert.strictEqual(says(page('0.1.0', D1), page('0.1.0', D1)), '');
+  assert.strictEqual(says(page('0.1.0', D1), null), '', 'setup names a project without the file');
+  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html than the sessions.*remedy: .*FLOW_HTML_URL/);
+  assert.match(says(page('0.1.0', D1), page('0.1.0', D2)), /run an older/);
+  assert.match(says(page('0.1.0', D1), page('0.1.0', D1, 'x')), /run another/);
+});
+
 test('R9.e: a .gitignore that leaves the file out is named, for then no session gets it', () => {
   const p = project(page('0.1.0', D1), page('0.1.0', D1));
   spawnSync('git', ['init', '-q', p.root]);

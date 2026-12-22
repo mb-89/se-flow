@@ -285,11 +285,15 @@ async function one(ctx, n) {
 
 // ---------- the look ----------
 
-// ctx: { repo, tree, token, gh, settings, request, say, dryRun, wait, sleep, now }. Answers { changed, failed }.
+// ctx: { repo, tree, token, gh, settings, request, say, dryRun, wait, sleep, now }. Answers { changed, failed, left: [{ card, why }] }.
 async function look(o) {
   const ctx = { now: () => Date.now(), sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }), quiet: () => {}, ...o };
   ctx.git = repository(ctx);
-  const out = { changed: 0, failed: 0 };
+  // What the look leaves waiting, with its last word on each: the next round says it (`leave`).
+  const out = { changed: 0, failed: 0, left: [] };
+  const word = {};
+  for (const k of ['say', 'quiet']) { const to = ctx[k]; ctx[k] = (t) => { const m = /^#(\d+): ([\s\S]*)$/.exec(t); if (m) word[m[1]] = m[2]; to(t); }; }
+  const leave = (n) => { if (word[n]) out.left.push({ card: n, why: word[n] }); };
   if (ctx.settings.merge !== 'on') { ctx.say('The setting merge is off: the tool merges nothing.'); return out; }
   const began = ctx.now();
   const seen = new Set();
@@ -297,7 +301,7 @@ async function look(o) {
     const all = (await candidates(ctx.gh, ctx.repo)).filter((i) => !seen.has(i.number));
     const free = all.filter((i) => !((i.issue_dependencies_summary || {}).blocked_by > 0));
     if (!free.length) {
-      for (const i of all) ctx.say(`#${i.number}: waits until what it depends on is merged.`);
+      for (const i of all) { ctx.say(`#${i.number}: waits until what it depends on is merged.`); leave(i.number); }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
       return out;
     }
@@ -307,11 +311,33 @@ async function look(o) {
     const opens = (i) => (i.issue_dependencies_summary || {}).blocking || 0;
     const next = free.sort((a, b) => urgent(b) - urgent(a) || opens(b) - opens(a) || String(a.updated_at).localeCompare(String(b.updated_at)) || a.number - b.number)[0].number;
     seen.add(next);
-    try { if (await one(ctx, next)) out.changed += 1; } catch (e) {
+    try { if (await one(ctx, next)) out.changed += 1; else leave(next); } catch (e) {
       out.failed += 1;
       ctx.say(`#${next}: left as it is, ${e.message}`);
+      leave(next);
     }
   }
+}
+
+// What a look left goes to the round as annotations of its job: no read of a card holds it, and no comment on a card, which
+// would stand on the page and count as a change of the card. LEFT: a line for each card; TOOLS: the jobs and the sessions run
+// two different tools. GitHub takes ten annotations of a step, and some 4,000 letters in each.
+const [LEFT, TOOLS] = ['flow-left', 'flow-tools'];
+function notes(left, tools) {
+  const lines = left.map((x) => `#${x.card}: ${x.why.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 300)}`);
+  const out = tools ? [[TOOLS, tools]] : [];
+  for (let i = 0; i < lines.length && out.length < 10; i += 10) out.push([LEFT, lines.slice(i, i + 10).join('\n')]);
+  return out.map(([title, text]) => `::notice title=${title}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+}
+// The same, read from a run that has ended: { run, cards: { <n>: why }, tools }. Two small requests for each look, and none for a
+// round after it.
+async function told(gh, run) {
+  const out = { run: run.id, cards: {}, tools: '' };
+  for (const j of await gh.jobs(run.id)) for (const a of await gh.annotations(j.id)) {
+    if (a.title === TOOLS) out.tools = a.message;
+    if (a.title === LEFT) for (const l of a.message.split('\n')) { const m = /^#(\d+): (.+)$/.exec(l); if (m) out.cards[m[1]] = m[2]; }
+  }
+  return out;
 }
 
 const HOUR = 3600000;
@@ -331,7 +357,7 @@ async function changedSince(gh, repo, ref, run) {
 }
 // The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
 // card has changed since the last one, nor the settings, nor the tool. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
-async function start({ gh, repo, ref, settings, say, dryRun }, now) {
+async function start({ gh, repo, ref, settings, say, dryRun, ended = () => {} }, now) {
   if (settings.merge !== 'on') return null;
   const cards = await candidates(gh, repo);
   if (!cards.length) return null;
@@ -343,6 +369,7 @@ async function start({ gh, repo, ref, settings, say, dryRun }, now) {
     if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
     const newest = runs.reduce((a, b) => (at(b) > at(a) ? b : a), {});
     const last = at(newest);
+    if (newest.id) ended(newest);
     if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone)) && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
@@ -354,4 +381,4 @@ async function start({ gh, repo, ref, settings, say, dryRun }, now) {
   }
 }
 
-module.exports = { look, start, candidates, isDone };
+module.exports = { notes, told, look, start, candidates, isDone };
