@@ -3266,6 +3266,61 @@ test('R5.l: an answer that another tab has sent is not sent again, and a card th
   }
 });
 
+test('R5.l: a second tab that looks while an answer goes out sends it no second time, and says nothing of it', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1, 2]);
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await ready(two);
+  // Once with the record on its way, once with the label.
+  for (const [n, end] of [[1, '/comments'], [2, '/labels']]) {
+    let go;
+    const late = new Promise((r) => { go = r; });
+    fake.delayFn = (r) => (r.method === 'POST' && r.path.endsWith(end) ? late : 0);
+    await page.click(act(n, 'bless'));
+    await until(() => fake.log.some((r) => r.method === 'POST' && r.path.endsWith(n + end)), 5000, 'on its way');
+    const n0 = fake.log.length;
+    await two.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => fake.log.slice(n0).some((r) => isListPoll(r) && r.status), 5000, 'the other tab has asked');
+    await two.waitForTimeout(500);
+    go();
+    await until(async () => !(await stored(page, 'se-flow.outbox')).length, 5000, 'it is out');
+    await two.waitForTimeout(500);
+    eq(fake.issues.get(n).comments.length, 1, 'one record');
+  }
+  for (const p of [page, two]) eq(await p.isVisible('#lost'), false, 'no tab says that an answer was not sent');
+});
+
+test('R5.l: a card that was just answered does not wait again when the page opens before its next look, with and without a network', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n));
+  const site = await hosted();
+  const { page, ctx } = await inSwipe(b, fake, { poll: 60000, site });
+  await until(() => kept(page), 5000, 'the page is kept');
+  await until(async () => (await savedState(page)).opened.length === 2, 5000, 'the cards are saved');
+  const out = (n) => until(async () => !(await stored(page, 'se-flow.outbox')).length && !fake.issues.get(n).labels.includes('se:wait-input'), 5000, 'the answer is out').then(() => page.waitForTimeout(600));
+  await page.click('#sw-acts [data-act="bless"]');
+  await out(1);
+  await ctx.setOffline(true);
+  await page.reload();
+  await ready(page);
+  eq(await swDeck(page), '2,3', 'without a network');
+  // One that is still on its way is no problem either.
+  await page.click('#sw-acts [data-act="bless"]');
+  await page.reload();
+  await ready(page);
+  await page.click('[data-tab="queues"]');
+  eq((await items(page, 'problem')).join(), '', 'no answered card is a problem');
+  eq((await items(page, 'buffer')).sort().join(), '1,2', 'both are answered');
+  await page.click('[data-tab="mvp"]');
+  await ctx.setOffline(false);
+  await out(2);
+  await page.reload();
+  await ready(page);
+  eq(await swCard(page), 3, 'with a network');
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live', 5000, 'live');
+  eq(await swCard(page), 3, 'and it stays');
+});
+
 test('R5.l: a token that runs out in the middle loses no answer', async (b, fake) => {
   const { page } = await inList(b, fake, {}, [1]);
   const old = fake.tokens[TOKEN];

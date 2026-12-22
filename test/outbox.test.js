@@ -3,12 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { makeOutbox } = require('../src/page/outbox.js');
 
-function world(send, disk = { v: null }) {
+function world(send, disk = { v: null }, alone) {
   const w = { t: 0, sent: [], disk };
   w.box = makeOutbox({
     read: () => JSON.parse(w.disk.v || '[]'), write: (l) => { w.disk.v = JSON.stringify(l); },
     now: () => w.t,
-    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {},
+    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {}, alone,
   });
   return w;
 }
@@ -56,4 +56,16 @@ test('R5.l: an answer that another page sent is not sent again', async () => {
   w.disk.v = JSON.stringify(JSON.parse(w.disk.v).filter((e) => e.k !== 'r#1'));
   await w.box.pump();
   assert.deepStrictEqual(w.sent, ['r#2']);
+});
+
+test('R5.l: two pages that look at the same moment send each answer once', async () => {
+  const disk = { v: null };
+  let last = Promise.resolve();
+  const alone = (f) => { const r = last.then(f); last = r.catch(() => {}); return r; };
+  const slow = () => new Promise((ok) => setTimeout(() => ok({ ok: true }), 5));
+  const [one, two] = [world(slow, disk, alone), world(slow, disk, alone)];
+  one.box.add({ k: 'r#1', act: 'bless' }); one.box.add({ k: 'r#2', act: 'bless' });
+  await Promise.all([one.box.pump(), two.box.pump()]);
+  assert.deepStrictEqual([...one.sent, ...two.sent].sort(), ['r#1', 'r#2']);
+  assert.deepStrictEqual(one.box.list(), []);
 });

@@ -1427,6 +1427,8 @@ function startCockpit() {
         calFiles: [...calFiles],
         traces: [...traces],
         far: [...far], miles: [...miles],
+        // The answers that are out, and that no read has shown yet: a start before the next one lists none of them again.
+        moved: [...overrides].filter(([k]) => !outbox.find(k)),
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1489,12 +1491,14 @@ function startCockpit() {
     for (const [k, v] of snap.far || []) far.set(k, v);
     for (const [k, v] of snap.miles || []) miles.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
+    for (const [k, ov] of snap.moved || []) if (issues.has(k) && !overrides.has(k)) overrides.set(k, ov);
     computeFlow();
     calibrate();
-    // Answers and replies come from the cached comments; no request.
+    // Answers and replies come from the cached comments; no request. The saved comments lack the answers just given.
     for (const i of issues.values()) {
       const s = stateOf(i);
       const c = ccache.get(i._key);
+      if (overrides.has(i._key) && ANSWERED[s[0]]) { proof.set(i._key, ownProof()); continue; }
       if (!c || i.state !== 'open' || s.length !== 1) continue;
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
       if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
@@ -2301,8 +2305,10 @@ function startCockpit() {
   }
   function move(e) {
     overrides.set(e.k, planOf(e).ov);
-    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
+    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, ownProof());
   }
+  // The proof of an answer that the page itself gave: its record is not read yet.
+  const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   // The acts that write a label and no record.
   const NO_RECORD = ['later', 'unpark'];
   let memory = [];
@@ -2312,8 +2318,15 @@ function startCockpit() {
     read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
     // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
     write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
-    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); },
+    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); }, alone: oneTab,
   });
+  // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
+  // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
+  // write still holds.
+  async function oneTab(f) {
+    let on = false;
+    try { return await navigator.locks.request(KEY.outbox, { signal: AbortSignal.timeout(30000) }, () => { on = true; return f(); }); } catch (e) { if (on) throw e; return f(); }
+  }
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
   const CHANGED = 'This card changed somewhere else, your answer was not sent. Reload.';
   function sayLost(e) {
@@ -2366,6 +2379,7 @@ function startCockpit() {
     function done() {
       if (!NO_RECORD.includes(e.act)) lineState.delete(k);
       opened.delete(k);
+      saveSoon();
       return { ok: true };
     }
   }
