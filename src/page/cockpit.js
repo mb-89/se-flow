@@ -634,11 +634,13 @@ function startCockpit() {
     drawWhere();
     const buckets = { waiting: [], working: [], buffer: [] };
     let pending = 0;
-    const problems = [], blockedList = [];
+    const problems = [], blockedList = [], outside = [];
+    const waits = (i) => stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']);
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
     const order = [...issues.values()].sort(planCmp(list));
     for (const i of order) {
-      if (!list.includes(i._repo) || !inIter(i, currentIter(i._repo))) continue;
+      if (!list.includes(i._repo)) continue;
+      if (!inIter(i, currentIter(i._repo))) { if (i.state === 'open' && waits(i)) outside.push(i); continue; }
       const c = classify(i);
       if (c.q === 'done') continue;
       if (c.q === 'blocked') blockedList.push(i);
@@ -729,6 +731,7 @@ function startCockpit() {
     const pl = $('#problems');
     pl.textContent = '';
     for (const [iss, why] of problems) pl.append(el('li', { 'data-problem-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + why + '.'));
+    drawNotShown(problems.map(([i]) => i).filter(waits), outside);
     renderPlan();
     // One line per repository that failed. A repository without SE packages only turns its light yellow.
     const errs = $('#repo-errors');
@@ -749,6 +752,26 @@ function startCockpit() {
     waiters = null;
     groupsView.render();
     info();
+  }
+  // A card that waits for the person and is in no queue: every view names it, so an empty queue never hides one.
+  let notShown = 0;
+  const nothing = () => (notShown ? 'Nothing else waits for you.' : 'Nothing waits for you.');
+  function drawNotShown(broken, outside) {
+    notShown = broken.length + outside.length;
+    const p = $('#not-shown');
+    p.hidden = !notShown;
+    const cards = (l) => (l.length === 1 ? '1 card that waits for you is ' : l.length + ' cards that wait for you are ');
+    const names = (l) => l.slice(0, 10).map((i) => (repos().length > 1 ? i._repo : '') + '#' + i.number).join(', ') + (l.length > 10 ? ' and more' : '') + '. ';
+    const text = (broken.length ? cards(broken) + 'not in the queue, for ' + (broken.length === 1 ? 'it has' : 'they have') + ' a problem: ' + names(broken) : '')
+      + (outside.length ? cards(outside) + 'outside the iteration shown: ' + names(outside) + 'Settings, Iteration shows all. ' : '');
+    if (p.dataset.text === text) return;
+    p.dataset.text = text;
+    p.textContent = text;
+    if (broken.length) {
+      const b = el('button', { type: 'button', text: 'Show the problems' });
+      b.addEventListener('click', () => { showView('queues'); $('#problems-list').open = true; $('#problems-list').scrollIntoView(); });
+      p.append(b);
+    }
   }
   // Draws coalesce: many answers in one moment give one draw.
   let renderTimer = null;
@@ -1962,6 +1985,7 @@ function startCockpit() {
     $('#sw-prog').textContent = !i ? '' : (at + 1) + ' of ' + order.length + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
+    $('#sw-empty').textContent = nothing();
     $('#sw-bar').hidden = !i;
     if (!i) { swEl.card.dataset.card = ''; swDrawn = ''; return; }
     swEl.card.dataset.card = String(i.number);
@@ -2158,7 +2182,7 @@ function startCockpit() {
   }
   const groupsView = groupView({
     $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, canWrite: writeBlock, quick, full: groupFull, read: groupRead,
-    ready: () => document.body.dataset.ready === '1',
+    ready: () => document.body.dataset.ready === '1', nothing,
     deck: () => swDeck.filter((i) => !labelsOf(i).includes(PARKED)),
     parked: () => swDeck.filter((i) => labelsOf(i).includes(PARKED)).length,
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),

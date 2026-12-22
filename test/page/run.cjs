@@ -789,6 +789,34 @@ test('T31a a card with more than 100 comments shows each new reply, and reads th
   await until(async () => (await newest()) === 'The new reply.', 3000, 'the reply that came since');
 });
 
+test('T31d a card that waits and is not among the queues is named in each view, never "Nothing waits for you" alone (R5.d, R8.c)', async (b, fake) => {
+  const wait = (iter) => ['se:package', 'se:wait-input'].concat(iter ? ['se:iter-' + iter] : []);
+  fake.add({ number: 1, title: 'AA1 Bless me', labels: wait(2), body: INPUT_BODY });
+  fake.add({ number: 2, title: 'AA2 Fails a check', labels: wait(2), body: NO_EST(INPUT_BODY) });
+  fake.add({ number: 3, title: 'AA3 In two states', labels: wait(2).concat('se:input-blessed'), body: INPUT_BODY });
+  fake.add({ number: 4, title: 'AA4 No iteration', labels: wait(), body: INPUT_BODY });
+  fake.add({ number: 5, title: 'AA5 Designing, fails', labels: ['se:package', 'se:iter-2', 'se:design'], body: 'x' });
+  const { page } = await open(b, fake, { view: 'mvp' });
+  await ready(page);
+  const note = () => page.textContent('#not-shown');
+  for (const tab of ['mvp', 'groups', 'queues']) {
+    await page.click('[data-tab="' + tab + '"]');
+    assert(/2 cards that wait for you are not in the queue, for they have a problem: #2, #3/.test(await note()), tab + ': ' + await note());
+    assert(/1 card that waits for you is outside the iteration shown: #4/.test(await note()), tab + ': ' + await note());
+  }
+  await page.click('#not-shown button');
+  eq(await page.getAttribute('#problems-list', 'open'), '', 'the problems are open');
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await until(async () => (await items(page, 'waiting')).length === 0, 3000, 'the queue is empty');
+  await page.click('[data-tab="mvp"]');
+  eq(await page.textContent('#sw-empty'), 'Nothing else waits for you.', 'MVP');
+  await page.click('[data-tab="groups"]');
+  eq(await page.textContent('#g-empty'), 'Nothing else waits for you.', 'Groups');
+  // All right again: no word of it.
+  for (const n of [2, 3, 4]) fake.change(n, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await until(() => page.isHidden('#not-shown'), 3000, 'no note');
+});
+
 test('T31b a change read just before the connection goes is drawn when it is back', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Design', labels: ['se:package', 'se:iter-2', 'se:design'], body: INPUT_BODY });
   const { page } = await open(b, fake);
