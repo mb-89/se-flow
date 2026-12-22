@@ -5,7 +5,7 @@
 const def = require('../../definition.js');
 
 // The runner's own values (src/settings.js, so the project's section can hold them too).
-const { RUNNER: DECIDED, PROJECT } = require('../../settings.js');
+const { RUNNER: DECIDED, PROJECT, defaults } = require('../../settings.js');
 
 // The model tiers, weakest first (SE's RUN4).
 const { TIERS } = require('../../model.js');
@@ -22,10 +22,10 @@ function flowValue(id) {
   return s.value;
 }
 
-// Every value the runner reads: the default, then the project's section (`project`: src/node/project.js), then the
-// repository variable FLOW_<NAME> in the environment. A number stays a number.
+// Every setting: the default, then the project's section (`project`: src/node/project.js), then the repository variable
+// FLOW_<NAME> in the environment. A number stays a number. The weights (`order`) are a map: no variable holds them.
 function load(env = process.env, project = {}) {
-  const out = {};
+  const out = { ...defaults(), ...project };
   const take = (id, fallback) => {
     const raw = env[envName(id)];
     let v = project[id] !== undefined ? project[id] : fallback;

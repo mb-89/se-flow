@@ -12,8 +12,7 @@ module.exports = {
   async run(argv) {
     const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json'], ['json']);
     // Every setting, with a repository variable FLOW_<NAME> over the project's section, as the runner reads them.
-    const values = project.load(o.dir).values;
-    const settings = Object.assign({}, values, runnerSettings.load(process.env, values));
+    const settings = runnerSettings.load(process.env, project.load(o.dir).values);
     const src = await source.cardsFor(o);
     const { proposal: r, failed } = await settled(src, settings);
     Object.assign(r, source.gaps({ ...src, unread: src.unread.concat(failed) }));

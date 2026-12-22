@@ -91,10 +91,9 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
 
     // Every card the runner may take, in pull's order. A card named by hand is taken even when a session's box
     // would hold it (SE's rule): it is looked for in the agent's queue too.
-    async pull(cards, { card: wanted } = {}) {
+    async pull(cards, { settings = projectValues(), card: wanted } = {}) {
       const p = need(mods, 'pull', 'src/pull.js', 'A2');
       const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js', 'A2').build(cards);
-      const settings = projectValues();
       const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), tiers: x.tiers, terms: x.terms, score: x.score });
       const r = p.pull({ role: 'runner', plan, settings });
       let entries = r.order.map(entry);

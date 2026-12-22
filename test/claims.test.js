@@ -124,6 +124,14 @@ test('R3.f: a GitHub that gives no answer ends no claim', async () => {
   assert.strictEqual(gh.labels(1), 'se:design se:runner');
 });
 
+test('R7.b, R9.c: the claim goes by the settings of the run, a repository variable too', async () => {
+  const gh = github([[1, []]]);
+  gh.issues.get(1).author_association = 'OWNER';
+  const d = gh.doors(run(1));
+  const take = async (env) => (await d.pull(gh.read().map((c) => ({ ...c, blockedBy: ['o/r#2'], state: 'ready' })), { card: 1, settings: require('../src/node/runner/settings.js').load(env) })).entries.length;
+  assert.deepStrictEqual([await take({}), await take({ FLOW_DEPTH: '0' })], [1, 0]);
+});
+
 test('R3.f: a claim that ends puts the card back where it was claimed from, and repairs a change of state cut short', async () => {
   const gh = github([[1, ['se:sent-back']], [2, ['se:design', 'se:wait-input', 'se:runner', 'se:suspect']]], { 11: { status: 'completed' } });
   gh.comments.get(1).push({ body: '<!-- se:answer {"act":"send-back","tab":"input"} --' + '>\nToo long.', user: { login: 'person' }, author_association: 'OWNER' });

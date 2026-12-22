@@ -2,13 +2,18 @@
 // and a clock that the test moves.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { next, makesWork, ask, ASK } = require('../src/node/runner/next.js');
 const event = require('../src/node/runner/event.js');
 const w = require('../src/node/runner/watch.js');
 const workflows = require('../src/node/runner/workflows.js');
 const { WORDS, API_CLOSED, mark } = require('../src/api.js');
 const def = require('../flow.json');
-const { mk, world } = require('./helpers.js');
+const settingsOf = require('../src/node/runner/settings.js');
+const https = require('../src/node/https.js');
+const { mk, issue, world } = require('./helpers.js');
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -33,7 +38,7 @@ function repository(cards, section = {}) {
   r.look = async (more = {}) => {
     const lines = [];
     const plan = () => world(r.cards.map(([n, labels, o]) => mk(n, labels, { ...o, comments: [...((o || {}).comments || []), ...(r.notes.get(n) || [])] })), section);
-    const values = { ...plan().settings, max_workers: 3, runs_per_hour: 6, ...section };
+    const values = settingsOf.load({}, { max_workers: 3, runs_per_hour: 6, ...section });
     await next({ repo: 'o/r', ref: 'main', gh: r.gh, deps: r.deps, settings: values, signedIn: true, say: (l) => lines.push(l), read: async () => ({ repo: 'o/r', plan: plan().plan }), now: () => r.now, sleep: async (ms) => { r.now += ms; }, ...more });
     return lines.join('\n');
   };
@@ -201,4 +206,57 @@ test('R7.g, R7.c: the run is over for watch when its work is, not when the last 
   const gh = { run: async () => run, jobs: async () => [{ id: 1, name: 'run', status: 'completed', conclusion: 'success', steps: [] }, { id: 2, name: 'next', status: 'in_progress' }], annotations: async () => [{ title: 'started', message: 'x' }] };
   assert.strictEqual((await w.look(gh, '1234567')).state, 'done');
   assert.deepStrictEqual([w.cardsOf(run), w.cardsOf({ name: 'flow-sweep 12 14' })], [[7], [12, 14]]);
+});
+
+// The command `run --job <name>` as the workflow runs it, on a GitHub behind the one door: { code, said, calls }.
+async function job(name, { cards, comments = {}, env = {}, event: ev }) {
+  const calls = [];
+  const issues = cards.map(([n, labels, more]) => ({ ...issue(n, labels, more), comments: (comments[n] || []).length }));
+  const got = (p) => {
+    const one = /issues\/(\d+)(\/comments)?/.exec(p);
+    if (one) return one[2] ? comments[one[1]] || [] : issues.find((i) => i.number === Number(one[1]));
+    if (/actions\/workflows\/.*\/runs/.test(p)) return { workflow_runs: [] };
+    return /labels=se%3Apackage/.test(p) ? issues : [];
+  };
+  const fetch = async (url, init) => {
+    calls.push(`${init.method} ${url.replace(/^.*\/repos\/o\/r\//, '')}${init.body ? ` ${init.body}` : ''}`);
+    return { status: 200, ok: true, headers: { get: () => null }, text: async () => (init.method === 'GET' ? JSON.stringify(got(url)) : '') };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-next-'));
+  fs.writeFileSync(path.join(dir, 'flow.yaml'), 'max_workers: 3\n');
+  fs.writeFileSync(path.join(dir, 'event.json'), JSON.stringify(ev || {}));
+  const mine = { GH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '77', GITHUB_EVENT_NAME: ev ? 'issues' : 'schedule', GITHUB_EVENT_PATH: path.join(dir, 'event.json'), FLOW_PROJECT: dir, FLOW_CACHE: 'off', GITHUB_STEP_SUMMARY: '', ...env };
+  const before = { env: { ...process.env }, fetch: https.fetch, log: console.log };
+  const said = [];
+  Object.assign(process.env, mine);
+  Object.assign(https, { fetch });
+  console.log = (t) => said.push(t);
+  try { return { code: await require('../src/commands/run.js').run(['--job', name]), said: said.join('\n'), calls }; } finally {
+    console.log = before.log;
+    https.fetch = before.fetch;
+    for (const k of Object.keys(process.env)) if (!(k in before.env)) delete process.env[k];
+    Object.assign(process.env, before.env);
+  }
+}
+const starts = (r) => r.calls.filter((c) => /dispatches/.test(c)).map((c) => [/workflows\/([\w-]+)/.exec(c)[1], JSON.parse(c.slice(c.indexOf('{'))).inputs]);
+
+test('R7.g: the job of flow-next starts the ready cards, with the settings the command reads: section, variables and weights', async () => {
+  const cards = [[1, []], [2, []], [3, ['se:input-blessed']]];
+  const comments = { 3: [person('Blessed by the integrator', T0)] };
+  const r = await job('next', { cards, comments });
+  assert.strictEqual(r.code, 0);
+  assert.deepStrictEqual(starts(r).sort(), [['flow-runner', { card: '3', ask: ASK }], ['flow-sweep', { cards: '1 2' }]], r.said);
+  const off = await job('next', { cards, comments, env: { VARS: '{"FLOW_BATCH":"off"}' } });
+  assert.deepStrictEqual(starts(off).map(([w, i]) => [w, i.card]).sort(), [['flow-runner', '1'], ['flow-runner', '2'], ['flow-runner', '3']]);
+});
+
+test('R7.g: the job of the gate asks for a look when its event makes a card ready', async () => {
+  const cards = [[1, []]];
+  const r = await job('events', { cards, event: { action: 'unlabeled', label: { name: 'se:with-person' }, issue: { ...issue(1, []), number: 1 } } });
+  assert.deepStrictEqual([r.code, starts(r).map((s) => s[0])], [0, ['flow-next']], r.said);
+});
+
+test('R7, R9.c: every reader of the settings gets each one, the weights too', () => {
+  assert.deepStrictEqual(Object.keys(settingsOf.load({})).sort(), Object.keys(world([]).settings).sort());
+  assert.strictEqual(settingsOf.load({}, { order: { work: { behind: 9 } } }).order.work.behind, 9);
 });

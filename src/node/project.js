@@ -47,7 +47,7 @@ function load(dir) {
 function effective(dir, env = process.env) {
   const s = load(dir);
   const runner = require('./runner/settings.js');
-  const values = Object.assign({}, s.values, runner.load(env, s.values));
+  const values = runner.load(env, s.values);
   const source = Object.assign({}, s.source);
   for (const id of Object.keys(values)) {
     const v = env[runner.envName(id)];
