@@ -22,7 +22,7 @@ function outcome(body) {
 
 // The last paragraph of a merge's message: the note, the bless, and the authors of the branch, with no empty line between them, or Git reads neither.
 // `yes`: the answer that let it in, with its comment, and `issue`: owner/name#n. Only a person's yes writes who blessed it and when, so that
-// another tool reads it from Git (R5.v). A step names itself too, with the evidence of its checkpoint on the branch.
+// another tool reads it from Git (R5.w). A step names itself too, with the evidence of its checkpoint on the branch.
 // `steps`: the checkpoints of the branch (`checkpoints`). `squash`: the commits of the branch go, so the message keeps the others.
 function trailers({ body, id, seen, authors = [], yes = null, issue = '', steps = [], squash = false }) {
   const said = seen && outcome(body);

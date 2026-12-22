@@ -280,6 +280,8 @@ The cockpit writes exactly one comment per answer. Its first line is a machine l
   `## ` heading; a line in a code fence, an HTML comment or an HTML block is no heading.
 - The text after the first two lines is the person's words. It is present for `bless-with-changes` and
   `send-back`, and absent for `bless`.
+- `forwards`: the fixes that the bless gave to later issues, each `{"to":"#12","fix":"..."}`. The person writes them as
+  lines `forward to #12: <fix>`; they are open points there, and no change of this issue.
 
 An answer from any GitHub login counts. The cockpit shows who wrote it, and the GitHub App it came through, if any.
 

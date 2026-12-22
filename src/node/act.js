@@ -15,6 +15,7 @@ const { trusted } = answers;
 const acts = require('../acts.js');
 const template = require('../template/index.js');
 const kept = require('../template/kept.js');
+const forwards = require('../forward.js');
 const github = require('./github-write.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
@@ -102,6 +103,9 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
+  // The lines of a bless that go to a later issue are no change of this one (src/forward.js).
+  const fix = act === 'bless' ? forwards.split(opts.text) : { lines: [] };
+  if (fix.lines.length) opts = { ...opts, text: fix.text, forwards: fix.lines };
   let plan;
   try {
     plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
@@ -116,6 +120,8 @@ async function run(number, act, opts, how = {}) {
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   // What a worker reads first, so that it asks GitHub for nothing again.
   if (opts.give) Object.assign(out, { chapters: opts.give(card, plan.to), ...read(card, notes) });
+  // Before the answer: a refusal stops the bless with nothing written.
+  if (fix.lines.length) out.forwarded = await forwards.forward(request, card, fix.lines, { write: !opts.dry });
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
   if (results.new) out.number = results.new.number;
@@ -126,7 +132,7 @@ async function run(number, act, opts, how = {}) {
 function report(out, json, verb) {
   if (json) console.log(JSON.stringify(out, null, 2));
   else if (out.dry) console.log(`Passes; nothing written (--dry-run). It would write:\n${out.steps.map((s) => '  ' + s).join('\n')}`);
-  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.`);
+  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}${out.forwarded ? `; forwarded to ${[...new Set(out.forwarded.map((f) => f.to))].join(', ')}` : ''}.`);
   return 0;
 }
 

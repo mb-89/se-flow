@@ -305,6 +305,14 @@ function createFake(opts = {}) {
       return r;
     }
     if (m[4] == null && req.method === 'GET') return sendGet(req, res, rec, issueJson(iss, html));
+    if (m[4] == null && n != null && req.method === 'PATCH') {
+      const b = await readBody(req);
+      if (!b || typeof b.body !== 'string') return send(res, rec, 422, { message: 'Validation Failed' });
+      fake.rateUsed += 1;
+      iss.body = b.body;
+      fake.touch(iss);
+      return send(res, rec, 200, issueJson(iss, html));
+    }
     if (m[4] === 'comments' && req.method === 'GET') {
       const per = Math.min(Number(u.searchParams.get('per_page') || 30), 100);
       const page = Number(u.searchParams.get('page') || 1);

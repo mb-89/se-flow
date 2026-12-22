@@ -25,7 +25,7 @@ Outcome: gate-1 is passed, and the next chapter may start.
 
 | ID | Choice | Instead of | Why |
 | --- | --- | --- | --- |
-| CH1 | OP1: who pays the licence goes to chapter 6 | settle it before this gate | no budget names it. |
+| CH1 | point OP1 of the report goes to chapter 6: who pays the licence | settle it before this gate | no budget names it. |
 
 ### Open points
 
@@ -33,4 +33,4 @@ Outcome: gate-1 is passed, and the next chapter may start.
 | --- | --- | --- | --- | --- | --- | --- |
 | OP1 | F12 Cold start is in the backlog (docs/f12.md) | no customer asks | decision | `it stays` or `into the work` | it stays |  |
 
-Bottom line: the reviewer says passed.
+Bottom line: the reviewer says passed. A small fix can wait: bless with the line "forward to #12: the fix", and it becomes an open point of issue 12.

@@ -255,7 +255,7 @@ for (const [name, o, said] of [
 }
 
 for (const only of ['merge', 'squash']) {
-  test(`R5.v: after a ${only} the main branch holds the bless, and the checkpoints of the branch once more or as they were`, async () => {
+  test(`R5.w: after a ${only} the main branch holds the bless, and the checkpoints of the branch once more or as they were`, async () => {
     const w = await built();
     try {
       w.only = [only];

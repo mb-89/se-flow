@@ -1,4 +1,4 @@
-// A step of the process as a card (SPEC R2.e, R5.v): made with its result, blessed once, merged with who blessed it. The acts run
+// A step of the process as a card (SPEC R2.e, R5.w): made with its result, blessed once, merged with who blessed it. The acts run
 // against recorded answers of GitHub, with the real checks.
 'use strict';
 const test = require('node:test');
@@ -89,7 +89,7 @@ test('R2.e: only a person lets a step in, and a step sent back is a rework of it
   assert.ok(!bless.standsFor(BODY.replace('chapter 5 passes', 'chapter 5 fails'), answers.newest([said('bless')])));
 });
 
-test('R5.v: Git reads who blessed a merged card and when, and which step it was; the tool writes nobody', () => {
+test('R5.w: Git reads who blessed a merged card and when, and which step it was; the tool writes nobody', () => {
   const git = (message) => spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
   const yes = { act: 'bless', tab: 'output', c: { user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z' } };
   const said = (o) => git(`Merge work/gate-5: x\n\nThe output of the card 70, blessed by the person.\n\n${trailers({ body: BODY, id: 'gate-5', seen: true, yes, issue: 'o/r#70', ...o })}`);
