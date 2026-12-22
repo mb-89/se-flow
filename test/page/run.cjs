@@ -789,6 +789,20 @@ test('T31a a card with more than 100 comments shows each new reply, and reads th
   await until(async () => (await newest()) === 'The new reply.', 3000, 'the reply that came since');
 });
 
+test('T31e a draw asks for the iteration once for each repository, not once for each card, and draws the plan only where it shows (R5.h)', async (b, fake) => {
+  for (let n = 1; n <= 60; n++) fake.add({ number: n, title: 'AA' + n + ' One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await open(b, fake, { view: 'queues' });
+  await ready(page);
+  await page.evaluate(() => { window.asked = 0; const get = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { if (k === 'se-flow.iter') window.asked += 1; return get.call(this, k); }; });
+  fake.change(1, (i) => { i.title = 'AA1 Changed'; });
+  await until(async () => /Changed/.test(await page.textContent('[data-item="1"]')), 3000, 'the change is drawn');
+  const asked = await page.evaluate(() => window.asked);
+  assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
+  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
+  await page.click('[data-tab="plan"]');
+  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
+});
+
 test('T31d a card that waits and is not among the queues is named in each view, never "Nothing waits for you" alone (R5.d, R8.c)', async (b, fake) => {
   const wait = (iter) => ['se:package', 'se:wait-input'].concat(iter ? ['se:iter-' + iter] : []);
   fake.add({ number: 1, title: 'AA1 Bless me', labels: wait(2), body: INPUT_BODY });

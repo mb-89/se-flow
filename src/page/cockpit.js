@@ -636,11 +636,12 @@ function startCockpit() {
     let pending = 0;
     const problems = [], blockedList = [], outside = [];
     const waits = (i) => stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']);
+    const iters = new Map(list.map((repo) => [repo, currentIter(repo)]));
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
     const order = [...issues.values()].sort(planCmp(list));
     for (const i of order) {
       if (!list.includes(i._repo)) continue;
-      if (!inIter(i, currentIter(i._repo))) { if (i.state === 'open' && waits(i)) outside.push(i); continue; }
+      if (!inIter(i, iters.get(i._repo))) { if (i.state === 'open' && waits(i)) outside.push(i); continue; }
       const c = classify(i);
       if (c.q === 'done') continue;
       if (c.q === 'blocked') blockedList.push(i);
@@ -848,6 +849,7 @@ function startCockpit() {
   // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
   const planFolded = new Set();
   function renderPlan() {
+    if ($('#plan').hidden) return;
     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
     const list = $('#plan-list');
     list.textContent = '';
@@ -1296,9 +1298,16 @@ function startCockpit() {
   const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
+  const judged = new Map();        // key -> what its checks read, and what they said
   function problemsOf(i) {
     if (!readInFull(i)) return null;
-    return SEChecks.problems({ state: i.state, labels: labelsOf(i), body: i.body }, null, traceOf(i._repo));
+    // Each draw asks for every card; the checks run again only where something they read has changed.
+    const labels = labelsOf(i), reads = [i.state, i.body, labels.join('\n'), traceOf(i._repo)];
+    const was = judged.get(i._key);
+    if (was && was.reads.every((x, n) => x === reads[n])) return was.why;
+    const why = SEChecks.problems({ state: i.state, labels, body: i.body }, null, traceOf(i._repo));
+    judged.set(i._key, { reads, why });
+    return why;
   }
   // A card as GitHub sent it, with the page's two keys; what the page computed (its shares) is not kept.
   function wholeIssue(i) {
@@ -2201,6 +2210,7 @@ function startCockpit() {
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     groupsView.render();
+    renderPlan();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
