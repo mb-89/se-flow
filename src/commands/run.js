@@ -1,6 +1,6 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
-// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events, next (the look that starts what is ready,
-// src/node/round.js). By hand,
+// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events and merge.
+// By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
 // nothing. The stage watchdog is the look at the claims by hand: it ends those whose owner has ended.
 // `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or

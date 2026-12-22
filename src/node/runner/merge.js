@@ -8,7 +8,7 @@
 //   4. a yes with changes goes back for the changes. A conflict or a red check: the card goes back for rework with the reason, at most TRIES times; then it waits for
 //      the person (src/merge.js).
 // The job runs no code of the project and no agent: it reads commits as data. What GitHub does not answer changes nothing,
-// and the next look tries again.
+// and the next round tries again.
 const def = require('../../definition.js');
 const acts = require('../../acts.js');
 const merge = require('../../merge.js');
@@ -22,7 +22,7 @@ const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 const state = (id) => def.states.find((s) => s.id === id);
 const DONE = state('done').labels;
 const WAITS = state('wait-output').labels;
-// How often one card starts again because the base moved, before the next look takes it.
+// How often one card starts again because the base moved, before the next round takes it.
 const MOVES = 5;
 // More changed files than this are not judged one by one.
 const MOST_FILES = 300;
@@ -160,7 +160,7 @@ async function one(ctx, n) {
     const o = { unmark: marked === 'tool' };
     if (got.to === 'wait') { ctx.quiet(`#${n}: waits for the person: ${files ? got.why : got.why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
     if (got.to === 'back') {
-      // Each rework is a paid run: a project's old cards go back a few at a time, and the hand-in of one asks for the next look.
+      // Each rework is a paid run: a project's old cards go back a few at a time, and a later round takes the next ones.
       const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
       if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
       say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
@@ -275,7 +275,7 @@ async function one(ctx, n) {
     }
     return true;
   }
-  say(`#${n}: ${base} moved ${MOVES} times while the check ran; the next look tries again.`);
+  say(`#${n}: ${base} moved ${MOVES} times while the check ran; the next round tries again.`);
   return false;
 }
 
@@ -297,7 +297,7 @@ async function look(o) {
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
       return out;
     }
-    if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next look.`); return out; }
+    if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next round.`); return out; }
     const urgent = (i) => labels(i).includes(def.marks.urgent.label);
     // The card that most others wait for comes first.
     const opens = (i) => (i.issue_dependencies_summary || {}).blocking || 0;

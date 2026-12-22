@@ -300,7 +300,7 @@ async function handInCard(ctx) {
   if (!ctx.given) pack(ctx);
   else if (!ctx.left && !fs.existsSync(path.join(ctx.result, 'result.json'))) {
     // One rule ends the claim of a run that died (deps.js watchdog): the look that the end of this run asks for.
-    const why = `the job of the agent ended without a result, so the next look ends the claim of #${c.number}`;
+    const why = `the job of the agent ended without a result, so the next round ends the claim of #${c.number}`;
     ctx.say(`Nothing to hand in: ${why}.`);
     sign(ctx, 'released', why);
     return 1;
