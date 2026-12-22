@@ -183,6 +183,12 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
   await assert.rejects(run({}, 'README.md'), /none of the files is in the card's where/);
 });
 
+test('R3.f: a claim gives the text of the card and its comments, so a worker asks GitHub for neither', () => {
+  const a = JSON.parse(said(talk(project(), [as('agent'), call(1, 'claim', { card: '1' })]).by[1]));
+  assert.match(a.text, /^---\nid: ER1\.4/);
+  assert.ok(Array.isArray(a.comments));
+});
+
 test('R2.d: the tool new attaches a find to an open card, or writes a card', () => {
   const p = project({ files: { 'find.md': 'The help says "teh".' } });
   const { by } = talk(p, [as('agent'), call(1, 'new', { attach: '1', file: 'find.md' }), call(2, 'new', { file: 'find.md' }), call(3, 'new', { attach: '1', kind: 'work-item', file: 'find.md' })]);

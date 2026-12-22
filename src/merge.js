@@ -158,7 +158,7 @@ function tries(comments) {
   let n = 0;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
-    if (r && byTool(r)) n += r.act === 'send-back' ? 1 : 0;
+    if (r && byTool(r)) n += r.act === 'send-back' && r.tab === 'output' ? 1 : 0;
     else if (!answers.ofTool(c) && !(r && r.act === 'bless')) n = 0;
   }
   return n;

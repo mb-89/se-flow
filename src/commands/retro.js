@@ -16,7 +16,7 @@ module.exports = {
     const repo = repoOf(a.repo).full;
     const r = { repo, by_rule: project.load().values.by_rule, ...(await count(rest.door(repo, need()).api, repo, { days })) };
     if (a.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
-    console.log([`The last ${days} days in ${repo}: ${r.designs} design(s) and ${r.builds} build(s) went in by the rule; you changed ${new Set(r.changed.map((c) => `${c.card} ${c.went}`)).size} of them afterwards.`,
+    console.log([`The last ${days} days in ${repo}: ${r.designs} design(s) and ${r.builds} build(s) went in by the rule; you changed ${new Set(r.changed.map((c) => `${c.card} ${c.went}`)).size} of them afterwards. A second agent sent ${r.fixes} design(s) back to a worker.`,
       ...r.changed.map((c) => `  #${c.card}, a ${c.went}: ${c.how} on ${c.at.slice(0, 10)}; ${c.kind}`),
       `The setting by_rule is ${r.by_rule}. off, or paths and groups like "!src/api/ !group:ER1", lets the agents decide less, from the next round on.`].join('\n'));
     return 0;

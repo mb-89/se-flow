@@ -159,6 +159,10 @@ function unpushed(card, branch, there, o) {
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
 }
 
+// What the rule judged is the text that stands on the card.
+function unchanged(card, o) {
+  if (o.bodySha && o.bodySha !== sha256(card.body)) throw refuse(`the text of #${card.number} has changed since it was judged`, 'the text that the rule was asked about', 'the next round asks again');
+}
 // The states from which a worker still starts a phase of the card.
 const TAKES_FINDS = ['backlog', 'ready', 'wait-input', 'input-blessed', 'sent-back'];
 
@@ -323,12 +327,18 @@ const ACTS = {
   // the tool wrote it.
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
-    if (o.bodySha && o.bodySha !== sha256(card.body)) throw refuse(`the text of #${card.number} has changed since it was judged`, 'the text that the rule was asked about', 'the next round asks again');
+    unchanged(card, o);
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
+  },
+  // A second agent found a design wrong or weak, and nobody would notice it: a worker's, with the remark.
+  'look fails'(card, o) {
+    const t = transition(card.state, 'look fails', 'tool');
+    unchanged(card, o);
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge fails'(card, o) {
     const t = transition(card.state, 'merge fails', 'tool');

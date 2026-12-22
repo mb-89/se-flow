@@ -334,17 +334,44 @@ test('R5.s, R6.g: a design that nobody would notice gets a second look on a smal
   // The session is on its way, then at work: nobody starts a second one, and it is not archived.
   const second = await go({ started: '1=session_l' });
   assert.deepStrictEqual([second.start, second.archive], [[], []]);
-  h.notes.get(1).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(1).body, nothing: true, evidence: 'Only the log module.' }), created_at: ago(10) });
-  h.notes.get(2).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(2).body, nothing: false, evidence: 'The help changes.' }), created_at: ago(10) });
+  h.notes.get(1).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(1).body, found: 'nothing', evidence: 'Only the log module.' }), created_at: ago(10) });
+  h.notes.get(2).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(2).body, found: 'seen', evidence: 'The help changes.' }), created_at: ago(10) });
   const third = await go();
   assert.ok(h.writes.includes('POST issues/1/comments') && h.writes.includes('POST issues/1/labels'), h.writes.join());
   assert.match(third.did.join('\n'), /#1: its design starts by the rule/);
-  assert.ok(third.tell.some((t) => /^#2: .*a second agent found something that a person may notice: The help changes/.test(t)), third.tell.join('\n'));
+  assert.ok(third.tell.some((t) => /^#2: .*a second agent found something that you would notice: The help changes/.test(t)), third.tell.join('\n'));
   assert.deepStrictEqual(third.archive.map((x) => x.session), ['session_l']);
+  assert.match(third.archive[0].why, /its second look is over: .*no work to keep/);
   // Switched off, it asks for nothing and lets nothing in.
   const off = hub([[1, ['se:wait-input'], { comments: [...by] }]], { settings: { visible: 'README.md', by_rule: 'off' } });
   off.issues.get(1).body = body;
   assert.deepStrictEqual([(await off.go({ rule: ctx })).start, off.writes], [[], []]);
+});
+
+test('R5.s: a design that nobody would notice and that is weak goes back to a worker with the remark; the second time it is the integrator\'s, and the person hears of neither', async () => {
+  const rule = require('../src/design-rule.js');
+  const CLOSE = '--' + '>';
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
+  const look = { id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body, found: 'fix', evidence: 'The name x2 says nothing; total would.' }), created_at: ago(10) };
+  const back = { id: 4, user: { login: 'github-actions[bot]' }, author_association: 'NONE', body: require('../src/template/bless.js').record({ tab: 'input', act: 'send-back', by: 'tool', body, text: 'weak' }), created_at: ago(20) };
+  const at = (more) => { const h = hub([[1, ['se:wait-input'], { comments: [{ id: 1, ...me, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}`, created_at: ago(90) }, { id: 2, ...me, body: 'Handed in (wait-input).', created_at: ago(80) }, ...more, look] }]], { settings: { visible: 'README.md' } }); h.issues.get(1).body = body; return h; };
+  const ctx = { rule: { unserved: () => '', hasCode: () => false } };
+  const once = at([]);
+  const r = await once.go(ctx);
+  assert.deepStrictEqual([once.writes.filter((w) => /comments|labels$/.test(w)), r.tell, r.released], [['POST issues/1/comments', 'POST issues/1/labels'], [], []]);
+  assert.match(r.did.join(), /#1: its design goes back to a worker with the remark/);
+  const twice = at([back]);
+  const s = await twice.go(ctx);
+  assert.deepStrictEqual([twice.writes, s.tell, s.released.map((x) => x.card)], [[], [], [1]]);
+  assert.match(s.released[0].why, /weak once more.*total would/);
+  assert.match((await twice.go({ ...ctx, again: '1' })).did.join(), /goes back to a worker/);
+});
+
+test('R7.d: a project that said it has no sign-in hears no word about the closed API box', async () => {
+  const h = hub([[1, []]], { settings: { batch: 'off' }, api: null });
+  const r = await h.go({ wrote: { sign_in: false, at: ago(30) } });
+  assert.deepStrictEqual([r.start.map((x) => x.card), r.tell], [[1], []]);
 });
 
 test('R5.s: a second look that leaves no word is asked for twice, then the person hears it', async () => {

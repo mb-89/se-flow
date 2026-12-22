@@ -111,8 +111,10 @@ async function settledRun(gh, { id }, until, { now = () => Date.now(), sleep = (
 // The one rule for a design that nobody would notice (src/design-rule.js): what holds goes in with the tool's own record, and what lacks nothing but a
 // second look is asked for one. Answers { passed, look: [cards], stay: [[number, why]] }: why one that says "nothing" itself waits all the same.
 // Its comments are read only where all else holds, so a queue of old designs costs nothing.
-async function byTheRule({ repo, src, deps, settings, rule, did }) {
-  const out = { passed: 0, look: [], stay: [] };
+// A design that the second agent found weak goes back to a worker with the remark, once by itself; then it is the integrator's (`weak`), who says
+// `again` for one more. The person hears of none.
+async function byTheRule({ repo, src, deps, settings, rule, did, again }) {
+  const out = { changed: 0, look: [], stay: [], weak: [] };
   const own = src.cards.filter((c) => c.kind === 'card' && c.open && (!c.repo || c.repo === repo.toLowerCase()));
   // What the person did to a card counts for its group: they are looking at it.
   const theirs = (g) => { const c = g && own.find((x) => designRule.groupOf(x) === g && (x.marks.parked || x.marks.withPerson || (x.state === 'sent-back' && (x.answer || {}).act === 'send-back' && x.answer.by !== 'tool'))); return c ? `the person marked, parked or sent back #${c.number} of its group ${g}` : ''; };
@@ -126,10 +128,16 @@ async function byTheRule({ repo, src, deps, settings, rule, did }) {
     if (got.to === 'look') out.look.push(c);
     else if (got.to === 'wait' && got.says) out.stay.push([c.number, `its design waits for you, though it says that nobody notices it: ${got.why}`]);
     else if (got.to === 'pass') {
-      const text = `Started by the rule: a person would notice nothing. It serves ${got.serves.join(', ')}, its checks are green, and it asks nothing. A second agent (${got.by.by}) looked for something and found nothing: ${got.by.evidence.replace(/\s+/g, ' ').slice(0, 600)}\n\nIts build waits for you if it changes anything you see. The setting by_rule switches this off.`;
+      const text = `Started by the rule: a person would notice nothing. It serves ${got.serves.join(', ')}, its checks are green, and it asks nothing. A second agent (${got.by.by}) looked for something and found nothing: ${got.by.evidence.replace(/\s+/g, ' ')}\n\nIts build waits for you if it changes anything you see. The setting by_rule switches this off.`;
       await deps.pass(repo, c.number, { text, bodySha: sha256(c.body) });
-      out.passed += 1;
+      out.changed += 1;
       did.push(`#${c.number}: its design starts by the rule, for a person would notice nothing (${got.by.by} looked too).`);
+    } else if (got.to === 'fix') {
+      const remark = got.by.evidence.replace(/\s+/g, ' ');
+      if (designRule.fixes(c) > 0 && !again.includes(c.number)) { out.weak.push({ card: c.number, why: `a second agent found its design weak once more, and nobody but you is asked: ${remark}` }); return; }
+      await deps.fix(repo, c.number, { text: `A person would notice nothing of it, so nobody asks them. The second agent (${got.by.by}) found it wrong or weak: ${remark}\n\nRepair the design, and hand it in again.`, bodySha: sha256(c.body) });
+      out.changed += 1;
+      did.push(`#${c.number}: its design goes back to a worker with the remark of the second look.`);
     }
   });
   out.look.sort((a, b) => a.number - b.number);
@@ -149,7 +157,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const looker = st.looker && !st.looker.id && begun.find((x) => x.card === st.looker.cards[0]);
   if (looker) st.looker = { ...st.looker, id: looker.id, at: now() };
   for (const x of begun) if (x !== looker) st.sessions[x.card] = { id: x.id, at: now() };
-  st.began = [...st.began.filter((s) => !begun.some((x) => x.id === s.id)), ...begun.map((x) => ({ session: x.id, card: x.card }))];
+  st.began = [...st.began.filter((s) => !begun.some((x) => x.id === s.id)), ...begun.map((x) => ({ session: x.id, card: x.card, ...(x === looker ? { look: true } : {}) }))];
   st.named = [...new Set([...st.named, ...String(again).split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/^#/, '')))])];
   // GitHub may give no answer below, and the integrator says it once.
   store.set(st);
@@ -180,8 +188,8 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
 
   let src = await deps.read(repo);
   // The designs that start by the rule, before anything else, so their builds are work of this same round.
-  const designs = await byTheRule({ repo, src, deps, settings, rule, did });
-  if (designs.passed) src = await deps.read(repo);
+  const designs = await byTheRule({ repo, src, deps, settings, rule, did, again: st.named });
+  if (designs.changed) src = await deps.read(repo);
   // The base has a newer tool than this session, which keeps the one of its checkout: it starts no worker, and hands over once
   // each session it started holds its card, for no other integrator knows of those.
   const old = await toolIsOld(src, ref);
@@ -273,6 +281,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   // A card that no round looked at now keeps its word: it may be on its way.
   st.again = { ...Object.fromEntries(Object.entries(st.again).filter(([n]) => by.has(Number(n)) && !open.some((x) => x.number === Number(n)))), ...again_ };
+  // What only the integrator hears stands in `released`, and not in `tell`.
   const want = open.filter((x) => !released.some((r) => r.card === x.number));
   let shut = '';
   // The check of the sign-in is on its way: the cards of the API box wait for it.
@@ -350,7 +359,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   const start = second.concat(chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
-    const model = back >= settings.sent_back_limit && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
+    const model = (back >= settings.sent_back_limit || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
   }));
 
@@ -384,7 +393,8 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),
     unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
-    shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
+    // A project that said that it has no sign-in needs no word about it.
+    shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
@@ -405,15 +415,15 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? End your turn.`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.
-  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
+  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: 'its second look is over: it holds no card, and has no work to keep, whatever its list says' }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, ...(cut ? { began: [...st.began, ...done] } : {}) });
   return {
-    repo, did, start, look, archive, released, tell,
+    repo, did, start, look, archive, released: [...released, ...designs.weak], tell,
     waits: late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
     then,
-    idle: !start.length && !look.length && !released.length && !held && !ready.length && !live(runs),
+    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !live(runs),
   };
 }
 

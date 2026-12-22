@@ -19,7 +19,7 @@ async function pages(api, path) {
 }
 const numberOf = (c) => Number(/\/issues\/(\d+)$/.exec(c.issue_url || '')[1]);
 
-// { days, designs, builds, changed: [{ card, went: 'design' | 'build', how, kind, at }] }.
+// { days, designs, builds, fixes: how often a second agent sent a design back to a worker, changed: [{ card, went: 'design' | 'build', how, kind, at }] }.
 async function count(api, repo, { days = 14, now = Date.now() } = {}) {
   const from = now - days * DAY;
   const since = new Date(from).toISOString().slice(0, 19) + 'Z';
@@ -44,7 +44,7 @@ async function count(api, repo, { days = 14, now = Date.now() } = {}) {
     if (!i || i.state !== 'open' || !i.state_reason) continue;
     for (const e of await pages(api, `repos/${repo}/issues/${n}/events`)) if (e.event === 'reopened' && !def.github.bots.includes((e.actor || {}).login)) { const p = before(n, Date.parse(e.created_at)); note(p, 'reopened', p && `the whole ${p.went}`, e.created_at); }
   }
-  return { days, designs: passes.filter((p) => p.went === 'design').length, builds: passes.filter((p) => p.went === 'build').length, changed: changed.sort((a, b) => a.at.localeCompare(b.at)) };
+  return { days, designs: passes.filter((p) => p.went === 'design').length, builds: passes.filter((p) => p.went === 'build').length, fixes: said.filter((r) => r.by === 'tool' && r.tab === 'input' && r.act === 'send-back' && r.at >= from).length, changed: changed.sort((a, b) => a.at.localeCompare(b.at)) };
 }
 
 module.exports = { count };
