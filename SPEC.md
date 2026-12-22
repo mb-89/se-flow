@@ -123,7 +123,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   record; the answer before that record counts no more. A bless of a result goes to the integrator and has no undo after
   those seconds. With no network, or with a refused token, the answers stay on the device, also over a restart of the
   page, and go out once each when it is back. So does what the person has typed. (UC5)
-- m. One view (`#view=decided`) lists what the person decided on this device, newest first, and where each card is now:
+- m. One view (`#view=decided`) lists what the person decided on this device, what waits for them again first, then the newest, and where each card is now:
   not sent yet, waits for a worker, for a session or for another card by its name, runs, waits for the person again,
   merged. It lists the dropped cards and those set aside too, each with its way back. It says when the runner takes no
   work. (UC5)

@@ -63,8 +63,11 @@ function decidedView(p) {
     const again = rows.filter((r) => r.w.now === 'again').length;
     root.append(el('p', { class: 'meta', text: !list.length ? 'Nothing decided on this device yet.' : again ? again + (again === 1 ? ' of them waits' : ' of them wait') + ' for you again.' : 'None of them waits for you.' }));
     let day = '';
-    for (const { d, w } of rows) {
-      if (dayOf(d.at) !== day) { day = dayOf(d.at); root.append(el('h2', { text: day })); }
+    // What came back to the person first, then the days.
+    const back = (r) => (r.w.now === 'again' ? 0 : 1);
+    for (const { d, w } of rows.slice().sort((a, b) => back(a) - back(b))) {
+      const head = w.now === 'again' ? 'Waits for you again' : dayOf(d.at);
+      if (head !== day) { day = head; root.append(el('h2', { text: day })); }
       root.append(row(d.k, d.title, DID[d.act] + (d.text ? ': “' + d.text + '”' : ''), w, d.act === 'drop' || d.act === 'later' ? 'Bring back' : 'Undo'));
     }
     for (const [head, cards] of [['Dropped before', dropped], ['Set aside before', aside]]) {

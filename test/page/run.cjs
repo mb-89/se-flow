@@ -3277,6 +3277,7 @@ test('R5.m: Decided shows where each decided card is now, and brings a dropped o
   eq(await dcNow(page, 10), 'In the backlog. No worker takes it.', 'dropped');
   assert((await page.textContent(dc(7))).includes('You sent it back: “Smaller.”'), 'the person\'s own words');
   assert((await page.textContent('#decided')).includes('1 of them waits for you again.'), 'the head counts what waits');
+  eq(await page.$eval('#decided .dc', (e) => e.dataset.card) + await page.textContent('#decided h2'), '11Waits for you again', 'and it stands first');
   eq(await page.$(dc(2) + ' button'), null, 'no undo for what a worker has');
   await page.click(dc(10) + ' button');
   await until(() => fake.issues.get(10).labels.includes('se:wait-input') && !fake.issues.get(10).labels.includes('se:backlog'), 5000, 'the dropped card waits again');
