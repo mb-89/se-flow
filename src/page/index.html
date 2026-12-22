@@ -774,7 +774,7 @@ button.t-box { cursor: pointer; }
   </div>
   <div id="swipe" hidden>
     <div id="sw-bar" class="sw-bar">
-      <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
+      <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the issue">
         <button type="button" data-act="send-back" title="Send back needs a comment (Left arrow)">Send back</button><button type="button" data-act="park">Park</button><button type="button" data-act="comment" aria-expanded="false" aria-controls="sw-reason">Comment</button><button type="button" data-act="bless" title="Bless with a comment = bless with these changes (Right arrow)">Bless</button>
       </div>
       <p id="sw-msg" class="msg" role="status"></p>
@@ -842,7 +842,7 @@ button.t-box { cursor: pointer; }
           lets in. <b>Settings</b> show each token by its last four characters, with its repositories.</li>
     </ol>
     <p><b>Where the token is kept.</b> In this browser's local storage, on this computer only, under the key
-       <code>se-flow.token</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
+       <code>se-flow.tokens</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
        Other HTML files that you open from disk in this browser can read the same storage. Open only files you trust,
        or serve the page with GitHub Pages (chapter 3), where it has its own storage.</p>
     <p><b>How to remove it.</b> In the menu, click <b>Forget token</b>; that removes it from this browser.
@@ -875,7 +875,7 @@ button.t-box { cursor: pointer; }
 
   <section data-chapter-body="pages" hidden>
     <h3>3. Serve it with GitHub Pages</h3>
-    <p><b>The SE address.</b> SE publishes this page to <code>https://mb-89.github.io/SE/cockpit/</code> on each
+    <p><b>The address.</b> se-flow publishes this page to <code>https://mb-89.github.io/se-flow/dev/</code> on each
        change in <code>main</code>. Open that address on your phone, set up the token there (chapter 1), and work
        on the MVP tab.</p>
     <p><b>Your own copy.</b> You can also serve the page from a GitHub repository of your own. Then you open it with an https address, also on
@@ -914,17 +914,17 @@ button.t-box { cursor: pointer; }
           column sorts next after the first one. <b>%</b> sorts by green, the least green first.</li>
       <li><b>Table options</b> (☷ at the end of the heads). <b>Filter:</b> words, and the values of each field with their
           counts; "Filtered ×" over the table ends it. <b>Group / Sort:</b> what the headers stand for, or none.
-          <b>Properties:</b> the columns. MVP shows its card whatever the filter.</li>
+          <b>Properties:</b> the columns. MVP shows its issue whatever the filter.</li>
       <li><b>The version</b> at the left of the repositories: the version of this file. An asterisk (*) means a newer se-flow is
           released; click the version to open its release, then take the new file. A question mark (?) means the page could not
           compare itself with Git; point at it for the reason.</li>
       <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
           "Not read yet: n". The next poll reads the rest.</li>
       <li><b>Every header folds:</b> click it. The list keeps its folds and its table options on this device. "Blocked"
-          and "Problems" are folded until you open them. A header with no card to show is not there.</li>
+          and "Problems" are folded until you open them. A header with no issue to show is not there.</li>
       <li><b>Waiting for you:</b> the items of most value first, as in MVP; the parked ones, marked "parked", last. The
-          value of an item is the number of open cards that wait on it, by the "blocked by" links on GitHub. Ties go to
-          the shorter estimate (<code>estimate_min</code>), then to the longer wait. An item that waits for an open card comes
+          value of an item is the number of open issues that wait on it, by the "blocked by" links on GitHub. Ties go to
+          the shorter estimate (<code>estimate_min</code>), then to the longer wait. An item that waits for an open issue comes
           after those that do not. The opened row says its state: "design input" is what an agent wants to build, "design
           output" is finished work. In an open item, the design input and the design output are each one fold group;
           the design input of a finished item, which you blessed before, is folded below the design output. The count is
@@ -981,18 +981,18 @@ button.t-box { cursor: pointer; }
     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
-    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
-       That is the first waiting card of the list in its own order; the parked ones come
-       last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
+    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one issue, the most important one now.
+       That is the first waiting issue of the list in its own order; the parked ones come
+       last. Answer it, and the next one comes up. The issue opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
        answers: up and down only scroll. Each button writes the same answer as the button of a row in the list.
-       <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
+       <b>Comment</b> opens your comment as a speech bubble over the issue; tap it again to close it. Bless with a
        comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
-       while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
-       bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
+       while a line waits, and names it. Park on a parked issue moves it to the end. The arrow keys Right and Left
+       bless and send back. MVP reads the comments only of the issue on screen and the next one, and no dependency
        links, so the phone spends little of the rate limit. <b>List</b> and <b>Plan</b> show everything else.</p>
     <p><b>No network:</b> go on. Your answers stay on this device and go out when it is back, also if you close the page and
-       open it again. If a card changed somewhere else after you read it, your answer is not written, and the page says so.
+       open it again. If an issue changed somewhere else after you read it, your answer is not written, and the page says so.
        The page opens with no network only where its host serves the file <code>sw.js</code> beside it; else keep the tab open.</p>
   </section>
 
@@ -1010,7 +1010,7 @@ button.t-box { cursor: pointer; }
           token does not cover it. Only that repository stops; the others still work (chapter 6).</li>
       <li><b>owner/name: GitHub refused the access (403):</b> the token covers the repository, but without
           "Issues: Read and write". Only that repository stops.</li>
-      <li><b>A yellow light, "It has no card of the flow":</b> the repository has no issue with the label
+      <li><b>A yellow light, "It has no issue of the flow":</b> the repository has none with the label
           <code>se:package</code>. Most often the name is wrong: remove it from the list at the top, and add the right one.</li>
       <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
       <li><b>Problems</b> (the last header of the list): the opened row names what is wrong:
@@ -1051,21 +1051,21 @@ button.t-box { cursor: pointer; }
 
   <section data-chapter-body="cache" hidden>
     <h3>7. The cache</h3>
-    <p>The page keeps the last read in this browser (IndexedDB): each card and its comments whole, as GitHub sent
+    <p>The page keeps the last read in this browser (IndexedDB): each issue and its comments whole, as GitHub sent
        them, the dependency links, and the ETag of each request. Nothing is cut and nothing the page computed is
        kept.</p>
     <ul>
       <li>On a reload, the page shows the saved state at once. The lights stay grey until GitHub has confirmed it.
           Then it asks each repository once, with its ETag. Nothing changed: GitHub answers 304, which costs no
           rate.</li>
-      <li>On a change, the page reads only the cards that changed since the last read, and their comments and links. It
+      <li>On a change, the page reads only the issues that changed since the last read, and their comments and links. It
           writes only their records into the cache.</li>
-      <li>The whole list of open cards is read again every five minutes at most, for the dependency links, and only while
+      <li>The whole list of open issues is read again every five minutes at most, for the dependency links, and only while
           List or Plan is open. It and the calibration file are asked with their ETags; a 304 keeps the saved copy.</li>
       <li>Offline, the saved state shows with the reason at the top. The page tries again by itself.</li>
-      <li>A new version of the page uses the same cache: at each start it checks every card afresh from its saved
-          copy, with no request. Each card is checked by the template version it names.</li>
-      <li>A card the page has not read in full counts as not read yet, never as a problem.</li>
+      <li>A new version of the page uses the same cache: at each start it checks every issue afresh from its saved
+          copy, with no request. Each issue is checked by the template version it names.</li>
+      <li>An issue the page has not read in full counts as not read yet, never as a problem.</li>
       <li>Another repository list or another token makes the cache unfit; the page then reads everything once and
           keeps it again.</li>
       <li><b>Clear cache</b> in Settings deletes the cache and reads everything again.</li>

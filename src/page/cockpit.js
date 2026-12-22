@@ -816,8 +816,8 @@ function startCockpit() {
     if (!st.read) return { state: 'checking', why: 'Not read yet.' };
     const lacks = setupOf(repo).missing || [];
     if (lacks.length) return { state: 'warn', why: 'Its setup lacks ' + lacks.join(', ') + '.', fix: { text: 'Finish the setup', run: () => showAdd(repo) } };
-    if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no card of the flow. Is this the right repository?' };
-    if (trace.why) return { state: 'warn', why: 'Its cards are not checked against the trace. ' + trace.why };
+    if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no issue of the flow. Is this the right repository?' };
+    if (trace.why) return { state: 'warn', why: 'Its issues are not checked against the trace. ' + trace.why };
     return { state: 'ok', why: 'All in place.' };
   }
   const where = repoList({ $, el, repos, status: repoStatus, remove: removeRepo, add: () => showAdd(), opened: () => lookAround(true),
@@ -1217,7 +1217,7 @@ function startCockpit() {
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
         if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
       else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
@@ -2328,7 +2328,7 @@ function startCockpit() {
     try { return await navigator.locks.request(KEY.outbox, { signal: AbortSignal.timeout(30000) }, () => { on = true; return f(); }); } catch (e) { if (on) throw e; return f(); }
   }
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
-  const CHANGED = 'This card changed somewhere else, your answer was not sent. Reload.';
+  const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
   function sayLost(e) {
     $('#lost').hidden = false;
     $('#lost > ul').append(el('li', {}, el('b', { text: e.title }), ' ' + CHANGED));

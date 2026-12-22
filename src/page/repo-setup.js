@@ -41,7 +41,7 @@ function missing(f) {
 // GitHub's page for a new token, filled in (docs.github.com, "Pre-filling fine-grained personal access token details").
 // The choice of the repository has no parameter: the person makes it there.
 function tokenUrl(repo, hidden) {
-  const q = new URLSearchParams({ name: ('se-flow ' + repo.split('/')[1]).slice(0, 40), description: 'The cockpit of se-flow: it reads the cards and writes the answers.', target_name: repo.split('/')[0], expires_in: '90', issues: 'write' });
+  const q = new URLSearchParams({ name: ('se-flow ' + repo.split('/')[1]).slice(0, 40), description: 'The cockpit of se-flow: it reads the issues and writes the answers.', target_name: repo.split('/')[0], expires_in: '90', issues: 'write' });
   if (hidden) q.set('contents', 'read');
   return TOKENS_URL + '/new?' + q;
 }
@@ -66,7 +66,7 @@ function steps(repo, f, know = {}) {
   const rule = open(f.rules && ['pull_request', 'required_status_checks'].filter((t) => !f.rules.includes(t)));
   return [
     { id: 'name', title: 'The repository', done: know.none ? null : on && f.issues,
-      says: [know.none ? 'Not looked at yet: this browser has no token.' : !on ? 'GitHub shows no ' + repo + '. The name is wrong, or it is private and no token reaches it yet.' : f.issues ? 'It is there, and it is ' + (f.hidden ? 'private.' : 'public.') : 'Its issues are off, and a card is an issue. Tick "Issues" under Features.'],
+      says: [know.none ? 'Not looked at yet: this browser has no token.' : !on ? 'GitHub shows no ' + repo + '. The name is wrong, or it is private and no token reaches it yet.' : f.issues ? 'It is there, and it is ' + (f.hidden ? 'private.' : 'public.') : 'Its issues are off, and the flow keeps its work in them. Tick "Issues" under Features.'],
       links: on && !f.issues ? [{ text: 'Settings of ' + repo, href: at + '/settings' }] : on ? [] : [{ text: 'Look at it on GitHub', href: at }] },
     { id: 'token', title: 'A GitHub token', done: !on || know.refused ? false : reached ? true : null,
       says: reached ? ['Your token ' + (know.token || '') + ' reaches it. You need no new one.'] : [

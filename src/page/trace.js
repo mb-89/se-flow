@@ -60,7 +60,7 @@ function draw(el, trace, card, narrow) {
   const par = (id, title, text, cls) => el('p', cls ? { class: cls } : {}, el('b', { text: id }), title ? ' ' + title + (text ? ':' : '') : '', ...(text ? [' ', ...code(text)] : []));
   const quality = (id) => (item(id).quality ? [el('p', { class: 'meta', text: item(id).quality })] : []);
   function details(b) {
-    if (b.card) return [par(card.id, card.title), ...(c.every.length ? [el('p', { class: 'meta', text: 'As every card, it also keeps:' })] : []), ...c.every.flatMap((u) => [par(u, item(u).title, item(u).text), ...quality(u)])];
+    if (b.card) return [par(card.id, card.title), ...(c.every.length ? [el('p', { class: 'meta', text: 'As every issue, it also keeps:' })] : []), ...c.every.flatMap((u) => [par(u, item(u).title, item(u).text), ...quality(u)])];
     const x = item(b.id), out = [par(b.id, x.title), ...quality(b.id)];
     for (const u of b.units) out.push(par(u, item(u).title, item(u).text));
     if (x.text) out.push(el('p', {}, ...code(x.text)));

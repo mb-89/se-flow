@@ -478,7 +478,7 @@ test('T17 help has chapters the person can pick', async (b, fake) => {
     browser: ['normal browser', 'file preview', 'network'],
     pages: ['GitHub Pages', 'Settings', 'Pages', 'branch', 'folder', 'https', 'holds no data'],
     queues: ['Waiting for you', 'Being worked on', 'Buffer', 'comment bubble', 'Comment', 'also when the row is folded', 'Send back', 'Plan', 'design output', 'next', 'Park', 'marked "parked"', 'Blocked', 'Problems', 'folded', 'never shows', 'Answer to:', 'BUF03', 'DEP31', 'Versions'],
-    problems: ['No connection', 'paused', 'refused', 'Problems', 'It has no card of the flow', 'has no answer comment', 'two state labels', 'has no estimate_min'],
+    problems: ['No connection', 'paused', 'refused', 'Problems', 'It has no issue of the flow', 'has no answer comment', 'two state labels', 'has no estimate_min'],
     repos: ['never leaves the browser', 'All repositories', 'ETag', 'other repositories still work'],
     agents: ['for agents, not for you', 'se:package', 'se:wait-output', 'body_sha256', 'blocked_by'],
   };
@@ -536,7 +536,7 @@ test('T20 a repository without SE packages turns its light yellow; no banner (CP
   await until(async () => (await page.getAttribute(light, 'data-state')) === 'warn', 3000, 'yellow light');
   eq(await page.$('#empty'), null, 'no yellow banner about no packages');
   eq((await page.textContent('#banner')).trim(), '', 'no banner');
-  assert((await page.textContent(light)).includes('It has no card of the flow. Is this the right repository?'), 'the light says why: ' + await page.textContent(light));
+  assert((await page.textContent(light)).includes('It has no issue of the flow. Is this the right repository?'), 'the light says why: ' + await page.textContent(light));
   const col = await page.$eval(light + ' .light', (c) => getComputedStyle(c).color);
   const warn = await page.evaluate(() => { const x = document.createElement('i'); x.style.color = 'var(--warn)'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c; });
   eq(col, warn, 'the light is yellow');
@@ -1904,6 +1904,42 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
   assert(!/accept/i.test(r.stdout), 'check.cjs lines: ' + r.stdout);
 });
 
+test('R5.d: the page says issue, never card: its views, the help, the steps of a repository and what it answers', async (b, fake) => {
+  fake.add({ number: 1, title: 'TPL1.1 One', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY.replace('a new card', 'a new issue') }); // its own text is not the page's
+  fake.issuesOf('acme/empty');
+  const { page, ctx } = await open(b, fake, { view: null, poll: 60000, storage: { 'se-flow.repos': 'acme/proj\nacme/empty' } });
+  await ready(page);
+  await page.waitForSelector('#sw-body .chapter');
+  const said = [];
+  const look = async () => { said.push(...await page.evaluate(() => {
+    const c = document.body.cloneNode(true);
+    c.querySelectorAll('script, style, #agents-text').forEach((x) => x.remove());
+    // The words, and what a reader of the screen hears.
+    return [c.textContent, ...[...c.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap((x) => ['aria-label', 'title', 'placeholder'].map((a) => x.getAttribute(a) || ''))].flatMap((t) => t.match(/.{0,40}\bcards?\b.{0,40}/gi) || []);
+  })); };
+  await look();
+  await page.evaluate(() => { for (const d of document.querySelectorAll('#sw-body details')) d.open = true; });
+  await page.click('#where > summary');
+  assert((await page.textContent('#where')).includes('It has no issue of the flow'), 'the empty repository says so');
+  await look();
+  await page.click('#where [data-act="add"]');
+  await page.fill('#a-repo', 'acme/proj');
+  await page.click('#a-add');
+  await page.waitForSelector('#a-steps li');
+  await look();
+  await page.click('#adding [data-action="close"]');
+  for (const v of ['queues', 'plan']) { await page.click('[data-tab="' + v + '"]'); await look(); }
+  await page.click('[data-tab="mvp"]');
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+  await page.evaluate(() => { for (const x of document.querySelectorAll('#sw-body .ln .row-acts [data-act="bless"]')) x.click(); });
+  await page.waitForTimeout(50);
+  await page.evaluate(() => document.querySelector('#sw-acts [data-act="bless"]').click());
+  await until(() => page.isVisible('#lost'), 5000, 'the issue changed: it says so');
+  await look();
+  eq(JSON.stringify([...new Set(said)]), '[]', 'no card');
+  await ctx.close();
+});
+
 test('T65 the old label se:accepted and the new se:output-blessed show the same; both is one state (CP1.7)', async (b, fake) => {
   const person = [{ author_association: 'OWNER', body: answer('output', 'bless', OUT_EST(20)) }];
   const by = (t) => [{ author_association: 'OWNER', body: t, user: { login: 'se-bot', type: 'User' } }];
@@ -2098,7 +2134,7 @@ test('T72h a requirement on another way is not in the picture, and the table sti
   const { page, details } = await openTrace(b, fake, { serves: 'Q5, Q7, Q8', change: (items) => { items['Story 1'].up = []; items.Q5.quality = 'Interaction: operability'; items.Q8.quality = 'Security: accountability'; } });
   eq(JSON.stringify(await boxes(page, 1)), '["Fast","Story 1 first run","UC1 Start","Q5 say `why` it stops.","ER1.4 Error IDs"]', 'one way, top to bottom');
   assert((await page.textContent('[data-item="1"] dl.meta-list')).includes('Q5, Q7, Q8'), 'the table names all');
-  eq(await details('card'), '["ER1.4 Error IDs","As every card, it also keeps:","Q8 Log: SE shall log.","Security: accountability"]', 'what holds for every card');
+  eq(await details('card'), '["ER1.4 Error IDs","As every issue, it also keeps:","Q8 Log: SE shall log.","Security: accountability"]', 'what holds for every card');
   eq(await details('0:Q5'), '["Q5","Interaction: operability","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the quality of its own box');
   eq(await details('3:Fast'), '["Fast","It takes no time.","Story 1 does not name it."]', 'why its line is dashed');
   eq(await page.$$eval('[data-item="1"] .t-plot path.t-none', (ps) => ps.length), 1, 'the one dashed line');
@@ -3229,7 +3265,7 @@ test('R5.l: a card that changed somewhere else gets nothing written: the answer 
   fake.change(3, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
   fake.change(1, (i) => { i.body = i.body.replace('14 errors get', '15 errors get'); });
   await ctx.setOffline(false);
-  const SAYS = 'This card changed somewhere else, your answer was not sent. Reload.';
+  const SAYS = 'This issue changed somewhere else, your answer was not sent. Reload.';
   // The card that is gone from the screen is named at the top; the other one says it in its place, with its new text.
   await until(async () => (await page.textContent('#lost ul')) === 'TPL1.3 Card ' + SAYS, 8000, 'the one that is gone: ' + await page.textContent('#lost ul'));
   await until(async () => (await page.textContent('[data-item="1"] .msg')) === SAYS, 8000, 'the one that waits');
@@ -3490,7 +3526,7 @@ test('R5.m: "if I\'m already on that page, you don\'t remove the card": one that
     eq(await swCard(page), 1, 'the card stays');
     eq(await page.innerText('#sw-body'), text, 'as it was');
     await swBless(page);
-    await until(async () => (await page.textContent('#lost ul')) === 'TPL1.1 Card This card changed somewhere else, your answer was not sent. Reload.', 5000, 'the page says it');
+    await until(async () => (await page.textContent('#lost ul')) === 'TPL1.1 Card This issue changed somewhere else, your answer was not sent. Reload.', 5000, 'the page says it');
     eq(writes(fake).length, 0, 'nothing is written');
     eq(await swCard(page), 2, 'then the next one');
     eq(JSON.stringify(errors), '[]', 'no page errors');
