@@ -68,8 +68,12 @@ function clause(name, value) {
 }
 
 // or, and, not, then a term or a bracket: each answers a function of the record.
+// A filter deeper than this would take more of the browser's stack than it has.
+const DEEP = 50;
+
 function parse(tokens, isName) {
-  let at = 0;
+  let at = 0, depth = 0;
+  const into = (f) => { depth += 1; if (depth > DEEP) throw new Error(`cannot read more than ${DEEP} brackets or "not" in each other`); const r = f(); depth -= 1; return r; };
   const peek = () => (tokens[at] || {}).kind;
   function or() {
     const parts = [and()];
@@ -84,7 +88,7 @@ function parse(tokens, isName) {
   function not() {
     if (peek() !== 'not') return term();
     at += 1;
-    const child = not();
+    const child = into(not);
     return (record) => !child(record);
   }
   function term() {
@@ -93,7 +97,7 @@ function parse(tokens, isName) {
     if (first.kind !== '(' && !VALUE.includes(first.kind)) throw cannot(first.text);
     at += 1;
     if (first.kind === '(') {
-      const inner = or();
+      const inner = into(or);
       if (peek() !== ')') throw peek() ? cannot(tokens[at].text) : incomplete('the second bracket');
       at += 1;
       return inner;

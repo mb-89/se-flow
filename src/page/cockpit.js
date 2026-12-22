@@ -2419,8 +2419,8 @@ function startCockpit() {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
         // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
-        if (record && now.comments > e.had && await isWritten(path, e, s.body.body)) { outbox.note(e, { sent: true }); continue; }
-        outbox.note(e, record ? { had: now.comments } : { sent: true });
+        if (record && now.comments > e.had && await isWritten(path, e.seen, s.body.body)) { outbox.note(e, { sent: true }); continue; }
+        outbox.note(e, record ? { had: now.comments, seen: now.updated_at } : { sent: true });
         await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
       }
       mayWrite(e.repo, true);
@@ -2443,11 +2443,12 @@ function startCockpit() {
       return { ok: true };
     }
   }
-  // Whether a comment with these words stands on the card since the answer was given; a day for a clock that is wrong.
-  async function isWritten(path, e, words) {
-    for (let p = path + '/comments?per_page=100&since=' + new Date(e.at - 864e5).toISOString(); p;) {
+  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
+  // try: an earlier yes with the same words is another one.
+  async function isWritten(path, seen, words) {
+    for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
       const r = await gh(p);
-      if (r.data.some((c) => String(c.body).trim() === words.trim())) return true;
+      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
       p = nextLink(r.link);
     }
     return false;

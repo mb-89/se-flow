@@ -3449,6 +3449,42 @@ test('R5.l: a comment that GitHub took, and whose reply got lost, is not written
   eq(fake.issues.get(1).comments.length, 1, 'one record');
 });
 
+test('R5.l: a record of an earlier yes is not taken for the one whose way to GitHub failed', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  await page.click(act(1, 'bless'));
+  await until(async () => !fake.issues.get(1).labels.includes('se:wait-input') && !(await stored(page, 'se-flow.outbox')).length, 5000, 'the first yes');
+  // The tool sends it back, and it waits again with the same text.
+  fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: 'Sent back by the tool.' })); i.labels = WAITS.slice(); });
+  await page.reload();
+  await ready(page);
+  await until(async () => (await items(page, 'waiting')).includes(1), 5000, 'it waits again');
+  await ctx.route('**/issues/1/comments', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()));
+  await page.click(act(1, 'bless'));
+  await until(async () => (await page.textContent('#banner')).includes('No connection'), 5000, 'the second yes does not get there');
+  fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: 'A word of somebody else.' })); });
+  await ctx.unroute('**/issues/1/comments');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(() => !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels');
+  const said = fake.issues.get(1).comments.map((c) => (/se:answer/.test(c.body) ? 'yes' : 'word'));
+  eq(said.join(), 'yes,word,word,yes', 'the second yes has its own record');
+});
+
+test('R5.s: whatever filter the device remembers, the page opens', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n));
+  const deep = '('.repeat(2000) + 'a' + ')'.repeat(2000), nots = 'not '.repeat(5000) + 'a';
+  for (const list of [{ words: deep, good: deep }, { words: nots, good: nots }, { words: '(', good: '(' }, { words: 7, good: {} }, { picked: { gone: ['x'], group: 'TPL1' } }]) {
+    const { page, ctx, errors } = await open(b, fake, { poll: 60000, storage: { 'se-flow.list': JSON.stringify(list) } });
+    await ready(page);
+    const what = JSON.stringify(list).slice(0, 40);
+    eq((await items(page, 'waiting')).sort().join(), '1,2', what);
+    eq(errors.join(), '', what);
+    await page.evaluate((x) => { const f = document.querySelector('.list-find'); f.value = x; f.dispatchEvent(new Event('input')); }, deep);
+    assert((await page.textContent('.list-why')).includes('cannot read'), 'typed, it says why: ' + await page.textContent('.list-why'));
+    await ctx.close();
+  }
+});
+
 test('R5.s: no text in the filter can lock the page, also one that an earlier version kept; a title with a colon is found', async (b, fake) => {
   const bad = '/^(\\w+\\s?)*$/', stars = '*a'.repeat(40) + 'b';
   for (const n of [1, 2]) fake.add(Object.assign(card(n), { title: 'TPL1.' + n + ' ' + (n === 1 ? 'a'.repeat(200) : 'R5.d: the page says issue') }));

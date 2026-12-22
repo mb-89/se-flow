@@ -47,7 +47,10 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
   const textOf = (c, card) => { const v = c.text ? c.text(card) : c.value(card); return none(v) ? '' : String(v); };
   // The filter language reads the words. A text that it cannot read keeps the filter of the last one that it could (`good`).
   const names = columns.flatMap((c) => [nameOf(c), c.also]).filter(Boolean).map(small);
-  let query, unread;
+  // The device may remember anything: what is no filter, or one that this version cannot read, filters nothing.
+  for (const k of ['words', 'good']) if (typeof st[k] !== 'string') st[k] = '';
+  st.picked = Object.fromEntries(Object.entries(st.picked || {}).filter(([k, vs]) => of(k) && Array.isArray(vs)));
+  let query = compile(''), unread;
   function read(text) {
     try { query = compile(text, names); st.good = text; unread = ''; } catch (e) { unread = e.message; }
   }
@@ -57,6 +60,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
     return { text: all.map(([, t]) => t).join(' '), fields: Object.fromEntries(all.filter(([, t]) => t).flatMap(([c, t]) => [nameOf(c), c.also].filter(Boolean).map((n) => [small(n), t]))) };
   }
   read(st.good);
+  if (unread) st.good = '';
   read(st.words);
   // One more sort level. No two cards have one rank, so a level after it would sort nothing: the rank stays the last one.
   const also = (key, dir) => { const isLast = (s) => !!of(s.key).unique; return [...st.sorts.filter((s) => !isLast(s)), { key, dir }, ...st.sorts.filter(isLast)]; };
@@ -280,7 +284,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
     // Whether the filter lets a card through: one of the picked values of each field, and what the words ask.
     lets(card) {
       if (!Object.entries(st.picked).every(([key, vs]) => vs.some((v) => small(of(key).value(card) || '') === small(v)))) return false;
-      return !st.good.trim() || query.match(record(card));
+      try { return query.match(record(card)); } catch (e) { return true; } // a fault of the filter hides nothing
     },
   };
 }
