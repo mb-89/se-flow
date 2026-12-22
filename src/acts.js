@@ -7,8 +7,9 @@
 //                                                   seed { repo: { owner, name } }
 //   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
 //
-// A step is { method, path, body?, save?, ok404?, unless? }. `path` is below repos/<owner>/<name>/. A string
-// `{name.a.b}` in a path or a body value is the field a.b of the answer an earlier step saved as `name`.
+// A step is { method, path, body?, save?, ok404?, unless? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
+// is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field; each string
+// there goes out as it is, for a card's text may hold braces of its own.
 // `unless(results)` skips the step when it answers true.
 //
 // The acts and their opts:
@@ -80,6 +81,9 @@ function idOf(card) {
 const branchOf = (card) => 'work/' + idOf(card);
 
 const enc = encodeURIComponent;
+// A value of a step's body that an earlier step answers.
+class From { constructor(ref) { this.ref = ref; } }
+const from = (ref) => new From(ref);
 function relabel(n, add, remove) {
   const out = [];
   const a = add.filter(Boolean);
@@ -123,10 +127,10 @@ const ACTS = {
     if (kind === 'milestone') {
       for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
         steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
-        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: `{b${b}.id}` } });
+        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`b${b}.id`) } });
       }
     }
-    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: '{new.id}' } });
+    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     return { from: 'new', to: t.to, steps };
   },
 
@@ -158,14 +162,14 @@ const ACTS = {
       const fresh = (r) => !!r.existing;
       steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh });
       steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head', unless: fresh });
-      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{head.tree.sha}', parents: ['{base.object.sha}'] }, save: 'first', unless: fresh });
-      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: '{first.sha}' }, unless: fresh });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('head.tree.sha'), parents: [from('base.object.sha')] }, save: 'first', unless: fresh });
+      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: from('first.sha') }, unless: fresh });
       // The branch there already: its commits, then the blessed-design commit where none carries it.
       steps.push({ method: 'GET', path: `commits?sha=${enc(branch)}&per_page=100`, save: 'history', unless: (r) => !r.existing });
       const kept = (r) => !r.existing || carries(r);
       steps.push({ method: 'GET', path: 'git/commits/{existing.object.sha}', save: 'tip', unless: kept });
-      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{tip.tree.sha}', parents: ['{existing.object.sha}'] }, save: 'blessed', unless: kept });
-      steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: '{blessed.sha}' }, unless: kept });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('tip.tree.sha'), parents: [from('existing.object.sha')] }, save: 'blessed', unless: kept });
+      steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: from('blessed.sha') }, unless: kept });
     }
     // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
     // the comment of its own claim. The runner's claim has the claim label too: the runner's heartbeat reads it.
@@ -222,7 +226,7 @@ const ACTS = {
     const t = transition(card.state, 'plan', o.role);
     const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
     const m = numbersOf(o.milestone)[0];
-    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: '{self.id}' } });
+    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
     return { from: card.state, to: t.to, steps };
   },
   // A design that waits for the person is dropped by an answer, with its record; a ready card just goes.
@@ -298,15 +302,12 @@ function pick(results, ref) {
   const [name, ...path] = ref.split('.');
   let v = results[name];
   for (const p of path) v = v == null ? v : v[p];
-  if (v == null) throw new Error(`the step's {${ref}} has no value: an earlier step did not answer it; remedy: run the act again`);
+  if (v == null) throw new Error(`the step's value ${ref} is not there: an earlier step did not answer it; remedy: run the act again`);
   return v;
 }
+const fillPath = (path, results) => path.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
 function fill(x, results) {
-  if (typeof x === 'string') {
-    const whole = /^\{([a-z][\w]*(\.[\w]+)+)\}$/i.exec(x);
-    if (whole) return pick(results, whole[1]);
-    return x.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
-  }
+  if (x instanceof From) return pick(results, x.ref);
   if (Array.isArray(x)) return x.map((y) => fill(y, results));
   if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v, results)]));
   return x;
@@ -320,7 +321,7 @@ async function perform(list, request, seed) {
     if (s.unless && s.unless(results)) continue;
     let answer;
     try {
-      answer = await request(s.method, fill(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
+      answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
       if (s.ok404 && e.status === 404) continue;
       throw e;

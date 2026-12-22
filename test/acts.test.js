@@ -365,6 +365,26 @@ test('R5.a: the newest readable record counts; a broken one is skipped', () => {
   assert.deepStrictEqual([n.act, n.by], ['bless', 'q']);
 });
 
+test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a claim and an answer', async () => {
+  const braces = '${process.env.HOME}, {repo.owner}/{repo.name} and {user.name}';
+  const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
+  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', model: 'person', what: 'x' });
+  await run(gh, 7, 'push', { body: design, role: 'agent' });
+  assert.strictEqual(gh.writes()[0].body.body, design);
+  // The claim of a build commits the blessed text.
+  const rec = { body: bless.record({ tab: 'input', act: 'bless', body: design }), author_association: 'OWNER', user: { login: 'p' } };
+  const claim = fake({ 'GET issues/7': issue(7, [L('input-blessed')], { body: design }), 'GET issues/7/comments?per_page=100&page=1': [rec],
+    'GET git/ref/heads/work/ER1.4': () => { throw Object.assign(new Error('none'), { status: 404 }); }, 'GET git/ref/heads/main': { object: { sha: 'base' } },
+    'GET git/commits/base': { tree: { sha: 'tree' } }, 'POST git/commits': { sha: 'first' } });
+  await run(claim, 7, 'pull', { role: 'agent' });
+  const [commit, ref] = claim.writes();
+  assert.ok(commit.body.message.includes(braces), commit.body.message);
+  assert.deepStrictEqual([commit.body.tree, commit.body.parents, ref.body], ['tree', ['base'], { ref: 'refs/heads/work/ER1.4', sha: 'first' }]);
+  const wait = fake({ 'GET issues/7': issue(7, [L('wait-input')], { body: design }) });
+  await run(wait, 7, 'bless', { role: 'person', text: braces });
+  assert.ok(wait.writes()[0].body.body.includes(braces));
+});
+
 // ---------- the gate (SE's tools/card_gate.py) ----------
 
 const event = (action, labels, over = {}, extra = {}) => Object.assign({ action, issue: issue(7, labels, over) }, extra);
