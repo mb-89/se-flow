@@ -3342,6 +3342,93 @@ test('R5.n: Groups marks a card behind the front, puts it last and leaves it out
   assert((await page.textContent('#g-front')).startsWith('Front: 2 cards'), 'the line: ' + await page.textContent('#g-front'));
 });
 
+// ---------- The page opens with no network (SPEC R5.o) ----------
+// A site as the hosting serves it: the page and, beside it, site/sw.js. site.hang holds the page back.
+async function hosted(o = {}) {
+  const http = require('http');
+  const site = { html: fs.readFileSync(PAGE, 'utf8'), hang: null, status: 200, asked: 0 };
+  const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'site', 'sw.js'), 'utf8');
+  const server = http.createServer(async (req, res) => {
+    const p = req.url.split('?')[0];
+    if (p === '/dev/sw.js' && !o.noWorker) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(sw); }
+    if (p !== '/dev/') { res.writeHead(404); return res.end('no'); }
+    site.asked += 1;
+    if (site.hang) await site.hang;
+    res.writeHead(site.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'max-age=600' });
+    res.end(site.status === 200 ? site.html : 'an error page');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  site.url = 'http://127.0.0.1:' + port + '/dev/';
+  site.down = () => new Promise((r) => { server.closeAllConnections(); server.close(r); });
+  site.up = () => new Promise((r) => server.listen(port, '127.0.0.1', r));
+  return site;
+}
+const kept = (page) => page.evaluate(async () => { for (const n of await caches.keys()) if ((await (await caches.open(n)).keys()).length) return true; return false; });
+async function visit(b, fake, site) {
+  seedGroups(fake);
+  const ctx = await b.newContext();
+  await ctx.addInitScript((p) => { for (const k in p) if (!localStorage.getItem(k)) localStorage.setItem(k, p[k]); }, { 'se-flow.token': TOKEN, 'se-flow.repo': fake.owner + '/' + fake.repo });
+  const page = await ctx.newPage();
+  await page.goto(site.url + '#api=' + fake.url + '&poll=60000&hold=0&view=groups');
+  await ready(page);
+  return page;
+}
+
+test('R5.o: a page that was open once opens with no network, with its cards; with the network it is always the newest one', async (b, fake) => {
+  const site = await hosted();
+  try {
+    const page = await visit(b, fake, site);
+    await until(() => kept(page), 5000, 'the page is kept');
+    await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'the cards are saved');
+    await site.down();
+    await page.reload();
+    await ready(page);
+    await page.waitForSelector(gc(1));
+    // A new version is out: the next open shows it, whatever the browser's own cache says.
+    site.html = site.html.replace('<title>se-flow</title>', '<title>newer</title>');
+    await site.up();
+    await page.reload();
+    eq(await page.title(), 'newer', 'the new version at once');
+    // An error of the host is no version; the one kept stands in, and the error page is not kept.
+    site.status = 503;
+    await page.reload();
+    eq(await page.title(), 'newer', 'the newest one that was seen');
+    await site.down();
+    await page.reload();
+    eq(await page.title(), 'newer', 'also with no network');
+  } finally { await site.down().catch(() => {}); }
+});
+
+test('R5.o: a network that does not answer opens the kept page; a newer version that comes late takes its place', async (b, fake) => {
+  const site = await hosted();
+  try {
+    const page = await visit(b, fake, site);
+    await until(() => kept(page), 5000, 'the page is kept');
+    let go;
+    site.hang = new Promise((r) => { go = r; });
+    site.html = site.html.replace('<title>se-flow</title>', '<title>newer</title>');
+    await page.reload({ timeout: 15000 });
+    eq(await page.title(), 'se-flow', 'the kept page, after a short wait');
+    await page.waitForSelector(gc(1));
+    await page.fill(gc(1) + ' .answer-text', 'Half a thought');
+    site.hang = null; go();
+    await until(async () => (await page.title()) === 'newer', 8000, 'the newer one takes its place');
+    await page.waitForSelector(gc(1));
+    eq(await page.inputValue(gc(1) + ' .answer-text'), 'Half a thought', 'what was typed stays');
+  } finally { await site.down().catch(() => {}); }
+});
+
+test('R5.o: the page works as before where the host has no such file, and from the disk', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  try {
+    const page = await visit(b, fake, site);
+    await page.waitForSelector(gc(1));
+    eq(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length)), 0, 'nothing registered');
+    eq((await page.textContent('#banner')).trim(), '', 'and nothing said');
+  } finally { await site.down(); }
+});
+
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
 test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });

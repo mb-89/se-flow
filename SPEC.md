@@ -133,6 +133,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
   card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
   that blocks others closes, the page reads the links again within a minute. (UC5)
+- o. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
+  network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
+  last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
+  page works as before (R9.a). (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
