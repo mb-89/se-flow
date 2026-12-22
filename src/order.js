@@ -44,6 +44,8 @@ function packageId(i) {
   const id = String(B.front(i.body).fields.id || '');
   return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
 }
+// The group of a card (SPEC R5.s): `group` of its front matter as it stands, else its id before the first dot. '' without one.
+const groupOf = (i) => String(B.front(i.body).fields.group || '').trim() || (packageId(i) || '').split('.')[0];
 function natural(a, b) {
   const [ta, tb] = [a, b].map((x) => x.match(/\d+|\D+/g) || []);
   for (let k = 0; k < Math.min(ta.length, tb.length); k += 1) {
@@ -84,4 +86,4 @@ const ofCard = (c, plan) => {
   return facts(c, plan.places.indexOf(c.repo || plan.home), { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt });
 };
 
-module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, natural, planOf, byPlan };
+module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, groupOf, natural, planOf, byPlan };

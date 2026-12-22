@@ -8,4 +8,4 @@ const planCmp = (list) => (a, b) => O.byPlan(O.planOf(a, list.indexOf(a._repo)),
 // ctx: { repos: the repositories in the order of the setting, parked(issue), urgent(issue): on the path to an urgent card }.
 const reviewOrder = (cards, ctx) => O.sort(cards, (i) => O.ofIssue(i, ctx));
 
-module.exports = { packageId: O.packageId, natural: O.natural, path: O.path, planCmp, reviewOrder };
+module.exports = { packageId: O.packageId, groupOf: O.groupOf, natural: O.natural, path: O.path, planCmp, reviewOrder };

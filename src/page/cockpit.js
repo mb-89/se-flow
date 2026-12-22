@@ -5,6 +5,7 @@
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
+const { listTable } = require('./list.js');
 const ACTS = require('../acts.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
@@ -22,7 +23,7 @@ const { LABEL, PACKAGE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', mvps: 'se-flow.mvps', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -33,10 +34,6 @@ function startCockpit() {
   const SOURCE = { repo: 'mb-89/se-flow', ref: 'main', path: 'package.json' };
   // The estimate calibration, in Git in each repository (DEC-U72). The page reads it; the integrator writes it.
   const CALIBRATION = '.se/calibration.yaml';
-  // At most this many packages in se:build at once (the person's setting, default 4).
-  // The number of MVPs at the top of "Waiting for you" (CP1.12; the person's setting, default 10, 0 for none).
-  const DEFAULT_MVPS = 10;
-  function mvpCount() { const v = load(KEY.mvps); const n = Math.floor(Number(v)); return v == null || v === '' || !(n >= 0) ? DEFAULT_MVPS : n; }
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
   const loadJson = (k, empty) => { try { const v = JSON.parse(load(k) || 'null'); return v == null ? empty : v; } catch (e) { return empty; } };
@@ -131,37 +128,31 @@ function startCockpit() {
   function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); }
   let emptyRepos = [];
   const banner = $('#banner');
-  // Three collapsible queues, each in parts. A part with a heading hides while it is empty. classify() names the part.
-  // The head of a queue: its name, its count and one time pill (DEC-U69).
+  // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, by the state of the card, which
+  // classify() names. A header folds; with no card to show it hides. Blocked and Problems start folded.
   const QUEUES = [
-    { id: 'waiting', name: 'Waiting for you',
-      parts: [{ id: 'mvps', head: 'MVPs' },
-              { id: 'input', head: 'Design inputs: bless the plan' },
-              { id: 'output', head: 'Design outputs: bless the result' },
-              { id: 'parked', head: 'Parked' }] },
-    { id: 'working', name: 'Being worked on', parts: [{ id: 'all', head: null }] },
-    { id: 'buffer', name: 'Buffer',
-      parts: [{ id: 'blessed', head: 'Blessed, waiting for a free worker' },
-              { id: 'sent-back', head: 'Sent back, for rework' },
-              { id: 'ready', head: 'Ready to design' }] },
+    { id: 'waiting', name: 'Waiting for you' },
+    { id: 'working', name: 'Being worked on' },
+    { id: 'buffer', name: 'Buffer' },
+    { id: 'blocked', name: 'Blocked', closed: true },
+    { id: 'problem', name: 'Problems', closed: true },
   ];
+  // The buffer in the order a free worker takes it.
+  const TAKEN = ['blessed', 'sent-back', 'ready'];
+  const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: () => render(), last: 'Answer',
+    columns: [{ key: 'title', label: 'Ticket', name: 'Ticket', value: (i) => i.title },
+              { key: 'shares', label: '%', name: 'Green, yellow and red lines', value: (i) => { const sh = sharesOf(i); return sh && [sh.g, sh.y, sh.r]; } },
+              { key: 'group', label: 'Group', name: 'Group', value: (i) => groupOf(i), filter: true }] });
   const qEls = {};
   for (const q of QUEUES) {
-    const d = el('details', { class: 'queue', 'data-queue': q.id });
-    d.open = true;
-    const sep = el('span', { class: 'sep', text: ' · ' });
-    sep.hidden = true;
-    d.append(el('summary', {}, q.name + ' ', el('span', { class: 'count', text: '–' }), sep, el('span', { class: 'qtime' })));
-    for (const pt of q.parts) {
-      // A part with a heading is a fold group, open at each start (CP1.6). The draw never opens or folds it.
-      const box = el(pt.head ? 'details' : 'div', { class: 'part', 'data-part': pt.id });
-      if (pt.head) { box.open = true; box.append(el('summary', { class: 'part-head', text: pt.head })); }
-      box.append(el('div', { class: 'items' }));
-      d.append(box);
-    }
+    const d = table.section(q.id, { class: 'queue', 'data-queue': q.id }, q.name, q.closed);
+    d.append(el('div', { class: 'items' }));
+    d.hidden = true;
     $('#queues').append(d);
     qEls[q.id] = d;
   }
+  const listUnread = el('p', { class: 'meta unread' });
+  $('#queues').append(listUnread);
 
   // ---------- State ----------
   // Each issue is keyed "owner/name#number"; i._repo holds its repository.
@@ -283,7 +274,8 @@ function startCockpit() {
   function inIter(i, it) {
     return it == null || labelsOf(i).includes(ITER + it) || (!load(KEY.iter) && stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']));
   }
-  // The queue and part of an item. The item checks are the shared ones (src/template/checks.js), as `check` runs them.
+  // The header an item stands under; `part` tells its rows apart. The item checks are the shared ones
+  // (src/template/checks.js), as `check` runs them.
   function classify(i) {
     if (i.state === 'closed') return { q: 'done' };
     const s = stateOf(i);
@@ -299,7 +291,7 @@ function startCockpit() {
     if (st === LABEL['wait-input'] || st === LABEL['wait-output']) {
       return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : st === LABEL['wait-input'] ? 'input' : 'output' };
     }
-    if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st, part: 'all' };
+    if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st };
     // The buffer is work a free worker can start now (DEC-U70): an open blocker puts any item under Blocked.
     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
     if (ANSWERED[st]) {
@@ -311,7 +303,6 @@ function startCockpit() {
     }
     return blocked > 0 ? { q: 'blocked' } : { q: 'buffer', st: null, part: 'ready' };
   }
-  const STATE_WORDS = { [LABEL['design']]: 'designing', [LABEL['wait-input']]: 'design input', [LABEL['input-blessed']]: 'input blessed', [LABEL['build']]: 'building', [LABEL['wait-output']]: 'built', [LABEL['sent-back']]: 'sent back', null: 'ready' };
 
   // ---------- The answer of an answered item (D14): who wrote it is shown, not judged ----------
   // Comments: read with ETags for answered items (who answered) and waiting items (agent replies after the
@@ -623,7 +614,8 @@ function startCockpit() {
   }
 
   // ---------- Rendering ----------
-  // The row line (CP1.5): a fold button (WAI-ARIA disclosure: aria-expanded, aria-controls), the answer buttons and
+  // A row of the list (SPEC R5.s): folded, it shows the title, the shares, the group and the answer buttons; everything
+  // else is in the opened row. The row line (CP1.5): a fold button (WAI-ARIA disclosure: aria-expanded, aria-controls), the answer buttons and
   // the comment bubble. The summary itself is out of the tab order and has no role; the fold button does its work.
   // The buttons and the bubble stay in the row line, so they show also when the row is folded.
   let rowSeq = 0;
@@ -633,23 +625,20 @@ function startCockpit() {
       const id = ++rowSeq;
       d = el('details', { class: 'item', 'data-item': String(i.number), 'data-key': i._key, 'data-repo': i._repo });
       const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': 'false', 'aria-controls': 'panel-' + id },
-        el('span', { class: 'title' }), el('span', { class: 'repo' }), el('span', { class: 'tag' }), el('span', { class: 'flow' }));
+        el('span', { class: 'title' }), el('span', { class: 'flow' }), el('span', { class: 'group' }), el('small', { class: 'mark' }));
       const ta = el('textarea', { class: 'answer-text', id: 'comment-' + id, rows: '4',
         placeholder: 'Bless with text = bless with these changes. Send back needs the reason here.' });
       const bubble = el('div', { class: 'bubble', id: 'bubble-' + id, role: 'group', 'aria-labelledby': 'bubble-head-' + id },
         el('label', { class: 'bubble-head', id: 'bubble-head-' + id, for: 'comment-' + id, text: 'Your comment' }), ta,
         el('p', { class: 'bubble-ask', 'aria-live': 'polite' }), el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
       bubble.hidden = true;
-      const num = el('a', { class: 'num', target: '_blank', rel: 'noopener noreferrer' });
-      const sm = el('summary', { tabindex: '-1', role: 'none' }, num, fold, el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer' }), bubble,
+      const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer' }), bubble,
         el('div', { class: 'msg', role: 'status' }));
-      d.append(sm, el('div', { class: 'panel', id: 'panel-' + id }));
+      d.append(sm, el('dl', { class: 'attrs' }), el('div', { class: 'panel', id: 'panel-' + id }));
       // A click on a button, the bubble or the message never folds the row by itself; the fold button folds it.
       sm.addEventListener('click', (e) => {
         // Space or Enter typed in the bubble makes the browser click the summary; that click never folds the row.
         if (e.target === sm && !bubble.contains(document.activeElement)) return;
-        // The item's number is a link to GitHub: it opens the issue and never folds the row.
-        if (e.target.closest('a.num')) return;
         e.preventDefault();
         if (e.target.closest('.fold-btn')) d.open = !d.open;
       });
@@ -659,24 +648,42 @@ function startCockpit() {
         if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); closeBubble(d, true); }
       });
       $('.bubble-close', bubble).addEventListener('click', () => closeBubble(d, true));
-      d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) openPanel(d.dataset.key); });
+      d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) { drawAttrs(d); openPanel(d.dataset.key); } });
       itemEls.set(i._key, d);
     }
-    $('.repo', d).textContent = i._repo;
-    fillFlow($('.flow', d), i);
-    const num = $('a.num', d);
-    num.textContent = '#' + i.number;
-    num.href = i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number;
-    num.title = 'Open #' + i.number + ' on GitHub';
+    drawShares($('.flow', d), i);
+    $('.group', d).textContent = groupOf(i);
     $('.title', d).textContent = i.title;
     return d;
+  }
+  // The attributes of a card, in its opened row. The first card of "Blessed" is the next one a free worker takes. A card
+  // the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud session or the
+  // integrator takes it, else the person (20 Dec).
+  let nextKey = null;
+  const STATE_WORD = { [LABEL['wait-input']]: 'design input', [LABEL['wait-output']]: 'design output', [LABEL['input-blessed']]: 'blessed' };
+  function drawAttrs(d) {
+    const i = issues.get(d.dataset.key);
+    if (!i) return;
+    const c = classify(i), pr = proof.get(i._key), m = rowMin(i), f = flowOf(i);
+    const state = [STATE_WORD[stateOf(i)[0]] || planState(i)[1]];
+    if (i._key === nextKey) state.push('next');
+    if (c.q === 'buffer' && (i.labels || []).some((l) => (l && l.name || l) === WITH_PERSON)) state.push('for a session or you');
+    const rows = [['Problem', c.why], ['State', state.join(' · ')], ['Held by', i.assignee && i.assignee.login],
+      ['Answered by', c.q === 'buffer' && pr && pr.by && pr.by + (pr.via ? ' via ' + pr.via : '')],
+      ['Issue', el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number })],
+      ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', String(f.buf)], ['Dependencies', String(f.dep)],
+      ['Last change', new Date(i.updated_at).toLocaleString()]];
+    // Drawn again only when a text changes, so a poll never takes the focus from the link.
+    const has = rows.filter(([, v]) => v), box = $('.attrs', d), sig = JSON.stringify(has.map(([k, v]) => [k, v.href || v]));
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.replaceChildren(...has.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', {}, v)]));
   }
   function render() {
     const list = repos();
     drawWhere();
-    const buckets = { waiting: [], working: [], buffer: [] };
+    const buckets = Object.fromEntries(QUEUES.map((q) => [q.id, []]));
     let pending = 0;
-    const problems = [], blockedList = [];
     const iters = new Map(list.map((repo) => [repo, currentIter(repo)]));
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
     const order = [...issues.values()].sort(planCmp(list));
@@ -684,94 +691,57 @@ function startCockpit() {
       if (!list.includes(i._repo) || !inIter(i, iters.get(i._repo))) continue;
       const c = classify(i);
       if (c.q === 'done') continue;
-      if (c.q === 'blocked') blockedList.push(i);
-      else if (c.q === 'problem') problems.push([i, c.why]);
-      else if (c.q === 'pending') pending += 1;
+      if (c.q === 'pending') pending += 1;
       else buckets[c.q].push([i, c]);
     }
-    // MVPs first (CP1.12): the waiting items of most value, not parked, leave their own part.
-    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked').map(([i]) => i)).slice(0, mvpCount());
-    const mvpSet = new Set(mvps.map((i) => i._key));
-    // The swipe deck (CP1.13): every waiting item, the unparked ones by value, then the parked ones.
+    // The order of MVP and of the list (SPEC R5.m): every waiting item, the unparked ones by value, then the parked ones.
     swDeck = reviewOrder(buckets.waiting.map(([i]) => i));
-    buckets.waiting = mvps.map((i) => buckets.waiting.find(([x]) => x === i)).map(([i, c]) => [i, Object.assign({}, c, { part: 'mvps' })])
-      .concat(buckets.waiting.filter(([i]) => !mvpSet.has(i._key)));
+    const waits = new Map(buckets.waiting);
+    buckets.waiting = swDeck.map((i) => [i, waits.get(i)]);
+    buckets.buffer.sort(([, a], [, b]) => TAKEN.indexOf(a.part) - TAKEN.indexOf(b.part));
+    nextKey = (buckets.buffer.find(([, c]) => c.part === 'blessed') || [{}])[0]._key;
+    table.values(Object.values(buckets).flat().map(([i]) => i));
     const shown = new Set();
     for (const q of QUEUES) {
-      for (const pt of q.parts) {
-        const partEl = $('.part[data-part="' + pt.id + '"]', qEls[q.id]);
-        const box = $('.items', partEl);
-        const plist = buckets[q.id].filter(([, c]) => c.part === pt.id);
-        const rows = [];
-        plist.forEach(([i, c], idx) => {
-          const d = itemEl(i);
-          // The state word only where no part heading says it: "Being worked on" has no parts.
-          const tag = [];
-          if (pt.id === 'blessed' && idx === 0) tag.push('next');
-          const nts = notes.get(i._key);
-          if (q.id === 'waiting' && nts && nts.length) tag.push('reply');
-          if (q.id === 'working') tag.push(STATE_WORDS[c.st] + (i.assignee ? ' · ' + i.assignee.login : ''));
-          const pr = proof.get(i._key);
-          if (q.id === 'buffer' && pr && pr.by) tag.push('by ' + pr.by + (pr.via ? ' via ' + pr.via : ''));
-          // A card the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud
-          // session or the integrator takes it, else the person (20 Dec).
-          if (q.id === 'buffer' && (i.labels || []).some((l) => (l && l.name || l) === WITH_PERSON)) tag.push('for a session or you');
-          const m = rowMin(i);
-          if (m != null) tag.push(fmtMin(m));
-          $('.tag', d).textContent = tag.join(' · ');
-          // A row that moves to another queue arrives folded, also when an agent or a poll moved it.
-          // Its panel is drawn again for the new queue on the next open: a ticket to answer in "Waiting for you",
-          // the answer and the ticket read only elsewhere. A stale panel never stays.
-          if (d.dataset.inQueue && d.dataset.inQueue !== q.id) {
-            d.open = false;
-            const pn = $('.panel', d);
-            pn.textContent = '';
-            delete pn.dataset.loaded;
-            opened.delete(i._key);
-          }
-          d.dataset.inQueue = q.id;
-          d.dataset.part = pt.id;
-          d.dataset.state = c.st || '';
-          // The answer buttons: only under "Waiting for you". A row that moves between parts gets them drawn again.
-          drawActs(d, q.id === 'waiting');
-          if (box.children[idx] !== d) box.insertBefore(d, box.children[idx] || null);
-          rows.push(d);
-          shown.add(i._key);
-          if (d.open && q.id !== 'waiting') fillInfo(i, d);
-        });
-        // Exactly the rows of this part, in order: a row of another state never stays behind.
-        for (const child of [...box.children]) if (!rows.includes(child)) child.remove();
-        if (pt.head) partEl.hidden = plist.length === 0;
-      }
-      $('.count', qEls[q.id]).textContent = countText(buckets[q.id].length);
+      const box = $('.items', qEls[q.id]);
+      const list = table.rows(buckets[q.id], ([i]) => i);
+      const rows = list.map(([i]) => itemEl(i));
+      // Exactly the rows of this header, in order: a row of another state never stays behind.
+      for (const child of [...box.children]) if (!rows.includes(child)) child.remove();
+      list.forEach(([i, c], idx) => {
+        const d = rows[idx];
+        // A row that moves to another header arrives folded, also when an agent or a poll moved it.
+        // Its panel is drawn again for the new place on the next open: a ticket to answer in "Waiting for you",
+        // the answer and the ticket read only elsewhere. A stale panel never stays.
+        if (d.dataset.inQueue && d.dataset.inQueue !== q.id) {
+          d.open = false;
+          const pn = $('.panel', d);
+          pn.textContent = '';
+          delete pn.dataset.loaded;
+          opened.delete(i._key);
+        }
+        d.dataset.inQueue = q.id;
+        d.dataset.part = c.part || '';
+        $('.mark', d).textContent = c.part === 'parked' ? 'parked' : '';
+        d.dataset.state = c.st || '';
+        d.hidden = !table.lets(i);
+        // The answer buttons: only under "Waiting for you". A row that is parked or taken back gets them drawn again.
+        drawActs(d, q.id === 'waiting');
+        if (box.children[idx] !== d) box.insertBefore(d, box.children[idx] || null);
+        shown.add(i._key);
+        if (d.open) drawAttrs(d);
+        if (d.open && q.id !== 'waiting') fillInfo(i, d);
+      });
+      const n = rows.filter((d) => !d.hidden).length;
+      qEls[q.id].hidden = !n;
+      $('.count', qEls[q.id]).textContent = String(n);
     }
+    listUnread.hidden = shown.size > 0 || allRead();
     for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
-    // Times: each header is the sum of the times its rows show (CP1.9), all parts and states included. An empty
-    // queue shows no time.
-    const times = {};
-    for (const q of QUEUES) {
-      const ms = buckets[q.id].map(([i]) => rowMin(i)).filter((m) => m != null);
-      times[q.id] = ms.length ? fmtMin(ms.reduce((t, m) => t + m, 0)) : '';
-    }
-    for (const q of QUEUES) { $('.qtime', qEls[q.id]).textContent = times[q.id]; $('.sep', qEls[q.id]).hidden = !times[q.id]; }
     const foot = $('#footer');
-    foot.dataset.blocked = String(blockedList.length);
+    foot.dataset.blocked = String(buckets.blocked.length);
     foot.dataset.pending = String(pending);
     $('#footer-text').textContent = pending ? 'Not read yet: ' + pending : '';
-    // Blocked and Problems: each its own list with its count (CP1.4). The draw never opens or closes them:
-    // they start folded at each start, and only the person's click opens one.
-    const link = (iss) => el('a', { href: iss.html_url, target: '_blank', rel: 'noopener noreferrer', text: iss._repo + ' #' + iss.number });
-    $('#blocked-list .count').textContent = countText(blockedList.length);
-    const bl = $('#blocked');
-    bl.textContent = '';
-    for (const iss of blockedList) {
-      const n = (iss.issue_dependencies_summary || {}).blocked_by || 0;
-      bl.append(el('li', { 'data-blocked-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ' (' + n + ' open ' + (n === 1 ? 'blocker' : 'blockers') + ')'));
-    }
-    $('#problems-list .count').textContent = countText(problems.length);
-    const pl = $('#problems');
-    pl.textContent = '';
-    for (const [iss, why] of problems) pl.append(el('li', { 'data-problem-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + why + '.'));
     renderPlan();
     // One line per repository that failed. A repository without SE packages only turns its light yellow.
     const errs = $('#repo-errors');
@@ -792,7 +762,6 @@ function startCockpit() {
   }
   // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
   const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
-  const countText = (n) => (n || allRead() ? String(n) : '–');
   const drawEmpty = () => { $('#sw-empty').textContent = allRead() && !swDeck.length ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
   const unreadText = () => (tokens().length && repos().length && ['idle', 'live'].includes(statusEl.dataset.conn) && !repos().some((r) => rs(r).error) ? 'Reading…' : 'Not read yet');
   // Draws coalesce: many answers in one moment give one draw.
@@ -853,8 +822,6 @@ function startCockpit() {
   function fillInfo(i, d) {
     const p = $('.panel', d);
     p.textContent = '';
-    p.append(el('p', { class: 'meta', text: 'State: ' + (STATE_WORDS[stateOf(i)[0] || null] || 'ready') + (i.assignee ? ' · held by ' + i.assignee.login : '') + ' · last change ' + new Date(i.updated_at).toLocaleString() }),
-      el('a', { class: 'full', href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the issue on GitHub' }));
     p.dataset.loaded = '1';
     // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
     commentsOf(i).then((comments) => {
@@ -875,7 +842,7 @@ function startCockpit() {
   }
 
   // ---------- The plan order and the review order: src/page/order.js ----------
-  const { packageId, natural, planCmp } = ORDER;
+  const { packageId, groupOf, natural, planCmp } = ORDER;
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
   function reviewOrder(cards) {
     const path = urgentPath();
@@ -1560,14 +1527,17 @@ function startCockpit() {
     i._shares = SEChecks.bottomLine(w, st === LABEL['wait-output'] ? 'implementation' : 'design').shares;
     return i._shares;
   }
-  function fillFlow(span, i) {
-    const f = flow.get(i._key) || { buf: 0, dep: 0 };
+  const flowOf = (i) => flow.get(i._key) || { buf: 0, dep: 0 };
+  function drawShares(span, i) {
     span.textContent = '';
     const sh = sharesOf(i);
-    if (sh) {
-      const pct = (c) => el('span', { class: c + (sh[c] ? '' : ' zero'), text: sh[c] + '%' });
-      span.append(el('span', { class: 'shares', title: sh.g + '% green, ' + sh.y + '% yellow, ' + sh.r + '% red' }, pct('g'), ' ', pct('y'), ' ', pct('r')), ' ');
-    }
+    if (!sh) return;
+    const pct = (c) => el('span', { class: c + (sh[c] ? '' : ' zero'), text: sh[c] + '%' });
+    span.append(el('span', { class: 'shares', title: sh.g + '% green, ' + sh.y + '% yellow, ' + sh.r + '% red' }, pct('g'), ' ', pct('y'), ' ', pct('r')), ' ');
+  }
+  function fillFlow(span, i) {
+    const f = flowOf(i);
+    drawShares(span, i);
     // Like the status band's cells (DEC-U61): label and two digits, 99 means 99 or more.
     const two = (n) => String(Math.min(99, n)).padStart(2, '0');
     span.append(el('span', { class: 'buf' + (f.buf ? '' : ' zero'), title: 'Done, this frees ' + f.buf + ' package(s)', text: 'BUF' + two(f.buf) }), ' ',
@@ -1720,7 +1690,7 @@ function startCockpit() {
       if (!(i.state === 'open' && (i.issue_dependencies_summary || {}).total_blocked_by > 0)) deps.delete(i._key);
       const r = rank(i);
       // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links (but see pathTasks):
-      // a phone spends little of the rate limit. Queues reads the rest when it opens.
+      // a phone spends little of the rate limit. The list reads the rest when it opens.
       const sw = swipeOn();
       if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
       if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
@@ -1811,8 +1781,7 @@ function startCockpit() {
     // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
     d.dataset.noSummary = wi || box ? '' : '1';
     drawActs(d, true);
-    const what = wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan');
-    p.append(el('p', { class: 'meta', text: o.repo + ' · ' + what }), replies || '', sum);
+    p.append(replies || '', sum);
     const msg = $('.msg', d);
     const block = writeBlock();
     if (block) msg.textContent = block;
@@ -1868,7 +1837,9 @@ function startCockpit() {
     const again = had && ($('[data-act="' + had + '"]', bar) || $('[data-act="comment"]', bar));
     if (again) again.focus();
   }
+  // One comment box at a time; what stands in the other one stays.
   function openBubble(d, ask) {
+    for (const x of itemEls.values()) if (x !== d) closeBubble(x, false);
     const bubble = $('.bubble', d);
     bubble.hidden = false;
     $('.bubble-ask', bubble).textContent = ask || '';
@@ -1896,13 +1867,32 @@ function startCockpit() {
     msg.textContent = '';
     return o;
   }
+  // After an answer the rows move: for half a second, a tap on a row or a header that moved under the finger does nothing.
+  // A click without a pointer (detail 0) is a key, and the keyboard's focus has not moved.
+  const MOVED_MS = 500;
+  const inTable = () => [...$('#queues').querySelectorAll('.queue:not([hidden]), .item:not([hidden])')];
+  const topOf = (d) => d.getBoundingClientRect().top;
+  let moved = { until: 0, was: new Map() };
+  function renderMoved() {
+    const was = new Map(inTable().map((d) => [d, topOf(d)]));
+    render();
+    // Nobody's finger is on the list while MVP shows.
+    moved = { until: swipeOn() ? 0 : performance.now() + MOVED_MS, was };
+  }
+  window.addEventListener('click', (e) => {
+    if (!e.detail || e.timeStamp > moved.until || !e.target.closest) return;
+    const d = e.target.closest('#queues .item, #queues .queue');
+    if (!d || Math.abs(topOf(d) - moved.was.get(d)) <= 1) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   // After a row leaves its place, the focus goes to the row that now has that place, so the keyboard stays there.
   function focusAfter(rowsBefore, d0, hadFocus) {
     if (!hadFocus) return;
     const idx = rowsBefore.indexOf(d0);
-    const now = [...qEls.waiting.querySelectorAll('details.item')];
+    const now = [...qEls.waiting.querySelectorAll('details.item:not([hidden])')];
     const later = rowsBefore.slice(idx + 1).find((x) => now.includes(x) && x !== d0);
-    const t = later ? $('.fold-btn', later) : $(':scope > summary', qEls.waiting);
+    const t = later ? $('.fold-btn', later) : $('#queues > .queue:not([hidden]) > summary');
     if (t) t.focus({ preventScroll: true });
   }
   async function sha256Hex(s) {
@@ -1969,17 +1959,17 @@ function startCockpit() {
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
     const hadFocus = d0 && d0.contains(document.activeElement);
     const y0 = d0 ? Math.max(0, d0.getBoundingClientRect().top) : 0;
-    let next = d0 ? (d0.nextElementSibling || d0.closest('.part').nextElementSibling) : null;
-    while (next && (next.hidden || next.classList.contains('q-empty'))) next = next.nextElementSibling;
-    if (d0 && !next) next = qEls.working;
+    // A row that the filter hides leaves no place.
+    const rows = inTable();
+    const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
     const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
-    render();
-    if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
+    renderMoved();
+    if (!ui && next && next.isConnected && !next.hidden) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
     const r = await going;
     if (r.ok || r.gone) return;
@@ -2004,7 +1994,7 @@ function startCockpit() {
     if (d0) { d0.open = false; closeBubble(d0, false); }
     const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
     if (on && swTop === k) swGo(null);
-    render();
+    renderMoved();
     focusAfter(rowsBefore, d0, hadFocus && on);
     const r = await going;
     if (r.ok || r.gone) return;
@@ -2012,7 +2002,7 @@ function startCockpit() {
     msg.textContent = r.note;
   }
 
-  // ---------- Swipe (CP1.13): a mode of Queues, one waiting card at a time, made for the phone ----------
+  // ---------- Swipe (CP1.13): one waiting card at a time, made for the phone ----------
   // The buttons float under the header: Send back, Park, Comment and Bless, each through the function the row's button
   // calls, so the record is the same. No move of a finger or the mouse answers: up and down scroll the page, as on any
   // page (the person, after a scroll parked a card). Comment opens a speech bubble over the card; a second tap closes it.
@@ -2221,7 +2211,7 @@ function startCockpit() {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
     // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); renderMoved(); return Object.assign({ ok: false, note }, more); };
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
@@ -2283,7 +2273,7 @@ function startCockpit() {
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
     store(KEY.typed, lines.length || notes.length ? JSON.stringify({ notes, lines }) : null);
   }
-  // The views: MVP (the one card that matters now), Queues and Plan.
+  // The views: MVP, the list and Plan.
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
@@ -2302,7 +2292,7 @@ function startCockpit() {
   // ---------- Dialogs and menu ----------
   const help = $('#help');
   const settings = $('#settings');
-  const CHAPTERS = { cache: 'the cache', token: 'first use and the token', browser: 'open it in a normal browser', pages: 'serve it with GitHub Pages', queues: 'the queues and the buttons', problems: 'problems and messages', repos: 'several repositories', agents: 'for agents' };
+  const CHAPTERS = { cache: 'the cache', token: 'first use and the token', browser: 'open it in a normal browser', pages: 'serve it with GitHub Pages', queues: 'the list and the buttons', problems: 'problems and messages', repos: 'several repositories', agents: 'for agents' };
   // The chapter for agents shows the same text as the agent block at the top of the file.
   $('#agents-text').textContent = document.getElementById('for-agents').textContent.trim();
   function showChapter(c) {
@@ -2441,7 +2431,6 @@ function startCockpit() {
     $('#s-err').textContent = '';
     drawTokens();
     $('#s-interval').value = String(Number(load(KEY.interval)) || DEFAULT_POLL_S);
-    $('#s-mvps').value = String(mvpCount());
     const sel = $('#s-iter');
     sel.textContent = '';
     sel.append(el('option', { value: '', text: 'The newest iteration' }), el('option', { value: 'all', text: 'All iterations' }));
@@ -2475,7 +2464,6 @@ function startCockpit() {
     setRepos(list);
     store(KEY.iter, $('#s-iter').value);
     store(KEY.interval, String(Math.max(2, Number($('#s-interval').value) || DEFAULT_POLL_S)));
-    { const n = Math.floor(Number($('#s-mvps').value)); store(KEY.mvps, $('#s-mvps').value !== '' && n >= 0 ? String(n) : String(DEFAULT_MVPS)); }
     settings.close();
     if (tokensChanged || other) { tokensChanged = false; await start(); } else { render(); for (const n of opened.keys()) drawPanel(n); schedule(); }
   });
@@ -2491,7 +2479,7 @@ function startCockpit() {
       setTokens([]);
       clearCache();
       stop(); me = null;
-      for (const q of QUEUES) $('.items', qEls[q.id]).textContent = '';
+      for (const d of itemEls.values()) d.remove();
       issues.clear(); itemEls.clear(); opened.clear(); proof.clear(); repoState.clear();
       swGo(null);
       render();
@@ -2510,7 +2498,7 @@ function startCockpit() {
     if (!b) return;
     const was = swipeOn();
     showView(b.dataset.tab);
-    // MVP read the comments of two cards only: Queues and Plan read the rest now, with ETags.
+    // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
     if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   });
   $('#plan-filters').addEventListener('change', () => renderPlan());

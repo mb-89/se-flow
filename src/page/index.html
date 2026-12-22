@@ -23,10 +23,12 @@
 
 - It reads the issues of one or more GitHub repositories through the REST API. It shows only issues with the label
   `se:package`. It keeps no data of its own: the issues are the only shared state between agents and the person.
-- It shows three queues: "Waiting for you" (items the person must answer), "Being worked on" (items an agent holds
-  now) and "Buffer" (items a free worker can start now). Below them are two folded lists, "Blocked" and "Problems",
-  each with its count. A "Plan" view lists every open package that is not done. Each heading of the page folds on
-  a click. The page has one status light per repository; it is yellow when the repository has no `se:package` issue.
+- Its list is one table with a header for each queue: "Waiting for you" (items the person must answer), "Being worked on"
+  (items an agent holds now), "Buffer" (items a free worker can start now), "Blocked" and "Problems", each with its count. A header with no item is not there.
+  A row shows the title, the shares of green, yellow and red lines, the group and the answer buttons; the opened row
+  shows the rest. The group is `group` of the front matter as it stands, else the id before the first dot. A "Plan" view lists every
+  open package that is not done. Each heading of the page folds on a click. The page has one status light per
+  repository; it is yellow when the repository has no `se:package` issue.
 - It never shows done work. A closed issue and an `se:output-blessed` issue are done: the cockpit does not show, count
   or check them.
 - When the person answers, the cockpit writes one answer comment on the issue, then changes one state label.
@@ -55,7 +57,7 @@ Every work item is one issue with these labels:
 Older issues can carry `se:accepted`. It is the same state as `se:output-blessed`. Never set it.
 
 An item in the Buffer states (none, `se:input-blessed`, `se:sent-back`) with an open blocker is not in the Buffer: it
-is in the "Blocked" list. Two state labels on one open issue are an error: the cockpit lists the issue under
+is under "Blocked". Two state labels on one open issue are an error: the cockpit lists the issue under
 "Problems".
 
 One more label is no state: `se:parked`. The cockpit sets it when the person parks a waiting item, and removes it
@@ -70,7 +72,7 @@ The person reads the cockpit, not your chat. When you answer a send back, or a q
 3. Set the state back to `se:wait-input` (or `se:wait-output` for an output).
 
 The cockpit shows every comment written after the person's latest answer at the top of the item, as "Reply to
-your note", and marks the item "reply" in the queue. Do not write plain confirmations ("done", "thanks"): they cost
+your note". Do not write plain confirmations ("done", "thanks"): they cost
 the person's attention and say nothing the state does not say.
 
 ## Estimates
@@ -423,20 +425,66 @@ header .version[data-newer] { color: var(--accent); text-decoration: underline; 
 #menu button:hover, #menu a[data-docs]:hover { background: var(--panel); }
 main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 #banner:not(:empty) { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 6px; background: var(--panel); }
-details.queue { margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; }
-details.queue > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 16px; }
-details.queue .count { display: inline-block; min-width: 1.8em; text-align: center; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
-details.queue[data-queue="waiting"] .count { color: var(--wait); border-color: var(--wait); }
-details.queue .qtime:not(:empty) { display: inline-block; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-weight: normal; font-size: 14px; }
-details.queue .sep { color: var(--muted); font-weight: normal; }
-.items { border-top: 1px solid var(--line); }
 .flow { display: inline-flex; gap: 4px; white-space: nowrap; font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .flow > span { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .flow > span.zero { opacity: .45; }
-.flow > span.shares { border: 0; padding: 0; display: inline-flex; gap: 2px; }
-.flow .shares > span { border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
-.flow .shares > .g { color: var(--ok); } .flow .shares > .y { color: var(--warn); } .flow .shares > .r { color: var(--bad); }
-.flow .shares > .zero { opacity: .45; }
+.shares { display: inline-flex; gap: 2px; }
+.flow > span.shares { border: 0; padding: 0; }
+.shares > span { border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+.shares > .g { color: var(--ok); } .shares > .y { color: var(--warn); } .shares > .r { color: var(--bad); }
+.shares > .zero { opacity: .45; }
+#queues { --cols: minmax(0, 1fr) 8.4em 7.4em 22.9em; --tint: color-mix(in srgb, var(--fg) 8%, var(--bg)); --tall: 34px; margin: 14px 0; border: 1px solid var(--line); border-bottom: 0; }
+#queues[data-filtered="1"] { outline: 1px solid var(--warn); }
+.list-head { display: grid; grid-template-columns: var(--cols); position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); font-weight: 600; }
+.list-col { display: flex; min-width: 0; }
+.list-col + .list-col, .list-col .list-filter, details.item > summary .flow, details.item > summary .group, details.item > summary > .row-acts { border-left: 1px solid var(--line); }
+.list-col[data-col="last"] { align-items: center; padding: 0 8px; }
+.list-col button { font: inherit; color: inherit; background: none; border: 0; padding: 0 0 0 8px; min-height: var(--tall); text-align: left; cursor: pointer; }
+.list-col > [data-sort] { flex: 1; min-width: 0; white-space: nowrap; }
+.list-col .dir { margin-left: 3px; }
+.funnel { display: inline-block; width: 12px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 0, 62% 46%, 62% 100%, 38% 82%, 38% 46%); }
+.list-col .list-filter { flex: none; width: var(--tall); padding: 0; text-align: center; color: var(--muted); }
+#queues[data-filtered="1"] .list-filter { color: var(--warn); }
+.list-col .list-clear { flex: none; display: flex; gap: 6px; align-items: center; padding: 0 10px; font-size: 14px; font-weight: 400; color: var(--warn); }
+.list-col .list-clear[hidden] { display: none; }
+.options-menu { position: fixed; inset: auto; margin: 0; padding: 10px; width: min(24rem, calc(100vw - 16px)); max-height: min(32rem, 70vh, var(--options-menu-available-height, 70vh)); overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); box-shadow: 0 6px 16px rgba(0,0,0,.2); font-weight: normal; }
+.options-menu:popover-open { display: flex; flex-wrap: wrap; gap: 6px; }
+.list-col .options-menu button { display: inline-flex; gap: 8px; justify-content: space-between; min-height: 40px; padding: 0 10px; align-items: center; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.options-menu button small { font-size: 14px; color: var(--muted); }
+.options-menu button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint, var(--panel)); }
+#queues button:focus-visible, #queues summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#queues details > summary { list-style: none; }
+#queues details > summary::-webkit-details-marker { display: none; }
+.queue > summary { display: flex; align-items: center; gap: 4px; min-height: var(--tall); padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--tint); font-weight: 600; cursor: pointer; }
+.queue > summary::before { content: '\25B8' / ''; width: 14px; flex: none; color: var(--muted); }
+.queue[open] > summary::before { content: '\25BE' / ''; }
+.queue .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue .count::before { content: '('; } .queue .count::after { content: ')'; }
+details.item { border-bottom: 1px solid var(--line); }
+details.item > summary { position: relative; display: grid; grid-template-columns: var(--cols); }
+details.item > summary > .fold-btn { grid-column: 1 / 4; display: grid; grid-template-columns: subgrid; padding: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+details.item > summary > .fold-btn > span { grid-row: 1; min-width: 0; padding: 5px 8px; overflow-wrap: anywhere; }
+details.item > summary > .fold-btn > .title { grid-column: 1; position: relative; align-self: start; margin-bottom: 5px; padding: 5px 8px 0 26px; -webkit-line-clamp: 1; line-clamp: 1; }
+details.item > summary .title::before { content: '\25B8' / ''; position: absolute; left: 8px; color: var(--muted); }
+details.item:not([open]) > summary .title { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+details.item[open] > summary .title::before { content: '\25BE' / ''; }
+details.item > summary .flow { grid-column: 2; }
+details.item > summary .flow > .shares { align-self: flex-start; }
+details.item > summary .group { grid-column: 3; }
+details.item:not([open]) > summary .group { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.item > summary .mark { grid-area: 1 / 1; place-self: start end; padding: 5px 8px; color: var(--muted); font-size: 14px; }
+details.item > summary .mark:empty { display: none; }
+details.item[data-part="parked"] > summary > .fold-btn > .title { margin-right: 4.2em; }
+details.item > summary > .row-acts { display: flex; flex-wrap: nowrap; white-space: nowrap; padding: 3px 8px; align-items: flex-start; }
+#queues > .unread { margin: 0; padding: 8px; border-bottom: 1px solid var(--line); }
+details.item > summary > .msg, details.item > summary > .bubble { grid-column: 1 / -1; margin: 4px 8px; }
+details.item > summary > .msg:empty { display: none; }
+details.item > summary:hover { background: var(--panel); }
+.attrs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; padding: 8px 14px 8px 26px; overflow-wrap: anywhere; }
+.attrs dt { color: var(--muted); }
+.attrs dd { margin: 0; }
+.attrs a { color: var(--accent); }
+.panel { padding: 4px 14px 14px 26px; }
 .versions { margin: 6px 0 8px; }
 .versions-head { margin: 4px 0; font-weight: 600; }
 .versions table { width: 100%; table-layout: fixed; }
@@ -454,23 +502,6 @@ details.queue .sep { color: var(--muted); font-weight: normal; }
 .reply { border-top: 1px solid var(--line); padding: 4px 0; overflow-wrap: anywhere; }
 .reply-meta { margin: 2px 0; color: var(--muted); }
 .answer-quote { white-space: pre-wrap; margin: 4px 0 8px; padding-left: 10px; border-left: 3px solid var(--muted); }
-.part-head { margin: 0; padding: 8px 14px 4px; font-weight: 600; border-top: 1px solid var(--line); cursor: pointer; }
-details.part > summary.part-head { list-style: none; display: flex; gap: 8px; align-items: baseline; }
-details.part > summary.part-head::-webkit-details-marker { display: none; }
-details.part > summary.part-head::before { content: '\25B8' / ''; color: var(--muted); }
-details.part[open] > summary.part-head::before { content: '\25BE' / ''; }
-details.item { border-bottom: 1px solid var(--line); }
-details.item:last-child { border-bottom: 0; }
-details.item > summary { cursor: pointer; padding: 8px 14px; display: flex; gap: 10px; align-items: baseline; }
-details.item > summary { list-style: none; }
-details.item > summary::-webkit-details-marker { display: none; }
-details.item > summary::before { content: '\25B8'; color: var(--muted); }
-details.item[open] > summary::before { content: '\25BE'; }
-details.item .num { color: var(--muted); font-variant-numeric: tabular-nums; }
-details.item .title { flex: 1; }
-details.item .tag:empty { display: none; }
-details.item .tag { font-size: 14px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.panel { padding: 4px 14px 14px 40px; }
 .summary { border-left: 3px solid var(--wait); padding: 2px 12px; background: var(--panel); border-radius: 4px; }
 .summary h1, .summary h2, .summary h3, .summary h4 { font-size: 15px; }
 .summary .none { color: var(--bad); }
@@ -484,14 +515,6 @@ details.item .tag { font-size: 14px; padding: 0 8px; border-radius: 10px; border
 .msg.ok { color: var(--ok); }
 .meta { color: var(--muted); }
 #footer { color: var(--muted); font-size: 14px; margin-top: 18px; }
-details.side-list { margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; }
-details.side-list > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 16px; }
-details.side-list .count { display: inline-block; min-width: 1.8em; text-align: center; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
-details.side-list ul { margin: 0; padding: 0 14px 12px 34px; overflow-wrap: anywhere; }
-details.side-list li { margin: 4px 0; }
-#blocked-list .count { color: var(--warn); border-color: var(--warn); }
-#problems-list .count { color: var(--bad); border-color: var(--bad); }
-#problems { color: var(--bad); }
 dialog { max-width: 680px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: 18px 22px; }
 dialog::backdrop { background: rgba(0,0,0,.45); }
 .dlg-x { position: sticky; top: 0; height: 0; z-index: 3; }
@@ -523,7 +546,6 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 .plan-row[data-cat="blocked"] .state { color: var(--warn); }
 .plan-row[data-cat="done"] .state { color: var(--ok); }
 .plan-row[data-cat="problem"] .state { color: var(--bad); }
-details.item .repo { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
 details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
 details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
@@ -548,19 +570,11 @@ dialog h3 { font-size: 17px; }
 .ticket > details.group { border-top: 0; }
 .ticket > details.group + details.group { border-top: 1px solid var(--line); }
 .ticket > details.group > summary { font-size: 16px; }
-details.item > summary { position: relative; flex-wrap: wrap; align-items: center; cursor: default; }
-details.item > summary::before { content: '\25B8' / ''; color: var(--muted); cursor: pointer; }
-details.item[open] > summary::before { content: '\25BE' / ''; }
-details.item > summary > a.num { color: var(--muted); text-decoration: none; }
-details.item > summary > a.num:hover, details.item > summary > a.num:focus-visible { color: var(--accent); text-decoration: underline; }
-details.item .fold-btn { flex: 1 1 16em; min-width: 0; display: flex; gap: 10px; align-items: baseline; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; }
-details.item .fold-btn:focus-visible, .row-acts button:focus-visible, .bubble button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row-acts { margin-top: 0; gap: 6px; }
 .row-acts:empty { display: none; }
+.row-acts button:focus-visible, .bubble button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row-acts button { padding: 2px 10px; font-size: 14px; }
 .row-acts button[data-act="comment"][aria-expanded="true"] { border-color: var(--wait); color: var(--wait); }
-details.item > summary > .msg { flex-basis: 100%; }
-details.item > summary > .msg:empty { display: none; }
 .bubble { flex-basis: 100%; margin: 4px 0 2px; padding: 8px 10px; border: 1px solid var(--wait); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .bubble[hidden] { display: none; }
 .bubble .bubble-head { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
@@ -600,7 +614,6 @@ details.item > summary > .msg:empty { display: none; }
 .ticket dl.meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
 .ticket dl.meta-list dt { color: var(--muted); }
 .ticket dl.meta-list dd { margin: 0; }
-details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .sw-bar { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .sw-card { position: relative; }
@@ -613,21 +626,31 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 #sw-reason::before { content: ''; position: absolute; top: -7px; left: var(--tail, 24px); width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--wait); border-top: 1px solid var(--wait); transform: rotate(45deg); }
 #sw-reason label { display: block; color: var(--muted); font-size: 14px; }
 #sw-reason textarea { font-size: 16px; min-height: 80px; }
+@media (max-width: 900px) {
+  #queues { --cols: minmax(0, 1fr) 8.4em 7.6em; --tall: 44px; }
+  .list-col[data-col="last"], details.item > summary > .row-acts:empty { display: none; }
+  details.item > summary > .fold-btn > .title { -webkit-line-clamp: 2; line-clamp: 2; }
+  details.item > summary > .row-acts { grid-column: 1 / -1; border-left: 0; padding: 2px 8px 8px 26px; }
+  details.item > summary > .row-acts button { min-height: 40px; min-width: 6em; }
+}
 @media (max-width: 600px) {
   header { gap: 8px; padding: 6px 12px; }
   #where > summary { padding: 4px 8px; }
   header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
   #tabs { padding: 6px 12px 0; }
-  details.item > summary { flex-wrap: wrap; }
-  details.item .title { min-width: 10em; }
-  details.item .tag, details.item .repo { white-space: normal; }
-  .panel { padding: 4px 12px 12px 12px; }
+  #queues { --cols: minmax(0, 1fr) 7.4em 7.4em; margin: 8px -12px; border-left: 0; border-right: 0; }
+  details.item > summary > .fold-btn > .flow { padding: 5px 6px; }
+  details.item > summary .shares > span { padding: 0 2px; }
+  details.item > summary .mark { grid-area: 1 / 2; place-self: end start; padding: 0 6px 5px; }
+  details.item[data-part="parked"] > summary > .fold-btn > .title { margin-right: 0; }
+  details.item[data-part="parked"] > summary > .fold-btn > .flow { padding-bottom: 2em; }
+  details.item > summary > .row-acts { padding: 2px 8px 8px; }
+  details.item > summary > .row-acts button { flex: 1 1 auto; min-width: 0; }
+  .attrs, .panel { padding-left: 12px; padding-right: 12px; }
   .plan-row { grid-template-columns: minmax(0, 1fr) auto; }
   .plan-row a { grid-column: 1 / -1; grid-row: 2; }
   .plan-row .flow { grid-column: 1 / -1; grid-row: 3; }
-  details.item > summary .flow { flex-basis: 100%; justify-content: flex-end; }
-  details.item .fold-btn { flex-wrap: wrap; flex-basis: 100%; }
   .row-acts { flex-basis: 100%; justify-content: flex-end; }
   dialog { padding: 14px 14px; width: calc(100% - 16px); }
   #menu .menu-body { min-width: 0; width: min(300px, calc(100vw - 24px)); }
@@ -660,7 +683,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" data-tab="mvp" aria-selected="true">MVP</button>
-  <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
+  <button type="button" role="tab" data-tab="queues" aria-selected="false">List</button>
   <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
 </nav>
 <main>
@@ -670,8 +693,6 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <div id="view-queues">
     <div id="q-list">
       <div id="queues"></div>
-      <details id="blocked-list" class="side-list"><summary>Blocked <span class="count">–</span></summary><ul id="blocked"></ul></details>
-      <details id="problems-list" class="side-list"><summary>Problems <span class="count">–</span></summary><ul id="problems"></ul></details>
       <div id="footer" data-blocked="0"><span id="footer-text"></span></div>
     </div>
   </div>
@@ -713,7 +734,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <button type="button" data-chapter="token">1. First use and the token</button>
     <button type="button" data-chapter="browser">2. Open it in a normal browser</button>
     <button type="button" data-chapter="pages">3. Serve it with GitHub Pages</button>
-    <button type="button" data-chapter="queues">4. The queues, the plan and the buttons</button>
+    <button type="button" data-chapter="queues">4. The list, the plan and the buttons</button>
     <button type="button" data-chapter="problems">5. Problems and what each message means</button>
     <button type="button" data-chapter="repos">6. Several repositories</button>
     <button type="button" data-chapter="cache">7. The cache</button>
@@ -798,61 +819,58 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </section>
 
   <section data-chapter-body="queues" hidden>
-    <h3>4. The queues, the plan and the buttons</h3>
+    <h3>4. The list, the plan and the buttons</h3>
     <ul>
       <li><b>The repositories at the top:</b> how many there are, and a light. Click it: each has a row with its light,
           one sentence that says why, and what repairs it. Green (●): all in place. Yellow (▲): it works, and something
           is missing. Red (■): the page cannot read or write it, or GitHub does not answer. Grey (○): not
           asked yet; on a reload, the saved state shows at once, and the lights stay grey until GitHub has confirmed it.
           <b>Remove</b> takes a repository off the list and keeps its token. <b>+</b> adds one.
-          Then the queues fill one item at a time: first "Waiting for you", then "Being worked on", then the
-          Buffer. An empty queue shows its count 0 and nothing else.</li>
-      <li><b>The head of a queue:</b> its count and one time pill, for example "12 · 3 h 20 min". The time is in
-          minutes, hours and minutes, or days and hours.</li>
+          Then the list fills one item at a time: first "Waiting for you", then "Being worked on", then the
+          Buffer.</li>
+      <li><b>The list</b> (the tab at the top) is one table. A folded row shows the ticket, its green, yellow and red
+          percentages, its group and the answer buttons. Open the row for everything else: its state, the issue on GitHub, the
+          repository, the time, the buffer, the dependencies and the ticket itself.</li>
+      <li><b>Sort:</b> click a column head, for example <b>Group</b>: ascending, then descending, then the list's own order
+          again. The rows sort under their header.</li>
+      <li><b>Filter:</b> the funnel at <b>Group</b> lists the groups with their counts; click one or more. "Filtered ×"
+          in the head of the table ends it. MVP shows its card whatever the filter.</li>
       <li><b>The version</b> at the left of the repositories: the version of this file. An asterisk (*) means a newer se-flow is
           released; click the version to open its release, then take the new file. A question mark (?) means the page could not
           compare itself with Git; point at it for the reason.</li>
       <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
           "Not read yet: n". The next poll reads the rest.</li>
-      <li><b>Every heading folds:</b> click a heading to fold or open it: a queue, a group in a queue (for example
-          "Parked"), Blocked, Problems, and a repository in the Plan. The groups in the queues are open at each
-          start; the page stores nothing about a fold.</li>
-      <li><b>Waiting for you:</b> "MVPs" comes first: the items of most value, ten by default (the setting "MVPs";
-          0 turns the group off), design inputs and outputs mixed. The value of an item is the number of open cards
-          that wait on it, by the "blocked by" links on GitHub. Ties go to
+      <li><b>Every header folds:</b> click it. The list keeps its folds, its sort and its filter on this device. "Blocked"
+          and "Problems" are folded until you open them. A header with no card to show is not there.</li>
+      <li><b>Waiting for you:</b> the items of most value first, as in MVP; the parked ones, marked "parked", last. The
+          value of an item is the number of open cards that wait on it, by the "blocked by" links on GitHub. Ties go to
           the shorter estimate (<code>estimate_min</code>), then to the longer wait. An item that waits for an open card comes
-          after those that do not. When you answer an MVP, the item of
-          next value fills the list from the bottom. An MVP is not listed again below.
-          "Design inputs: bless the plan" holds what an agent wants to build. "Design outputs: bless the result"
-          holds finished work. In an open item, the design input and the design output are each one fold group;
-          the design input of a finished item, which you blessed before, is folded below the design output. "Parked" holds what you set aside. Its count is what the agents wait for, parked items included;
-          its time is the build time these items hold.</li>
+          after those that do not. The opened row says its state: "design input" is what an agent wants to build, "design
+          output" is finished work. In an open item, the design input and the design output are each one fold group;
+          the design input of a finished item, which you blessed before, is folded below the design output. The count is
+          what the agents wait for, parked items included.</li>
       <li><b>Done work never shows:</b> a blessed design output (by you or by the integrator) and a closed issue are not
           shown, counted or checked. There is no Done count.</li>
       <li><b>Being worked on:</b> packages an agent designs or builds now.</li>
-      <li><b>Buffer:</b> work a free worker can start now, in plan order: blessed inputs (the first is marked
-          "next"), sent-back work, and ready packages. A big buffer means you can step away. Open a row there to
+      <li><b>Buffer:</b> work a free worker can start now: blessed inputs in plan order (the first has the state
+          "next"), then sent-back work, then ready packages. A big buffer means you can step away. Open a row there to
           see your answer, the replies and the ticket, read only.</li>
-      <li><b>Blocked</b> (a list below the queues): packages with an open blocker, also blessed or sent-back ones.
-          Its heading shows the count. The list is folded at each start; click the heading to open it. A new
-          dependency link shows within five minutes, while Queues or Plan is open.</li>
-      <li><b>Problems</b> (a list below Blocked): items with an error, with the count in the heading. It is also
-          folded at each start; click the heading to open it. Chapter 5 tells what each problem means.</li>
+      <li><b>Blocked:</b> packages with an open blocker, also blessed or sent-back ones. A new
+          dependency link shows within five minutes, while List or Plan is open.</li>
+      <li><b>Problems:</b> items with an error; the opened row names it. Chapter 5 tells what each problem means.</li>
       <li><b>After you answer:</b> after Bless, Send back or Park, the item folds to its row and leaves its list at
           once. The rows below move up, and the next row takes its place on the screen, so you go on without
-          scrolling back. A parked item goes to "Parked".</li>
+          scrolling back. For half a second, a tap on a row that moved does nothing. A parked item goes to the end.</li>
       <li><b>Answer to:</b> when an agent answers a note you wrote, its answer stands folded at the top of the item, under
-          the first words of your note, and the queue marks the item "reply". Messages of the tool do not show there.</li>
+          the first words of your note. Messages of the tool do not show there.</li>
       <li><b>Versions</b> at the top of an open item: a table with one line per version, its number and the first words of
           what changed, and your own answers ("Your action"), newest first. Click a row for its date, event, author and the
           whole sentence.</li>
-      <li><b>BUF03</b> at the right of a row: done, this item frees 3 packages (those whose only open blocker
-          it is). <b>DEP31</b>: 31 open packages depend on it, directly or through others. Always two digits; 99
-          means 99 or more. Zero is dimmed. High numbers mark the items that matter most for the flow.</li>
-      <li><b>Times</b>: each row shows its estimate times the calibration factor, rounded to 5 minutes. The time
-          next to a queue's count is the sum of its rows' times, in every queue. From one day on, the time shows
-          days and hours, so the sum can differ from the rows by under an hour. The factor comes from the file
-          <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
+      <li><b>Buffer</b> in an opened row: done, this item frees so many packages (those whose only open blocker
+          it is). <b>Dependencies:</b> so many open packages depend on it, directly or through others. The Plan shows both
+          as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>
+      <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
+          the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
       <li><b>Plan</b> (the tab at the top): every open package of the iteration that is not done, in plan order, with its state.
           Tick the states you want to see.</li>
     </ul>
@@ -863,12 +881,12 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           those changes; with an empty bubble, a plain yes.</li>
       <li><b>Send back</b>: no. Type why in the comment bubble. With an empty bubble, nothing is written: the bubble
           opens and asks for the reason.</li>
-      <li><b>Park</b>: not now. The item goes to "Parked", for when you understand it better. The label
+      <li><b>Park</b>: not now. The item goes to the end, for when you understand it better. The label
           <code>se:parked</code> keeps your phone and your desktop in step; no comment is written, and the agents
           see no change. <b>Unpark</b> puts it back. An answer to a parked item ends the park.</li>
       <li><b>Comment</b>: opens the comment bubble at the right of the row, with the cursor in it, as a PDF reader
-          shows a note. On a narrow screen, the bubble is under the row. Escape or Close closes it; the text stays
-          until you answer.</li>
+          shows a note. On a narrow screen, the bubble is under the row. Escape, Close or the comment of another row closes it; the text
+          stays until you answer.</li>
     </ul>
     <p>The keyboard: Tab goes to each button; Enter or Space presses it. The first button of a row opens and
        folds it. A button on a folded row reads the issue first, so you can answer without opening the row.</p>
@@ -884,15 +902,15 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
     <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
-       That is the first card in the MVPs order over every waiting card that is not parked; the parked ones come
+       That is the first waiting card of the list in its own order; the parked ones come
        last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
-       answers: up and down only scroll. Each button writes the same answer as the button of a queue row.
+       answers: up and down only scroll. Each button writes the same answer as the button of a row in the list.
        <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
        comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
        while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
        bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
-       links, so the phone spends little of the rate limit. <b>Queues</b> and <b>Plan</b> show everything else.</p>
+       links, so the phone spends little of the rate limit. <b>List</b> and <b>Plan</b> show everything else.</p>
     <p><b>No network:</b> go on. Your answers stay on this device and go out when it is back, also if you close the page and
        open it again. If a card changed somewhere else after you read it, your answer is not written, and the page says so.
        The page opens with no network only where its host serves the file <code>sw.js</code> beside it; else keep the tab open.</p>
@@ -915,7 +933,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li><b>A yellow light, "It has no card of the flow":</b> the repository has no issue with the label
           <code>se:package</code>. Most often the name is wrong: remove it from the list at the top, and add the right one.</li>
       <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
-      <li><b>Problems</b> (the folded list below the queues; click its heading to open it) names the issue and what is wrong:
+      <li><b>Problems</b> (the last header of the list): the opened row names what is wrong:
         <ul>
           <li><b>two state labels:</b> the issue has two of the <code>se:</code> state labels. Remove one on GitHub.</li>
           <li><b>has no estimate_min in its front matter:</b> every open item carries its estimate. The item is not
@@ -933,7 +951,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <section data-chapter-body="repos" hidden>
     <h3>6. Several repositories</h3>
     <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
-       their items in one set of queues. Each item names its repository; the Plan tab has one group per repository.</p>
+       their items in one list. An opened row names its repository; the Plan tab has one group per repository.</p>
     <ul>
       <li>The list is at the top of the page: <b>+</b> adds a repository, and shows what the flow needs there, step by step, with a link for each;
           <b>Remove</b> takes one off. It stays on this
@@ -963,7 +981,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li>On a change, the page reads only the cards that changed since the last read, and their comments and links. It
           writes only their records into the cache.</li>
       <li>The whole list of open cards is read again every five minutes at most, for the dependency links, and only while
-          Queues or Plan is open. It and the calibration file are asked with their ETags; a 304 keeps the saved copy.</li>
+          List or Plan is open. It and the calibration file are asked with their ETags; a 304 keeps the saved copy.</li>
       <li>Offline, the saved state shows with the reason at the top. The page tries again by itself.</li>
       <li>A new version of the page uses the same cache: at each start it checks every card afresh from its saved
           copy, with no request. Each card is checked by the template version it names.</li>
@@ -1029,8 +1047,6 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <p class="meta">Each token by its last four characters, with the repositories it serves. The page finds that itself. Add a token in the help.</p>
   <div id="s-tokens"></div>
   <button type="button" id="s-clear">Clear cache</button>
-  <label for="s-mvps">MVPs: this many items of most value at the top of "Waiting for you" (0: none)</label>
-  <input id="s-mvps" type="number" min="0" step="1">
   <label for="s-iter">Iteration</label>
   <select id="s-iter"></select>
   <label for="s-interval">Poll every (seconds, at least 2)</label>
