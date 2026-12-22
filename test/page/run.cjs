@@ -3349,6 +3349,87 @@ test('R5.l: an answer that waited for the network gives way to a newer one from 
   eq(fake.issues.get(1).comments.length, 2, 'and writes nothing more');
 });
 
+test('R5.l: GitHub took the whole answer, its last word got lost, and a worker has the card since: the page writes nothing more', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake);
+  // The last request reaches GitHub, and its answer does not reach the page.
+  await ctx.route('**/issues/1/labels/**', async (r) => { await r.fetch(); await r.abort(); });
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => !fake.issues.get(1).labels.includes('se:wait-input'), 5000, 'GitHub has it all');
+  await page.waitForTimeout(300);
+  eq((await stored(page, 'se-flow.outbox')).length, 1, 'the page does not know');
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+  await ctx.unroute('**/issues/1/labels/**');
+  await page.reload();
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'settled');
+  await page.waitForTimeout(300);
+  eq(fake.issues.get(1).labels.join(), 'se:package,se:iter-2,se:build', 'the worker keeps the card');
+  eq(fake.issues.get(1).comments.length, 1, 'one record');
+});
+
+test('R5.l: two tabs with the same waiting answers send each once, and both show what became of them', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake, { poll: 200 });
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await ctx.setOffline(true);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await page.waitForTimeout(300);
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await ready(two);
+  // GitHub takes its time, so both are at it at once.
+  fake.delayFn = (r) => (/issues\/[12]/.test(r.path) ? 150 : 0);
+  await ctx.setOffline(false);
+  await until(() => [1, 2].every((n) => !fake.issues.get(n).labels.includes('se:wait-input')), 10000, 'both are out');
+  await page.waitForTimeout(1000);
+  eq([1, 2].map((n) => fake.issues.get(n).comments.length).join(), '1,1', 'one record each');
+  // Each tab lets go of the answer the other one sent: a card that waits again shows in both.
+  fake.delayFn = null;
+  for (const n of [1, 2]) fake.change(n, (i) => { i.labels = WAITS.slice(); });
+  for (const p of [page, two]) {
+    await until(async () => (await p.$$eval('#g-pick option', (o) => o.map((x) => x.textContent))).some((x) => x.includes('(TPL1) · 3 cards')) && !(await p.$('.gc:not([data-done=""])')), 5000, 'they wait again in each tab');
+    eq((await p.textContent('#banner')).trim(), '', 'no word of an answer that failed');
+  }
+});
+
+test('R5.l: an outbox read that is out of date at the start takes no label away from the memory that holds it', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake);
+  fake.failFn = (r) => (r.method === 'POST' && /issues\/1\/labels$/.test(r.path) ? { status: 502 } : null);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .msg')).includes('label change failed'), 5000, 'the label failed');
+  const url = page.url();
+  await page.close();
+  fake.failFn = null;
+  const again = await ctx.newPage();
+  await again.addInitScript(([sha]) => {
+    const get = Storage.prototype.getItem;
+    const old = JSON.stringify([{ id: 'gone', at: 1, title: 't', k: 'acme/proj#1', repo: 'acme/proj', number: 1, act: 'bless', text: '', tab: 'input', sha, tried: '2026-01-01T00:00:00.000Z' }]);
+    document.addEventListener('DOMContentLoaded', () => setTimeout(() => { Storage.prototype.getItem = get; }, 0));
+    Storage.prototype.getItem = function (k) { return k === 'se-flow.outbox' ? old : get.call(this, k); };
+  }, [sha256(fake.issues.get(1).body)]);
+  await again.goto(url);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 6000, 'the labels follow');
+  eq(fake.issues.get(1).comments.length, 1, 'one record');
+});
+
+test('R5.l: the own record is found among more than 100 comments', async (b, fake) => {
+  seedGroups(fake);
+  const many = (k) => Array.from({ length: k }, (_, j) => fake.mkComment({ body: 'Remark ' + j + '.' }));
+  fake.issues.get(1).comments.push(...many(99));
+  const { page, ctx } = await inGroups(b, fake);
+  await ctx.route('**/issues/1/labels**', (r) => r.abort());
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).comments.length === 100, 5000, 'the record is the last one of the first page');
+  await page.waitForTimeout(300);
+  fake.change(1, (i) => { i.comments.push(...many(130)); });
+  await ctx.unroute('**/issues/1/labels**');
+  await page.reload();
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels follow');
+  eq(fake.issues.get(1).comments.filter((c) => /se:answer/.test(c.body)).length, 1, 'one record');
+});
+
 test('R5.k: the tabs fit a narrow phone, whatever its font', async (b, fake) => {
   seedGroups(fake);
   const { page } = await inGroups(b, fake, { viewport: { width: 320, height: 640 }, touch: true });
