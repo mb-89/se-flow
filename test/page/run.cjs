@@ -52,6 +52,21 @@ async function until(fn, ms = 5000, what = 'condition') {
 function assert(c, msg) { if (!c) throw new Error('assert: ' + msg); }
 function eq(a, b, msg) { if (a !== b) throw new Error('assert ' + msg + ': got ' + JSON.stringify(a) + ', want ' + JSON.stringify(b)); }
 
+// What the page asks for, in its own order: each request, and each wait in ms (for open's `init`). A test of order or of
+// spacing reads it here, and not the time at which the fake heard of it: that depends on how busy the machine is.
+const recordAsks = () => {
+  window.asked = [];
+  const { setTimeout, fetch } = window;
+  window.setTimeout = (fn, ms, ...x) => { window.asked.push({ ms }); return setTimeout(fn, ms, ...x); };
+  window.fetch = (url, o = {}) => { window.asked.push({ method: o.method || 'GET', url: String(url) }); return fetch(url, o); };
+};
+const asksOf = async (page) => (await page.evaluate(() => window.asked)).map((x) => {
+  if (!x.url) return x;
+  const u = new URL(x.url);
+  return { method: x.method, path: u.pathname, query: Object.fromEntries(u.searchParams) };
+});
+// The page has stood still for more than the half second of SPEC R5.t, by its own timers: they run beside those of its rule.
+const rest = (page) => page.evaluate(() => new Promise((ok) => { let n = 0; const t = setInterval(() => { if (++n === 7) { clearInterval(t); ok(); } }, 100); }));
 // The page asks the fake GitHub. still: how long a button stands before a tap on it counts (SPEC R5.t); 0, for a test aims
 // in no time.
 const hashOf = (fake, still = 0) => '#api=' + fake.url + '&still=' + still;
@@ -62,6 +77,7 @@ async function open(browser, fake, o = {}) {
   if (preset) {
     await ctx.addInitScript((p) => { if (!sessionStorage.getItem('preset')) { for (const k in p) localStorage.setItem(k, p[k]); sessionStorage.setItem('preset', '1'); } }, preset);
   }
+  if (o.init) await ctx.addInitScript(o.init);
   const page = await ctx.newPage();
   const outside = [];
   const errors = [];
@@ -603,20 +619,18 @@ test('T23 default poll every 10 s; several repositories are polled in turn, even
     await ctx.close();
   }
   for (const r of ['acme/b', 'acme/c', 'acme/d']) fake.add({ repo: r, number: 1, title: 'X1 One', labels: ['se:package', 'se:iter-1'] });
-  const { page } = await open(b, fake, { poll: 400, storage: { 'se-flow.repos': 'acme/proj\nacme/b\nacme/c\nacme/d' } });
+  const { page } = await open(b, fake, { poll: 400, init: recordAsks, storage: { 'se-flow.repos': 'acme/proj\nacme/b\nacme/c\nacme/d' } });
   await ready(page);
-  const n0 = fake.log.length;
-  await until(() => fake.log.slice(n0).filter(isListPoll).length >= 16, 8000, '16 polls');
+  const n0 = fake.log.length, a0 = (await asksOf(page)).length;
+  await until(() => fake.log.slice(n0).filter(isListPoll).length >= 17, 20000, '17 polls');
   const heads = fake.log.slice(n0).filter(isListPoll).slice(0, 16);
   const repo = (r) => r.path.split('/').slice(2, 4).join('/');
   const seq = heads.map(repo);
   for (let k = 4; k < seq.length; k++) eq(seq[k], seq[k - 4], 'round robin at ' + k);
   eq(new Set(seq.slice(0, 4)).size, 4, 'each repository once per round');
-  const gaps = heads.slice(1).map((r, k) => r.t - heads[k].t);
-  const avg = gaps.reduce((x, y) => x + y, 0) / gaps.length;
-  assert(avg > 70 && avg < 160, 'probes spread about 100 ms apart, avg ' + avg.toFixed(0));
-  assert(Math.max(...gaps) < 250, 'no burst gap: max ' + Math.max(...gaps));
-  assert(Math.min(...gaps) > 30, 'not all at once: min ' + Math.min(...gaps));
+  const asked = (await asksOf(page)).slice(a0).map((x) => (x.ms === 100 ? 'wait' : x.path && isListPoll(x) ? 'poll' : '')).filter(Boolean);
+  const turns = asked.slice(asked.indexOf('wait')).join(' ');
+  assert(/^(wait poll ?){15,}(wait)?$/.test(turns), 'a quarter of 400 ms between each two, never two at once: ' + turns);
 });
 
 test('T24 an answer moves the item at once, before any poll; a failed write puts it back with the error', async (b, fake) => {
@@ -1182,7 +1196,6 @@ test('T38 a row that moves to another queue by a poll arrives folded', async (b,
 
 // The detail requests of one start: comments, links and events, with the issue number.
 const DETAIL = /\/issues\/(\d+)\/(comments|events|dependencies)/;
-const detailReqs = (log) => log.filter((r) => r.method === 'GET' && DETAIL.test(r.path)).map((r) => ({ n: Number(DETAIL.exec(r.path)[1]), t: r.t }));
 
 test('T39 a start reads in the order of the queues: connection, open items, details of waiting, working, buffer; nothing closed', async (b, fake) => {
   seedStates(fake);
@@ -1191,9 +1204,14 @@ test('T39 a start reads in the order of the queues: connection, open items, deta
   fake.add({ number: 21, title: 'Merged with estimate', state: 'closed', labels: ['se:package', 'se:iter-2'], body: FM(10), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 60 * 60e3) }, { event: 'labeled', label: 'se:wait-output', at: iso(Date.now() - 40 * 60e3) }] });
   // A card without a comment needs no request for its comments: these two have one.
   for (const n of [4, 7]) fake.issues.get(n).comments.push(fake.mkComment({ body: 'Handed in.' }));
-  // Every detail answer takes 150 ms, so the requests that run at once form clear batches.
-  fake.delayFn = (r) => (DETAIL.test(r.path) ? 150 : 0);
-  const { page } = await open(b, fake, { poll: 60000 });
+  // Every detail answer takes a while, so those that run at once are seen together: most is the largest number of them.
+  let running = 0, most = 0;
+  fake.delayFn = (r) => {
+    if (!DETAIL.test(r.path)) return 0;
+    most = Math.max(most, running += 1);
+    return new Promise((ok) => setTimeout(() => { running -= 1; ok(); }, 150));
+  };
+  const { page } = await open(b, fake, { poll: 60000, init: recordAsks });
   await ready(page);
   const log = fake.log;
   const at = (f) => log.findIndex(f);
@@ -1206,18 +1224,12 @@ test('T39 a start reads in the order of the queues: connection, open items, deta
   eq(waitReads.length, 2, 'two reads for the waiting labels');
   assert(waitReads.every((r) => log.indexOf(r) < at((r2) => isList(r2) && r2.query.labels === 'se:package' && r2.query.state === 'open')), 'waiting labels before all open items');
   // Rank of each issue: 0 waiting, 1 being worked on, 2 buffer. Accepted (#9) and closed items (#10, #21): nothing.
-  // The builds (#6, #20) are not read: the times need no label events (CP1.9). #22 makes a second batch.
+  // The builds (#6, #20) are not read: the times need no label events (CP1.9). With #22 there are more than five.
   const RANK = { 4: 0, 7: 0, 5: 2, 8: 2, 2: 2, 22: 2 };
-  const d = detailReqs(log);
-  eq(JSON.stringify(d.map((x) => x.n).sort((x, y) => x - y)), JSON.stringify(Object.keys(RANK).map(Number).sort((x, y) => x - y)), 'the detail requests');
-  // At most 5 at once; the batches follow the queue order.
-  const batches = [];
-  for (const x of d) { const last = batches[batches.length - 1]; if (last && x.t - last[0].t < 75) last.push(x); else batches.push([x]); }
-  assert(batches.length >= 2 && batches.every((bt) => bt.length <= 5), 'batches of at most 5: ' + JSON.stringify(batches.map((bt) => bt.map((x) => x.n))));
-  for (let k = 1; k < batches.length; k++) {
-    const hi = Math.max(...batches[k - 1].map((x) => RANK[x.n])), lo = Math.min(...batches[k].map((x) => RANK[x.n]));
-    assert(hi <= lo, 'queue order: ' + JSON.stringify(batches.map((bt) => bt.map((x) => x.n))));
-  }
+  const d = (await asksOf(page)).filter((x) => x.path && DETAIL.test(x.path)).map((x) => Number(DETAIL.exec(x.path)[1]));
+  eq(JSON.stringify([...d].sort((x, y) => x - y)), JSON.stringify(Object.keys(RANK).map(Number).sort((x, y) => x - y)), 'the detail requests');
+  assert(most <= 5, 'at most 5 at once: ' + most);
+  assert(d.every((n, k) => !k || RANK[d[k - 1]] <= RANK[n]), 'queue order: ' + d);
   eq(JSON.stringify(await items(page, 'waiting')), '[4,7]', 'waiting items');
 });
 
@@ -4835,7 +4847,7 @@ test('R5.t: in MVP, a line of the next card that comes under the finger takes no
     return document.querySelector(sel).getAttribute('aria-pressed');
   }, [line, first]);
   eq(await tap(true), 'false', 'at once: nothing');
-  await page.waitForTimeout(700);
+  await rest(page);
   eq(await tap(false), 'true', 'when it stands: the answer');
 });
 
@@ -4849,9 +4861,9 @@ test('R5.t: a second tap on the close button of a dialog answers no card that st
     document.querySelector('#help').style.transform = 'translate(' + (to[0] - from[0]) + 'px, ' + (to[1] - from[1]) + 'px)';
     return to;
   });
-  await page.waitForTimeout(700);
+  await rest(page);
   await page.mouse.dblclick(x, y);
-  await page.waitForTimeout(700);
+  await rest(page);
   eq(await page.isVisible('#help') + JSON.stringify(await parkedIn(page)), 'false[]', 'the dialog is closed, and nothing is parked');
   await page.mouse.click(x, y);
   await until(async () => (await parkedIn(page)).join() === '3', 3000, 'a tap that means it counts');
@@ -4862,12 +4874,12 @@ test('R5.t: the keyboard answers at once, also on a row that has just moved', as
   await page.focus(act(3, 'park'));
   await page.evaluate(() => document.querySelector('[data-sort="title"]').click());
   await page.keyboard.press('Enter');
-  await until(async () => (await parkedIn(page)).join() === '3', 400, 'the key counts');
+  await until(async () => (await parkedIn(page)).join() === '3', 5000, 'the key counts');
 });
 
 test('R5.t: a row or a header that comes under the finger does not fold', async (b, fake) => {
   const { page } = await inTable(b, fake, { still: 500 });
-  await page.waitForTimeout(700);
+  await rest(page);
   const [opened, stood, header] = await page.evaluate(() => {
     const top = (x) => Math.round(x.getBoundingClientRect().top), rows = [...document.querySelectorAll('[data-queue="waiting"] .item')], was = new Map(rows.map((d) => [d, top(d)]));
     const tap = (x) => { const r = x.getBoundingClientRect(); x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 5, clientY: r.top + 5 })); };
