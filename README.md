@@ -39,7 +39,7 @@ proposes a box for each card:
 
 A worker pulls with `node flow.html pull --as agent`, which names the card, the chapters to deliver and the model, and
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
-update adds a row to the card's `## Versions` table with the model that wrote it. A claim names the run or the session
+update adds a row to the card's `## Versions` table that says who made it and what changed. No text on a card names a model. A claim names the run or the session
 that holds it and ends with it; `node flow.html release <card>` ends one by hand.
 No run starts by itself: a round of the integrator starts it, or a person (`node flow.html start <card>`).
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,

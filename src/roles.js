@@ -41,7 +41,7 @@ const steps = {
     claimed: () => `${tool('claim')}; a worker that loses its claim ends`,
     not_claimed: () => `${session('send_message')} to the integrator's session`,
     sign: () => `${session('send_message')} to the integrator's session: its start check waits for it`,
-    work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with the state the push goes to checks your chapters before the push`,
+    work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with your file and the card names everything the push would refuse; read the card's comments too: they keep the choices of an earlier hand-in`,
     hand_in: () => `${tool('push')} with the file of the whole text: it checks it, and opens a build's pull request; a stop says why on the card and gives your claim up: ${tool('release')} with why`,
     report: () => `${session('send_message')} to the integrator's session`,
   },
@@ -53,7 +53,7 @@ const steps = {
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
     look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
     tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
-    again: () => `${tool('round')} with started and ended, each as <card>=<session id>`,
+    again: () => `${tool('round')} with started and ended, each as <card>=<session id>. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
     sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {

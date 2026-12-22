@@ -80,7 +80,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
-- a. `push` checks the chapters of the target state and refuses with every gap. (UC4)
+- a. `push` checks the chapters of the target state and refuses with every gap. `check` with the card asks the same function, so
+  it names everything that push would refuse, and the template holds every part push asks for. Each update adds a row to
+  `## Versions`: the date, what changed, and who made it, which push fills in. Nothing asks an agent for its model, and
+  the tool writes none into a card's text. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from main, with the blessed text as
   its first commit; pushing the build opens the pull request. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
@@ -187,7 +190,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
-  The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
+  A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
+  gone. The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 

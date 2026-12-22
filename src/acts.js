@@ -29,7 +29,6 @@ const def = require('./definition.js');
 const B = require('./body.js');
 const R = require('./ref.js');
 const template = require('./template/index.js');
-const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
@@ -115,6 +114,10 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
 const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts));
+
+// Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
+// runner and the sweep write the Versions row themselves, after handInGaps.
+const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body));
 
 // What a hand-in may not change: the card's id, for it names the card's branch, and its template, for it names the checks.
 function named(card, body) {
@@ -216,10 +219,8 @@ const ACTS = {
 
   push(card, o) {
     const t = transition(card.state, 'push', o.role);
-    // Every card update names its model (se-flow #27): a new Versions row with its model. The tool fills an empty
-    // Model cell with the tier of the card's phase, so the agent writes no model name.
-    const phase = card.state === 'design' ? 'design' : 'build';
-    const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
+    // The row of an update names who made it (src/template/versions.js), as the claim does.
+    const body = o.body == null ? card.body : versions.fill(card.body, o.body, o.owner || o.role);
     const n = card.number;
     if (o.claim !== undefined && !(require('./engine.js').held(card) && claimOwner.ownerOf(o.comments) === o.claim)) {
       throw refuse(`the claim of #${n} is not of ${o.claim || 'this hand-in'} any more`, 'the claim the work was done under', `node flow.html moves ${n} says where it stands`);
@@ -229,11 +230,7 @@ const ACTS = {
     if (o.claim === undefined && o.owner && holder && holder !== o.owner) {
       throw refuse(`the claim of #${n} is of ${holder}, not of ${o.owner}`, 'the claim the work was done under', `look whether ${holder} has ended; then node flow.html release ${n} --owner ${holder}, node flow.html claim ${n}, and push again`);
     }
-    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
-    if (body !== card.body) {
-      const problems = versions.check(card.body, body);
-      if (problems.length) throw Object.assign(refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again'), { gaps: problems });
-    }
+    mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments }), t.to);
     // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
     let branch = null;
@@ -423,4 +420,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, refusals, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

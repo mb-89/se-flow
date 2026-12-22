@@ -812,7 +812,7 @@
         },
         {
           "id": "sign",
-          "label": "Message the integrator at once: claimed, and your model",
+          "label": "Message the integrator at once: claimed",
           "new": true
         },
         {

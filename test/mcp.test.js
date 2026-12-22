@@ -99,7 +99,7 @@ test('R8.d: a tool names the repository it works on', () => {
 
 test('R8.d: a call runs the command and gives its answer; a refusal is an error with its remedy; the calls go one after the other', () => {
   const p = project();
-  const { by, lines } = talk(p, [as('agent'), call(1, 'pull', {}), call(2, 'moves', { card: 'x' }), call(3, 'why', {}), call(5, 'how', { role: 'agent' }), call(7, 'check', { file: 'card.md', state: 'wait-input' }), call(8, 'moves', { card: 8 })]);
+  const { by, lines } = talk(p, [as('agent'), call(1, 'pull', {}), call(2, 'moves', { card: 'x' }), call(3, 'why', {}), call(5, 'how', { role: 'agent' }), call(7, 'check', { file: 'card.md', card: '9' }), call(8, 'moves', { card: 8 })]);
   assert.deepStrictEqual(lines.map((l) => l.id), [undefined, 'role', 1, 2, 3, 5, 7, 8]);
   assert.strictEqual(JSON.parse(said(by[1])).repo, 'o/r');
   assert.deepStrictEqual([by[2].result.isError, by[3].result.isError, by[1].result.isError], [true, true, false]);

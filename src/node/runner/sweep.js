@@ -194,8 +194,8 @@ async function sweep(o) {
         row(item, dryRun ? 'checked' : 'pushed', first, oc);
         if (dryRun) return true;
         try {
-          // Every card update names its model (se-flow #27): the sweep's row in ## Versions.
-          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: versions.modelWord(settings.batch_model), what: first.slice(0, 160) });
+          // The sweep's own row in ## Versions.
+          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', by: cards[number].owner || `run ${runUrl}`, what: first.slice(0, 160) });
           await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, owner: cards[number].owner, bodySha: sha256(item.card.body || ''), note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
           if (e.fault) throw e;

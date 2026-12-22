@@ -174,13 +174,6 @@ const steps = {
   hand_in: (ctx) => handInCard(ctx),
 };
 
-// The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
-// runner started it on.
-function modelOfRun(result, c) {
-  const said = versions.modelWord(result && result.model);
-  return versions.MODEL.test(said) ? said : versions.modelWord(c.model);
-}
-
 async function claim(ctx, entry) {
   const { card, phase } = entry;
   const c = {
@@ -347,15 +340,15 @@ async function handInCard(ctx) {
   const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);
   const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
-  const tail = `${where}${costLine(result, c.model)} Run: ${ctx.runUrl}`;
+  const tail = `${where}${costLine(result)} Run: ${ctx.runUrl}`;
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
-      // Every card update names its model (se-flow #27): the runner's row in ## Versions.
+      // The runner's own row in ## Versions.
       const was = ctx.given ? (await ctx.gh.issue(c.number)).body || '' : read(path.join(inOf(ctx), 'card.md'));
-      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
+      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', by: c.owner || `run ${ctx.runUrl}`, what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, owner: c.owner, bodySha: c.bodySha, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
-      ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
+      ctx.say(`#${c.number} handed in (${c.phase}) on ${(result || {}).model || c.model}. ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
     } catch (e) {
       if (e.fault) {
@@ -374,7 +367,7 @@ async function handInCard(ctx) {
   why = unmarked(why);
   const up = how === 'stopped' && !refusedPush ? higher(c.model) : null;
   if (up) {
-    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The run used \`${c.model}\`; the next run takes the card on \`${TIERS[up]}\` (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
+    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `escalated to ${up}`, why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
   }

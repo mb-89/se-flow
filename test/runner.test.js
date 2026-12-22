@@ -548,7 +548,7 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   const push = writes.find((w) => w[0] === 'push');
   assert.strictEqual(push[1], 2);
   // se-flow #27: the sweep stamps its row, naming the batch's model, then the answer.
-  assert.match(push[2], /^## Versions\n\n\| Version \| Date \| Event \| Model \| What changed \|\n\|---\|---\|---\|---\|---\|\n\| v1 \| \d{4}-\d\d-\d\d \| Design \| opus \| Done\. \|\n\ngood\n$/);
+  assert.match(push[2], /^## Versions\n\n\| Version \| Date \| Event \| By \| What changed \|\n\|---\|---\|---\|---\|---\|\n\| v1 \| \d{4}-\d\d-\d\d \| Design \| [^|]+ \| Done\. \|\n\ngood\n$/);
   assert.match(push[3].note, /^Handed in by the runner \(design\), from one batch\.\n\nDone\./);
   const release = writes.find((w) => w[0] === 'release');
   assert.strictEqual(release[1], 3);

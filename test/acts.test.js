@@ -401,7 +401,7 @@ test('R5.a: the newest readable record counts; a broken one is skipped', () => {
 test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a claim and an answer', async () => {
   const braces = '${process.env.HOME}, {repo.owner}/{repo.name} and {user.name}';
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
-  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', model: 'person', what: 'x' });
+  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', by: 'person', what: 'x' });
   await run(gh, 7, 'push', { body: design, role: 'agent' });
   assert.strictEqual(gh.writes()[0].body.body, design);
   // The claim of a build commits the blessed text.

@@ -116,3 +116,13 @@ test('R6.g, R5.o: the person hears how many outputs go back to a worker', async 
   const r = await h.go();
   assert.ok(r.tell.some((l) => /^Up to 2 output\(s\).*at most 3 \(max_workers\) at once/.test(l)), JSON.stringify(r.tell));
 });
+
+test('R6.g: a card that a worker gave back is named with the reason, and starts again only when the integrator says so', async () => {
+  const back = (why) => ({ id: 5, body: `Released: ${why} (session:session_a). The card is back in its queue.`, user: { login: 'me' }, author_association: 'OWNER', created_at: ago(5) });
+  const h = hub([[1, HARD, { comments: [back('the push asks for what a session may not write')] }], [2, HARD, { comments: [back('its owner has ended')] }]]);
+  const r = await h.go();
+  assert.deepStrictEqual(r.released, [{ card: 1, why: 'the push asks for what a session may not write' }]);
+  assert.deepStrictEqual(r.start.map((x) => x.card), [2], 'a session that only ended is no fault of the card');
+  assert.ok(r.tell.some((l) => /A worker gave #1 back: the push asks/.test(l)));
+  assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1, 2]);
+});

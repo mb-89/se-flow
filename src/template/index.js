@@ -46,6 +46,8 @@ function skeleton(kind) {
   const out = ['---', `template: ${t.name}`, `template_version: ${t.version}`];
   for (const f of t.metadata) if (f.key !== 'template_version') out.push(f.required ? `${f.key}: <${f.label}>` : `${f.key}:`);
   out.push('---', '# <id> <title>', '');
+  // Every update adds a row; push fills By (src/template/versions.js).
+  if ((t.other || []).includes('Versions')) out.push('## Versions', '', ...table(require('./versions.js').HEAD, [['v1', '<YYYY-MM-DD>', 'Card', '', '<what this version is>']]), '');
   for (const ch of t.chapters) {
     out.push(`## ${ch.name}`, '');
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');

@@ -129,18 +129,17 @@ The body is the work item's document in Markdown. It starts with the versions li
 ```
 ## Versions
 
-| Version | Date | Event | Model | What changed |
+| Version | Date | Event | By | What changed |
 |---|---|---|---|---|
-| v1 | 2026-12-14 | Initial version | opus | Design input written. |
-| v2 | 2026-12-15 | Changed after send-back | opus | One tab instead of two. |
-| v3 | 2026-12-16 | Design implemented | sonnet | Built; the Design output section is new. |
+| v1 | 2026-12-14 | Initial version | person | Design input written. |
+| v2 | 2026-12-15 | Changed after send-back | session:session_x | One tab instead of two. |
+| v3 | 2026-12-16 | Design implemented | run:7/1 | Built; the Design output section is new. |
 ```
 
 - It comes first in the body, before everything else (after the front matter).
-- Five columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, Model, What changed.
-- Model: the model that wrote the version: `haiku`, `sonnet`, `opus`, a `claude-…` model id, or `person`.
-  `node flow.html push` refuses a changed body whose newest row is not new or names no model; the runner fills in its
-  own row. An older table without the column stays readable; the next push adds the column.
+- Five columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, By, What changed.
+- By: who made the version, as the claim names it. Leave it empty: `node flow.html push` fills it. It refuses a changed
+  body whose newest row is not new. An older table without the column stays readable; the next push adds the column.
 - One short sentence per row in "What changed".
 - Three events: `Initial version` (the first design input), `Changed after send-back` (a rework), `Design
   implemented` (the build; the Design output section is new).

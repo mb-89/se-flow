@@ -2,6 +2,7 @@
 // through one of our tools within a short command"). It is the only place that starts work: it ends the dead claims, starts
 // the merge, takes `propose`'s box for each card, and starts the runs of the API box. It answers with what only a session can do:
 //   { repo, did: [lines], start: [what create_session takes, and the card], look: [{ session, card, why }],
+//     released: [{ card, why }], a worker gave it back: once the cause is gone, `again` starts it, "12 14",
 //     tell: [lines for the person, each once], waits, idle }
 // What the integrator did with the last answer comes in: `started` and `ended`, "12=session_x 14=session_y".
 // `store` keeps between two rounds what GitHub does not know: the sessions that have not claimed yet, and what was told.
@@ -10,6 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const cache = require('./cache.js');
 const engine = require('../engine.js');
+const github = require('./github.js');
+const { trusted } = require('../card.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
 const { stands } = require('../stands.js');
@@ -49,7 +52,16 @@ function storeOf(repo, env) {
 const runsOf = async (gh, w) => { try { return await gh.runs(w.file, 100); } catch (e) { if (e.status !== 404) throw e; return null; } };
 const live = (runs) => runs.filter((r) => r.status !== 'completed').length;
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift = false, started = '', ended = '', now = () => Date.now() }) {
+// Why a worker's session gave the card back in its own words, or '': its release is the newest word on the card. Such a card
+// waits until the integrator says that the cause is gone (`again`), or somebody writes on it: else each round would start
+// one more session on the same fault.
+const GAVE_UP = /^Released: ([\s\S]+) \(session:[\w-]+\)\. /;
+function gaveUp(card) {
+  const m = GAVE_UP.exec(String(((card.comments || []).filter(trusted).pop() || {}).body || ''));
+  return m && !/^its (session|owner) has ended$/.test(m[1]) ? m[1] : '';
+}
+
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift = false, started = '', ended = '', again = '', now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   const st = { sessions: {}, told: [], ...store.get() };
   const did = [];
@@ -95,7 +107,16 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
 
   // The boxes. The API box takes nothing without its workflows, without a sign-in, or once the day's money is spent: then its
   // cards go to sessions, as `propose` does while the API is closed.
-  const want = ready.filter((x) => !st.sessions[x.number] && !going(x, runs));
+  const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs));
+  const anew = String(again).split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/^#/, '')));
+  const released = [];
+  for (const x of open) {
+    const c = by.get(x.number);
+    if (!c.comments && c.commentCount && src.api) await github.comments(repo, src.api, c);
+    const why = anew.includes(x.number) ? '' : gaveUp(c);
+    if (why) released.push({ card: x.number, why });
+  }
+  const want = open.filter((x) => !released.some((r) => r.card === x.number));
   let shut = '';
   if (want.some((x) => x.box !== 'session')) {
     const day = await money.day(gh.api, repo, settings.day_budget_usd, now());
@@ -129,10 +150,11 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   });
 
   // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
-  const again = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
+  const reworks = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
   const words = [
-    again ? `Up to ${again} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
+    reworks ? `Up to ${reworks} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
+    ...released.map((r) => `A worker gave #${r.card} back: ${r.why}. It starts again once that is repaired.`),
     shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
     ...cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => { const t = stands(c, settings, now()); return t && `#${c.number}: ${t}`; }),
@@ -141,9 +163,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   store.set({ sessions: st.sessions, told: words, closed: !proposal.api.open });
   return {
-    repo, did, start, look, tell,
+    repo, did, start, look, released, tell,
     waits: more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
-    idle: !start.length && !look.length && !held && !ready.length && !live(runs),
+    idle: !start.length && !look.length && !released.length && !held && !ready.length && !live(runs),
   };
 }
 
