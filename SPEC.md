@@ -154,8 +154,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   person took it away; else one short dialog asks for it, and without it the page shows its saved copy, with a small link
   to paste the token. The page says "Nothing waits for you" only when it has read every repository; else it says
   "Not read yet", or "Reading…" while it reads. (UC5)
-- l. An answer goes out at once and stands. With no network, or with a refused token, the answers stay on the device, also over a
-  restart of the page, and go out when it is back. So does what the person has typed. Right before it writes, the page
+- l. An answer goes out at once and stands. With no network, with a refused token, or while GitHub asks the page to wait, the answers stay on the device, also over a
+  restart of the page, and go out by themselves when it is back. So does what the person has typed. Right before it writes, the page
   reads the card. If its state or its text is no longer the one the answer was given on, the page writes nothing, throws
   the answer away and says so in one short sentence.
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
@@ -224,7 +224,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   buttons, and "parked" on a parked card. The opened row shows every other attribute, and the card. The group is an
   attribute of the card: `group` in its front matter as it stands, else its ID up to the first dot. Rank 1 is the most
   important: what waits for the person in the order of m, what a worker can start in the order of R3.c, then what is
-  being worked on, what is blocked and the problems; the parked cards last. The list starts by rank, and sorts by each
+  being worked on, what is blocked and the problems; the parked cards last. A number that is not read yet shows as "?", never as 0, and
+  a count of cards that are not all read has a plus; both fill in by themselves. The list starts by rank, and sorts by each
   column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
   nothing, filters by the values of each field and by words, and picks the columns. The device remembers all of it,
   and the folds. A filter only hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap

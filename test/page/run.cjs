@@ -3334,8 +3334,7 @@ test('R5.s: GitHub stops the read of the list: each count says that there are mo
 test('R5.l: GitHub asks the page to wait, with calls left in the hour: each answer stays on the device, the page says so, and it goes out by itself, once', async (b, fake) => {
   for (const no of WAITS_A_BIT) {
     const { page, ctx, errors } = await inList(b, fake, { poll: 200 });
-    let stop = true;
-    fake.failFn = () => (stop ? no : null);
+    fake.failFn = () => no;
     // The first one finds out that GitHub refuses, the second one is given while the page waits. Neither row was read.
     for (const n of [1, 2]) {
       await page.click(act(n, 'bless'));
@@ -3347,7 +3346,9 @@ test('R5.l: GitHub asks the page to wait, with calls left in the hour: each answ
     eq(await page.getAttribute('body', 'data-conn'), 'paused', 'a wait, no fault of the token');
     eq(await page.isVisible('#renew'), false, 'and no new token is asked for');
     eq([1, 2].map((n) => fake.issues.get(n).comments.length).join(), '0,0', 'nothing is out');
-    stop = false;
+    // It goes on, and refuses once more between the record and the label of the first.
+    let mid = 0;
+    fake.failFn = (r) => (r.method === 'POST' && /\/labels$/.test(r.path) && !mid++ ? no : null);
     // With no header the wait is a minute, too long for a test.
     if (!no.headers['Retry-After']) { await ctx.close(); continue; }
     await until(async () => !(await stored(page, 'se-flow.outbox')).length, 15000, 'they go out');
