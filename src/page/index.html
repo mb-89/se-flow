@@ -198,6 +198,9 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
   `!` marks an important row; leave it empty otherwise. The Field report has the header
   `| ID | Question | ! | Answer |`, and every row has an answer.
+- **Records** (`### Records` in Design, only where the project's setting `records` names its decision records), with the
+  header `| ID | Record | Kept or replaced | Why |`: each record that applies to the design, `kept` or `replaced`, with why.
+  One row may name several kept ones. Replace one only together with its text in the file of the records. The ID is `RC1`, `RC2` and so on.
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
   the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
   deviation; it goes in the chapter's text.

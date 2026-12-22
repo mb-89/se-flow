@@ -126,6 +126,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
   names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
   answered, and for the requirements in `serves`. (UC4, UC5)
+- e. No design departs from a decision of the project unseen. The setting `records` names the files of the decision records; a
+  record is a heading `### DEC-<id>` whose bullet `Applies to` (or `Element`) names issues, groups, ranges, elements, paths or
+  "every issue". The hand-in of a design is refused for each record that applies and that its list `### Records` does not name as
+  `kept` or `replaced`, with why; the refusal has the ID of the record and the words that matched. A build whose design
+  replaces a record is refused until the file on its branch says so. A design that waits already is not sent back for this,
+  and without the setting nothing is asked. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back

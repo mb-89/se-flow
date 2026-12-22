@@ -66,7 +66,7 @@ function markedBy(card, events) {
   return (card.comments || []).some((c) => answers.trusted(c) && near(c) && /^(Stopped|Released) by the/.test(c.body || '') && c.body.includes('with-person')) ? 'tool' : 'person';
 }
 
-const asks = (l) => l.kind === 'point' && !['deviations', 'choices'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
+const asks = (l) => l.kind === 'point' && !['deviations', 'choices', 'records'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
 const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
 
 // Why an output waits where nobody gave the difference.

@@ -54,7 +54,7 @@ function skeleton(kind) {
     const ev = (q) => `<${q.kinds ? `only for kind ${q.kinds.join(', ')}, any other kind leaves this row out: ` : ''}${q.evidence}>`;
     const rows = ch.questions.map((q) => (ch.shape === 'checklist' ? [q.id, q.question, '', '', ev(q)] : [q.id, q.question, '', ev(q)]));
     out.push(...table(t.heads[ch.shape], rows), '');
-    for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');
+    for (const p of (ch.points || []).filter((x) => !x.setting || recordsOf())) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');
     out.push('Bottom line: <one sentence>', '');
   }
   return out.join('\n');
@@ -76,6 +76,11 @@ function loadChecks() {
 // start of a command (src/cli.js), so new, push, the gate and the runner's hand-in all check against it.
 let traceOf = () => null;
 function useTrace(fn) { traceOf = fn; }
+
+// The project's decision records (the setting `records`), the same way: { files, records } or null (src/template/records.js).
+let recordsOf = () => null;
+function useRecords(fn) { recordsOf = fn; }
+const records = () => recordsOf();
 
 // The metadata a template asks for: every required key, filled.
 function metadataGaps(t, fields) {
@@ -118,4 +123,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, kindOf, skeleton, gaps, strays, problems, due, useChecks, useTrace, table };
+module.exports = { kinds, get, kindOf, skeleton, gaps, strays, problems, due, useChecks, useTrace, useRecords, records, table };

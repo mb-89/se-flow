@@ -32,6 +32,7 @@ const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
+const records = require('./template/records.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
@@ -121,7 +122,10 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts)).map(clean).concat(privateGaps(card, body));
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to)).map(clean).concat(privateGaps(card, body));
+
+// The records that a design does not name. Only the hand-in of the design asks: one that waits already is not sent back for it.
+const ofRecords = (card, body, to) => { const given = bless.TAB[to] === 'input' && template.records(); return given ? records.gaps(card, body, given) : []; };
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -167,6 +171,20 @@ function unpushed(card, branch, there, o) {
   if (mine && mine !== sha) return refuse(`your checkout has ${branch} at ${mine.slice(0, 7)}, and GitHub has it at ${String(sha).slice(0, 7)}`, 'the same commit in both', pushFirst(card, branch));
   // A rework: the commit of the hand-in before it is no new work.
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
+}
+
+// A build whose design replaces a record brings the new text of the record: the files are read on its branch.
+function recordsChanged(card, body, branch) {
+  const given = records.replaced(body).length ? template.records() : null;
+  if (!given) return [];
+  const textOf = (x) => (x && x.content ? new TextDecoder().decode(Uint8Array.from(atob(x.content.replace(/\s/g, '')), (c) => c.charCodeAt(0))) : '');
+  return given.files.map((f, i) => ({
+    method: 'GET', path: `contents/${f.split('/').map(enc).join('/')}?ref=${enc(branch)}`, save: `records${i}`, ok404: true,
+    stop: (r) => {
+      const why = i === given.files.length - 1 && records.unchanged(card, body, given, given.files.map((x, j) => textOf(r[`records${j}`])).join('\n\n'), branch);
+      return why ? new Error(why) : null;
+    },
+  }));
 }
 
 // What the rule judged is the text that stands on the card.
@@ -283,6 +301,7 @@ const ACTS = {
       steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => o.built && unpushed(card, branch, r.branch, o) });
       // The claim makes the branch, so a branch that is there says nothing of the work.
       if (o.built && !o.built.nothing) steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => ((r.work.files || []).length ? null : noWork(card, branch)) });
+      steps.push(...recordsChanged(card, body, branch));
       steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
@@ -481,4 +500,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, handInGaps, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
