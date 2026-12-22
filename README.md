@@ -101,7 +101,8 @@ nothing until you add `--write`.
    - `.flow/work-model-draft.md`: a draft of what each agent may do by itself. It is your statement: read it, correct it, and
      put it into `CLAUDE.md` yourself. Until then it counts for nothing.
 
-   Then start the dispatcher in the Claude app: a session with the repository as its only source, in Auto mode.
+   Then start a session in the Claude app with the repository as its only source, in Auto mode, and say what you want: "I want to work on this project." It
+   becomes the dispatcher by itself.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
@@ -124,6 +125,15 @@ agent does when a call is refused is in its `how`.
 | The flow's own tools (`mcp__flow__...`) | all three | The check decides, by what the tool says it does. The server gives each role only its own tools |
 | Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |
 | Open a pull request | worker | The tool `push` opens it |
+| Merge a pull request | nobody's session | The workflow `flow-merge` does it on GitHub |
+
+What no file of the project can take away, and what you do about it:
+
+- **The mode.** A session you start yourself is in the mode you pick. Pick Auto: Claude Code ignores `defaultMode: auto` in a project's settings. The sessions that agents start are in
+  Auto mode already.
+- **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. Start a session
+  with one repository, and name the other projects in the chat.
+- **The first merge.** Until a merge has worked once, look at what `setup` says of its rules: a rule of the branch that the job cannot meet makes each output wait for you.
 
 ## For the people who build se-flow
 

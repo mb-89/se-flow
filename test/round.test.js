@@ -98,6 +98,23 @@ test('R6.g: a new integrator names the workers of the one before to its first ro
   assert.deepStrictEqual(r.start, [], 'the third may still claim its card, so nobody else starts on it');
 });
 
+test('R6.e, R6.g: what the person answered on the phone is work for the first round of a new integrator, with no further word', async () => {
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const bless = require('../src/template/bless.js');
+  const { body } = issue(0, []);
+  const word = (act, tab, text) => ({ id: 9, ...me, body: bless.record({ tab, act, body, text }), created_at: ago(1) });
+  const h = hub([
+    [1, ['se:input-blessed'], { comments: [word('bless', 'input')] }],
+    [2, ['se:sent-back'], { comments: [word('send-back', 'input', 'Name it after the part.')] }],
+    [3, ['se:sent-back'], { comments: [word('send-back', 'output', 'The button is too small.')] }],
+    [4, [], { comments: [{ id: 1, body: 'Released: which name? (session:session_x). The card is back in its queue.', ...me, created_at: ago(9) }, { id: 2, ...me, body: 'Take the short one.', created_at: ago(1) }] }],
+    [5, ['se:output-blessed']],
+  ], { settings: { max_workers: 5, merge: 'on' }, api: false });
+  const r = await h.go();
+  assert.deepStrictEqual(r.start.map((x) => x.card).sort(), [1, 2, 3, 4]);
+  assert.deepStrictEqual(h.asked.map(([w]) => w), ['flow-merge.yml'], 'the blessed output goes to its merge');
+});
+
 test('R5.o, R6.g: a round says why the last look of the merge left a card, and that two tools run, once, and reads it once', async () => {
   const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
   const h = hub([[46, ['se:wait-output']], [47, ['se:wait-output']]], { merges, settings: { merge: 'on' } });

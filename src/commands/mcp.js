@@ -11,7 +11,14 @@ const { asRun, running } = require('../node/toolfile.js');
 
 // The protocol's revisions this server speaks, newest first; the handshake is the same in all of them.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const HOW = 'The flow of this project: its cards are GitHub issues. Call how with your role first: the server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person\'s (bless, send back, park, urgent) are no tools: ask the person.';
+// It stands in the context of every session of the project, the plain ones too, so it is short. A plain session that a person tells to work here
+// becomes the dispatcher by it (SPEC R6.e).
+const HOW = [
+  'The flow of this project: its cards are GitHub issues, and agents work them.',
+  'Does a person talk to you, and gave you no other role? Then, as soon as they want to work on this project or on its issues, you are the dispatcher: call how with role dispatcher and follow it, and work no issue yourself. For a small direct question or task you stay a normal session.',
+  'Did an agent start you? Call how with the role of your prompt; a worker is agent.',
+  'The server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person\'s (bless, send back, park, urgent) are no tools: ask the person.',
+].join(' ');
 
 // The role that `how` gave this session, in a file of its own beside the saved copies: another session never reads it, and
 // without a session's id, or without a folder, nothing is kept. A server with --role neither reads nor writes it.
@@ -36,7 +43,7 @@ function refused(tools, at, t, input) {
   }
   // The tool itself refuses a role that is none, and says which one is meant.
   if (t.command === 'how' && !at.role) return '';
-  if (!at.role) return `the server has no role yet; expected how first; remedy: call how with your role, one of ${roles().join(', ')}`;
+  if (!at.role) return `the server has no role yet; expected how first; remedy: call how with your role, one of ${roles().join(', ')}; a session that a person talks to is the dispatcher`;
   const of = tools.whose(t.command);
   return of.includes(at.role) ? '' : `${t.name} is no tool of the ${at.role}; expected one of ${tools.list({ role: at.role }).map((x) => x.name).join(', ')}; it is for the ${of.join(' and the ')}; remedy: go on with your own steps (how)`;
 }

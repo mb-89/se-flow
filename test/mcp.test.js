@@ -69,6 +69,23 @@ test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as th
 
 const as = (role) => call('role', 'how', { role });
 
+test('R6.e, R8.d: what the server says to every session makes a plain one the dispatcher when a person wants to work, in few words', () => {
+  const { by } = talk(project(), [HELLO, call(1, 'round', {})]);
+  const says = by.hello.result.instructions;
+  for (const re of [/Does a person talk to you, and gave you no other role\? .*want to work on this project or on its issues, you are the dispatcher: call how with role dispatcher and follow it, and work no issue yourself/, /small direct question or task you stay a normal session/, /Did an agent start you\? Call how with the role of your prompt/, /are no tools: ask the person/]) assert.match(says, re);
+  assert.ok(says.length < 900, `${says.length} letters in every session`);
+  assert.match(said(by[1]), /a session that a person talks to is the dispatcher/);
+});
+
+test('R6.e: waiting looks into the other repositories that the person named; one that it may not read is named, and is no end', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const p = project({ hub: { issues: [issue(1, [])], comments: {}, others: { 'o/two': { issues: [issue(5, ['se:input-blessed']), issue(6, [])] } } } });
+  const a = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', { repos: 'two o/secret O/R' })]).by[1]));
+  assert.strictEqual(a.work['o/r'], 1);
+  assert.ok(a.work['o/two'] >= 1, JSON.stringify(a.work));
+  assert.deepStrictEqual(Object.keys(a.unseen), ['o/secret']);
+});
+
 test('R8.f: how sets the role of the server; a tool of another role is refused, with whose it is', () => {
   const p = project();
   const list = (id) => ({ jsonrpc: '2.0', id, method: 'tools/list' });

@@ -8,10 +8,15 @@ const { EventEmitter } = require('events');
 
 const file = process.env.FAKE_HUB;
 // `node --test` runs each file under test/ by itself: without FAKE_HUB this one does nothing.
-const hub = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+const home = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+let hub = home;
 
 function answer(method, url, body) {
   const [, repo, p] = /^\/repos\/([^/]+\/[^/]+)\/?(.*)$/.exec(url.pathname) || [null, '', url.pathname];
+  // Another repository answers from `others`, or as GitHub does for one that the token may not read.
+  hub = repo && repo !== 'o/r' && home.others ? home.others[repo.toLowerCase()] : home;
+  if (!hub) return null;
+  if (/^contents\//.test(p)) return null;
   if (method !== 'GET') fs.appendFileSync(`${file}.log`, `${JSON.stringify({ method, repo, path: p, body })}\n`);
   const one = /^issues\/(\d+)(?:\/(.*))?$/.exec(p);
   if (method === 'POST' && /dispatches$/.test(p)) return { workflow_run_id: 1234567 };

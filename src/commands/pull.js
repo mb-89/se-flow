@@ -9,7 +9,7 @@ const github = require('../node/github.js');
 const { pool, POOL } = github;
 const merge = require('../merge.js');
 
-const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now'];
+const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now', 'repos'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
 // wait-output), by the template of its kind (card A3). A review delivers nothing.
@@ -71,6 +71,24 @@ function entry(x) {
   return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
+// Where an agent has work in a plan, by repository: the cards it may take now, those a worker holds, and the outputs whose merge a round starts.
+async function workOf({ plan, repo, api }, values, effective) {
+  const out = {};
+  const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
+  const coming = await merges(plan, effective, (c) => github.comments(repo, api, c));
+  for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open, ...coming]) out[c.repo || repo] = (out[c.repo || repo] || 0) + 1;
+  return out;
+}
+// The settings of a repository that is no checkout here: its files as GitHub holds them.
+async function settingsThere({ repo, api }) {
+  const files = {};
+  for (const name of project.NAMES) {
+    const f = await api('GET', `repos/${repo}/contents/${name}`).catch((e) => { if (e.status !== 404) throw e; return null; });
+    if (f && f.content) files[name] = Buffer.from(f.content, 'base64').toString('utf8');
+  }
+  return require('../settings.js').fromFiles(files).values;
+}
+
 // One card to read, whoever holds it: its text, the trusted comments, and what its worker delivers. It takes no claim.
 async function one(o) {
   const n = args.number(o.card);
@@ -118,14 +136,22 @@ module.exports = {
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    // Where an agent has work: the cards it may take now, those a worker holds, and the outputs whose merge a round starts (the
-    // dispatcher's look).
+    // The dispatcher's look.
     if (o.as === 'person') {
-      answer.work = {};
-      const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
-      const coming = await merges(plan, project.effective(o.dir).values, (c) => github.comments(repo, api, c));
+      answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save) src.save();
-      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open, ...coming]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
+      // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.
+      for (const name of [...new Set(String(o.repos || '').split(/[\s,]+/).filter(Boolean))]) {
+        const there = (name.includes('/') ? name : `${repo.split('/')[0]}/${name}`).toLowerCase();
+        if (there === repo.toLowerCase()) continue;
+        try {
+          if (!/^[\w.-]+\/[\w.-]+$/.test(there)) throw new Error('it is no owner/name');
+          const other = await source.cardsFor({ repo: there, now: true });
+          const theirs = await settingsThere(other);
+          for (const [k, n] of Object.entries(await workOf(other, theirs, theirs))) answer.work[k] = Math.max(answer.work[k] || 0, n);
+          if (other.save) other.save();
+        } catch (e) { (answer.unseen = answer.unseen || {})[there] = String(e.message).split('; expected')[0].slice(0, 200); }
+      }
     }
     // The age is in `read`.
     Object.assign(answer, source.gaps({ ...src, copied: false }));

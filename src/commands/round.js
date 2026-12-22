@@ -18,7 +18,7 @@ const pairs = (what) => ({ type: 'string', description: `${what}, each as <card>
 module.exports = {
   name: 'round',
   tool: {
-    writes: 'on a card whose claim it ends, a comment and its labels; and starts of the project\'s workflows: runs of flow-runner and flow-sweep, which spend API credits, at most max_workers at once and within day_budget_usd in 24 hours, and flow-merge, which merges the outputs that have their yes',
+    writes: 'on a card whose claim it ends, a comment and its labels; on a design that nobody would notice, by the rule of the setting by_rule, the tool\'s own yes or its send-back, signed as the tool\'s and never as the person\'s; and starts of the project\'s workflows: runs of flow-runner and flow-sweep, which spend API credits, at most max_workers at once and within day_budget_usd in 24 hours, and flow-merge, which merges the outputs that have the yes of the person or of that rule',
     input: { started: pairs('The sessions you started since the last round'), ended: pairs('The sessions of the last answer\'s look that you looked at and that have ended: their claims end'), again: { type: 'string', description: 'Cards of the last answer\'s released whose cause is gone, by their numbers, separated by spaces: they may start again. Say it once: it counts until a worker claims the card.' }, lift: args.LIFT, wait: { type: 'boolean', description: 'First wait for the merge that the last round started or found on its way, at most 10 minutes; then do the round. The answer\'s "then" says when.' } },
     args: (i) => [...['started', 'ended', 'again'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`), ...['lift', 'wait'].filter((k) => i[k]).map((k) => `--${k}`)],
   },
