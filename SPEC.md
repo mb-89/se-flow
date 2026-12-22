@@ -191,8 +191,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
   proof that the base holds the work is another: merging the branch once more changes nothing, each file of the branch stood in the base as
   the branch left it, or GitHub says that its pull request was merged at that commit. Held means now: work that was taken out again is not held.
-  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, and then the yes of the person
-  closes nothing by itself; the integrator closes the card with that proof (`close`: a commit of the base and its files, after the yes). What nothing proves
+  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, and only while each file that
+  the card's own commits added is in the base, or a later commit took it out on purpose. A merge that left it out is no purpose: the tool names what
+  is missing and that merge, and a person looks. And also with that proof the yes of the person closes nothing by itself; the integrator closes the card with that proof (`close`: a commit of the base and its files, after the yes). What nothing proves
   is named apart, "not proven, look by hand", and goes back to no worker by itself.
   An output whose work the base holds already is never built again: it waits for the yes of the person, and `round` names all of
   them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base

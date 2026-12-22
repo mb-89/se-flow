@@ -2,7 +2,8 @@
 // branch. Held means that the base has it now: work that was merged and taken out again is not held.
 //   branch(run, base, commit)        by the commits, or by the files of the card's branch at `commit`
 //   landed(run, base, sha, number)   by the commit that brought it into the base, as a merged pull request names it
-//   named(run, base, card)           by the words of commits: the weakest one, so only a commit that changes files of the card's `where` counts
+//   named(run, base, card)           by the words of commits: the weakest one, so only a commit that changes files of the card's `where` counts,
+//                                    and what the card's own commits added is in the base still, or a commit took it out on purpose
 // Each answers null, or { held: why } or { look: why }: something speaks for it, and nothing proves it.
 'use strict';
 const checks = require('../../template/checks.js');
@@ -29,6 +30,9 @@ function takenOut(run, base, before, files, by, number) {
   if (files.every((f) => now[f] === then[f])) return '';
   const back = files.find((f) => now[f] === was[f] && then[f] !== was[f]);
   if (back) return `it was taken out again: ${back} is as it was before`;
+  return reverted(run, base, by, number);
+}
+function reverted(run, base, by, number) {
   const words = by.map((c) => `This reverts commit ${c}`).concat(number ? [`Reverts [^ ]*#${number}([^0-9]|$)`] : []);
   const r = run(['log', '-1', '-E', '--format=%h', ...words.map((w) => `--grep=${w}`), base]);
   return r ? `commit ${r} says that it takes it out again` : '';
@@ -50,7 +54,8 @@ function branch(run, base, name) {
     const own = lines(run(['rev-list', '--first-parent', base]));
     // A commit on the base's own line is no work of a branch.
     if (own.includes(commit)) return null;
-    const by = lines(run(['rev-list', '--first-parent', '--ancestry-path', `${commit}..${base}`])).pop();
+    // The merge that brought it in may be deep in a package: the oldest one whose first parent does not hold the commit.
+    const by = lines(run(['rev-list', '--reverse', '--topo-order', '--merges', '--ancestry-path', `${commit}..${base}`])).find((m) => !yes(run, ['merge-base', '--is-ancestor', commit, `${m}^1`]));
     return landed(run, base, by, 0, `its commit ${short(commit)} is in it`);
   }
   const began = run(['merge-base', base, commit]);
@@ -76,18 +81,70 @@ function branch(run, base, name) {
   return out ? { look: `${why}, and ${out}`, out: true } : { held: why };
 }
 
+const some = (files) => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
+// What a commit changed over its first parent: [{ file, was, now }], the content by its id, '' where there is no file.
+function touched(run, sha) {
+  if (!at(run, `${sha}^1`)) return [];
+  const parts = run(['diff', '--raw', '--no-abbrev', '--no-renames', '-z', `${sha}^1`, sha]).split('\0');
+  const out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) { const [, , was, now] = parts[i].split(' '); out.push({ file: parts[i + 1], was: /[^0]/.test(was) ? was : '', now: /[^0]/.test(now) ? now : '' }); }
+  return out;
+}
+// The commit after `sha` that took a file out of the base: { sha, says, plain }. A plain commit deletes on purpose; a merge only took the
+// side that did not have the file.
+function removal(run, base, sha, file) {
+  const all = lines(run(['log', '-m', '--full-history', '--ancestry-path', '--no-renames', '--diff-filter=D', '--format=%H%x09%P%x09%s', '--name-only', `${sha}..${base}`, '--', `:(literal)${file}`]))
+    .map((l) => l.split('\t')).filter((x) => x.length > 2).map(([c, parents, ...says]) => ({ sha: c, says: says.join(' '), plain: !parents.includes(' ') }));
+  return all.find((x) => x.plain) || all[0] || { sha: '', says: '', plain: false };
+}
+
 // `card`: { number, id: '' where it has none, where: the paths it names }.
 function named(run, base, { number, id, where }) {
   const words = [`(^|[^0-9A-Za-z/])#${number}([^0-9]|$)`, ...(id ? [`(^|[^0-9A-Za-z.])${id.replace(/[.]/g, '[.]')}([^0-9A-Za-z.]|[.]?$)`] : [])];
-  const said = lines(run(['log', '-20', '-E', ...words.map((w) => `--grep=${w}`), '--format=%H %s', base])).map((l) => ({ sha: l.slice(0, 40), says: l.slice(41) }));
+  const names = (text) => words.some((w) => new RegExp(w).test(text));
+  // A merge of the base into the branch of the card names it too, and brings the work of others.
+  const said = lines(run(['log', '-100', '-E', ...words.map((w) => `--grep=${w}`), '--format=%H%x09%P%x09%s', base]))
+    .map((l) => { const [sha, parents, ...says] = l.split('\t'); return { sha, merge: parents.includes(' '), says: says.join(' ') }; })
+    .filter((c) => !c.merge || !/ into /.test(c.says) || names(c.says.replace(/ into .*/, '')) || !names(c.says));
   if (!said.length) return null;
-  for (const c of said) {
-    const before = at(run, `${c.sha}^1`);
-    const all = before ? changed(run, before, c.sha) : [];
-    const files = all.filter((f) => (where.length ? checks.inWhere(f, where) : !/\.md$/.test(f)));
-    if (files.length && !(all.length <= MOST && takenOut(run, base, before, files, [c.sha]))) return { held: `commit ${short(c.sha)} names the card and changes ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}` };
+  const about = (f) => (where.length ? checks.inWhere(f, where) : !/\.md$/.test(f));
+  // The card's work, file by file, from its oldest commit to its newest. A file outside `where`, such as a test, counts where a commit
+  // that has the card in its first line added it.
+  // A file that the card took out first and put back later is none it added.
+  const work = new Map();
+  const before = new Map();
+  for (const c of [...said].reverse()) {
+    const all = touched(run, c.sha);
+    const own = !c.merge && names(c.says) && all.length <= MOST;
+    for (const { file, was, now } of all) {
+      if (!now && !before.has(file)) before.set(file, was);
+      if (now && (about(file) || (own && !was && !/\.md$/.test(file)))) work.set(file, { was: before.get(file) || was, by: c.sha, ...work.get(file), then: now, last: c.sha });
+    }
   }
-  return { look: `only words speak for it: "${said[0].says.slice(0, 70)}" (${short(said[0].sha)}) changes no file of the card` };
+  const files = [...work.keys()];
+  const proof = files.filter(about);
+  if (!proof.length) return { look: `only words speak for it: "${said[0].says.slice(0, 70)}" (${short(said[0].sha)}) changes no file of the card` };
+  const by = [...new Set([...work.values()].flatMap((x) => [x.by, x.last]))];
+  const out = reverted(run, base, by) || lost(run, base, { work, proof, names });
+  const { last } = work.get(proof[proof.length - 1]);
+  return out ? { look: `commit ${short(last)} names the card, and ${out}`, out: true } : { held: `commit ${short(last)} names the card and changes ${some(proof.filter((f) => work.get(f).last === last))}` };
+}
+
+// What the base has no more of the work of a card, or ''. `proof`: the files of `work` that are in the card's `where`.
+function lost(run, base, { work, proof, names }) {
+  const now = blobs(run, base, [...work.keys()]);
+  const back = proof.find((f) => work.get(f).was && now[f] === work.get(f).was && work.get(f).then !== now[f]);
+  if (back) return `it was taken out again: ${back} is as it was before`;
+  const added = [...work.keys()].filter((f) => !work.get(f).was);
+  const gone = added.filter((f) => !now[f]).map((f) => ({ f, by: removal(run, base, work.get(f).by, f) }));
+  const undone = gone.filter((x) => x.by.plain && names(x.by.says));
+  // A commit that takes a file out on purpose is fine while something of the work stands. With all of it gone, or taken out by a commit
+  // about the card itself, the work is out.
+  const none = gone.length === added.length && (undone.length || !proof.some((f) => now[f] && now[f] !== work.get(f).was));
+  const missing = none && undone.length ? undone : none ? gone : gone.filter((x) => !x.by.plain);
+  if (!missing.length) return '';
+  const { sha, says, plain } = missing[0].by;
+  return `the base lacks what the card added: ${some(missing.map((x) => x.f))}${sha ? ` (${plain ? 'taken out by' : 'left out by the merge'} ${short(sha)}: "${says.slice(0, 60)}")` : ''}`;
 }
 
 module.exports = { branch, landed, named };

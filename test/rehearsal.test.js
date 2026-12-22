@@ -325,11 +325,12 @@ test('R5.o: words alone prove nothing: a commit that names the card counts only 
     w.empty('ER1.1: the blessed design (#1)');
     w.squash(2, 'Two parts (#2)');
     w.back(w.squash(3, 'Three (#3)'), 'Back');
+    w.mergedAs(3, w.tip('main'), 'f'.repeat(40));
     for (const n of [1, 2, 3]) w.gone(n);
     const log = await w.judged();
     assert.match(log, /#1: not proven, look by hand: only words speak for it: "ER1\.1: the blessed design/);
     assert.match(log, /#2: the base holds its work already: commit \w{7} names the card and changes ER1\.2\.txt/);
-    assert.match(log, /#3: not proven, look by hand/);
+    assert.match(log, /#3: not proven, look by hand: commit \w{7} names the card, and the base lacks what the card added: ER1\.3\.txt \(taken out by \w{7}: "Back"\)/, 'more than that its pull request was merged at another commit');
     assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT], 'nothing is built again, nothing closes');
     for (const n of [1, 2]) await w.answer(n, 'bless');
     assert.match(await w.judged(), /#1: not proven[\s\S]*|#2: the base holds/);

@@ -180,7 +180,7 @@ async function inBase(ctx, card, branch, commit) {
   const said = held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where: whereOf(card) });
   // While the branch is there it may simply be new work, and the words be about something else.
   if (!gone) return said && said.held ? { ...word(said), held: false, sure: false } : null;
-  if (said && said.held) return word(said, false);
+  if (said && (said.held || said.out)) return word(said, false);
   if (merged[0]) return { why: `${how(merged[0])}, at another commit than the hand-in names`, held: false, sure: false };
   return word(said, false);
 }
