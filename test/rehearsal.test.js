@@ -253,6 +253,23 @@ for (const [name, o, said] of [
   });
 }
 
+for (const only of ['merge', 'squash']) {
+  test(`R5.u: the ${only} of a build that a person notices carries its release note, and Git reads it; that of another build carries none`, async () => {
+    const w = await built({ settings: 'by_rule: "off"\n', files: { 'flow.yaml': 'batch: "off"\nvisible: "ER1.1.txt !ER1.2.txt"\n' } }, [cardOf(1), cardOf(2)]);
+    try {
+      w.only = [only];
+      const note = () => sh(['log', '-1', '--format=%(trailers:key=Release-Note,valueonly)', 'main'], w.git);
+      await w.answer(1, 'bless');
+      await w.settle();
+      assert.strictEqual(w.at(1), 'closed', w.words(1));
+      assert.strictEqual(note(), 'a person who sees an error of notes or the log finds its cause by searching the ID (ER1.1)');
+      await w.answer(2, 'bless');
+      await w.settle();
+      assert.deepStrictEqual([w.at(2), note()], ['closed', '']);
+    } finally { await w.close(); }
+  });
+}
+
 test('R5.o: with no way of merging left, each output waits for the person with the reason', async () => {
   const w = await built();
   try {
