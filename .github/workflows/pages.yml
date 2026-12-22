@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.again.outputs.page_url || steps.deploy.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -86,8 +86,23 @@ jobs:
         run: |
           find _site -type f | sort
           test -z "$(find _site -type f ! -path _site/dev/index.html ! -path _site/dev/sw.js ! -path _site/release/index.html ! -path _site/release/sw.js)"
+      # The attempt is in the name: the job run again uploads once more, and the deploy refuses two artifacts of one name.
       - uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
+      # GitHub may not show the artifact yet that the step before uploaded (22 Dec 2026). So a failed deploy waits and tries once
+      # more; the second failure fails the job.
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Wait before the second try
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: again
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
