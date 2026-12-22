@@ -158,6 +158,23 @@ test('R7.g: a dry run counts against no card, and one run counts once, however o
   assert.match(workflows.runner(), /run-name: .*dry run/);
 });
 
+test('R7.g: the sweeps that go on with one batch are one try; a batch the API refused is none', async () => {
+  const url = (run) => `https://github.com/o/r/actions/runs/${run.id}`;
+  const chain = (r, end) => {
+    const runs = [9, 8, 7].map((h) => r.add('flow-sweep.yml', 'flow-sweep 1', T0 - h * HOUR));
+    r.note(1, said(`Claimed by the runner's sweep (${url(runs[0])}), for one batch.`, T0 - 9 * HOUR + MIN));
+    r.note(1, end(runs[2], T0 - 6 * HOUR));
+  };
+  const r = repository([[1, []]]);
+  chain(r, (run, t) => said(`${WORDS.released}: the batch gave no card that fits.\n\nCost: $1.00. Run: ${url(run)}`, t));
+  await hours(r, 3);
+  assert.deepStrictEqual(r.numbers(), ['1'], 'a second try, and no third');
+  const none = repository([[1, []]]);
+  chain(none, (run, t) => said(`${WORDS.released} (sign-in): refused. The batch was not taken.\n\nRun: ${url(run)}\n\n${mark('sign-in')}`, t));
+  await hours(none, 3);
+  assert.deepStrictEqual(none.numbers(), ['1', '1']);
+});
+
 test('R7.g: a card whose run a person cancelled is not started by itself', async () => {
   for (const after of [5, 70]) {
     const r = repository([build(1), [2, []]]);

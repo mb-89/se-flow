@@ -19,6 +19,7 @@ const engine = require('../../engine.js');
 const def = require('../../definition.js');
 const { WORDS, closes } = require('../../api.js');
 const { trusted } = require('../../card.js');
+const { ownerOf, runOf } = require('../../owner.js');
 const github = require('../github.js');
 const { settled } = require('./propose.js');
 const { lookAtClaims } = require('./run.js');
@@ -46,7 +47,7 @@ function since(card) {
 
 // The run a comment reports on: a run's own report ends with its address, and the look at the claims names the run that
 // ended (deps.js). A comment that names none stands for itself.
-const reportsOn = (body) => (/ Run: \S*\/runs\/(\d+)/.exec(body) || /\brun (\d+) (?:has ended|is gone)/.exec(body) || [])[1] || body;
+const reportsOn = (body) => (/\bRun: \S*\/runs\/(\d+)/.exec(body) || /\brun (\d+) (?:has ended|is gone)/.exec(body) || [])[1] || body;
 
 const worksOn = (card, runs) => runs.filter((r) => cardsOf(r).includes(card.number));
 const going = (card, runs) => (worksOn(card, runs).some((r) => r.status !== 'completed') ? 'its run is on its way' : '');
@@ -57,12 +58,22 @@ function heldBack(card, runs, now) {
   const tried = worksOn(card, runs).filter((r) => r.status === 'completed' && at(r) > moved && !DRY.test(r.display_title || r.name));
   if (tried.some((r) => r.conclusion === 'cancelled')) return 'its run was cancelled';
   if (tried.some((r) => at(r) > now - HOUR)) return 'its run of the last hour brought nothing';
-  // Each run counts once: by its place in the list, or by what it wrote. One that the API took no work of, or that
-  // raised the card's model, gave nothing back.
+  // Each try counts once: a run that wrote nothing by its place in the list, any other by the comment that ends its
+  // claim. The sweeps that went on with one batch share one claim. A try that the API took no work of, or that raised
+  // the card's model, gave nothing back.
   const back = new Set(tried.map((r) => String(r.id)));
-  for (const { body = '' } of after) {
-    if (closes(body) || body.startsWith(WORDS.escalated)) back.delete(reportsOn(body));
-    else if (body.startsWith(WORDS.released)) back.add(reportsOn(body));
+  let claim = null;
+  for (const c of after) {
+    const body = c.body || '';
+    if (/^Claimed by /.test(body)) { claim = c; continue; }
+    const ends = closes(body) || body.startsWith(WORDS.escalated);
+    if (!ends && !body.startsWith(WORDS.released)) continue;
+    if (claim) {
+      back.delete((runOf(ownerOf([claim])) || {}).id);
+      for (const r of tried) if (at(r) >= at(claim) && at(r) <= at(c)) back.delete(String(r.id));
+    }
+    if (ends) back.delete(reportsOn(body)); else back.add(reportsOn(body));
+    claim = null;
   }
   return back.size >= GIVEN_BACK ? `${back.size} runs gave it back` : '';
 }

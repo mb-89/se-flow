@@ -181,10 +181,10 @@ const saveState = (file, state) => fs.writeFileSync(file, JSON.stringify(state, 
 // `check(id, text, earlier) -> problems`, where `earlier` holds its refused answers; sends the refused ones again, at
 // most `rounds` rounds. `done(outcome)` is called once for each item, as soon as its outcome is final; `false` means
 // that the caller could not finish it.
-// The state in `statePath` names each batch, with the items whose newest answer is in it (the standard door's holds the answers). An
-// item leaves a batch only when the next round's batch holds it, or when it is done, so a run that dies at any point
-// loses no answer. With `state`, the earlier run's batches are read again instead of sent; a request whose input
-// changed while it waited is skipped. The outcomes are in the order of `requests`, then the ones only the state named.
+// The state in `statePath` names each batch, with the items whose newest answer is in it; the standard door's holds the
+// answers too. An item leaves a batch only when the next round's batch holds it, or when it is done, so a run that
+// dies at any point loses no answer. With `state`, the earlier run's batches are read again instead of sent; a request
+// whose input changed while it waited is skipped. The outcomes are in the order of `requests`, then the ones only the state named.
 async function run(requests, check, doors, { rounds = 3, statePath = null, state = null, retry = defaultRetry, meta = {}, done = () => true } = {}) {
   const byId = new Map(requests.map((r) => [r.id, r]));
   const byStem = new Map(requests.map((r) => [stemOf(r.id), r]));
