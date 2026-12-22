@@ -19,6 +19,7 @@ const WORKFLOWS = {
   sweep: { file: 'flow-sweep.yml', name: 'flow-sweep' },
   gate: { file: 'flow-gate.yml', name: 'flow-gate' },
   next: { file: 'flow-next.yml', name: 'flow-next' },
+  merge: { file: 'flow-merge.yml', name: 'flow-merge' },
 };
 
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
@@ -348,6 +349,11 @@ name: ${WORKFLOWS.next.name}
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "A card (issue number) that a session holds which has ended: its claim ends, and the card goes back"
+        required: false
+        type: string
   schedule:
     - cron: '23 * * * *'
 
@@ -381,4 +387,42 @@ ${TOKEN}${VARS}${signIn(" && 'set'")}        run: node "$FLOW" run --job next
 `;
 }
 
-module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, next, DEV_URL, FLOW };
+// The one job that writes on the base branch. It has the rights for that and no more, it runs no agent and no code of the
+// project, and no job of an agent has a right it has (SPEC R5.o, R7.h).
+function merge() {
+  return `${HEAD('The merge of se-flow (SPEC R5.o): each blessed output goes into the base, once the check is green on the merge.')}
+# A bless and the look for work (flow-next) start it.
+name: ${WORKFLOWS.merge.name}
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One merge at a time. GitHub keeps one look waiting and drops the others: the one that waits sees all they would have seen.
+concurrency:
+  group: ${WORKFLOWS.merge.name}
+  cancel-in-progress: false
+
+env:
+  FLOW: ${FLOW}
+  FLOW_PROJECT: tree
+
+jobs:
+  merge:
+    # actions: start the check, and read how it ended. contents: the base branch. issues: the card.
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+${TREE}${FETCH}      - name: Merge
+        env:
+${TOKEN}${VARS}        run: node "$FLOW" run --job merge
+
+${NEXT('merge')}`;
+}
+
+module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, next, merge, DEV_URL, FLOW };

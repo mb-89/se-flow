@@ -249,7 +249,7 @@ package flow
 }
 
 // The files `setup --write` writes into a project.
-setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-next.yml"]
+setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-next.yml", ".github/workflows/flow-merge.yml"]
 
 // ---------- flow.json, as `flow` gives it ----------
 

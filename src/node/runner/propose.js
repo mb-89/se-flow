@@ -44,7 +44,7 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
       if (probe) {
         probe = false;
         cards.push(Object.assign(one, { box: 'api', door: 'probe', why: `the API took no work (${state.why}) for api_retry_min (${settings.api_retry_min} min): this card tries it alone` }));
-      } else cards.push(Object.assign(one, { box: 'session', door: null, why: `the API takes no work now (${state.why})` }));
+      } else cards.push(Object.assign(one, { box: 'session', door: null, closed: true, why: `the API takes no work now (${state.why})` }));
       continue;
     }
     const urgent = urgentPrice({ card: c, tiers: x.tiers, terms: x.terms }, settings);

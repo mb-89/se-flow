@@ -45,7 +45,7 @@ test('R1.b: a move flow.json does not list is refused, and the refusal names the
 test('R1.b, R5.a: a listed move made by a role it does not name is refused with who may', () => {
   assert.throws(() => engine.act(mk(1, ['se:wait-input']), 'bless', 'agent'), /not the agent's; expected a role of person; remedy:/);
   assert.deepStrictEqual(engine.act(mk(1, ['se:wait-input']), 'bless', 'person'), { act: 'bless', from: 'wait-input', to: 'input-blessed', by: 'person', guard: null, git: null });
-  assert.strictEqual(engine.act(mk(1, ['se:wait-output']), 'bless', 'person').git, 'the integrator merges the pull request once CI passes');
+  assert.strictEqual(engine.act(mk(1, ['se:wait-output']), 'bless', 'person').git, 'the tool merges the branch once the check is green on it with the newest base');
 });
 
 test('R1.b: a card in two states is refused until a person keeps one label', () => {

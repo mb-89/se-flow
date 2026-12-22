@@ -878,7 +878,8 @@ test('T31c a phone that ends the page between the answer and its label: the next
   await again.addInitScript((r) => { localStorage.setItem('se-flow.repo', r); localStorage.setItem('se-flow.token', 'tok-person'); }, fake.owner + '/' + fake.repo);
   await again.goto(url);
   await ready(again);
-  eq(fake.issues.get(4).labels.join(), 'se:package,se:iter-2,se:input-blessed', 'the card has moved');
+  // The start finishes it before it draws; where the outbox still holds the answer, the outbox does right after.
+  await until(() => fake.issues.get(4).labels.join() === 'se:package,se:iter-2,se:input-blessed', 3000, 'the card has moved');
   eq(fake.issues.get(4).comments.length, 1, 'one record');
   eq((await items(again, 'waiting')).length, 0, 'it waits no more');
 });
@@ -1522,6 +1523,19 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
   assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
 });
 
+test('T56b R5.p: what stands still without an integrator is a list of its own, one sentence each, and it goes when nothing does', async (b, fake) => {
+  fake.add({ number: 1, title: 'Ready one' });
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  eq(await page.isVisible('#needs-list'), false, 'nothing stands still');
+  fake.add({ number: 2, title: 'Marked', labels: ['se:package', 'se:iter-2', 'se:with-person'] });
+  fake.add({ number: 3, title: 'In a session', labels: ['se:package', 'se:iter-2', 'se:build'] });
+  await page.waitForSelector('#needs-list [data-needs-item="3"]', { state: 'visible' });
+  assert(/start the workflow flow-next by hand with release 3/.test(await page.textContent('#needs [data-needs-item="3"]')), 'how a session\'s claim ends');
+  assert(/No run takes its design by itself: it is marked se:with-person\. Start a session/.test(await page.textContent('#needs [data-needs-item="2"]')), await page.textContent('#needs'));
+  eq((await page.textContent('#needs-list .count')).trim(), '2', 'the count');
+});
+
 test('T56 Blocked and Problems: own lists with a count, folded at each start, opened with a click (CP1.4)', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 13, title: 'Two states', labels: ['se:package', 'se:iter-2', 'se:design', 'se:build'] });
@@ -1863,7 +1877,7 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
   const words = await pageWords(page);
   assert(words.includes('Design outputs: bless the result'), 'the output heading is there');
   // The agent help, shown in the help, names the old label only to say it means the same.
-  const m = /.{0,40}accept.{0,40}/i.exec(words.replace(/se:accepted/g, ''));
+  const m = /.{0,40}accept.{0,40}/i.exec(words.replace(/se:accepted/g, '').replace('Accepted: It has had', '')); // the title of a seeded card
   eq(m && m[0], null, 'no "accept" on the page');
   // The answer comments it writes.
   await page.click('[data-item="7"] button[data-act="bless"]');

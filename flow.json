@@ -4,7 +4,7 @@
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, takes the hard cases, and wakes itself every integrator_check_min",
     "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -306,7 +306,46 @@
         "person"
       ],
       "reserved": true,
-      "git": "the integrator merges the pull request once CI passes"
+      "git": "the tool merges the branch once the check is green on it with the newest base"
+    },
+    {
+      "from": "wait-output",
+      "to": "done",
+      "act": "pass",
+      "by": [
+        "tool"
+      ],
+      "guard": "needs no person",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "done",
+      "act": "merge",
+      "by": [
+        "tool"
+      ],
+      "git": "the base takes the merge the check was green on; the issue closes",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "sent-back",
+      "act": "merge fails",
+      "by": [
+        "tool"
+      ],
+      "guard": "a rework is left",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "wait-output",
+      "act": "merge waits",
+      "by": [
+        "tool"
+      ],
+      "new": true
     },
     {
       "from": "wait-output",
@@ -896,7 +935,7 @@
         },
         {
           "id": "act",
-          "label": "Act: merge blessed outputs once CI passes; take the cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "label": "Act: take the cards sent back twice, a stop, a failure or an escalation, and what the tool could not merge; subscribe to each new pull request of a card. The tool merges the blessed outputs (flow-merge)",
           "new": true
         },
         {

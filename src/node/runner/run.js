@@ -187,6 +187,8 @@ async function claim(ctx, entry) {
     number: card.number, title: card.title || '', labels: card.labels || [], phase, chapters: entry.chapters || [],
     model: modelOf(card, phase), base: ctx.settings.runner_base, branch: entry.branch || acts.branchOf(card), runUrl: ctx.runUrl, owner: ownerHere(), bodySha: sha256(card.body || ''),
   };
+  // A run that the tool started gets at most what the day has left (money.js).
+  if (ctx.byItself && ctx.gh) c.budget = Math.min(ctx.settings.runner_budget_usd, Math.max(1, (await require('./money.js').day(ctx.gh.api, ctx.repo, ctx.settings.day_budget_usd, Date.now())).left));
   ctx.claim = c;
   const line = `#${c.number} ${c.title} (${phase}) on the API, model ${c.model}`;
   if (ctx.dryRun) { ctx.say(`Dry run: a real run would claim ${line}. Nothing is written.`); return; }
@@ -262,7 +264,7 @@ async function work(ctx, spawnImpl) {
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
   const report = await agent.work({
     prompt: read(path.join(inOf(ctx), 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
-    effort: ctx.settings.runner_effort, budget: ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
+    effort: ctx.settings.runner_effort, budget: c.budget || ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
     log: ctx.log, spawnImpl,
   });
   // The agent may have taken the folder away.
@@ -324,10 +326,12 @@ async function handInCard(ctx) {
     else if (!work.held) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
   }
   const stop = ctx.given ? ctx.stop : results.stop(read(stopFile(ctx)));
-  let { how, why, kind } = stop ? { how: 'released', ...stop } : verdict(result, problems, ctx.settings.runner_budget_usd);
+  let { how, why, kind } = stop ? { how: 'released', ...stop } : verdict(result, problems, c.budget || ctx.settings.runner_budget_usd);
   // Only a sign-in or a setup may say of the API or the project that no card can go on. Where the agent's job says so, the
   // next run finds out at its sign-in.
   if (ctx.given && !stop && how === 'released') kind = PLATFORM;
+  // The day had less left than a run may cost: no fault of the card.
+  if (kind === 'budget' && c.budget < ctx.settings.runner_budget_usd) { how = 'released'; why = `the day had $${c.budget.toFixed(2)} left for this run (day_budget_usd), and the work needs more`; }
   // Commits the runner does not push need a session or the person: no higher model changes that.
   if (work.wrong) refusedPush = true;
   else if (work.committed) {

@@ -14,6 +14,8 @@ const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
+const { stands } = require('../stands.js');
+const CARD = require('../card.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
@@ -322,7 +324,7 @@ function startCockpit() {
     return comments;
   }
   // The person's answers in a card's comments, oldest first; and the replies after the latest one, newest first.
-  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator);
+  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool');
   function repliesIn(comments) {
     const mine = personAnswers(comments).map((r) => r.c);
     return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -653,7 +655,7 @@ function startCockpit() {
     drawWhere();
     const buckets = { waiting: [], working: [], buffer: [] };
     let pending = 0;
-    const problems = [], blockedList = [], outside = [];
+    const problems = [], blockedList = [], outside = [], still = [];
     const waits = (i) => stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']);
     const iters = new Map(list.map((repo) => [repo, currentIter(repo)]));
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
@@ -662,6 +664,10 @@ function startCockpit() {
       if (!list.includes(i._repo)) continue;
       if (!inIter(i, iters.get(i._repo))) { if (i.state === 'open' && waits(i)) outside.push(i); continue; }
       const c = classify(i);
+      if (!['blocked', 'pending', 'problem'].includes(c.q)) {
+        const text = stands(CARD.fromIssue(i, { comments: (ccache.get(i._key) || {}).comments }), (traces.get(i._repo) || {}).values || SETTINGS.defaults());
+        if (text) still.push([i, text]);
+      }
       if (c.q === 'done') continue;
       if (c.q === 'blocked') blockedList.push(i);
       else if (c.q === 'problem') problems.push([i, c.why]);
@@ -747,6 +753,10 @@ function startCockpit() {
       const n = (iss.issue_dependencies_summary || {}).blocked_by || 0;
       bl.append(el('li', { 'data-blocked-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ' (' + n + ' open ' + (n === 1 ? 'blocker' : 'blockers') + ')'));
     }
+    // What stands still until the person does something (SPEC R5.p): first on the screen, and gone when there is none.
+    $('#needs-list').hidden = !still.length;
+    $('#needs-list .count').textContent = String(still.length);
+    $('#needs').replaceChildren(...still.map(([iss, text]) => el('li', { 'data-needs-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + text)));
     $('#problems-list .count').textContent = String(problems.length);
     const pl = $('#problems');
     pl.textContent = '';
@@ -1612,6 +1622,7 @@ function startCockpit() {
       const files = { 'se.yaml': await read('se.yaml') };
       let s = SETTINGS.fromFiles(files);
       if (!s.from) { files['flow.yaml'] = await read('flow.yaml'); s = SETTINGS.fromFiles(files); }
+      now.values = s.values;
       if (s.values.trace) {
         const text = await read(s.values.trace);
         now.trace = old.trace && now.files[path] === old.files[path] ? old.trace : JSON.parse(text);
@@ -1622,7 +1633,7 @@ function startCockpit() {
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.why !== old.why) renderSoon();
+    if (now.trace !== old.trace || now.why !== old.why || !old.values) renderSoon();
   }
   async function readCalibration(repo) {
     await readTrace(repo);

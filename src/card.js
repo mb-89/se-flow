@@ -53,10 +53,10 @@ function sizeOf(body) {
   return null;
 }
 
-// How often the person sent the card back, per tab (SE's sent_backs).
+// How often the person sent the card back, per tab (SE's sent_backs). What the tool sent back is no word of the person.
 function sentBacksOf(comments) {
   const out = { input: 0, output: 0 };
-  for (const a of ANSWERS.records(comments)) if (a.act === 'send-back' && a.tab in out) out[a.tab] += 1;
+  for (const a of ANSWERS.records(comments)) if (a.act === 'send-back' && a.by !== 'tool' && a.tab in out) out[a.tab] += 1;
   return out;
 }
 

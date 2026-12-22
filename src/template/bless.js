@@ -37,14 +37,17 @@ function blessedPart(body, tab) {
 const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
 const PART = { input: 'design input', output: 'design output' };
 
-// The comment of an answer. a: { tab, act, body, text?, lines?, notes? }.
+// How the tool's own records read. They are no word of the person: `by` says so to every reader.
+const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool' };
+
+// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, by? }. `by`: 'tool' for the tool's own.
 function record(a) {
-  const rec = { v: 1, tab: a.tab, act: a.act, body_sha256: sha256(a.body || '') };
+  const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
   const text = String(a.text || '').trim();
-  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${HUMAN[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
+  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
 }
 
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.

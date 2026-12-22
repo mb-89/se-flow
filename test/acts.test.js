@@ -35,7 +35,7 @@ test('R1.b: a move flow.json does not list is refused, and the refusal names the
 });
 
 test('R1.b: an unknown act is refused with the acts there are', () => {
-  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'merge', person), /no act "merge".*the acts are .*bless.*remedy:/);
+  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'conjure', person), /no act "conjure".*the acts are .*bless.*remedy:/);
 });
 
 // ---------- R2.a, R2.b: putting work in ----------

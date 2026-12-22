@@ -9,11 +9,14 @@
 //   - at most runs_per_hour runs of the runner and the sweep in any 60 minutes, whoever started them;
 //   - at most max_workers runs of the runner at once, and one sweep;
 //   - one run per ready card: a card whose run is on its way gets no second one;
+//   - at most day_budget_usd in any 24 hours, by the costs the runs report on the cards (money.js);
 //   - no loop: a card whose run of the last hour brought nothing, one that two runs gave back, and one whose run a
 //     person cancelled, is not started again by itself until it is handed in or a person writes on it (a comment or a
 //     label). The integrator may still start it. A run that died before its claim leaves no comment: GitHub's list of
 //     the last 100 runs of each workflow names it.
-// Where work waits and only the hour is full, the look waits for room: nothing else would ask again.
+// Where work waits only for time (the hour or the day is full, or the API is closed until it is asked again), the look waits,
+// an hour at most, and then asks for the next one: nothing else would ask again.
+// The look also starts the merge (merge.js) where a blessed output waits for it.
 const pull = require('../../pull.js');
 const engine = require('../../engine.js');
 const def = require('../../definition.js');
@@ -25,6 +28,8 @@ const { settled } = require('./propose.js');
 const { lookAtClaims } = require('./run.js');
 const { WORKFLOWS } = require('./workflows.js');
 const { cardsOf } = require('./watch.js');
+const merge = require('./merge.js');
+const money = require('./money.js');
 
 const HOUR = 3600000;
 // How many runs may give a card back before the tool leaves it to the integrator, a session or the person.
@@ -123,6 +128,7 @@ async function next(ctx) {
   const made = [];
   for (let waited = false; ; waited = true) {
     const free = await room(gh, settings, now());
+    if (!waited) await startMerge(ctx, now());
     if (!free.slots) { say(`${settings.max_workers} runs of the runner are on their way (max_workers): the end of one looks again.`); return made; }
     await lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, say);
     if (!ctx.signedIn) { say('No sign-in for the Claude API, so nothing starts by itself (node flow.html setup).'); return made; }
@@ -130,7 +136,22 @@ async function next(ctx) {
     const { proposal } = await settled(await ctx.read(), settings, { now: now(), left: (c) => heldBack(c, free.runs, now()) });
     const { starts, left } = pick(proposal, free);
     left.forEach((l) => say(l));
-    if (!starts.length) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }
+    // The API is closed, and cards wait only for the time it is asked again.
+    const shut = !proposal.api.open && !starts.length && proposal.cards.some((x) => x.closed);
+    if (!starts.length && !shut) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }
+    const day = shut ? { left: Infinity } : await money.day(gh.api, ctx.repo, settings.day_budget_usd, now());
+    const wait = async (until, why) => {
+      say(`${why} The look waits until ${new Date(Math.min(until, now() + HOUR)).toISOString().slice(11, 16)} UTC, and looks again.`);
+      await sleep(Math.max(0, Math.min(until, now() + HOUR) - now()) + 1000);
+      await gh.dispatch(WORKFLOWS.next.file, ctx.ref);
+    };
+    if (shut || day.left <= 0) {
+      const why = shut ? `${proposal.cards.filter((x) => x.closed).length} card(s) wait: the API takes no work (${proposal.api.why}).` : money.words(day, settings.day_budget_usd);
+      if (!shut && !ctx.dryRun) await money.tell(gh.api, ctx.repo, starts, day, why);
+      if (ctx.dryRun || made.length) say(why);
+      else await wait(shut ? (Date.parse(proposal.api.since || '') || now()) + settings.api_retry_min * 60000 : day.opens, why);
+      return made;
+    }
     let slots = free.slots;
     const refused = [];
     for (const s of starts) {
@@ -150,6 +171,27 @@ async function next(ctx) {
     }
     say(`${starts.length} start(s) wait: the last 60 minutes had ${settings.runs_per_hour} runs (runs_per_hour). Room again at ${new Date(free.opens).toISOString().slice(11, 16)} UTC.`);
     await sleep(Math.max(0, free.opens - now()) + 1000);
+  }
+}
+
+// Starts the merge where an output may be merged: not while one is on its way, and not again within the hour where no such
+// card has changed since the last one.
+async function startMerge({ gh, repo, ref, settings, say, dryRun }, now) {
+  if (settings.merge !== 'on') return;
+  const cards = await merge.candidates(gh, repo);
+  if (!cards.length) return;
+  const all = cards.map((i) => `#${i.number}`).join(', ');
+  try {
+    const runs = await gh.runs(WORKFLOWS.merge.file, 5);
+    // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
+    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    const last = Math.max(0, ...runs.map(at));
+    if (last > now - HOUR && !cards.some((i) => Date.parse(i.updated_at) > last)) { say(`${WORKFLOWS.merge.name} looked at ${all} within the hour, and nothing has changed since.`); return; }
+    if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);
+    say(`${dryRun ? 'A real look would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+  } catch (e) {
+    if (![403, 404].includes(e.status)) throw e;
+    say(`${all} wait for a merge, and ${WORKFLOWS.merge.name} cannot start (${e.message}); expected ${WORKFLOWS.merge.file} in the project; remedy: node flow.html setup --write`);
   }
 }
 
@@ -187,13 +229,15 @@ async function makesWork(event, { repo, api, settings }) {
 // Asks for a look, for an event that makes work. Answers what it did, for the log. A project whose workflow files are
 // older has no flow-next, or a gate that may not start it: the events go on without it.
 async function ask(event, { repo, api, settings, gh, ref }) {
-  const work = await makesWork(event, { repo, api, settings });
+  const blessed = settings.merge === 'on' && event.action === 'labeled' && state('done').labels.includes((event.label || {}).name);
+  const work = blessed ? `#${event.issue.number} has its yes` : await makesWork(event, { repo, api, settings });
   if (!work) return 'The event makes no work for the runner.';
-  try { await gh.dispatch(WORKFLOWS.next.file, ref); } catch (e) {
+  const w = blessed ? WORKFLOWS.merge : WORKFLOWS.next;
+  try { await gh.dispatch(w.file, ref); } catch (e) {
     if (![403, 404].includes(e.status)) throw e;
-    return `${work}, and ${WORKFLOWS.next.name} cannot start (${e.message}); expected ${WORKFLOWS.next.file} in the project; remedy: node flow.html setup --write`;
+    return `${work}, and ${w.name} cannot start (${e.message}); expected ${w.file} in the project; remedy: node flow.html setup --write`;
   }
-  return `${work}: ${WORKFLOWS.next.name} looks for what to start.`;
+  return `${work}: ${w.name} looks for what to ${blessed ? 'merge' : 'start'}.`;
 }
 
 module.exports = { next, pick, room, heldBack, makesWork, ask, ASK, GIVEN_BACK };

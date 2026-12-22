@@ -23,6 +23,7 @@
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
+//   pass { text }   merge { text }   merge fails { text }   merge waits { text, detail?, head? }    the tool's, on an output
 'use strict';
 const def = require('./definition.js');
 const B = require('./body.js');
@@ -34,6 +35,7 @@ const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
+const merge = require('./merge.js');
 const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -90,6 +92,8 @@ const enc = encodeURIComponent;
 // A value of a step's body that an earlier step answers.
 class From { constructor(ref) { this.ref = ref; } }
 const from = (ref) => new From(ref);
+// A text with such values in it; one that no step answered leaves the whole text out.
+class Text { constructor(parts) { this.parts = parts; } }
 const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
   const out = [];
@@ -100,7 +104,7 @@ function relabel(n, add, remove) {
 }
 // The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
 const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
-const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
+const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: Array.isArray(text) ? new Text([text[0], text[1]]) : text } });
 const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404: true });
 // How long a claim's label may come after its comment.
 const SETTLE = 120000;
@@ -242,7 +246,7 @@ const ACTS = {
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
         or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
-        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nMerge it after the person blesses the design output on the issue. Do not merge it before.` },
+        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
       });
     }
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
@@ -251,7 +255,8 @@ const ACTS = {
     const said = [`Handed in (${t.to}).`];
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
-    steps.push(comment(n, said.join('\n\n')));
+    // The commit of the build that waits now: a yes is for this one (src/merge.js).
+    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
 
@@ -286,6 +291,25 @@ const ACTS = {
     steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
     return { from: card.state, to: t.to, steps };
   },
+  // The merge by the tool (src/merge.js). An output that needs no yes of the person gets the tool's; each record says that
+  // the tool wrote it.
+  pass(card, o) {
+    const t = transition(card.state, 'pass', 'tool');
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+  },
+  merge(card, o) {
+    const t = transition(card.state, 'merge', 'tool');
+    return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
+  },
+  'merge fails'(card, o) {
+    const t = transition(card.state, 'merge fails', 'tool');
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+  },
+  'merge waits'(card, o) {
+    const t = transition(card.state, 'merge waits', 'tool');
+    const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
+    return { from: card.state, to: t.to, steps: [comment(card.number, text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+  },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels } = require('./engine.js');
@@ -305,6 +329,10 @@ const ACTS = {
     return { from: card.state, to, steps };
   },
 };
+
+// Every label of the state a card is in: an older card may have an older name of it.
+const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
+const byTool = (card, act, text) => comment(card.number, bless.record({ tab: 'output', act, by: 'tool', body: card.body, text }));
 
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {
@@ -363,6 +391,7 @@ function pick(results, ref) {
 const fillPath = (path, results) => path.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
 function fill(x, results) {
   if (x instanceof From) return pick(results, x.ref);
+  if (x instanceof Text) try { return x.parts.map((p) => fill(p, results)).join(''); } catch (e) { return ''; }
   if (Array.isArray(x)) return x.map((y) => fill(y, results));
   if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v, results)]));
   return x;

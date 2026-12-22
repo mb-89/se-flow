@@ -18,7 +18,7 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
 **2. The integrator.** Each repository has one integrator: a cloud session titled `integrator <owner>/<name>` that
-starts the work, merges and takes the hard cases (`how integrator`). The person starts it in the
+starts the work and takes the hard cases (`how integrator`). A project goes on without one: see "With no integrator". The person starts it in the
 Claude app and closes it; nothing else starts or ends it. It wakes itself every `integrator_check_min` minutes
 and follows the pull requests of its cards. When no work waits it says so in one line and sleeps. It starts each
 worker session itself, with the repository as its source: without it a session cannot reach GitHub. Within
@@ -54,9 +54,15 @@ same acts work with node: `node flow.html bless <card>`, `send-back <card> --tex
 person makes these moves; the comment the page writes is the record.
 
 **5. The loop.** A blessed design goes back to step 3 as a build, on the branch `work/<id>`; a pushed build opens a
-pull request, and after the person blesses the output the integrator merges it once CI passes. A card sent back goes
+pull request, and after the person blesses the output the workflow `flow-merge` merges it once the check is green on the
+merge. A card sent back goes
 back to its phase; after `sent_back_limit` send-backs the integrator takes it itself. `node flow.html why <card>`
 says what keeps a card from being pulled now.
+
+**With no integrator.** The person only answers cards; the workflows do the rest. `flow-next` starts designs and builds,
+`flow-merge` merges what has its yes, and a merge opens the next cards. An output that is trivial and went to plan needs
+no yes (`merge_trivial`). What no run may do waits in the page's list "Stands still without you", with one sentence each.
+The runs cost at most about `day_budget_usd` in any 24 hours.
 
 **When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
 `node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that
@@ -71,7 +77,7 @@ nothing until you add `--write`.
 1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` in a folder outside the project, and run its
    `setup` in the project.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`, puts the tool at `.flow/flow.html`,
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-next.yml` and `flow-merge.yml`, puts the tool at `.flow/flow.html`,
    and makes the labels. Commit these files. The integrator and the workers run the tool from there, so no session
    downloads it. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
