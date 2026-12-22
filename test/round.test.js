@@ -485,3 +485,35 @@ test('R6.g: two sessions that end on a card with no claim are enough: the card i
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1]);
   assert.deepStrictEqual((await h.go({ ended: '1=session_c' })).start.map((x) => x.card), [1], 'the count is new');
 });
+
+// ---------- two builds, one file ----------
+
+const { sameFiles } = require('../src/same-files.js');
+const inFiles = (where) => issue(0, []).body.replace(/^where: .*$/m, `where: ${where}`);
+
+test('R6.h: two issues with a blessed design that name the same file, and neither waits for the other, are a pair; a folder and a shared file are none', () => {
+  const mk = (n, where, o = {}) => card.fromIssue(issue(n, [o.state || 'se:input-blessed'], { body: inFiles(where) }), { repo: o.repo || 'o/r', blockedBy: o.by });
+  const of = (cards, shared) => sameFiles(plan.build(cards, { repo: 'o/r' }), shared).map((m) => `${m.repo}: ${m.file} ${m.pair.join(' ')}`);
+  const [a, b] = ['[src/a.js, test/, src/list.js]', '["o/r: src/a.js (new)", test/, src/list.js]'];
+  assert.deepStrictEqual(of([mk(1, a), mk(2, b)], ['src/list.js']), ['o/r: src/a.js o/r#1 o/r#2']);
+  assert.deepStrictEqual(of([mk(1, a), mk(2, b)]).length, 2);
+  assert.deepStrictEqual(of([mk(1, a), mk(3, '[x/]', { by: [1] }), mk(2, b, { by: [3] })]), [], 'one waits for the other through a third');
+  assert.deepStrictEqual(of([mk(1, a), mk(2, b, { state: 'se:wait-input' })]), [], 'its design has no yes yet');
+  assert.deepStrictEqual(of([mk(1, '["x/y: src/a.js"]'), mk(2, '[src/a.js]', { repo: 'x/y' }), mk(3, '[src/a.js]')]), ['x/y: src/a.js o/r#1 x/y#2'], 'a file is one of its repository');
+});
+
+test('R6.h, R6.g: a round names two builds that change the same file, once, and starts the second one in a later round', async () => {
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const body = inFiles('["src/a.js (new)", src/list.js]');
+  const yes = () => ({ comments: [{ id: 9, ...me, body: bless.record({ tab: 'input', act: 'bless', body }), created_at: ago(1) }] });
+  const h = hub([[12, [...HARD, 'se:input-blessed'], yes()], [15, [...HARD, 'se:input-blessed'], yes()], [16, HARD]], { settings: { max_workers: 3, shared_files: ['src/list.js'], bless_frees: 'off' } });
+  for (const n of [12, 15]) h.issues.get(n).body = body;
+  const first = await h.go();
+  assert.deepStrictEqual(first.start.map((x) => x.card), [12, 16]);
+  assert.deepStrictEqual(first.tell.filter((t) => /both change/.test(t)), ['#12 and #15 both change src/a.js, and neither waits for the other. A link between the two issues ends this message.']);
+  assert.match(first.waits, /1 build\(s\) wait for a later round.*#15/);
+  // The first one has started: the second goes too, and nobody hears it again.
+  const next = await h.go({ started: '12=session_a 16=session_b' });
+  assert.deepStrictEqual(next.start.map((x) => x.card), [15]);
+  assert.deepStrictEqual(next.tell.filter((t) => /both change/.test(t)), []);
+});
