@@ -13,6 +13,7 @@
 //      src/acts.js               cardOf, steps, perform: the release of a claim (lease ends)
 //      src/node/github-write.js  client({ repo }) -> { request, repo }
 //      src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
+const fs = require('fs');
 const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
 const { trusted } = require('../../card.js');
@@ -77,16 +78,22 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     try { return t.due(t.kindOf(card.body) || undefined, TARGET[phase]); } catch (e) { return []; }
   }
 
+  // The read that the look at the claims has just made, where no claim ended: the start after it uses it, once.
+  let fresh = null;
+
   const self = {
     settings: projectValues,
     trusted: () => def.github.trusted,
     bots: () => def.github.bots,
 
     // The open cards; `fixture` names a recording of GitHub's answers (card A2's format) instead.
-    async readCards(repo, { fixture } = {}) {
-      const got = await need(mods, 'source', 'src/node/cards-source.js', 'A2').cardsFor({ repo, fixture });
+    async readCards(repo, o) { return (await self.read(repo, o)).cards; },
+    // The same with the plan over them and the door they came through (cards-source.js).
+    async read(repo, { fixture } = {}) {
+      const got = fresh && fresh.repo === repo ? fresh.got : await need(mods, 'source', 'src/node/cards-source.js', 'A2').cardsFor({ repo, fixture });
+      fresh = null;
       if (got.plan) plans.set(got.cards, got.plan);
-      return got.cards;
+      return got;
     },
 
     // Every card the runner may take, in pull's order. A card named by hand is taken even when a session's box
@@ -118,7 +125,14 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     // claim goes), then the runner's report.
     async push(repo, n, body, { base = 'main', note } = {}) {
       const out = await act().run(n, 'push', { role: 'runner', body, base }, door(repo));
-      if (note) await comment(repo, n, `${note}${out && out.pull ? `\n\nPull request: ${out.pull}` : ''}`);
+      const text = note && `${note}${out && out.pull ? `\n\nPull request: ${out.pull}` : ''}`;
+      // The card is handed in by now: a note that GitHub does not take goes into the run's summary, and undoes nothing.
+      if (text) {
+        await comment(repo, n, text).catch((e) => {
+          console.error(`#${n} is handed in; its note is not on the card (${e.message})`);
+          if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `The note of #${n}, which GitHub did not take:\n\n${text}\n\n`);
+        });
+      }
       return out;
     },
 
@@ -180,26 +194,30 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     async watchdog(repo, { dryRun = false, keep = [] } = {}) {
       const engine = need(mods, 'engine', 'src/engine.js', 'A2');
       const { request: rq } = door(repo);
-      const cards = (await self.readCards(repo)).filter((c) => engine.held(c) && !keep.includes(c.number) && (!c.repo || c.repo === repo.toLowerCase()));
+      const got = await self.read(repo);
+      let ended = false;
+      const cards = got.cards.filter((c) => engine.held(c) && !keep.includes(c.number) && (!c.repo || c.repo === repo.toLowerCase()));
       const notes = await pool(cards, 8, (c) => act().comments(rq, c.number));
       const known = new Map();
       const lines = [];
       for (const [i, c] of cards.entries()) {
         const owner = claimOwner.ownerOf(notes[i]);
         if (!known.has(owner)) known.set(owner, await self.ended(repo, owner).catch((e) => ({ ended: null, why: e.message })));
-        const { ended, why, sweep } = known.get(owner);
+        const { ended: over, why, sweep } = known.get(owner);
         const name = owner || 'none';
-        if (ended === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
-        if (ended === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }
+        if (over === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
+        if (over === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }
         const said = notes[i].filter(trusted).map((x) => String(x.body || ''));
         const again = !sweep && said.slice(said.findLastIndex((x) => x.startsWith('Handed in')) + 1).some((x) => x.includes(DEAD));
         let done = 'a real run releases it';
         if (!dryRun) {
+          ended = true;
           done = await self.release(repo, c.number, { owner, withPerson: again, note: `Released by the runner: ${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` })
             .then((r) => (r.to === null ? 'somebody else claimed it since' : 'released'), (e) => `not released: ${e.message}`);
         }
         lines.push(`#${c.number}: ${why}; ${done}${again ? ', the second time: with-person' : ''}`);
       }
+      if (!ended) fresh = { repo, got };
       return lines;
     },
 

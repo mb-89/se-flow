@@ -312,6 +312,7 @@ test('R7.g: the job of flow-next starts the ready cards, with the settings the c
   const r = await job('next', { cards, comments });
   assert.strictEqual(r.code, 0);
   assert.deepStrictEqual(starts(r).sort(), [['flow-runner', { card: '3', ask: ASK }], ['flow-sweep', { cards: '1 2' }]], r.said);
+  assert.strictEqual(r.calls.filter((c) => /labels=se%3Apackage/.test(c)).length, 1, 'one look reads the plan once');
   const off = await job('next', { cards, comments, env: { VARS: '{"FLOW_BATCH":"off"}' } });
   assert.deepStrictEqual(starts(off).map(([w, i]) => [w, i.card]).sort(), [['flow-runner', '1'], ['flow-runner', '2'], ['flow-runner', '3']]);
 });

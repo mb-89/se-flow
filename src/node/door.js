@@ -71,30 +71,46 @@ async function again(call, { once = false, wait = nap, say = (t) => console.erro
   }
 }
 
+// One request: the answer, or an error of the door.
+async function ask(who, url, init, fetchImpl) {
+  let r;
+  let text;
+  try {
+    r = await fetchImpl(url, init);
+    text = await r.text();
+  } catch (x) {
+    throw lost(who, x);
+  }
+  if (!r.ok && r.status !== 304) throw refused(who, r, text);
+  return { status: r.status, headers: r.headers, text };
+}
+
 // One call: { status, headers, text } of an answer that is no refusal (2xx, 304), else an error of the door. `who` names
-// the call in the error. A POST makes something, unless the caller says `once: false`.
-function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method === 'POST', wait, say } = {}) {
+// the call in the error. A POST makes something, unless the caller says `once: false`. `made()` looks whether a try whose
+// answer was lost made it all the same, and gives that answer, or nothing: then the call may go again.
+function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method === 'POST', made = null, wait, say } = {}) {
+  let unsure = false;
   return again(async () => {
-    let r;
-    let text;
+    const there = unsure && (await made());
+    if (there) return there;
     try {
-      r = await fetchImpl(url, init);
-      text = await r.text();
-    } catch (x) {
-      throw lost(who, x);
+      return await ask(who, url, init, fetchImpl);
+    } catch (e) {
+      unsure = !!made && !e.unsent && e.opens == null;
+      throw e;
     }
-    if (!r.ok && r.status !== 304) throw refused(who, r, text);
-    return { status: r.status, headers: r.headers, text };
-  }, { once, wait, say });
+  }, { once: once && !made, wait, say });
 }
 
 // GitHub's REST API: api(method, path, body) -> the parsed answer; `path` has no leading slash. `token` is the text, or
 // a function that gives it. `cache` (get, set) makes each GET conditional. `keep` { mark, holds? }: a saved answer with
 // the same mark, for which holds(answer) is true, is given with no request; then keep.used is set. `api.stats` counts the
 // requests, the ones answered from the saved copy (304), and the time.
-// Labels and comments are safe to repeat: a label is there once, and a comment twice does no harm. A Git commit no
-// branch names yet does none either.
-const REPEATS = /\/issues\/\d+\/(labels|comments)$|\/git\/commits$/;
+// A label is safe to repeat: it is there once. A Git commit no branch names yet is safe too. A comment is not: readers
+// count them (a send back, a release), so a lost one is looked for first, among those of the last minutes.
+const REPEATS = /\/issues\/\d+\/labels$|\/git\/commits$/;
+const COMMENT = /\/issues\/\d+\/comments$/;
+const LOOK_BACK_MS = 300000;
 function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
   const counted = (u, i) => { stats.requests += 1; return fetchImpl(u, i); };
@@ -107,10 +123,15 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     }
     const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': GITHUB_VERSION, 'User-Agent': 'se-flow' };
     if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
+    const written = method === 'POST' && COMMENT.test(path) ? async () => {
+      const r = await ask(`GitHub (GET ${path})`, `${root}/${path}?per_page=100&since=${new Date(t0 - LOOK_BACK_MS).toISOString()}`, { method: 'GET', headers }, counted);
+      const c = JSON.parse(r.text).find((x) => String(x.body).trim() === String(body.body).trim());
+      return c && { ...r, text: JSON.stringify(c) };
+    } : null;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     try {
       const r = await send(`GitHub (${method} ${path})`, `${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
-        { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), wait, say });
+        { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), made: written, wait, say });
       if (r.status === 304 && saved) {
         stats.notModified += 1;
         if (keep && saved.mark !== keep.mark) cache.set(path, saved.etag, saved.data, keep.mark);

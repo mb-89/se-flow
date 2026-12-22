@@ -196,6 +196,37 @@ test('R3.f, R7.e: the second run in a row that ends on a card with no hand-in gi
   assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['se:with-person', '']);
 });
 
+test('R3.f, R7.g: the look at the claims and the start after it read the cards once; a claim that ended asks for a new read', async () => {
+  const gh = github([[1, []], [2, []]], { 11: { status: 'completed' } });
+  let reads = 0;
+  const env = run(99);
+  const d = deps.make({ request: gh.request, env, mods: { ...deps.modules(), source: { cardsFor: async () => { reads += 1; return { cards: gh.read() }; } } } });
+  await d.watchdog('o/r');
+  await d.readCards('o/r');
+  assert.strictEqual(reads, 1);
+  await d.readCards('o/r');
+  assert.strictEqual(reads, 2, 'a read counts once: a later one asks again');
+  await gh.doors(run(11)).claim('o/r', 2, {});
+  await d.watchdog('o/r');
+  assert.ok(!(await d.readCards('o/r')).find((c) => c.number === 2).claimed);
+});
+
+test('R7.e: a hand-in stands when only the note about it is lost: the card is not given back, and the note is in the summary', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const gh = github([[1, ['se:design', 'se:runner']]]);
+  let n = 0;
+  gh.down = (m, p) => m === 'POST' && p === 'issues/1/comments' && (n += 1) > 1;
+  const work = tmp();
+  const summary = path.join(work, 'summary.md');
+  fs.mkdirSync(path.join(work, 'out'));
+  fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 1, phase: 'design', labels: ['se:design'], model: require('../src/model.js').TIERS.opus }));
+  for (const [f, t] of [['result.json', '{"ended":true,"is_error":false}'], ['card.md', good], ['report.md', 'What I found.']]) fs.writeFileSync(path.join(work, 'out', f), t);
+  const ctx = { work, settings: S, repo: 'o/r', runUrl: 'R', say: () => {}, deps: gh.doors({ ...run(5), GITHUB_STEP_SUMMARY: summary }) };
+  assert.strictEqual(await runner.handIn(ctx), 0);
+  assert.deepStrictEqual([ctx.state.state, gh.labels(1), gh.comments.get(1).length], ['done', 'se:wait-input', 1]);
+  assert.match(fs.readFileSync(summary, 'utf8'), /What I found\./);
+});
+
 test('R3.f: a card GitHub refuses to release does not stop the look; the next one is released', async () => {
   const gh = github([[1, []], [2, []]], { 11: { status: 'completed' } });
   for (const n of [1, 2]) await gh.doors(run(11)).claim('o/r', n, {});
@@ -252,7 +283,7 @@ const sweep = (gh, id, client, o, next = null) => require('../src/node/runner/sw
 test('R7.d: a run that dies between two rounds loses no answer: the state names the batch that holds each open item', async () => {
   const file = path.join(tmp(), 'batch.json');
   const reqs = ['c1', 'c2', 'c3'].map((n) => ({ id: batch.itemId(n, n), system: 's', messages: [{ role: 'user', content: n }] }));
-  const door = (dies) => ({ name: 'batch', lasting: true, sent: [], async submit(r, k) { if (k === 2 && dies) throw new Error('socket hang up'); this.sent.push([k, r.length]); return { id: `B${k}`, ids: r.map((x) => batch.customId(x.id, k)) }; }, wait: async () => true, results: async (x) => x.ids.map((id) => ({ id, text: id.includes('-r2-') ? 'good' : 'bad', cost: 1, error: '' })) });
+  const door = (dies) => ({ name: 'batch', sent: [], async submit(r, k) { if (k === 2 && dies) throw new Error('socket hang up'); this.sent.push([k, r.length]); return { id: `B${k}`, ids: r.map((x) => batch.customId(x.id, k)) }; }, wait: async () => true, results: async (x) => x.ids.map((id) => ({ id, text: id.includes('-r2-') ? 'good' : 'bad', cost: 1, error: '' })) });
   const check = async (id, text) => (id.startsWith('c1') || text === 'good' ? [] : ['bad']);
   const one = door(true);
   await assert.rejects(batch.run(reqs, check, { batch: one, standard: one }, { statePath: file, meta: { cards: { 1: {}, 2: {}, 3: {} } } }), /socket hang up/);
@@ -346,7 +377,7 @@ test('R7.d: the artifact of the sweep to resume is asked for again when the conn
 test('R7.d: a batch that fails ends the run only after the other batches have ended', async () => {
   const reqs = ['c1', 'c2'].map((n) => ({ id: batch.itemId(n, n), system: 's', messages: [{ role: 'user', content: n }] }));
   const state = { batches: reqs.map((r, i) => ({ door: 'batch', round: 1, id: `B${i + 1}`, items: { [r.id]: { tail: [], cost: 0, rounds: 0 } } })) };
-  const door = { name: 'batch', lasting: true, wait: async (b) => { if (b.id === 'B1') throw new Error('B1 is gone'); await new Promise((r) => setTimeout(r, 20)); return true; }, results: async (b) => b.ids.map((id) => ({ id, text: 'x', cost: 0, error: '' })) };
+  const door = { name: 'batch', wait: async (b) => { if (b.id === 'B1') throw new Error('B1 is gone'); await new Promise((r) => setTimeout(r, 20)); return true; }, results: async (b) => b.ids.map((id) => ({ id, text: 'x', cost: 0, error: '' })) };
   const done = [];
   await assert.rejects(batch.run(reqs, async () => [], { batch: door, standard: door }, { state, done: (o) => { done.push(o.id.slice(0, 2)); } }), /B1 is gone/);
   assert.deepStrictEqual(done, ['c2']);

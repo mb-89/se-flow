@@ -24,18 +24,38 @@ test('R7.e: a lost connection and a 5xx go again; the call answers', async () =>
   assert.deepStrictEqual(t.waits, [5, 20]);
 });
 
-test('R7.e: a call that makes something goes again only where nothing was sent; a label and a comment always may', async () => {
+test('R7.e: a call that makes something goes again only where nothing was sent; a label always may', async () => {
   const once = over(hang(), answer(201));
   await assert.rejects(once.api('POST', 'repos/o/r/issues', {}), (e) => e.fault === 'platform' && e.passing && /GitHub \(POST repos\/o\/r\/issues\) gave no answer .*remedy: run it again later/.test(e.message));
   assert.strictEqual(once.calls.length, 1);
-  for (const p of ['repos/o/r/issues/7/comments', 'repos/o/r/issues/7/labels']) {
-    const t = over(hang(), answer(201));
-    await t.api('POST', p, {});
-    assert.strictEqual(t.calls.length, 2, p);
-  }
+  const label = over(hang(), answer(201));
+  await label.api('POST', 'repos/o/r/issues/7/labels', {});
+  assert.strictEqual(label.calls.length, 2);
   const unsent = over(hang('ECONNREFUSED'), answer(201));
   await unsent.api('POST', 'repos/o/r/issues', {});
   assert.strictEqual(unsent.calls.length, 2);
+});
+
+test('R7.e: a comment whose answer was lost is looked for first, and written again only where GitHub has none', async () => {
+  // A GitHub that keeps the comments; `lose(n)`: the n-th one is lost before (false) or after (true) it is kept.
+  const go = async (lose) => {
+    const kept = [];
+    let n = 0;
+    const fetchImpl = async (url, init) => {
+      if (init.method === 'GET') return answer(200, JSON.stringify(kept));
+      n += 1;
+      const when = lose[n - 1];
+      if (when !== false) kept.push({ id: n, body: JSON.parse(init.body).body });
+      if (when !== undefined) throw hang();
+      return answer(201, JSON.stringify(kept[kept.length - 1]));
+    };
+    const api = door.github({ token: 't', fetchImpl, wait: async () => {}, say: () => {} });
+    const got = await api('POST', 'repos/o/r/issues/7/comments', { body: 'Released.' });
+    return [kept.length, got.body, n];
+  };
+  assert.deepStrictEqual(await go([true]), [1, 'Released.', 1]);
+  assert.deepStrictEqual(await go([false]), [1, 'Released.', 2]);
+  assert.deepStrictEqual(await go([false, true]), [1, 'Released.', 2]);
 });
 
 test('R7.e: an answer that judges the content is no fault of the platform; a refused token and a used-up limit are', async () => {

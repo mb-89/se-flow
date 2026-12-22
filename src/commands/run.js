@@ -17,7 +17,6 @@ const heartbeat = require('../node/runner/heartbeat.js');
 const event = require('../node/runner/event.js');
 const nextLook = require('../node/runner/next.js');
 const github = require('../node/github.js');
-const source = require('../node/cards-source.js');
 const { WORKFLOWS } = require('../node/runner/workflows.js');
 
 const STAGES = ['all', 'heartbeat', 'watchdog'];
@@ -207,7 +206,7 @@ async function sweepJob(v, inputs, signed) {
 async function nextJob(v) {
   const ctx = context(v);
   ctx.path = [];
-  const read = () => source.cardsFor({ repo: v.repo });
+  const read = () => ctx.deps.read(v.repo);
   await nextLook.next({ repo: v.repo, ref: v.ref, gh: ctx.gh, deps: ctx.deps, settings: ctx.settings, signedIn: event.hasSignIn(process.env), dryRun: ctx.dryRun, say: ctx.say, read });
   return print(ctx, v, 0);
 }
