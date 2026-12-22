@@ -18,7 +18,7 @@
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on
-//   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
+//   bless       { role, text?, lines?, notes?, forwards? }                        with text: bless-with-changes; forwards: src/forward.js
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
@@ -398,7 +398,7 @@ function answer(card, act, move, o) {
   const tab = bless.TAB[card.state];
   const t = transition(card.state, move, o.role);
   const n = card.number;
-  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes }))];
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes, forwards: o.forwards }))];
   steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
   return { from: card.state, to: t.to, steps, act };
 }

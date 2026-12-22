@@ -73,21 +73,12 @@ test('T1k a deviation says why; an open point names a deviation by its ID only, 
   const r = probs(edit(BODY, '| ID | Deviation | Why |\n|---|---|---|', '| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|'));
   assert(has(r, 'DV1', 'Deviations'), 'a deviation in an open point table is refused: ' + r);
 });
-test('T1l a card of version 1 keeps its old point tables and needs no D7 until PS2.12; a card of version 2 does not', () => {
-  const v1 = edit(edit(edit(BODY, 'template_version: 2\n', 'template_version: 1\n'),
-    '| D7 | Does the module state only things about itself? | yes | | Each module names its own error IDs in its errors file; `se help` collects them. |\n', ''),
+test('T1l template version 1 is read as version 2: its point table is refused, with the table to write (#2597)', () => {
+  const v1 = edit(edit(BODY, 'template_version: 2\n', 'template_version: 1\n'),
     '| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n| OP1 | Old error texts in the help stay. | The help shows the old texts without IDs, so a person cannot look an error up by its ID. | decision | Rewrite the help here or leave it to #2772, which plans a new help. | Leave the help as it is here; #2772 rewrites it. | #2772 |',
     '| ID | Point | Criticality | Disposition |\n|---|---|---|---|\n| OP1 | Old error texts in the help stay. | to do | #2772 |');
-  eq(probs(v1), [], 'version 1 card');
-  eq(C.bottomLine(C.workItem(v1), 'design').lines.map((l) => l.id + ':' + l.colour), ['D4:r', 'OP1:g'], 'old colours');
-  // A version 1 card a worker gave D7, as the work agent asks: no crash, no problem.
-  const withD7 = edit(v1, '| D5 | Can the implementation run in an API session? | yes | | Nothing needed from the person. |\n',
-    '| D5 | Can the implementation run in an API session? | yes | | Nothing needed from the person. |\n| D7 | Does the module state only things about itself? | yes | | Its own error IDs. |\n');
-  eq(probs(withD7), [], 'version 1 card with D7');
-  const v2 = 'template_version: 2\n';
-  const p = probs(edit(v1, 'template_version: 1\n', v2));
-  assert(has(p, 'D7', 'missing'), 'version 2 needs D7: ' + p);
-  assert(has(p, 'Criticality', 'version 1'), 'version 2 refuses the old table: ' + p);
+  assert(has(probs(v1), 'Criticality', 'write the open point table'), 'the old table: ' + probs(v1));
+  eq(probs(edit(BODY, 'template_version: 2\n', 'template_version: 1\n')), [], 'the new tables pass under the old number');
 });
 test('T1n an open point says why the card cannot do it itself, and the check holds the answer to its need (20 Dec)', () => {
   const row = (needs, why) => '| OP2 | Three more errors. | No ID. | ' + needs + ' | ' + why + ' | A card. | |';
@@ -175,8 +166,6 @@ test('T2b partly names what is met and what is missing, in that order, on a card
   assert(has(probs(row('Met: the test. Missing:')), 'M1', 'partly'), 'an empty list is refused');
   eq(probs(row('The check runs. Met: the test; the gate. Missing: a live run.')), [], 'a lead sentence before the lists');
   eq(C.partsOf('The check runs. Met: the test; the gate. Missing: a live run.'), { before: 'The check runs.', met: ['the test', 'the gate'], missing: ['a live run'] }, 'the two lists');
-  const v1 = edit(row('It ran in a test only.'), 'template_version: 2\n', 'template_version: 1\n');
-  assert(!has(probs(v1), 'M1', 'Met:'), 'a card of version 1 keeps its free text until PS2.12: ' + probs(v1));
 });
 test('T3a the Bottom line of the implementation lists the red and yellow lines, the points and the ! rows, most critical first', () => {
   const w = C.workItem(BODY);
@@ -232,8 +221,6 @@ test('T7a a missing template_version is the latest: the card gets every check of
   eq(probs(none), [], 'a good card without the line');
   const noD7 = edit(none, '| D7 | Does the module state only things about itself? | yes | | Each module names its own error IDs in its errors file; `se help` collects them. |\n', '');
   assert(has(probs(noD7), 'D7', 'missing'), 'D7 is due without the line: ' + probs(noD7));
-  const old = noD7.replace('estimate_min: 60\n', 'estimate_min: 60\ntemplate_version: 1\n');
-  eq(probs(old), [], 'only a declared version 1 is old');
 });
 const TRACE = { facets: { 'Q5': 'Test: every stop carries all four', 'F56.a': 'Test: an item with a failing check is not listed', 'F56.c': 'Test: a deviation is listed' } };
 const tprobs = (body) => C.problems(issue(body, 'se:wait-output'), null, TRACE);

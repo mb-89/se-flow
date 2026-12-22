@@ -1,7 +1,7 @@
 // What a hand-in keeps (SPEC R4.d): the cheapest way past a check must never be to delete what it checks. The points
 // (choices, deviations, open points) of the card as it stood and of every hand-in the check refused since the last one
 // that passed must be in the next hand-in, or a row must name what became of them. The same holds for the requirements
-// in `serves`. Shared: no node built-ins.
+// in `serves`, and for the points in `inherited`. Shared: no node built-ins.
 //
 //   gaps(card, body, { comments, earlier })  the points that are gone without an answer, and what the hand-in adds that
 //                                            hides a point from the person. earlier: the refused bodies of this run,
@@ -13,6 +13,7 @@ const { trusted, unmarked } = require('../card.js');
 const template = require('./index.js');
 const C = require('./checks.js');
 const { clean } = require('../private.js');
+const { inheritedOf, sourceOf } = require('../forward.js');
 
 const { TEMPLATE } = C;
 const HEAD = 'The check refused a hand-in with the points below. The next hand-in keeps each one, or names it in a row of its Choices.';
@@ -67,6 +68,19 @@ function gaps(card, body, { comments = [], earlier = [] } = {}) {
   const serves = (b) => C.listOf(C.workItem(b).front.serves || []).map(String);
   for (const f of serves(card.body)) {
     if (!serves(body).includes(f) && !answered(now, f)) out.push(`\`serves\` held ${f} and does not any more: ${HOW}| CH<n> | ${f}: <what you chose> | <the other option> | <why> |`);
+  }
+  // An inherited point goes only with a word of its own, and a design answers each fix that a bless forwarded to it.
+  const held = inheritedOf(body);
+  for (const x of inheritedOf(card.body)) {
+    const id = sourceOf(x) || x;
+    if (!held.includes(x) && !answered(now, id)) out.push(`\`inherited\` held "${x}" and does not any more: ${HOW}| CH<n> | ${id}: <what you chose> | <the other option> | <why> |`);
+  }
+  if (card.state !== 'build') {
+    for (const id of new Set(held.map(sourceOf).filter(Boolean))) {
+      const fixes = held.filter((x) => sourceOf(x) === id);
+      const rows = now.filter((x) => (x.shape === 'open points' || x.shape === 'choices') && answered([{ shape: '', cells: x.cells }], id)).length;
+      if (rows < fixes.length) out.push(`the design answers ${rows} of the ${fixes.length} fix(es) that ${id} forwarded: ${fixes.map((x) => `"${x}"`).join(', ')}; remedy: a row for each in ### Choices or ### Open points that names ${id}`);
+    }
   }
   // What would hide a point from the person. What the card had already is not this hand-in's.
   const had = pointsOf(card.body);

@@ -9,6 +9,7 @@ const { listTable } = require('./list.js');
 const LINKS = require('./links.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
+const FORWARD = require('../forward.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -1220,7 +1221,6 @@ function startCockpit() {
         box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
-      else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
     } else {
       box.append(el('p', { class: 'meta', text: l.question + (l.kind === 'question' ? ' · Met: ' + (MET_WORD[l.met] || l.met) : '') + (l.important ? ' · important (!)' : '') }));
       const parts = l.met === 'partly' ? SEChecks.partsOf(l.evidence) : null;
@@ -2033,7 +2033,9 @@ function startCockpit() {
     const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
     const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
     const lineSent = Object.values(ls.ans).includes('send-back');
-    if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
+    let changes = text;
+    if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
+    if (act === 'bless' && (changes || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
       msg.textContent = '';
@@ -2344,11 +2346,17 @@ function startCockpit() {
         return back(away ? '' : CHANGED, { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
-      for (const s of ACTS.steps(ACTS.cardOf(issue), p.act, Object.assign({ role: 'person' }, p.opts)).steps) {
+      const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body })).data;
+      const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
+      if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
+      const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
+      // The fixes for later issues go first: a refusal stops the bless with nothing written.
+      if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
+      for (const s of steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
         if (!record) outbox.note(e, { sent: true });
-        await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
+        await ACTS.perform([s], ask);
       }
       mayWrite(e.repo, true);
       return done();
