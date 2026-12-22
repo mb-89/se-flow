@@ -13,7 +13,7 @@
 //     all: every card is in `cards`
 //   -> { blockers: Map key -> the keys of its open blockers, as far as they are known,
 //        flow(key) -> { buf, dep }: open cards that wait for this one alone, and all that wait for it, also through others,
-//        next({ fits, asked, going }) -> { end: 'in' | 'out', key } | null: the answer to ask for, of a card that `fits`, and that is not
+//        next({ asked, going }) -> { end: 'in' | 'out', key } | null: the answer to ask for, the one that tells most, and that is not
 //          in `asked`. `going`: the end that is asked right now. No two answers of one end tell the same link, so those go side by
 //          side; for the other end `next` waits, and says null,
 //        lacks(key): what this card waits for is to be asked of itself }
@@ -63,9 +63,9 @@ function weigh({ cards, ins, outs, settled, all }) {
   }
 
   const changed = (k, end) => { const i = cards.get(k), was = (end === 'in' ? ins : outs).get(k); return !!was && count(i, end) > 0 && !was.updated.startsWith(i.updated_at + '|'); };
-  function next({ fits = () => true, asked = new Set(), going = '' } = {}) {
+  function next({ asked = new Set(), going = '' } = {}) {
     let best = null;
-    const offer = (end, key, n) => { const tells = n > 0 ? n + (end === going ? 0.5 : 0) : 0; if (tells > (best ? best.tells : 0) && !asked.has(end + ' ' + key) && fits(key)) best = { end, key, tells }; };
+    const offer = (end, key, n) => { const tells = n > 0 ? n + (end === going ? 0.5 : 0) : 0; if (tells > (best ? best.tells : 0) && !asked.has(end + ' ' + key)) best = { end, key, tells }; };
     if (lacks.size) for (const [k, i] of open) {
       if (lacks.has(k)) offer('in', k, lacks.get(k));
       if (!outNow.has(k)) offer('out', k, (count(i, 'out') || 0) - (on.get(k) || []).length);

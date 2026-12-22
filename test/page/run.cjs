@@ -1227,9 +1227,12 @@ test('T39 a start reads in the order of the queues: connection, open items, deta
   assert(waitReads.every((r) => log.indexOf(r) < at((r2) => isList(r2) && r2.query.labels === 'se:package' && r2.query.state === 'open')), 'waiting labels before all open items');
   // Rank of each issue: 0 waiting, 1 being worked on, 2 buffer. Accepted (#9) and closed items (#10, #21): nothing.
   // The builds (#6, #20) are not read: the times need no label events (CP1.9). With #22 there are more than five.
+  // The links come after the comments, those first that most cards wait for.
   const RANK = { 4: 0, 7: 0, 5: 2, 8: 2, 2: 2, 22: 2 };
-  const d = (await asksOf(page)).filter((x) => x.path && DETAIL.test(x.path)).map((x) => Number(DETAIL.exec(x.path)[1]));
-  eq(JSON.stringify([...d].sort((x, y) => x - y)), JSON.stringify(Object.keys(RANK).map(Number).sort((x, y) => x - y)), 'the detail requests');
+  const asks = (await asksOf(page)).filter((x) => x.path && DETAIL.test(x.path)), isLink = (x) => x.path.includes('/dependencies/');
+  assert(asks.every((x, n) => !n || isLink(x) || !isLink(asks[n - 1])), 'the comments before the links');
+  const all = asks.map((x) => Number(DETAIL.exec(x.path)[1])), d = asks.filter((x) => !isLink(x)).map((x) => Number(DETAIL.exec(x.path)[1]));
+  eq(JSON.stringify([...all].sort((x, y) => x - y)), JSON.stringify(Object.keys(RANK).map(Number).sort((x, y) => x - y)), 'the detail requests');
   assert(most <= 5, 'at most 5 at once: ' + most);
   assert(d.every((n, k) => !k || RANK[d[k - 1]] <= RANK[n]), 'queue order: ' + d);
   eq(JSON.stringify(await items(page, 'waiting')), '[4,7]', 'waiting items');

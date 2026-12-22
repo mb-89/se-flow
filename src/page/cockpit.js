@@ -1771,30 +1771,30 @@ function startCockpit() {
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
   }
-  // The links in the same order: those of the waiting cards before the next queue. What to ask is known only from the answers
-  // before it, so each is picked when its turn comes; `r`: the queue whose turn it is.
+  // The links, those first that most cards wait for: in the order of the queues they would cost SE 126 reads, not 74. What to
+  // ask is known only from the answers before it, so each is picked when its turn comes.
   function linkTasks() {
     const asked = new Set(), going = [];
-    return (r) => {
-      const x = links.next({ fits: (k) => rank(issues.get(k)) <= r, asked, going: going[0] });
+    return () => {
+      const x = links.next({ asked, going: going[0] });
       if (!x) return null;
       asked.add(x.end + ' ' + x.key);
       going.push(x.end);
       return async () => { try { const i = issues.get(x.key); if (i) await depTask(i, x.end); } finally { going.pop(); } };
     };
   }
-  // Runs the tasks, POOL at a time, with a draw after each; the first failure stops the rest. `more(r)`: a task that goes before the next one
-  // of the queue r, or null.
+  // Runs the tasks, POOL at a time, with a draw after each; the first failure stops the rest. `more()`: one more task
+  // after them, or null.
   async function inPool(tasks, more = () => null) {
     let next = 0;
     let failure = null;
     const going = new Set();       // an answer on its way may name the next task
     const worker = async () => {
       while (!failure) {
-        const t = tasks[next], first = more(t && t.r != null ? t.r : 3) || (t && tasks[next++]);
-        if (!first && !going.size) return;
-        if (!first) { await Promise.race(going); continue; }
-        const run = (async () => { try { await (first.run || first)(); renderSoon(); } catch (e) { failure = failure || e; } finally { going.delete(run); } })();
+        const t = tasks[next++] || more();
+        if (!t && !going.size) return;
+        if (!t) { await Promise.race(going); continue; }
+        const run = (async () => { try { await (t.run || t)(); renderSoon(); } catch (e) { failure = failure || e; } finally { going.delete(run); } })();
         going.add(run);
         await run;
       }
