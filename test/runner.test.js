@@ -749,6 +749,26 @@ test('R7.e: a sign cut in two between two parts of the agent\'s output stays one
   assert.strictEqual(r.result, 'Done. \u00fc\u20ac');
 });
 
+test('R7.d: a sweep started by hand reads the comments with the token that its writes use', async () => {
+  const kept = { ...process.env };
+  const file = require.resolve('../src/commands/sweep.js');
+  const { sweep } = sweeper;
+  try {
+    for (const k of ['GH_TOKEN', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY']) delete process.env[k];
+    process.env.GITHUB_TOKEN = 't';
+    let gh;
+    sweeper.sweep = async (o) => { gh = o.gh; return { rows: [], waiting: false, report: '' }; };
+    delete require.cache[file];
+    await require(file).run(['--cards', '7', '--repo', 'o/r', '--door', 'list']);
+    assert.strictEqual(typeof (gh || {}).comments, 'function', 'the answers of the person reach the worker');
+  } finally {
+    sweeper.sweep = sweep;
+    delete require.cache[file];
+    for (const k of Object.keys(process.env)) if (!(k in kept)) delete process.env[k];
+    Object.assign(process.env, kept);
+  }
+});
+
 test('R7: the job signs in as the workflow did: the identity token from GitHub into a file, renewed; a key moves aside for the batch', async () => {
   const event = require('../src/node/runner/event.js');
   const env = { ANTHROPIC_FEDERATION_RULE_ID: 'r', ANTHROPIC_ORGANIZATION_ID: 'o', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://gh/token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'req', ANTHROPIC_API_KEY: 'k', VARS: '{"FLOW_RUNNER_BASE":"develop","ANTHROPIC_WORKSPACE_ID":"w"}' };
