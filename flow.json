@@ -1126,92 +1126,76 @@
           "id": "bell",
           "label": "The bell: the person says look, or a timer rings once an hour, where they switched it on",
           "kind": "end",
-          "person": true,
-          "new": true
+          "person": true
         },
         {
           "id": "dispatcher",
-          "label": "The dispatcher looks which repositories have work",
-          "new": true
+          "label": "The dispatcher looks which repositories have work"
         },
         {
           "id": "integrator",
-          "label": "One integrator for each repository, always a session: it is woken or started, and does its round",
-          "new": true
+          "label": "One integrator for each repository, always a session: it is woken or started, and does its round"
         },
         {
           "id": "box",
-          "label": "The round picks the cards. In an API run or in a session?",
-          "kind": "decision",
-          "new": true
+          "label": "The round picks the issues. In an API run or in a session?",
+          "kind": "decision"
         },
         {
           "id": "run",
-          "label": "An API run on GitHub works one card, or a batch of designs",
-          "new": true
+          "label": "An API run on GitHub works one issue, or a batch of designs"
         },
         {
           "id": "session",
-          "label": "A worker session works one card",
-          "new": true
+          "label": "A worker session works one issue"
         },
         {
           "id": "phase",
           "label": "A design, or a build?",
-          "kind": "decision",
-          "new": true
+          "kind": "decision"
         },
         {
           "id": "design_rule",
           "label": "A design: would nobody notice it, does it ask nothing, and does it serve something?",
-          "kind": "decision",
-          "new": true
+          "kind": "decision"
         },
         {
           "id": "second",
           "label": "A second agent looks for something noticeable. Does it find nothing?",
-          "kind": "decision",
-          "new": true
+          "kind": "decision"
         },
         {
           "id": "design_starts",
-          "label": "It starts by the rule; the record says so",
-          "new": true
+          "label": "It starts by the rule; the record says so"
         },
         {
           "id": "design_waits",
           "label": "The person reads the design: bless, or send back",
-          "person": true,
-          "new": true
+          "person": true
         },
         {
           "id": "build_rule",
           "label": "A build: is each check green, and does nothing change that a person sees?",
-          "kind": "decision",
-          "new": true
+          "kind": "decision"
         },
         {
           "id": "build_waits",
           "label": "The person reads the output: bless, or send back",
-          "person": true,
-          "new": true
+          "person": true
         },
         {
           "id": "merged",
-          "label": "The tool merges it once the check is green with the newest base",
-          "new": true
+          "label": "The tool merges it once the check is green with the newest base"
         },
         {
           "id": "retro",
           "label": "The retro: how much went in by the rule, and what did the person change afterwards?",
-          "person": true,
-          "new": true
+          "person": true
         },
         {
           "id": "brake",
           "label": "The brake: by_rule lets the agents decide less, from the next round on",
-          "person": true,
-          "new": true
+          "person": true
         }
       ],
       "edges": [
