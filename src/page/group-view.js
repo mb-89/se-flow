@@ -2,6 +2,7 @@
 // answers, and one act that blesses the group. What it shows is decided in groups.js; what it writes, the cockpit
 // writes (cockpit.js quick), through src/acts.js. This file is the screen between them.
 'use strict';
+const { SILENT } = require('../template/checks.js');
 const G = require('./groups.js');
 const PACE = require('./pace.js');
 
@@ -84,25 +85,31 @@ function groupView(p) {
     if (b.summary) e.append(el('ul', { class: 'gc-sum' }, ...b.summary.map((x) => rich('li', x))));
     if (!b.item && !b.summary) e.append(el('p', { class: 'gc-none', text: 'It has no summary for you, so there is nothing to bless. Send it back.' }));
     c.asks = new Map();
-    if (b.points.length) {
+    // The lines to answer, each with its two buttons. A choice has the other option; a bless does not wait for it.
+    const asks = (list) => {
       const ul = el('ul', { class: 'gc-asks' });
-      for (const x of b.points) {
+      for (const x of list) {
         const yes = el('button', { type: 'button', 'data-line-act': 'bless', text: x.ask ? 'Yes' : 'Fine' }), no = el('button', { type: 'button', 'data-line-act': 'send-back', text: x.ask ? 'No' : 'Not fine' });
         for (const btn of [yes, no]) btn.addEventListener('click', () => { say(c, x.id, btn.dataset.lineAct); });
         const li = el('li', { 'data-line': x.id }, rich('p', x.text, { class: 'gc-q' }));
         if (x.why) li.append(clip(x.why, x.ask ? 'gc-why' : ''));
-        if (x.yes) { const y = rich('p', x.yes); y.prepend(el('b', { text: 'Yes means: ' })); li.append(y); }
+        for (const [head, text] of [['Your options: ', x.options], ['Instead of: ', x.instead], ['Yes means: ', x.yes]]) if (text) { const y = rich('p', text); y.prepend(el('b', { text: head })); li.append(y); }
         li.append(el('span', { class: 'buttons', role: 'group', 'aria-label': 'Answer ' + x.id }, yes, no, el('span', { class: 'meta', text: x.id })));
         c.asks.set(x.id, { li, yes, no });
         ul.append(li);
       }
-      e.append(el('p', { class: 'gc-label', text: b.points.length === 1 ? 'One question for you' : b.points.length + ' questions for you' }), ul);
+      return ul;
+    };
+    if (b.points.length) {
+      e.append(el('p', { class: 'gc-label', text: b.points.length === 1 ? 'One question for you' : b.points.length + ' questions for you' }), asks(b.points));
     } else if (b.doubt) {
       const d = rich('p', b.doubt.text, { class: 'gc-doubt' });
       d.prepend(el('b', { text: 'No question for you. Check this first: ' }));
       d.append(el('span', { class: 'meta', text: ' (' + b.doubt.from + ': ' + b.doubt.why + ')' }));
       e.append(d);
     }
+    if (b.choices.length) e.append(el('p', { class: 'gc-label', text: b.choices.length === 1 ? 'One choice the worker made' : b.choices.length + ' choices the worker made' }), asks(b.choices));
+    if (b.silent) e.append(el('p', { class: 'meta', text: SILENT }));
     c.waits = el('p', { class: 'gc-waits' });
     c.note = el('textarea', { class: 'answer-text', rows: '1', 'aria-label': 'Your note on ' + i.title, placeholder: 'Your note' });
     c.note.value = drafts.get(k) || '';

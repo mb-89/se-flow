@@ -390,6 +390,10 @@ function bottomLine(w, review) {
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
   return { lines, questions, choices, shares: { g, y, r: 100 - g - y }, bottoms };
 }
+// Whether the lines hold neither a question to the person nor a choice of the worker: a design may have left one out. A
+// point with another need is neither.
+const silent = (lines) => !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
+const SILENT = 'The worker names no open question and no choice of its own.';
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
@@ -408,4 +412,4 @@ function swipeOrder(items, isParked, order) {
 }
 module.exports = { STATE_IDS, ANSWERED, ANSWER_MARK, INTEGRATOR, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   parseAnswer, isIntegratorBless, isRecord, judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
-  bottomLine, blockers, lineAnswers, listOf, partsOf, swipeOrder };
+  bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };

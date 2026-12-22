@@ -62,6 +62,29 @@ test('R5.f: an outcome over several lines is read whole, and two sentences at mo
   assert.strictEqual(G.brief(iss(1, 'ER1.4', long), 'input').outcome, 'The first line goes on to `main.go` here. The second one.');
 });
 
+test('R5.f: an outcome and a "For the person" that stand in a fence are examples, and are not read', () => {
+  const fenced = calm(WI).replace(/Outcome: (.*)/, '```\nOutcome: an example.\n```\n\nOutcome: $1');
+  assert.strictEqual(G.brief(iss(1, 'ER1.4', fenced), 'input').outcome, 'A person who sees an error of notes or the log finds its cause by searching the ID.');
+  const old = '# A1\n\n```\n## For the person\n\n- An example.\n```\n\n## For the person\n\n- The real line.\n';
+  assert.deepStrictEqual(G.brief(iss(1, 'A1', old), 'input').summary, ['The real line.']);
+});
+
+const CHOICES = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | Keep the old name. | Rename it now. | No caller asks for it. |\n\n### Open points';
+test('R5.f, R5.j: a brief shows each choice the worker made, and no bless waits for one; a design that names neither says so', () => {
+  const b = G.brief(iss(1, 'ER1.4', calm(WI).replace('### Open points', CHOICES)), 'input');
+  assert.deepStrictEqual(b.choices, [{ id: 'CH1', text: 'Keep the old name.', instead: 'Rename it now.', why: 'No caller asks for it.' }]);
+  assert.deepStrictEqual([b.points, b.silent], [[], false]);
+  const none = G.brief(iss(1, 'ER1.4', calm(WI).replace(/\| OP\d.*\n/g, '')), 'input');
+  assert.deepStrictEqual([none.choices, none.silent], [[], true]);
+});
+
+test('R5.f: what the worker is not sure of is named by its text, not by its ID', () => {
+  const card = (said) => calm(WI).replace(/\| OP\d.*\n/g, '').replace('### Open points', CHOICES).replace(/^(\| F6 .*\|) ! \|/m, '$1 |').replace('The split of one error (medium).', said);
+  const doubt = (said) => { const d = G.brief(iss(1, 'ER1.4', card(said)), 'output').doubt; return [d.from, d.text]; };
+  assert.deepStrictEqual(doubt('DV1: medium; CH1: low.'), ['CH1', 'Keep the old name.']);
+  assert.deepStrictEqual(doubt('The split of one error (medium).'), ['F2', 'The split of one error (medium).'], 'a card from before the choices');
+});
+
 test('R5.f: a card with no line to answer names what to check first, and where that stands', () => {
   const b = G.brief(iss(1, 'ER1.4', calm(WI)), 'input');
   assert.deepStrictEqual(b.points, []);

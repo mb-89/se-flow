@@ -2,6 +2,7 @@
 // brief of one card: what it gives, what the person sees or decides, the lines to answer, and what to check first.
 // Pure functions of the issues the page holds, each keyed "owner/name#number" in i._key. No DOM.
 'use strict';
+const B = require('../body.js');
 const C = require('../template/checks.js');
 const ORDER = require('./order.js');
 
@@ -29,50 +30,52 @@ const capital = (s) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 // ---------- The brief of a card ----------
 // The Outcome of the Overview, with its wrapped lines: the parser of the checks keeps its first line only.
 function outcomeOf(w, body) {
-  const m = /^Outcome:[ \t]*(\S[\s\S]*?)(?:\n[ \t]*\n|\n#|\n\||\nBottom line:|(?![\s\S]))/m.exec(String(body || '').replace(/\r\n/g, '\n'));
-  const ov = w.chapters.Overview;
-  return m ? m[1] : (ov && ov.outcome) || '';
+  const all = B.lines((B.chapter(body, 'Overview') || { inner: '' }).inner);
+  const at = all.findIndex((l) => !l.inert && /^Outcome:[ \t]*\S/.test(l.text));
+  if (at < 0) return (w.chapters.Overview || {}).outcome || '';
+  const end = all.findIndex((l, i) => i > at && (l.inert || l.level || !l.text.trim() || B.isRow(l.text) || /^Bottom line:/.test(l.text)));
+  return all.slice(at, end < 0 ? all.length : end).map((l) => l.text).join('\n').replace(/^Outcome:[ \t]*/, '');
 }
 // The section "For the person" of a card that is no work item, as plain lines, from the raw text; null without one.
 function summaryLines(body, tab) {
-  const lines = C.frontOf(body).rest.split('\n');
-  const head = (l) => { const m = /^(#{1,6})\s+(.+?)\s*:?\s*$/.exec(l); return m && { level: m[1].length, text: m[2].toLowerCase() }; };
+  const lines = B.lines(B.front(body).rest);
+  const head = (l) => (l.level ? { level: l.level, text: l.name.replace(/\s*:$/, '').toLowerCase() } : null);
   const at = lines.findIndex((l) => { const h = head(l); return h && h.text === 'design output'; });
   if (tab === 'output' && at < 0) return null;
   const part = tab === 'output' ? lines.slice(at + 1) : at < 0 ? lines : lines.slice(0, at);
-  const k = part.findIndex((l) => { const h = head(l); return (h && h.text === 'for the person') || /^for the person:/i.test(l.trim()); });
+  const k = part.findIndex((l) => { const h = head(l); return (h && h.text === 'for the person') || (!l.inert && /^for the person:/i.test(l.text.trim())); });
   if (k < 0) return null;
   const h0 = head(part[k]);
-  const out = h0 ? [] : [part[k].replace(/^for the person:\s*/i, '')];
+  const out = h0 ? [] : [part[k].text.replace(/^\s*for the person:\s*/i, '')];
   let open = !h0;
   for (const l of part.slice(k + 1)) {
     const h = head(l);
     if (h && (!h0 || h.level <= h0.level)) break;
-    if (!l.trim()) { open = false; if (!h0 && out.length > 1) break; continue; }
-    const item = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(l);
-    if (item || !open) { out.push(item ? item[1] : l.trim()); open = true; } else out[out.length - 1] += ' ' + l.trim();
+    if (!l.text.trim()) { open = false; if (!h0 && out.length > 1) break; continue; }
+    const item = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(l.text);
+    if (item || !open) { out.push(item ? item[1] : l.text.trim()); open = true; } else out[out.length - 1] += ' ' + l.text.trim();
   }
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
 // A line of the Bottom line, as the person answers it: { id, ask: a point the person decides (else a row that the
-// person finds fine or not), text, why, yes: what a yes does }.
+// person finds fine or not), text, why, options: between what the person decides, yes: what a yes does }.
 function pointOf(l, w) {
   if (l.kind === 'point') {
     // A point that is only the ID of a deviation says what the deviation says.
     const dv = /^DV\d+$/.exec(l.text.trim());
     const d = dv && Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.id === dv[0]);
-    return { id: l.id, ask: true, text: d ? d.text : l.text, why: l.problem || l.why || '', yes: l.proposal || '' };
+    return { id: l.id, ask: true, text: d ? d.text : l.text, why: l.problem || l.why || '', options: l.needs === 'decision' ? l.whyNot : '', yes: l.proposal || '' };
   }
   const p = C.partsOf(l.evidence);
-  return { id: l.id, ask: false, text: l.question, why: p ? 'Missing: ' + p.missing.join('; ') : l.evidence, yes: '' };
+  return { id: l.id, ask: false, text: l.question, why: p ? 'Missing: ' + p.missing.join('; ') : l.evidence, options: '', yes: '' };
 }
 
 // What to check first on a card with no line to answer: each source in turn, the first that says something. It is a
 // guess from the card's own words, and `from` names the row it comes from.
 const DOUBTS = {
   output: [
-    (w) => { const f = row(w, 'F2'); const s = f && split(f.evidence).find((x) => /\blow\b/i.test(x)) || f && split(f.evidence).find((x) => /\bmedium\b/i.test(x)); return s && { from: 'F2', text: s, why: 'the worker decided it alone and is not sure' }; },
+    (w) => unsure(w),
     (w) => missing(w, ['M1']),
     (w) => { const d = w.chapters.Implementation && w.chapters.Implementation.points.find((x) => x.shape === 'deviations'); return d && { from: d.id, text: d.text, why: 'it differs from the design' }; },
     (w) => bottom(w, 'Implementation'),
@@ -83,6 +86,16 @@ const DOUBTS = {
     (w) => bottom(w, 'Design'),
   ],
 };
+// What the worker decided alone and is not sure of: F2 names its choices and deviations by their ID, so the text is the
+// point's. An older card says it in F2 itself.
+function unsure(w) {
+  const f = row(w, 'F2');
+  const said = f ? split(f.evidence) : [];
+  const s = said.find((x) => /\blow\b/i.test(x)) || said.find((x) => /\bmedium\b/i.test(x));
+  if (!s) return null;
+  const p = Object.values(w.chapters).flatMap((c) => c.points).find((x) => new RegExp('\\b' + x.id + '\\b').test(s) && x.id);
+  return { from: p ? p.id : 'F2', text: p ? p.text : s, why: 'the worker decided it alone and is not sure' };
+}
 const row = (w, id) => Object.values(w.chapters).flatMap((c) => c.rows).find((r) => r.id === id);
 const split = (t) => String(t || '').split(/;\s+|(?<=[.!?])\s+(?=[A-Z`"])/).map((x) => x.trim()).filter(Boolean);
 function missing(w, ids) {
@@ -96,14 +109,15 @@ function missing(w, ids) {
 const bottom = (w, name) => { const c = w.chapters[name]; return c && c.bottom ? { from: name, text: c.bottom, why: 'the whole card rests on it' } : null; };
 
 // brief(issue, tab): { item: a work item or not, outcome, see, lines: every line of the Bottom line, points: those that
-// a bless waits for, doubt, summary }. summary is null where a card that is no work item has none: nothing to bless.
+// a bless waits for, choices: what the worker chose in place of a question, silent: a design that names neither a question
+// nor a choice, doubt, summary }. summary is null where a card that is no work item has none: nothing to bless.
 function brief(i, tab) {
   if (!C.isWorkItem(i.body)) {
     const s = summaryLines(i.body, tab);
-    return { item: false, outcome: '', see: '', lines: [], points: [], doubt: null, summary: s && s.map(plain) };
+    return { item: false, outcome: '', see: '', lines: [], points: [], choices: [], silent: false, doubt: null, summary: s && s.map(plain) };
   }
   const w = C.workItem(i.body);
-  const lines = C.bottomLine(w, tab === 'output' ? 'implementation' : 'design').lines;
+  const { lines, choices } = C.bottomLine(w, tab === 'output' ? 'implementation' : 'design');
   const waits = C.blockers(lines, {});
   const points = lines.filter((l) => waits.includes(l.id)).map((l) => pointOf(l, w));
   const see = (w.chapters[tab === 'output' ? 'Implementation' : 'Design'] || {}).bottom || '';
@@ -112,20 +126,20 @@ function brief(i, tab) {
   if (!points.length) for (const f of DOUBTS[tab === 'output' ? 'output' : 'input']) { doubt = f(w) || null; if (doubt) break; }
   if (!points.length && !doubt) doubt = { from: 'Outcome', text: outcome, why: 'the whole card rests on it' };
   if (doubt) doubt.text = capital(plain(first(doubt.text)));
-  return { item: true, outcome, see: capital(plain(see)), lines, points, doubt, summary: null };
+  return { item: true, outcome, see: capital(plain(see)), lines, points, choices: choices.map((c) => ({ id: c.id, text: c.text, instead: c.instead, why: c.why })), silent: tab !== 'output' && C.silent(lines), doubt, summary: null };
 }
 // The words of a brief, for the first guess of the time it takes.
-const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, sentences(p.why, 2), p.yes])]
+const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, sentences(p.why, 2), p.options, p.yes]), ...b.choices.flatMap((c) => [c.text, c.instead, sentences(c.why, 2)])]
   .join(' ').split(/\s+/).filter(Boolean).length;
 
 // ---------- The groups ----------
 // The group of a card: `group` of its front matter, else its id; the part before the first dot.
 function groupOf(i) {
-  const g = C.frontOf(i.body).fields.group;
+  const g = B.front(i.body).fields.group;
   const id = g != null && String(g).trim() !== '' ? String(g).trim() : ORDER.packageId(i);
   return id ? id.split('.')[0] : 'No group';
 }
-const elementOf = (i) => String(C.frontOf(i.body).fields.element || '').trim();
+const elementOf = (i) => String(B.front(i.body).fields.element || '').trim();
 
 // The cards that wait on a card: { keys: those the page knows, n: their number at least }. GitHub counts the direct
 // ones in the list it sends, so n is right also where the page has not read the links.

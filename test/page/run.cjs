@@ -2760,6 +2760,18 @@ test('R5.f: a card shows its outcome, its plan or result, and its questions; one
   await until(async () => (await page.getAttribute(gc(3) + ' li[data-line="OP1"] [data-line-act="bless"]', 'aria-pressed')) === 'true', 3000, 'the same answer');
 });
 
+test('R5.f, R5.j: a card shows the options of each question and each choice the worker made; a bless waits for no choice', async (b, fake) => {
+  const row = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | Keep the old name. | Rename it now. | No caller asks for it. |\n\n### Open points';
+  fake.add({ number: 1, title: 'TPL1.1 Alpha', labels: WAITS, body: gBody(CALM, 'TPL1').replace('### Open points', row) });
+  const { page, errors } = await inGroups(b, fake);
+  const t = await page.textContent(gc(1));
+  assert(t.includes('One choice the worker made') && t.includes('Keep the old name.') && t.includes('Instead of: Rename it now.'), 'the choice: ' + t);
+  eq(await page.locator(gc(1) + ' li[data-line="CH1"] [data-line-act]').count(), 2, 'its answers');
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed with no answer to the choice');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.g: bless, bless with a note, send back, later and drop: one record per card, the same as the other views write', async (b, fake) => {
   seedGroups(fake);
   for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1') });
@@ -2772,7 +2784,7 @@ test('R5.g: bless, bless with a note, send back, later and drop: one record per 
   const j = marker(fake.issues.get(1).comments[0]);
   eq(j.act + ' ' + j.tab, 'bless input', 'the record');
   eq(j.body_sha256, sha256(body(1)), 'the hash of the text');
-  eq(j.part_sha256, sha256(CHECKS.blessedPart(body(1), 'input')), 'the hash of the part');
+  eq(j.part_sha256, sha256(blessedPart(body(1), 'input')), 'the hash of the part');
   // Bless with a note.
   await page.fill(gc(2) + ' .answer-text', 'Name the tool too.');
   eq(await page.textContent(gc(2) + ' [data-act="bless"]'), 'Bless with note', 'the button says what it does');

@@ -1209,9 +1209,7 @@ function startCockpit() {
       for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
-    // Silence is said: a design with neither a question nor a choice may have left one out. A point with another need
-    // is neither.
-    if (tab !== 'output' && !b.lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision')) top.append(el('p', { class: 'meta', text: 'The worker names no open question and no choice of its own.' }));
+    if (tab !== 'output' && SEChecks.silent(b.lines)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
       const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });

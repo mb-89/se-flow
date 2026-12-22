@@ -98,7 +98,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   their group share a screen: by the letters of the group, then by their element, then the rest. A parked card is in
   no group. (UC5)
 - f. Each card there shows a brief: its outcome in at most two sentences, the plan or the result, each line that a
-  bless waits for with what a yes does, and the cards that wait on it. A card with no such line says so, and names one
+  bless waits for with its options and what a yes does, each choice the worker made, and the cards that wait on it. A
+  card with no such line says so, and names one
   sentence to check first, with the row it comes from. The full text is one click away. (UC5)
 - g. For each card the person blesses, blesses with a note, sends back with a note, sets it aside for later (the park
   mark) or drops it. A drop moves a design that waits into the backlog. One act blesses a group: exactly the cards its
