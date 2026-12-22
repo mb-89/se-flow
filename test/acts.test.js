@@ -237,7 +237,7 @@ test('R4.b: pushing the build opens the pull request of work/<id>', async () => 
   const gh = fake({
     'GET issues/7': issue(7, [L('build')]),
     'GET branches/work/ER1.4': { name: 'work/ER1.4', commit: { sha: 'abc' } },
-    'GET pulls?state=open&head=o:work%2FER1.4': [],
+    'GET compare/main...work%2FER1.4': { files: [] }, 'GET pulls?state=open&head=o:work%2FER1.4': [],
     'POST pulls': { number: 31, html_url: 'https://github.com/o/r/pull/31' },
   });
   const out = await run(gh, 7, 'push', { body: BODY, role: 'runner' });
@@ -253,7 +253,7 @@ test('R4.b: a pull request that is open already stays; a branch not on GitHub is
   const gh = fake({
     'GET issues/7': issue(7, [L('build')]),
     'GET branches/work/ER1.4': { name: 'work/ER1.4' },
-    'GET pulls?state=open&head=o:work%2FER1.4': [{ number: 31 }],
+    'GET compare/main...work%2FER1.4': { files: [] }, 'GET pulls?state=open&head=o:work%2FER1.4': [{ number: 31 }],
   });
   await run(gh, 7, 'push', { body: BODY, role: 'agent' });
   assert.ok(!gh.writes().some((c) => c.path === 'pulls'));
@@ -575,16 +575,64 @@ test('R4.b: a session\'s build is handed in only with its commits on GitHub, or 
   const push = (gh, built) => run(gh, 7, 'push', { body: BODY, role: 'agent', built: { nothing: false, local: () => sha, ...built } });
   const refused = async (gh, built, why) => { await assert.rejects(push(gh, built), why); assert.deepStrictEqual(gh.writes(), []); };
   await refused(world([]), {}, /work\/ER1\.4 on GitHub holds no work of this build.*remedy: git push origin HEAD:work\/ER1\.4/s);
-  await refused(world([{ filename: 'a' }]), { local: () => old }, /your checkout has work\/ER1\.4 at aaaaaaa, and GitHub has it at bbbbbbb.*git push origin HEAD/s);
+  await refused(world([{ filename: 'se/internal/log/a.go' }]), { local: () => old }, /your checkout has work\/ER1\.4 at aaaaaaa, and GitHub has it at bbbbbbb.*git push origin HEAD/s);
   // A rework: the commits of the hand-in before are there, and nothing new.
   const before = [{ id: 1, body: `Handed in (wait-output).${require('../src/merge.js').headMark(sha)}`, author_association: 'OWNER', user: { login: 'person' } }];
-  await refused(world([{ filename: 'a' }], before), {}, /holds no work of this build/);
-  await push(world([{ filename: 'a' }]), {});
-  await push(world([{ filename: 'a' }]), { local: () => '' });
+  await refused(world([{ filename: 'se/internal/log/a.go' }], before), {}, /holds no work of this build/);
+  await push(world([{ filename: 'se/internal/log/a.go' }]), {});
+  await push(world([{ filename: 'se/internal/log/a.go' }]), { local: () => '' });
   const none = world([]);
   await push(none, { nothing: true });
   assert.match(none.writes().pop().body.body, /nothing had to change: this hand-in brings no commit/);
   await refused(world([]), { nothing: true, local: () => old }, /git push origin/);
+});
+
+// A card whose Design brings a test, and a build of it that did more than that.
+const TESTED = BODY.replace('Bottom line: 14 errors', `### Tests\n\n${'```'}go se/internal/log/id_test.go\npackage log\n${'```'}\n\nBottom line: 14 errors`).replace('| D2 | Does it change a contract? | no | | No |', '| D2 | Does it change a contract? | yes | | `vc/log` gets an ID |');
+// The row that each update of a text brings.
+const V = '\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-22 | Build | | It is built. |\n';
+const b64 = (t) => ({ encoding: 'base64', content: Buffer.from(t).toString('base64').replace(/(.{8})/g, '$1\n') });
+const builtWorld = (over = {}) => fake({
+  'GET issues/7': issue(7, [L('build')], { body: TESTED, repository_url: 'https://api.github.com/repos/o/r' }), 'GET branches/work/ER1.4': { commit: { sha: 'c'.repeat(40) } },
+  'GET compare/main...work%2FER1.4': { merge_base_commit: { sha: 'ba5e' }, files: [{ filename: 'se/internal/log/id.go', additions: 9, deletions: 2 }, { filename: 'cue/msg {a.b}.cue', additions: 1, deletions: 1 }] },
+  'GET contents/se/internal/log/id_test.go?ref=work%2FER1.4': b64('package log\n'),
+  'GET contents/cue/msg%20%7Ba.b%7D.cue?ref=ba5e': b64('"vc/log": 1\n"vc/read": "\u00e9"\n'), 'GET contents/cue/msg%20%7Ba.b%7D.cue?ref=work%2FER1.4': b64('"vc/log": 2\n"vc/read": "\u00e9"\n'),
+  'GET pulls?state=open&head=o:work%2FER1.4': [], 'POST pulls': { number: 31 }, ...over,
+});
+const CONTRACTS = ['cue/msg {a.b}.cue', 'cue/other.cue'];
+const MORE = TESTED.replace(/(\| DV1 \|.*\n)/, '$1| DV2 | `cue/msg {a.b}.cue`: the ID of a log entry. | The Design forgot the file in where. |\n');
+
+test('R4.f: a refused build says all that is wrong at once, and writes no text, no label and no pull request; a build that keeps to its design brings the list of its changes', async () => {
+  const bad = builtWorld({ 'GET contents/se/internal/log/id_test.go?ref=work%2FER1.4': undefined, 'GET contents/cue/msg%20%7Ba.b%7D.cue?ref=work%2FER1.4': b64('"vc/log": 2\n') });
+  await assert.rejects(run(bad, 7, 'push', { body: TESTED, role: 'runner', contracts: CONTRACTS, tests: true, red: [] }), (e) => {
+    for (const re of [/the build has 4 gap\(s\) for wait-output/, /`cue\/msg \{a\.b\}\.cue` changed, and `where`/, /`se\/internal\/log\/id_test\.go` of the Design is not in the branch/, /contract .* changed in `vc\/read`,/, /no test of the Design fails/]) assert.match(e.message, re);
+    return true;
+  });
+  assert.deepStrictEqual(bad.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/comments'], 'its points stay on the card (R4.d)');
+  assert.match(bad.writes()[0].body.body, /^The check refused a hand-in/);
+  const good = builtWorld();
+  await run(good, 7, 'push', { body: MORE + V, role: 'runner', contracts: CONTRACTS, tests: true, red: [{ test: 'TestID', file: 'se/internal/log/id_test.go', class: 'check', line: '' }] });
+  assert.ok(!good.calls.some((c) => /other\.cue/.test(c.path)), 'a contract that did not change is not read');
+  const text = good.writes().find((c) => c.method === 'PATCH').body.body;
+  assert.ok(text.includes('## Implementation\n\n### Changes\n\n- `cue/msg {a.b}.cue` +1 -1\n- `se/internal/log/id.go` +9 -2\n\n| ID |'), text);
+  assert.strictEqual(bless.blessedPart(text, 'input'), bless.blessedPart(TESTED, 'input'), 'the bless of the design stands');
+});
+
+test('R4.e: a design is handed in only with its tests, where the project asks for them; one that waits already is asked nothing', async () => {
+  const world = (state = 'design') => fake({ 'GET issues/7': issue(7, [L(state)]) });
+  const push = (gh, body, more) => run(gh, 7, 'push', { body, role: 'agent', ...more });
+  const seen = [];
+  const prove = (rows) => async (card) => { seen.push(card.number); return rows; };
+  const row = { test: 'TestID', file: 'se/internal/log/id_test.go', class: 'pass', line: '' };
+  const none = world();
+  await assert.rejects(push(none, BODY, { tests: true }), /the Design brings no test/);
+  const green = world();
+  await assert.rejects(push(green, TESTED + V, { tests: true, prove: prove([row]) }), /the test "TestID" in `se\/internal\/log\/id_test\.go` passes before anything is built/);
+  for (const gh of [none, green]) assert.ok(gh.writes().every((c) => /comments$/.test(c.path)));
+  assert.strictEqual((await push(world(), TESTED + V, { tests: true, prove: prove([{ ...row, class: 'check' }]) })).to, 'wait-input');
+  assert.strictEqual((await push(world(), BODY, {})).to, 'wait-input', 'the setting is off');
+  assert.deepStrictEqual(seen, [7, 7]);
+  assert.strictEqual((await run(world('wait-input'), 7, 'bless', person)).to, 'input-blessed');
 });
 
 test('R4.b: a claim in a project whose runner_base is no branch says so, and writes nothing', async () => {

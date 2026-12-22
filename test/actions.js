@@ -58,7 +58,7 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents|compare)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
 // The mark of this process in the tokens of its jobs: a job that looks through the whole machine sees those of other test files too.
 const OWN = `_p${process.pid}`;
@@ -134,6 +134,18 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       return [200, {}];
     }
     if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
+    const between = /^compare\/(.+)\.\.\.(.+)$/.exec(p);
+    if (between) {
+      const [from, to] = between.slice(1).map((x) => quiet('rev-parse', '-q', '--verify', `${decodeURIComponent(x)}^{commit}`));
+      if (!from || !to) return [404, { message: 'Not Found' }];
+      const files = quiet('diff', '--numstat', '--no-renames', '-z', `${from}...${to}`).split('\0').filter(Boolean).map((l) => l.split('\t')).map(([a, d, filename]) => ({ filename, additions: Number(a) || 0, deletions: Number(d) || 0 }));
+      return [200, { merge_base_commit: { sha: quiet('merge-base', from, to) }, files }];
+    }
+    const there = /^contents\/([^?]+)\?ref=(.+)$/.exec(p);
+    if (there) {
+      const r = spawnSync('git', ['cat-file', 'blob', `${decodeURIComponent(there[2])}:${decodeURIComponent(there[1])}`], { cwd: git });
+      return r.status === 0 ? [200, { encoding: 'base64', content: r.stdout.toString('base64') }] : [404, { message: 'Not Found' }];
+    }
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
     if (/^rules\//.test(p)) return [200, world.branchRules || []];

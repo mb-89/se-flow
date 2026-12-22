@@ -28,6 +28,9 @@ const versions = require('../../template/versions.js');
 const B = require('../../body.js');
 const acts = require('../../acts.js');
 const sha256 = require('../../sha256.js');
+const { red, startOf, brief } = require('../red.js');
+const tests = require('../../template/tests.js');
+const built = require('../../template/built.js');
 
 const PROC = def.procedures.runner;
 
@@ -51,7 +54,7 @@ const pushTarget = (phase) => (def.transitions.find((t) => t.act === 'push' && t
 
 // The worker's prompt. The worker's steps come from the tool itself (`how agent`, card A2). `flow`: the agent's own
 // copy of the file, in its work folder.
-function promptFor({ repo, flow, claim, inputs, outputs }) {
+function promptFor({ repo, flow, claim, inputs, outputs, asksRed = false }) {
   const chapters = (claim.chapters || []).length ? claim.chapters.map((c) => `\`${c}\``).join(', ') : 'the chapters `how agent` names for this phase';
   const git = claim.phase === 'build'
     ? `Your checkout is this folder, on the branch \`${claim.branch}\`, made from \`${claim.base}\`. Commit your work on it; do not push. End each commit message with the line \`Flow-Runner: ${claim.runUrl}\`.`
@@ -65,7 +68,7 @@ Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deli
 Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.
 
 Changes for this run:
-- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`. A new card you need goes into your report.
+- Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`.${asksRed ? ` Run the tests of the Design first with \`node ${flow} red ${claim.phase === 'build' ? inputs : outputs}/card.md\`: the hand-in asks the same.` : ''} A new card you need goes into your report.
 - ${git}
 - Name no other issue after "close", "fix" or "resolve" in a commit message: GitHub would close it at the merge.
 - Change no file in \`.github/workflows\`: the runner cannot push one. Where the work needs it, say so in your report.
@@ -226,7 +229,7 @@ function open(ctx, c) {
   const own = path.join(ctx.work, 'flow.html');
   if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);
   const flow = path.relative(ctx.tree ? path.resolve(ctx.tree) : process.cwd(), own).split(path.sep).join('/');
-  fs.writeFileSync(path.join(inOf(ctx), 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs: inOf(ctx), outputs: outOf(ctx) }));
+  fs.writeFileSync(path.join(inOf(ctx), 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs: inOf(ctx), outputs: outOf(ctx), asksRed: ctx.settings.red_tests === 'on' }));
   fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
 }
 
@@ -277,20 +280,39 @@ function checkedAndFound(body) {
 
 // The end of the agent's job, also of one that was stopped: its commits as one file, and a result where the agent's step
 // left none. It runs where the agent ran, so nothing it says is trusted.
-function pack(ctx) {
+async function pack(ctx) {
   const c = claimOf(ctx);
   const out = outOf(ctx);
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, 'result.json');
   if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ ended: false, said: 'its step was stopped' }));
   if (c.phase === 'build' && ctx.tree) git.pack(ctx.tree, path.join(out, results.COMMITS), c);
+  // The tests of the design are code of an agent: they run here, and in no job that may write on GitHub. The older workflow has one job.
+  if (ctx.settings.red_tests === 'on' && ctx.tree && (ctx.given || process.env.GITHUB_ACTIONS !== 'true')) await redRun(ctx, c, file);
   return 0;
+}
+
+// The red run at the end of the agent's work (SPEC R4.e): its rows go into the result, and what is wrong into the report, so that the
+// next worker of the card reads it. The hand-in judges the rows.
+async function redRun(ctx, c, file) {
+  const result = readJson(file);
+  if (!result || !result.ended || result.is_error) return;
+  const said = read(path.join(outOf(ctx), 'card.md'));
+  const design = c.phase === 'build' ? read(path.join(inOf(ctx), 'card.md')) : said;
+  let rows;
+  try { rows = brief(await red(design, { dir: ctx.tree, base: startOf(ctx.tree, c.base) })); } catch (e) {
+    ctx.say(`The tests of the Design did not run: ${e.message}`);
+    return;
+  }
+  fs.writeFileSync(file, JSON.stringify({ ...result, red: rows }));
+  const wrong = c.phase === 'build' ? built.neverRed(design, said, rows) : tests.gaps(design, rows);
+  if (wrong.length) fs.appendFileSync(path.join(outOf(ctx), 'report.md'), `\n\nThe run of the Design's tests before the build:\n${wrong.map((w) => `- ${w}`).join('\n')}\n`);
 }
 
 async function handInCard(ctx) {
   const c = claimOf(ctx);
   if (!c) { ctx.say('No card was claimed: nothing to hand in.'); return 0; }
-  if (!ctx.given) pack(ctx);
+  if (!ctx.given) await pack(ctx);
   else if (!ctx.left && !fs.existsSync(path.join(ctx.result, 'result.json'))) {
     // One rule ends the claim of a run that died (deps.js watchdog): the look that the end of this run asks for.
     const why = `the job of the agent ended without a result, so the next round ends the claim of #${c.number}`;
@@ -348,7 +370,7 @@ async function handInCard(ctx) {
       // The runner's own row in ## Versions.
       const was = ctx.given ? (await ctx.gh.issue(c.number)).body || '' : read(path.join(inOf(ctx), 'card.md'));
       const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', by: c.owner || `run ${ctx.runUrl}`, what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
-      await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, owner: c.owner, bodySha: c.bodySha, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
+      await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, owner: c.owner, bodySha: c.bodySha, branch: pushed || nothing ? c.branch : undefined, ...(ctx.settings.red_tests === 'on' ? { red: (result || {}).red || null } : {}), note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}) on ${(result || {}).model || c.model}. ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
     } catch (e) {

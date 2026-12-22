@@ -21,6 +21,7 @@ const design = (o = {}) => github({ issues: { 7: { ...issue(7, []), notes: [] } 
 // A build: the person sent its output back, so its branch is there.
 async function build(o = {}) {
   const card = issue(7, ['se:sent-back']);
+  card.body = card.body.replace(/^where: .*$/m, 'where: [design.txt, src/]');
   const notes = [{ id: 1, body: bless.record({ tab: 'output', act: 'send-back', body: card.body, text: 'Count again.' }), author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-21T09:00:00Z' }];
   return github({ issues: { 7: { ...card, notes } }, branches: { [BRANCH]: { 'design.txt': 'blessed\n' } }, ...o });
 }

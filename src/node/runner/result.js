@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { unmarked } = require('../../card.js');
 const { RELEASES } = require('./verdict.js');
+const { CLASSES } = require('../../template/tests.js');
 
 // The most of each text the hand-in reads, in characters. GitHub takes 65536 in a card.
 const FILES = { 'card.md': 4 * 65536, 'report.md': 6000, 'result.json': 65536 };
@@ -29,6 +30,7 @@ const TYPES = {
   ended: Boolean, is_error: Boolean, out_of_time: Boolean, cost_usd: number, turns: number, minutes: number, api_error_status: number, exit: number,
   subtype: word, model: word, crash: line, said: line,
   result: (x) => (typeof x === 'string' ? unmarked(x).slice(0, FILES['report.md']) : undefined),
+  red: (x) => (Array.isArray(x) ? x.slice(0, 100).map((r) => ({ test: line(r && r.test) || '', file: line(r && r.file) || '', class: r && Object.hasOwn(CLASSES, r.class) ? r.class : 'unknown', line: line(r && r.line) || '' })) : undefined),
   errors: (x) => (Array.isArray(x) ? x.slice(0, 10).map((e) => line(e)).filter(Boolean) : undefined),
 };
 

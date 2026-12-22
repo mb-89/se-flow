@@ -106,24 +106,27 @@ async function run(number, act, opts, how = {}) {
   // The lines of a bless that go to a later issue are no change of this one (src/forward.js).
   const fix = act === 'bless' ? forwards.split(opts.text) : { lines: [] };
   if (fix.lines.length) opts = { ...opts, text: fix.text, forwards: fix.lines };
-  let plan;
-  try {
-    plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
-  } catch (e) {
-    // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
+  // The tests of a design run before anything is written (SPEC R4.e).
+  if (opts.prove) opts = { ...opts, red: await opts.prove(card) };
+  // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
+  const refused = async (e) => {
     const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';
     if (text && !notes.some((c) => String(c.body || '').includes(text))) {
       await request('POST', `issues/${number}/comments`, { body: answers.marked(text) }).catch((x) => { e.message += `\nIts points are not kept on the card (${x.message}): keep them in the next push`; });
     }
     throw e;
-  }
+  };
+  let plan;
+  try {
+    plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
+  } catch (e) { await refused(e); }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   // What a worker reads first, so that it asks GitHub for nothing again.
   if (opts.give) Object.assign(out, { chapters: opts.give(card, plan.to), ...read(card, notes) });
   // Before the answer: a refusal stops the bless with nothing written.
   if (fix.lines.length) out.forwarded = await forwards.forward(request, card, fix.lines, { write: !opts.dry });
   if (opts.dry) return out;
-  const results = await acts.perform(plan.steps, request, { repo });
+  const results = await acts.perform(plan.steps, request, { repo }).catch(refused);
   if (results.new) out.number = results.new.number;
   if (results.pull) out.pull = results.pull.html_url || results.pull.number;
   return out;

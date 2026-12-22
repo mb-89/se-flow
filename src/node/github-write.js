@@ -47,4 +47,4 @@ function localTip(full, branch, env = process.env) {
   try { return execFileSync('git', ['-C', env.FLOW_PROJECT || '.', 'rev-parse', '-q', '--verify', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; }
 }
 
-module.exports = { client, repoOf, localTip };
+module.exports = { client, repoOf, localTip, ofCheckout };

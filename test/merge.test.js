@@ -114,7 +114,7 @@ test('R5.o: the blessed commit is the one the newest hand-in before the bless na
 test('R5.o, R4.b: a hand-in of a build names the commit of its branch', async () => {
   const notes = [{ ...BOT, ...at(1), body: 'Claimed by the runner (build).' }];
   const b = issue(7, ['se:build']);
-  const { request, writes, repo } = fake({ 'GET branches/work/ER1.4': { name: 'work/ER1.4', commit: { sha: SHA } }, 'GET pulls?state=open&head=o:work%2FER1.4': [{ number: 3 }] });
+  const { request, writes, repo } = fake({ 'GET branches/work/ER1.4': { name: 'work/ER1.4', commit: { sha: SHA } }, 'GET compare/main...work%2FER1.4': { files: [] }, 'GET pulls?state=open&head=o:work%2FER1.4': [{ number: 3 }] });
   const s = acts.steps(card.fromIssue(b), 'push', { role: 'runner', body: b.body, comments: notes });
   await acts.perform(s.steps, request, { repo });
   assert.ok(writes().pop().body.body.includes(merge.headMark(SHA)));

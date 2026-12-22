@@ -11,7 +11,7 @@
 // --issue reads the issue and its comments from GitHub, and names each blocker of its text that GitHub has no link to (the token as every command finds it). --trace: a trace file, see
 // src/template/checks.js; without it, the project's (the setting trace).
 // --card: the file is the new text of that card: everything that push would refuse, from the same function
-// (src/acts.js refusals).
+// (src/acts.js refusals). It runs no test of a design: `red` does.
 // Exit 0: no problem. Exit 1: problems, one per line; do not write. Exit 2: bad input.
 'use strict';
 const C = require('../template/checks.js');
@@ -98,7 +98,7 @@ async function handIn(o) {
   const { request } = require('../node/github-write.js').client({ repo: o.repo });
   const card = acts.cardOf(await request('GET', `issues/${n}`));
   const { to } = acts.transition(card.state, 'push', 'agent');
-  return { number: n, title: card.title, problems: acts.refusals(card, readText(require('fs'), o.files[0]), to, { comments: await require('../node/act.js').comments(request, n) }) };
+  return { number: n, title: card.title, problems: acts.refusals(card, readText(require('fs'), o.files[0]), to, { tests: require('../node/project.js').effective().values.red_tests === 'on', comments: await require('../node/act.js').comments(request, n) }) };
 }
 
 module.exports = {
