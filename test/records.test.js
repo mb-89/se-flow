@@ -115,7 +115,18 @@ test('R4.e: a row of the list may go when its record applies no more, and it is 
   assert.deepStrictEqual(kept.gaps(card('design', was), BODY), []);
   assert.strictEqual(kept.record([was]).includes('DEC-U1'), false);
   const { lines, questions } = C.bottomLine(C.workItem(was), 'design');
-  assert.deepStrictEqual([lines.filter((l) => l.shape === 'records'), questions.filter((l) => l.shape === 'records')], [[], []], 'the page shows no line of it yet');
+  assert.deepStrictEqual([lines.filter((l) => l.shape === 'records').map((l) => l.colour), questions.filter((l) => l.shape === 'records')], [['n'], []]);
+});
+
+test('R4.e: a design with the list has a red line for each record that it leaves out, and Bless waits for it; one with no list has none', () => {
+  const given = { files: ['records.md'], records: all };
+  const at = (body) => C.bottomLine(C.workItem(body), 'design', R.missing(card('wait-input', body), body, given)).lines.filter((l) => l.shape === 'records');
+  const body = withRows([['RC1', 'DEC-U1', 'replaced', 'One program starts faster.']]);
+  assert.deepStrictEqual(at(body).map((l) => [l.id, l.colour]), [['DEC-U7', 'r'], ['RC1', 'y']]);
+  assert.deepStrictEqual(C.blockers(at(body), {}), ['DEC-U7']);
+  assert.deepStrictEqual(C.blockers(at(body), { 'DEC-U7': 'bless' }), []);
+  assert.deepStrictEqual(at(BODY), []);
+  assert.deepStrictEqual(R.missing(card('wait-input', body), body, null), []);
 });
 
 test('R4.e: the setting names the files; one that cannot be read is refused with its remedy', (t) => {

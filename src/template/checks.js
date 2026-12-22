@@ -345,7 +345,8 @@ function colourOf(x) {
     if (x.shape === 'deviations') return 'n';
     // A choice the worker made is yellow: the person sees it and may overturn it; Bless does not wait for it.
     if (x.shape === 'choices') return 'y';
-    if (x.shape === 'records') return x.fate === TEMPLATE.records[1] ? 'y' : 'n';
+    // A kept record is grey, a replaced one yellow, and one that the list leaves out (records.js) red.
+    if (x.shape === 'records') return x.missing ? 'r' : x.fate === TEMPLATE.records[1] ? 'y' : 'n';
     return ISSUE.test(x.disp || '') ? 'y' : 'r';
   }
   if (x.important) return 'r';
@@ -372,14 +373,13 @@ function weightOf(text) {
 const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' ')) : 0);
 const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
 // The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
-// shares of the status bar, and each chapter's bottom line.
-function bottomLine(w, review) {
-  const all = [];
+// shares of the status bar, and each chapter's bottom line. `more`: lines of a design that stand in no text (records.js).
+function bottomLine(w, review, more = []) {
+  const all = review === 'design' ? more.map((x) => ({ ...x, colour: colourOf(x) })) : [];
   for (const def of TEMPLATE.chapters) {
     const ch = w.chapters[def.name];
     if (!ch || def.review !== review) continue;
-    // The page has no line for a record yet: the list stands in the text of the card.
-    for (const x of [...ch.rows, ...ch.points].filter((y) => y.shape !== 'records')) all.push(Object.assign({}, x, { colour: colourOf(x) }));
+    for (const x of [...ch.rows, ...ch.points]) all.push(Object.assign({}, x, { colour: colourOf(x) }));
   }
   all.sort((a, b) => a.seq - b.seq);
   const lines = all.filter((l) => l.kind === 'point' || l.important || l.colour === 'y' || l.colour === 'r')

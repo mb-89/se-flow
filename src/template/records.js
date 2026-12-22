@@ -5,7 +5,9 @@
 //   recordsFor(front, records) those that apply to the issue with this front matter: [{ record, words }], with the words that matched
 //   rowsOf(body)               the rows of the list, each with `ids`, the records it names
 //   recordsOn(card, body, given)  the same for a card
+//   idsOf(text)               the IDs of records in a text
 //   gaps(card, body, given)    what the hand-in of a design is refused for. given: { files, records }
+//   missing(card, body, given)  the lines that the page adds for the records that such a list leaves out, [] where there is no list
 //   unchanged(card, body, given, text)  why a build may not come in whose design replaces a record: `text`, the files on its
 //                              branch, does not say so; or ''
 'use strict';
@@ -54,10 +56,21 @@ function recordsFor(front, records) {
   return records.filter((r) => r.holds).map((record) => ({ record, words: record.applies.length ? record.applies.find(names) : 'it does not say what it applies to' })).filter((x) => x.words);
 }
 
-const rowsOf = (body) => ((C.workItem(body).chapters.Design || {}).points || []).filter((p) => p.shape === 'records').map((p) => ({ ...p, ids: p.text.match(ID) || [] }));
+const idsOf = (text) => text.match(ID) || [];
+const rowsOf = (body) => ((C.workItem(body).chapters.Design || {}).points || []).filter((p) => p.shape === 'records').map((p) => ({ ...p, ids: idsOf(p.text) }));
 
 // The records that apply to a card with this body.
 const recordsOn = (card, body, { records }) => recordsFor({ ...C.workItem(body).front, id: require('../acts.js').idOf({ ...card, body }) }, records);
+
+function left(card, body, given) {
+  const said = rowsOf(body).flatMap((r) => r.ids);
+  return recordsOn(card, body, given).filter((x) => !said.includes(x.record.id));
+}
+
+// A design with no list was handed in before the rule, and nothing is asked of it.
+const listed = (body) => C.workItem(body).tables.some((t) => t.shape === 'records');
+const missing = (card, body, given) => (given && listed(body) ? left(card, body, given) : [])
+  .map(({ record, words }, i) => ({ kind: 'point', shape: 'records', id: record.id, ids: [record.id], text: `${record.title.replace(/^\S+ \S+ */, '')}: this record applies, and the list does not name it`, missing: words, seq: 1e6 + i }));
 
 function gaps(card, body, { files, records }) {
   if (!C.isWorkItem(body)) return [];
@@ -70,9 +83,8 @@ function gaps(card, body, { files, records }) {
       else if (!r.holds) out.push(`${id} names ${x}, which no longer holds ("${r.title}"); remedy: name the record that replaced it, or take the row out`);
     }
   }
-  const said = rows.flatMap((r) => r.ids);
-  for (const { record, words } of recordsOn(card, body, { records })) {
-    if (!said.includes(record.id)) out.push(`record ${record.id} applies to this design ("${words.slice(0, 80)}"): name it under ${LIST}, as ${KEPT} or ${REPLACED}`);
+  for (const { record, words } of left(card, body, { records })) {
+    out.push(`record ${record.id} applies to this design ("${words.slice(0, 80)}"): name it under ${LIST}, as ${KEPT} or ${REPLACED}`);
   }
   return out;
 }
@@ -87,4 +99,4 @@ function unchanged(card, body, { files }, text, branch) {
   return not.length ? `${not.join(', ')} ${not.length > 1 ? 'are' : 'is'} replaced by this design, and ${files.join(', ')} on the branch ${branch} does not say so: expected "(replaced by <record>)" in its heading, or #${card.number} in its text; remedy: change the record there, push the branch, and hand in again` : '';
 }
 
-module.exports = { LIST, recordsOf, recordsFor, recordsOn, rowsOf, gaps, replaced, unchanged };
+module.exports = { LIST, recordsOf, recordsFor, recordsOn, idsOf, rowsOf, listed, missing, gaps, replaced, unchanged };

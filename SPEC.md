@@ -131,7 +131,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   "every issue". The hand-in of a design is refused for each record that applies and that its list `### Records` does not name as
   `kept` or `replaced`, with why; the refusal has the ID of the record and the words that matched. A build whose design
   replaces a record is refused until the file on its branch says so. A design that waits already is not sent back for this,
-  and without the setting nothing is asked. (UC4, UC5)
+  and without the setting nothing is asked. The page shows a kept record grey, a replaced one yellow, and one that the list
+  leaves out red, and an opened line has the text of the record; a design with no list shows nothing of it. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
