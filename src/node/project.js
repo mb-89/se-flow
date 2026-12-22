@@ -56,7 +56,7 @@ function effective(dir, env = process.env) {
   return { values, source, from: s.from, root: s.root };
 }
 
-// The project's trace (the setting `trace`), read once: { facets } or null where none is named. A trace the setting
+// The project's trace (the setting `trace`), read again when the file changed (a server lives long): { facets } or null where none is named. A trace the setting
 // names that is not there, or is no JSON, is refused with the remedy.
 const traces = new Map();
 function trace(dir) {
@@ -64,14 +64,18 @@ function trace(dir) {
   const rel = s.values.trace;
   if (!rel) return null;
   const file = path.join(s.root, rel);
-  if (!traces.has(file)) {
-    let t;
-    try { t = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-      throw new Error(`the trace ${rel} (the setting trace, ${s.source.trace}) cannot be read: ${e.message}; expected a JSON file with facets; remedy: write the file, or fix the setting`);
-    }
-    traces.set(file, t);
+  let t;
+  let mark;
+  try {
+    const is = fs.statSync(file);
+    mark = `${is.mtimeMs} ${is.size} ${is.ino}`;
+    if ((traces.get(file) || {}).mark === mark) return traces.get(file).t;
+    t = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new Error(`the trace ${rel} (the setting trace, ${s.source.trace}) cannot be read: ${e.message}; expected a JSON file with facets; remedy: write the file, or fix the setting`);
   }
-  return traces.get(file);
+  traces.set(file, { mark, t });
+  return t;
 }
 
 module.exports = { find, load, effective, trace };

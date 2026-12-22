@@ -183,3 +183,22 @@ test('R4.b: every text an agent gets names the base branch of the project, and n
   assert.match(texts.worker, /Merge\s+`flow-trial`, the base branch \(runner_base\) into it first/);
   for (const n of ['how agent', 'runner']) assert.match(texts[n], /flow-trial/, n);
 });
+
+test('R3.h, R2.a: a server that lives long checks against the trace of now, and no queue reads the trace', () => {
+  const dir = seProject(['trace: trace.json']);
+  const file = path.join(dir, 'trace.json');
+  const write = (facets) => fs.writeFileSync(file, JSON.stringify({ facets }));
+  const card = { state: 'ready', labels: [], open: true, body: BODY.replace(/^serves:.*$/m, 'serves: [Q77]') };
+  assert.match(card.body, /^serves: \[Q77\]$/m);
+  write({ Q5: 'one' });
+  template.useTrace(() => project.trace(dir));
+  try {
+    const { mk, world } = require('./helpers.js');
+    const lacks = () => template.gaps(card.body, 'backlog').some((g) => /Q77/.test(g));
+    assert.strictEqual(lacks(), true);
+    const w = world([mk(1, [], { body: card.body })]);
+    assert.ok(!require('../src/pull.js').order({ role: 'agent', ...w }).broken.some((x) => /Q77/.test(x.why)), 'the queue');
+    write({ Q5: 'one', Q77: 'two' });
+    assert.strictEqual(lacks(), false, 'the trace that somebody else merged since');
+  } finally { template.useTrace(() => null); }
+});

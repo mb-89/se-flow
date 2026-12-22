@@ -98,8 +98,9 @@ function gaps(body, state, opts = {}) {
   return [...new Set(c.problems(card, opts.comments || null, opts.trace !== undefined ? opts.trace : traceOf()))];
 }
 
-// What is wrong in the form of a card, in the state it is in: the checks that the page runs. Its answers are not judged here.
-const problems = (card, trace = traceOf()) => loadChecks().problems(card, null, trace);
+// What is wrong in the form of a card, in the state it is in: the checks that the page runs, without a trace. Its
+// answers are not judged here.
+const problems = (card) => loadChecks().problems(card, null, null);
 
 // The chapters a state needs, by name.
 function due(kind, state) {
