@@ -124,6 +124,19 @@ test('R7.e: no module of the tool calls GitHub or the Claude API past the door',
   assert.deepStrictEqual(found.sort(), ['node/door.js', 'node/https.js']);
 });
 
+test('R6.g: a call with an end asks and waits no longer than it: while GitHub gives no answer it says so in time', async () => {
+  const door = require('../src/node/door.js');
+  const waits = [];
+  const limits = [];
+  const down = async (url, init) => { limits.push(init.limitS); throw Object.assign(new Error('no sign'), { code: 'ETIMEDOUT' }); };
+  const ask = () => door.send('GitHub', 'https://x', { method: 'GET' }, { fetchImpl: down, wait: async (s) => { waits.push(s); }, say: () => {} });
+  await assert.rejects(door.within(50, ask), (e) => e.passing === true);
+  assert.deepStrictEqual(waits, [5, 20], 'the wait of 60 s would go past the end');
+  assert.ok(limits.every((s) => s <= 50), limits.join());
+  await assert.rejects(ask());
+  assert.deepStrictEqual([waits.slice(2), limits.pop()], [[5, 20, 60], undefined], 'without an end as before');
+});
+
 test('R3.e: check --issue names a blocker of the text that is open and has no link on GitHub', async () => {
   const [kept, token, log, said] = [https.fetch, process.env.GH_TOKEN, console.log, []];
   const body = '---\nblocked_by: #46, #47, #2, o/other#5\n---\n# T\n';

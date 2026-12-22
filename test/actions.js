@@ -58,7 +58,7 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^statuses/, 'statuses']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
 
 
@@ -79,7 +79,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   commit({ 'README.md': 'the project\n', ...files }, 'base');
   for (const [name, own] of Object.entries(branches)) { sh(['checkout', '-q', '-b', name, 'main'], seed); commit(own, `the start of ${name}`); }
   sh(['push', '-q', git, '--all'], seed);
-  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };
+  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], mergedPulls: {}, allows: {}, shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };
   const now = () => new Date(Date.now() + world.shift).toISOString();
   const quiet = (...args) => { const r = spawnSync('git', args, { cwd: git, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : ''; };
   const summary = (i) => ({ blocked_by: (i.blockedBy || []).filter((n) => issues[n].state === 'open').length, blocking: Object.values(issues).filter((x) => x.state === 'open' && (x.blockedBy || []).includes(i.number)).length });
@@ -102,7 +102,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
       if (act[2]) return [200, { workflow_runs: world.runs.filter((r) => r.path.endsWith(`/${act[1]}`)) }];
       const r = world.runs.find((x) => String(x.id) === act[3]);
-      return act[4] ? [200, { jobs: [{ id: r.id, name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
+      return act[4] ? [200, { jobs: world.jobs && r.path.endsWith('/check.yml') ? world.jobs(r) : [{ id: r.id, name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
     }
     // The annotations of a job, from the lines it printed (`printed`: by the run's id).
     const notes = /^check-runs\/(\d+)\/annotations/.exec(p);
@@ -133,17 +133,20 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
-    const pull = (i) => ({ number: 31 + i, head: world.pulls[i], html_url: `https://github.com/o/r/pull/${31 + i}` });
+    if (/^rules\//.test(p)) return [200, world.branchRules || []];
+    const pull = (i) => ({ number: 31 + i, head: { ref: world.pulls[i], sha: (world.mergedPulls[i] || {}).head || quiet('rev-parse', '-q', '--verify', `refs/heads/${world.pulls[i]}`) }, merged_at: (world.mergedPulls[i] || {}).at || null, html_url: `https://github.com/o/r/pull/${31 + i}` });
     // As GitHub does: one open pull request for a branch.
-    if (method === 'POST' && p === 'pulls' && world.pulls.includes(body.head)) return [422, { message: `A pull request already exists for o:${body.head}.` }];
+    if (method === 'POST' && p === 'pulls' && world.pulls.some((h, i) => h === body.head && !world.mergedPulls[i])) return [422, { message: `A pull request already exists for o:${body.head}.` }];
     if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
-    if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`)).map(pull)];
+    if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`) && !!world.mergedPulls[i] === /state=closed/.test(p)).map(pull)];
     if (/^statuses\//.test(p)) { world.statuses.push({ sha: p.slice(9), ...body }); return [201, {}]; }
     // The merge of a pull request. `rules` stands for a rule of main: { check, strict }. The check of a run that was started by hand
     // does not count for it (GitHub's page "Troubleshooting required status checks"), a status does.
     const into = /^pulls\/(\d+)\/merge$/.exec(p);
     if (into) {
       const head = world.pulls[into[1] - 31];
+      if (world.mergedPulls[into[1] - 31]) return [405, { message: 'Pull Request is not mergeable' }];
+      if ((world.only || ['merge', 'squash', 'rebase']).indexOf(body.merge_method) < 0) return [405, { message: `${{ merge: 'Merge commits', squash: 'Squash merges', rebase: 'Rebase merges' }[body.merge_method]} are not allowed on this repository.` }];
       const tip = world.tip(head);
       if (world.onMerge) world.onMerge(head);
       const main = world.tip('main');
@@ -153,8 +156,10 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       const base = quiet('merge-base', main, tip);
       if (world.rules && world.rules.strict && base !== main) return [405, { message: 'The head branch is not up to date with the base branch.' }];
       const tree = quiet('merge-tree', '--write-tree', main, tip).split('\n')[0];
-      const sha = sh(['commit-tree', tree, '-p', main, '-p', tip, '-m', `${body.commit_title}\n\n${body.commit_message}`], git);
+      const sha = sh(['commit-tree', tree, '-p', main, ...(body.merge_method === 'merge' ? ['-p', tip] : []), '-m', `${body.commit_title}\n\n${body.commit_message}`], git);
       sh(['update-ref', 'refs/heads/main', sha], git);
+      world.mergedPulls[into[1] - 31] = { head: tip, at: now() };
+      if (world.loses) { world.loses = false; return [502, { message: 'Bad Gateway' }]; }
       return [200, { sha, merged: true }];
     }
     return [200, []];
@@ -170,7 +175,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       const p = req.url.replace('/repos/o/r/', '');
       const token = String(req.headers.authorization || '').replace(/^\w+ /, '');
       // Every token reads the repository itself.
-      if (req.url === '/repos/o/r') { say([200, { default_branch: 'main' }]); return; }
+      if (req.url === '/repos/o/r') { say([200, { default_branch: 'main', ...world.allows }]); return; }
       const need = RIGHTS.find(([re]) => re.test(p))[1];
       const has = (world.tokens[token] || {})[need];
       world.calls.push(`${req.method} ${p}`);

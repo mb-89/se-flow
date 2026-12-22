@@ -201,7 +201,86 @@ test('R5.o: a blessed output with no branch is no question to the person: it kee
     const before = w.issues[1].notes.length;
     await w.look();
     assert.deepStrictEqual([w.at(1), w.issues[1].notes.length], ['se:output-blessed', before], w.words(1));
-    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: there is no branch work\/ER1\.1 to merge; for the integrator/);
+    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: there is no branch work\/ER1\.1 to merge; for the integrator: close/);
+  } finally { await w.close(); }
+});
+
+// How the repository lets a pull request in: GitHub says it, or refuses the first way.
+for (const [name, o, said] of [
+  ['merge commits', {}, 2],
+  ['squash alone, as the repository says', { only: ['squash'], allows: { allow_merge_commit: false, allow_squash_merge: true, allow_rebase_merge: false } }, 1],
+  ['squash alone, and nobody said it before', { only: ['squash'] }, 1],
+  ['a linear history, by a rule of the base', { only: ['squash', 'rebase'], branchRules: [{ type: 'required_linear_history' }] }, 1],
+]) {
+  test(`R5.o: the tool merges in a way the repository allows: ${name}; a merge whose answer was lost closes its card and is made once`, async () => {
+    const w = await built({}, [cardOf(1), cardOf(2, { blockedBy: [1] })]);
+    try {
+      Object.assign(w, o);
+      w.loses = true;
+      await w.answer(1, 'bless');
+      await w.settle();
+      assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+      assert.match(w.words(1), /Its work is in `main` already: (its commit|each change of its branch) /);
+      const parents = sh(['log', '-1', '--format=%P', 'main'], w.git).split(' ');
+      assert.strictEqual(parents.length, said);
+      // The card that waited for it is built on the new base, and goes in the same way.
+      await w.answer(2, 'bless');
+      await w.settle();
+      assert.strictEqual(w.at(2), 'closed', w.words(2));
+      assert.deepStrictEqual(w.main(), ['ER1.1.txt', 'ER1.2.txt', 'shared.txt']);
+      assert.match(w.words(2), /Merged into `main` as/);
+      assert.doesNotMatch(w.words(2), /moved in the same moment/);
+    } finally { await w.close(); }
+  });
+}
+
+test('R5.o: with no way of merging left, each output waits for the person with the reason', async () => {
+  const w = await built();
+  try {
+    w.branchRules = [{ type: 'merge_queue' }];
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.match(w.words(1), /Waits for you: Merge its pull request yourself \(https:\S*\): no way of merging is left to the tool, for main has a merge queue/);
+  } finally { await w.close(); }
+});
+
+test('R5.o: an output whose work the base holds already is never built again: by git, by its merged pull request, or by the words of a commit; only one with neither goes back', async () => {
+  const w = await built({ settings: 'merge: "off"\n' }, [1, 2, 3, 4].map((n) => cardOf(n)));
+  try {
+    const tips = [1, 2, 3, 4].map((n) => w.tip(`work/ER1.${n}`));
+    const squash = (n, words) => { const main = w.tip('main'); const tree = sh(['merge-tree', '--write-tree', main, tips[n - 1]], w.git).split('\n')[0]; sh(['update-ref', 'refs/heads/main', sh(['commit-tree', tree, '-p', main, '-m', words], w.git)], w.git); };
+    // 1: squashed by hand, the branch stays. 2: the same through its pull request, the branch is gone. 3: only a commit names it, the branch is gone.
+    squash(1, 'One');
+    squash(2, 'Two');
+    w.mergedPulls[w.pulls.indexOf('work/ER1.2')] = { head: tips[1], at: '2026-12-20T10:00:00Z' };
+    squash(3, 'Three (#3)');
+    for (const n of [2, 3, 4]) sh(['update-ref', '-d', `refs/heads/work/ER1.${n}`], w.git);
+    const text = TEXT['flow-merge.yml'];
+    const look = async () => { const r = await runFlow(text.replace('run --job merge', 'FLOW_MERGE=on node "$FLOW" run --job merge').replace('node "$FLOW" FLOW_MERGE', 'FLOW_MERGE'), { world: w, runId: 'held', beside: true }); return r.jobs.merge.log; };
+    const log = await look();
+    assert.match(log, /#1: the base holds its work already: each change of its branch \(\w{7}\) is in it/);
+    assert.match(log, /#2: the base holds its work already: its pull request #3\d was merged on 2026-12-20/);
+    assert.match(log, /#3: the base holds its work already: commits of it name the card: '?.*Three/);
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT], 'the yes is still the person\'s');
+    assert.match(w.words(4), /\*\*Sent back by the tool\*\*[\s\S]*it has no branch/);
+    // With the yes, what is proven closes; the words of a commit alone close nothing.
+    for (const n of [1, 2, 3]) await w.answer(n, 'bless');
+    const then = await look();
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', 'se:output-blessed'], then);
+    assert.match(then, /#3: there is no branch work\/ER1\.3 to merge; for the integrator: commits of it name the card/);
+  } finally { await w.close(); }
+});
+
+test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it', async () => {
+  const w = await built({ settings: 'runner_check_jobs: check\n' });
+  try {
+    w.jobs = (r) => [{ id: r.id, name: 'check', conclusion: 'success', steps: [] }, { id: r.id, name: 'windows', conclusion: 'failure', steps: [{ name: 'Tests', conclusion: 'failure' }] }];
+    w.check = () => 'failure';
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', w.words(1));
+    assert.match(w.words(1), /The check was green .*Red, and not required \(runner_check_jobs\): windows: Tests\./);
+    assert.deepStrictEqual([...new Set(w.statuses.map((s) => s.context))], ['check']);
   } finally { await w.close(); }
 });
 

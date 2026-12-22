@@ -175,7 +175,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hour while an output with its yes waits.
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
-  the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base
+  the commit, and lets GitHub merge that commit alone. Where the setting `runner_check_jobs` names jobs, they alone decide; another
+  red one holds up nothing, and the comment of the merge names it. The tool merges in a way that the repository and the rules of the base allow:
+  a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
+  proof that the base holds the work is another: merging the branch once more changes nothing, or GitHub says that its pull request was merged at that commit.
+  An output whose work the base holds already is never built again: it waits for the yes of the person, and `round` names all of
+  them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
@@ -233,8 +238,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   It says why the last look of `flow-merge` left a card waiting, and where the jobs run another tool than the sessions: the run
   leaves both as annotations of its job, which the round reads once for each look. What a call names is kept before the first question to GitHub. The integrator tells the next `round` which sessions it started and which have ended.
   Nothing wakes the integrator when a merge ends. So each answer says in `then` what comes next: one more round, with `wait`
-  where a merge is on its way, or the end of the turn. A round with `wait` returns once that merge has ended, and does the
-  next steps; it waits at most 10 minutes, and `then` asks for it again. It works no card: one that was sent
+  where a merge is on its way, or the end of the turn. A cloud session cuts a call after 60 s, so each call answers before: a round
+  with `wait` waits half a minute, and says that the merge has ended, and does the next steps, or that it still runs, and asks for the next
+  call. A call that was cut may come again with the same words: no run starts twice, no worker is named twice, and what nobody heard is said again. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 

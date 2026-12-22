@@ -36,7 +36,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
     annotations: async (id) => { if (mute) throw mute; return signs[id] ? [{ title: signs[id], message: 'x' }] : []; },
     signedIn: async () => api,
     runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : f === 'flow-merge.yml' ? merges : []),
-    dispatch: async (w, ref, inputs) => { asked.push([w, inputs || {}]); if (w === 'flow-merge.yml') { merges.unshift({ id: 8000000, status: 'queued', created_at: ago(0) }); return { workflow_run_id: 8000000 }; } if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7 }; },
+    dispatch: async (w, ref, inputs) => { asked.push([w, inputs || {}]); if (w === 'flow-merge.yml') { merges.unshift({ id: 8000000, status: 'queued', created_at: ago(0) }); return { workflow_run_id: 8000000 }; } if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7000007 }; },
   };
   let state = {};
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
@@ -158,7 +158,7 @@ test('R6.g: a round starts the batch itself, and a card whose run is on its way 
   const h = hub([[1, []], [2, []]], { api: true });
   const r = await h.go();
   assert.deepStrictEqual([h.asked, r.start], [[['flow-sweep.yml', { cards: '1 2' }]], []]);
-  assert.ok(r.did.includes('Started one sweep of #1, #2 (run 7).'), r.did.join('\n'));
+  assert.ok(r.did.includes('Started one sweep of #1, #2 (run 7000007).'), r.did.join('\n'));
   const on = hub([[1, []]], { api: true, runs: [{ id: 9, status: 'in_progress', display_title: 'flow-runner #1 by-round', created_at: ago(99) }] });
   const one = await on.go();
   assert.deepStrictEqual([one.start, on.asked, one.idle], [[], [], false]);
@@ -205,7 +205,7 @@ test('R6.g, R7.d: a round picks up a batch that is out: it fetches the paid answ
   const h = swept('success');
   const r = await h.go();
   assert.deepStrictEqual(h.asked, [['flow-sweep.yml', { cards: '1', resume: '31' }]]);
-  assert.ok(r.did.some((l) => /Started a sweep that fetches the answers of the batch of run 31 for #1, which are paid for \(run 7\)\./.test(l)), r.did.join('\n'));
+  assert.ok(r.did.some((l) => /Started a sweep that fetches the answers of the batch of run 31 for #1, which are paid for \(run 7000007\)\./.test(l)), r.did.join('\n'));
   assert.match(r.waits, /1 more/);
   assert.deepStrictEqual(h.writes, [], 'the claim stays');
   const early = hub(cards, { api: false, sweeps: [{ id: 31, name: 'flow-sweep 1', status: 'completed', conclusion: 'success', created_at: ago(400) }] });
@@ -227,7 +227,7 @@ test('R7.d, R6.g: nobody knows whether the runs have a sign-in: one dry run says
   const r = await h.go();
   assert.deepStrictEqual(h.asked, [['flow-runner.yml', { card: '1', ask: 'sign-in', dry_run: 'true' }]]);
   assert.deepStrictEqual(r.start.map((x) => x.card), [1], 'no card waits for the next round');
-  assert.ok(r.did.some((l) => /run 7000000, a dry run\): no sign-in, took no card\./.test(l)), r.did.join('\n'));
+  assert.match(r.did.join('\n'), /run 7000000, a dry run\)\.\nThe check of the sign-in says: no sign-in, took no card\./);
   assert.match(r.tell.join('\n'), /sessions take its cards: run 7000000: no sign-in, took no card; remedy: .*dry_run ticked/);
   const next = await h.go({ now: () => NOW + 60000 });
   assert.strictEqual(h.asked.length, 1, 'the answer stands');
@@ -266,18 +266,77 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
   const h = hub([[1, ['se:accepted']], [2, HARD]], { merges, settings: { merge: 'on' } });
   const first = await h.go();
   assert.deepStrictEqual(h.asked, [['flow-merge.yml', {}]]);
-  assert.match(first.then, /^Start the sessions of "start"\. Then call round with started \(.*\), wait: it returns when flow-merge has ended, or after 10 minutes/);
+  assert.match(first.then, /^Start the sessions of "start"\. Then call round with started \(.*\), wait: it answers within a minute, and says whether flow-merge still runs/);
   let slept = 0;
   const clock = (ends) => { let t = 0; return { now: () => t, sleep: async (s) => { t += s * 1000; slept += 1; if (slept === ends) { merges[0].status = 'completed'; h.issues.get(1).state = 'closed'; } } }; };
-  // It takes longer than one call waits: the answer asks for one more.
-  const second = await h.go({ started: '2=session_a', wait: true, clock: clock(0) });
-  assert.strictEqual(slept, 30, '10 minutes, a look each 20 seconds');
-  assert.match(second.then, /^Then call round with wait: /);
+  // It takes longer than one call may last: the answer comes in time, with what the call saw, and asks for the next one.
+  const still = await h.go({ wait: true, clock: clock(0) });
+  assert.strictEqual(slept, 3, 'half a minute, a look each 10 seconds');
+  assert.deepStrictEqual([still.did, still.start, still.then], [['flow-merge is still waiting to start (run 8000000, started 0 min ago).'], [], 'Still running: call round with wait again, now.']);
+  // What the integrator has to say does not wait for the merge, and each ten minutes a whole round is done.
+  const news = await h.go({ started: '2=session_a', wait: true, clock: clock(0) });
+  assert.match(news.then, /^Then call round with wait: /);
+  assert.match((await h.go({ wait: true, clock: clock(0), now: () => NOW + 11 * 60000 })).did.join('\n'), /on its way for #1/);
   slept = 0;
-  const third = await h.go({ wait: true, clock: clock(3) });
-  assert.strictEqual(slept, 3, 'it returns as soon as the merge has ended');
+  const third = await h.go({ wait: true, clock: clock(2) });
+  assert.strictEqual(slept, 2, 'it returns as soon as the merge has ended');
   assert.strictEqual(third.then, 'End your turn: only sessions, runs or the person are waited for.');
   await h.go({ wait: true, clock: { now: () => 0, sleep: async () => assert.fail('nothing to wait for') } });
+});
+
+test('R5.o, R6.g: a first round on a repository with hundreds of cards that wait stays short: the outputs whose work the base holds stand in one line, each other cause in one', async () => {
+  const at = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
+  const h = hub([...at(1, 226).map((n) => [n, ['se:wait-input']]), ...at(301, 329).map((n) => [n, ['se:wait-output']])], { merges, settings: { merge: 'on' } });
+  const { notes } = require('../src/node/runner/merge.js');
+  const { HELD } = require('../src/merge.js');
+  const lines = notes([...at(301, 324).map((n) => ({ card: n, why: `${HELD}: its pull request #${n + 100} was merged on 2026-12-20` })), ...at(325, 329).map((n) => ({ card: n, why: `waits for the person: a person may see what it changes: docs/${n}.md (no code).` }))], '');
+  h.gh.annotations = async () => lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n') }; });
+  const r = await h.go();
+  const held = r.tell.find((t) => /holds already/.test(t));
+  assert.match(held, /^24 output\(s\) whose work main holds already, so nobody builds them again: #301 \(its pull request #401 was merged on 2026-12-20\), .*#324 \(.*The person's yes closes the card/);
+  assert.ok(r.tell.some((t) => /^#325, #326, #327, #328, #329: flow-merge left it: waits for the person: a person may see what it changes: docs\/325\.md/.test(t)), r.tell.join('\n'));
+  assert.deepStrictEqual(r.start, []);
+  assert.ok(JSON.stringify(r).length < 4000, `${JSON.stringify(r).length} letters`);
+});
+
+test('R6.g: a call that was cut comes again with the same words: no run and no merge starts twice, no worker is named twice, and what nobody heard is said again', async () => {
+  const back = { id: 5, body: 'Released: no access (session:session_x). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(5) };
+  const h = hub([[1, ['se:accepted']], [2, []], [3, HARD], [4, HARD, { comments: [back] }]], { settings: { merge: 'on', batch: 'off' }, api: true });
+  // GitHub is slow to list what was started.
+  const list = h.gh.runs;
+  h.gh.runs = async (f) => (f === 'flow-merge.yml' ? [] : list(f));
+  // The clock of a call that takes 70 s.
+  const slow = () => { let n = 0; return { now: () => (n++ ? 70000 : 0) }; };
+  const cut = await h.go({ clock: slow() });
+  assert.deepStrictEqual(h.asked.map(([w]) => w), ['flow-merge.yml', 'flow-runner.yml']);
+  const again = await h.go();
+  assert.deepStrictEqual(h.asked.length, 2, 'nothing starts twice');
+  assert.deepStrictEqual(again.start.map((x) => x.card), cut.start.map((x) => x.card), 'nobody heard of these, so nobody started them');
+  assert.ok(cut.tell.length && again.tell.join() === cut.tell.join(), 'the words come again');
+  assert.deepStrictEqual((await h.go()).tell, [], 'and then no more');
+  // The integrator says twice what it started and what has ended.
+  const words = { started: '3=session_a' };
+  await h.go(words);
+  assert.deepStrictEqual((await h.go(words)).start, []);
+  await h.go({ ended: '3=session_a' });
+  const twice = await h.go({ ended: '3=session_a' });
+  assert.deepStrictEqual([twice.released.map((x) => x.card), twice.start.map((x) => x.card)], [[4], [3]], 'one end counts once');
+});
+
+test('R6.g: a call never lasts as long as the check of the sign-in: the next call hears it', async () => {
+  const h = hub([[1, []], [2, HARD]], { settings: { batch: 'off' }, api: null });
+  const run = { id: 7000000, name: 'flow-runner #1 sign-in dry run', status: 'queued', created_at: ago(0) };
+  h.gh.run = async () => run;
+  const r = await h.go();
+  assert.deepStrictEqual([r.start.map((x) => x.card), h.asked.length], [[2], 1]);
+  assert.match(r.waits, /^1 card\(s\) wait until the check of the sign-in/);
+  assert.match(r.then, /call round with started .*, wait: it answers within a minute/);
+  const still = await h.go({ wait: true, clock: (() => { let t = 0; return { now: () => t, sleep: async (s) => { t += s * 1000; } }; })() });
+  assert.match(still.did[0], /^the check of the sign-in is still waiting to start/);
+  // It never starts: after start_check_min the sessions take the card.
+  assert.deepStrictEqual((await h.go({ now: () => NOW + 4 * 60000, started: '2=session_b' })).start.map((x) => x.card), [1]);
+  assert.strictEqual(h.asked.length, 1, 'one check');
 });
 
 test('R6.g: a session that stays silent asks for no round after round', async () => {

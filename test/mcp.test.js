@@ -138,6 +138,17 @@ test('R8.f: a server that starts again knows the role of its session; another se
   assert.deepStrictEqual(own([]), [...def.tools.integrator].sort(), 'and it changes nothing for the session');
 });
 
+test('R3.e, R6.g: with 226 designs and 29 outputs that wait, waiting and round answer quickly and in short', () => {
+  const p = project({ hub: { issues: [...Array.from({ length: 226 }, (_, i) => issue(i + 1, ['se:wait-input'])), ...Array.from({ length: 29 }, (_, i) => issue(i + 301, ['se:wait-output']))], comments: {} } });
+  for (const [role, tool] of [['dispatcher', 'waiting'], ['integrator', 'round']]) {
+    const t = Date.now();
+    const text = said(talk(p, [as(role), call(1, tool, {})]).by[1]);
+    assert.ok(JSON.parse(text), text);
+    assert.ok(text.length < 4000, `${tool}: ${text.length} letters`);
+    assert.ok(Date.now() - t < 15000, `${tool}: ${Date.now() - t} ms`);
+  }
+});
+
 test('R6.e: waiting names a repository where only a merge is to do, so that the dispatcher wakes its integrator', () => {
   const { issue } = require('./fixtures/acts/github.js');
   const work = (labels) => { const { by } = talk(project({ hub: { issues: [issue(3, labels)], comments: {} } }), [as('dispatcher'), call(1, 'waiting', {})]); return JSON.parse(said(by[1])).work; };
