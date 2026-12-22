@@ -13,7 +13,7 @@ function answer(method, url, body) {
   const [, repo, p] = /^\/repos\/([^/]+\/[^/]+)\/?(.*)$/.exec(url.pathname) || [null, '', url.pathname];
   if (method !== 'GET') fs.appendFileSync(`${file}.log`, `${JSON.stringify({ method, repo, path: p, body })}\n`);
   const one = /^issues\/(\d+)(?:\/(.*))?$/.exec(p);
-  if (method === 'POST' && /dispatches$/.test(p)) return { workflow_run_id: 77 };
+  if (method === 'POST' && /dispatches$/.test(p)) return { workflow_run_id: 1234567 };
   if (/^git\/ref/.test(p)) return method === 'GET' && /work/.test(p) ? null : { object: { sha: 's' } };
   if (/^git\/commits/.test(p)) return { sha: 's', tree: { sha: 't' } };
   if (method !== 'GET') return one ? hub.issues.find((i) => i.number === Number(one[1])) || {} : { number: 99, html_url: 'https://github.com/o/r/pull/99' };

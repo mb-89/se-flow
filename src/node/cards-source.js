@@ -1,6 +1,6 @@
 // Where a command gets its cards (node only): a recorded fixture (--fixture <file>, .json or .json.gz, or
 // FLOW_FIXTURE), else GitHub
-// (--repo <owner/name>, or GITHUB_REPOSITORY), through the saved copy of its answers (cache.js).
+// (the project's repository, repoOf of github-write.js), through the saved copy of its answers (cache.js).
 //   cardsFor(opts)     every open card, and the plan over them
 //   cardFor(opts, x)   one card and the blockers it waits on; whole() reads the plan too, where the answer needs it
 //   gaps(src)          what a read could not get, as fields of a --json answer: unread, partial
@@ -8,6 +8,7 @@
 const fs = require('fs');
 const github = require('./github.js');
 const cache = require('./cache.js');
+const { repoOf } = require('./github-write.js');
 
 function open(opts) {
   const file = opts.fixture || process.env.FLOW_FIXTURE;
@@ -16,8 +17,7 @@ function open(opts) {
     const fixture = JSON.parse((file.endsWith('.gz') ? require('zlib').gunzipSync(raw) : raw).toString('utf8'));
     return { repo: opts.repo || fixture.repo, api: github.fixtureApi(fixture) };
   }
-  const repo = opts.repo || process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error('no repository named; expected --repo <owner/name> or GITHUB_REPOSITORY; remedy: add --repo <owner/name>');
+  const repo = repoOf(opts.repo, process.env, opts.dir).full;
   const copy = cache.open(repo);
   const api = github.restApi(github.token(), { cache: copy });
   return { repo, api, stats: api.stats, save: () => copy.save() };

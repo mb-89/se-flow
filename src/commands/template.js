@@ -4,6 +4,12 @@ const template = require('../template/index.js');
 
 module.exports = {
   name: 'template',
+  tool: {
+    text: true,
+    input: { kind: { type: 'string', enum: [...template.kinds(), 'worker'], description: 'The kind of card, or worker for the text of how a worker works its card.', sample: '<kind>' } },
+    needs: ['kind'],
+    args: (i) => [i.kind === 'worker' ? '--worker' : i.kind],
+  },
   run(args) {
     const a = require('../node/act.js').parse(args, { json: true, worker: true });
     if (a.worker) {

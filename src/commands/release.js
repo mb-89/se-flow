@@ -2,11 +2,18 @@
 // gives its own claim up; the integrator, who can look at a session, ends the claim of one that has ended. The caller
 // names the owner it looked at, so a new claim by somebody else stays.
 const act = require('../node/act.js');
+const { CARD } = require('../node/cli-args.js');
 const { real } = require('../node/runner/deps.js');
 const { repoOf } = require('../node/github-write.js');
 
 module.exports = {
   name: 'release',
+  tool: {
+    writes: 'a comment that ends the claim, and the card\'s labels',
+    input: { card: CARD, owner: { type: 'string', description: 'The owner of the claim you looked at, as end_dead_claims names it; without it your own session.' }, why: { type: 'string', description: 'Why the claim ends, in one sentence.' } },
+    needs: ['card'],
+    args: (i) => [i.card, ...['owner', 'why'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`)],
+  },
   async run(args, deps = real()) {
     const a = act.parse(args, { owner: 'owner', why: 'text', repo: 'owner/name', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);

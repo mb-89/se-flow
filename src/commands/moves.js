@@ -18,6 +18,7 @@ async function look(one, role, settings) {
 
 module.exports = {
   name: 'moves',
+  tool: { input: { card: args.CARD }, needs: ['card'], args: (i) => [i.card] },
   look,
   async run(argv) {
     const o = args.parse(argv, ['as', 'repo', 'fixture', 'dir', 'json'], ['json']);

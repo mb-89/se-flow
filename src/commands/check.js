@@ -13,6 +13,7 @@
 'use strict';
 const C = require('../template/checks.js');
 const kept = require('../template/kept.js');
+const { FILE } = require('../node/cli-args.js');
 
 const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json] | check --issue <n> [--repo <owner/name>]';
 
@@ -72,6 +73,14 @@ async function inputs(o) {
 
 module.exports = {
   name: 'check',
+  tool: {
+    input: {
+      file: FILE, state: { type: 'string', enum: C.STATE_IDS, description: 'The state the text is checked for: the one your hand-in goes to.' },
+      was: { type: 'string', format: 'path', description: 'A file with the text before this hand-in: names the points that are gone.' },
+    },
+    needs: ['file'],
+    args: (i) => [i.file, ...(i.state ? ['--state', i.state] : []), ...(i.was ? ['--was', i.was] : [])],
+  },
   async run(args) {
     let o, list, was, trace = null;
     try {

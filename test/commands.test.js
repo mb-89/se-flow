@@ -55,13 +55,16 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
   assert.strictEqual(json('why', '201', '--as', 'runner', '--fixture', fixture).key, 'score');
 });
 
-test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the settings in them', () => {
-  const r = flow('how', 'loop-runner');
+test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.json, with the settings in them', () => {
+  const r = flow('how', 'dispatcher');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Start them where too few run: cloud sessions titled integrator <owner>\/<name>/);
-  assert.match(r.stdout, /max_workers is 3/);
-  assert.match(r.stdout, /review_ceiling is 10/);
-  assert.match(r.stdout, /node flow.html pull --as agent --json/);
+  assert.match(r.stdout, /each as a session of its own that the person sees, titled integrator \S+\/\S+ and tagged integrator/);
+  assert.match(r.stdout, /integrators_per_repo is 1/);
+  assert.match(flow('how', 'integrator').stdout, /review_ceiling is 10/);
+  assert.match(r.stdout, /node \S*flow.html pull --as agent --json/);
+  // The older name of the dispatcher gives the same steps.
+  const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];
+  assert.deepStrictEqual([old.role, old.procedures], ['loop-runner', now.procedures]);
   for (const role of Object.keys(require('../flow.json').roles)) assert.strictEqual(flow('how', role).status, 0, role);
   const agent = json('how', 'agent');
   assert.deepStrictEqual(agent.procedures.map((p) => p.name), ['agent', 'put']);
@@ -82,7 +85,7 @@ test('R8.b: a command that refuses says the cause, the expectation and the remed
     [['moves', 'x', '--fixture', fixture], /"x" is no card number/],
     [['moves', '999', '--fixture', fixture], /#999 is no card or milestone of mb-89\/se; .*remedy: check the number/],
     [['how', 'boss'], /no role "boss"/],
-    [['pull', '--as', 'agent'], /no repository named.*remedy: add --repo/],
+    [['pull', '--as', 'agent', '--dir', require('node:os').tmpdir()], /no repository: .*remedy: give --repo/],
   ]) {
     const r = flow(...args);
     assert.strictEqual(r.status, 1, args.join(' '));

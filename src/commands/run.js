@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
+const { repoOf } = require('../node/github-write.js');
 const runner = require('../node/runner/run.js');
 const settingsOf = require('../node/runner/settings.js');
 const { real } = require('../node/runner/deps.js');
@@ -274,6 +275,7 @@ module.exports = {
   async run(args) {
     const v = options(args);
     if (v.job) return job(v);
+    if (!v.repo && !v.fixture) try { v.repo = repoOf().full; } catch (e) { /* a run that needs it says so */ }
     const ctx = context(v);
     // The agent's stage of the older files holds no GitHub token.
     if (OLD_STAGES.includes(v.stage) && v.stage !== 'pick') return oldStage(ctx, v);

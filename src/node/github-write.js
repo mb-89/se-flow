@@ -15,12 +15,13 @@ function tokenOf(env) {
   }
 }
 
-// The repository: --repo, else GITHUB_REPOSITORY, else the remote origin of the checkout.
-function repoOf(given, env = process.env) {
+// The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
+// FLOW_PROJECT, else the current folder).
+function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   let r = given || env.GITHUB_REPOSITORY;
   if (!r) {
     try {
-      const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      const url = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
       const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?$/.exec(url);
       if (m) r = m[1];
     } catch (e) { /* no checkout */ }

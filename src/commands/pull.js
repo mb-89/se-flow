@@ -58,6 +58,7 @@ function entry(x) {
 
 module.exports = {
   name: 'pull',
+  tool: { input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' } }, args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : [])] },
   settle,
   async run(argv) {
     const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift']);

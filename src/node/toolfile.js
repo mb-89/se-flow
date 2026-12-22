@@ -33,7 +33,7 @@ function compare(there, running) {
 }
 
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).
-const ignored = (root) => spawnSync('git', ['-C', root, 'check-ignore', '-q', '--no-index', FILE]).status === 0;
+const ignored = (root, file = FILE) => spawnSync('git', ['-C', root, 'check-ignore', '-q', '--no-index', file]).status === 0;
 
 // setup's step: { status, says }. `running`: the path of the flow.html that runs, or null (from the sources).
 function look({ root, running, write = false, dev }) {
@@ -75,4 +75,12 @@ function look({ root, running, write = false, dev }) {
   return out;
 }
 
-module.exports = { about, compare, look };
+// A text for a person or an agent names the file as it was run: `node flow.html` stands for that everywhere in the code.
+function asRun(text, file = process.argv[1], cwd = process.cwd()) {
+  if (!file || !file.endsWith('.html')) return text;
+  const near = path.relative(cwd, file);
+  const at = near.startsWith('..') ? path.resolve(cwd, file) : near;
+  return String(text).split('node flow.html').join(`node ${/\s/.test(at) ? `"${at}"` : at}`);
+}
+
+module.exports = { about, compare, look, ignored, asRun };

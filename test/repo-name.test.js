@@ -11,7 +11,7 @@ test('R8.e: a command with no --repo works on the project\'s repository, from it
   assert.strictEqual(repo('pull', '--as', 'agent'), 'o/r');
   assert.strictEqual(repo('propose'), 'o/r');
   assert.strictEqual(repo('waiting'), 'o/r');
-  for (const args of [['why', '1'], ['moves', '1'], ['watch', '--run', '77'], ['start', '1'], ['run', '--stage', 'watchdog'], ['end-dead-claims']]) {
+  for (const args of [['why', '1'], ['moves', '1'], ['watch', '--run', '1234567'], ['start', '1'], ['run', '--stage', 'watchdog'], ['end-dead-claims']]) {
     const r = p.flow(args);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
   }
@@ -32,7 +32,7 @@ test('R8.b, R8.e: with no remote the refusal names what to do', () => {
 });
 
 // What stands for a value in a printed command, as the project of the tests has it.
-const FILL = { '<n>': '1', '<file>': 'card.md', '<cards>': "'1'", '<run or ask>': '77', '<kind>': 'work-item', '<role>': 'agent' };
+const FILL = { '<n>': '1', '<file>': 'card.md', '<cards>': "'1'", '<run or ask>': '1234567', '<kind>': 'work-item', '<role>': 'agent' };
 test('R8.e: each command that how prints for a session runs as it is printed, in the project', () => {
   const seen = new Set();
   for (const role of ['integrator', 'agent', 'dispatcher']) {

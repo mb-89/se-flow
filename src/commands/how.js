@@ -2,16 +2,25 @@
 const args = require('../node/cli-args.js');
 const project = require('../node/project.js');
 const roles = require('../roles.js');
+const tools = require('../node/tools.js');
+const { toolName } = require('../manifest.js');
+const { repoOf } = require('../node/github-write.js');
 const def = require('../definition.js');
 
 module.exports = {
   name: 'how',
+  tool: { text: true, input: { role: { type: 'string', enum: ['dispatcher', 'integrator', 'agent'], description: 'Your role; a worker is agent.', sample: '<role>' } }, needs: ['role'], args: (i) => [i.role] },
   run(argv) {
     const o = args.parse(argv, ['dir', 'json', 'repo'], ['json']);
     const role = o._[0];
     if (!role) throw new Error(`no role named; expected one of ${Object.keys(def.roles).join(', ')}; remedy: node flow.html how <role>`);
     if (o.repo && !/^[\w.-]+\/[\w.-]+$/.test(o.repo)) throw new Error(`--repo is "${o.repo}"; expected owner/name; remedy: --repo mb-89/SE`);
-    const h = roles.how(role, project.load(o.dir).values, o.repo || undefined);
+    // The project's own name, where it has one: a session copies what it reads here.
+    let repo = o.repo;
+    if (!repo) try { repo = repoOf('', process.env, o.dir).full; } catch (e) { /* outside a project */ }
+    const h = roles.how(role, project.load(o.dir).values, repo || undefined);
+    // The tools its text names, each as the command it is.
+    h.commands = tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
     console.log(o.json ? JSON.stringify(h, null, 2) : roles.text(h));
     return 0;
   },

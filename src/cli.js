@@ -5,6 +5,12 @@ const commands = require('./commands/index.js');
 async function main(argv) {
   // The project's trace (the setting trace) reaches every check a command runs, read when a check needs it.
   require('./template/index.js').useTrace(() => require('./node/project.js').trace());
+  // What a command prints names the file as it was run, so a printed command runs as it is printed.
+  const { asRun } = require('./node/toolfile.js');
+  for (const to of ['log', 'error']) {
+    const say = console[to];
+    console[to] = (...a) => say(...a.map((x) => (typeof x === 'string' ? asRun(x) : x)));
+  }
   const [name = 'help', ...rest] = argv;
   const cmd = commands.find((c) => c.name === name);
   if (!cmd) {

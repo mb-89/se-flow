@@ -126,13 +126,11 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
   assert.strictEqual(pull.why(1, { role: 'agent', plan: r.plan, settings: values }).held.id, 'no_blocker');
 });
 
-test('R6.a: the loop runner keeps integrators_per_repo integrators for each repository with work, and how says so', () => {
-  const steps = roles.how('loop-runner', values).procedures[0].steps.join('\n');
-  assert.match(steps, /Enough integrators \(integrators_per_repo\) for each repository with open cards on the plan, the urgent path included\? Found in the session list by their title/);
-  assert.match(steps, /1 per repository/);
-  assert.match(roles.walk('loop-runner', Object.assign({}, values, { integrators_per_repo: 3 })).join('\n'), /3 per repository/, 'a count of 1 is a value, not a shape');
-  assert.match(steps, /names the repositories in "repos"/);
-  assert.match(steps, /pull --as agent --repo <repository> --json, for each repository in "repos"/);
+test('R6.a: the dispatcher keeps integrators_per_repo integrators for each repository with work, and how says so', () => {
+  const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
+  assert.match(steps, /Which repositories have open cards on the plan, the urgent path included\? \("repos" in the answer of mcp__flow__pull/);
+  assert.match(steps, /Does each of them have its integrator \(integrators_per_repo\), and does it live\? Found in the session list by its title \(integrators_per_repo is 1/);
+  assert.match(roles.walk('dispatcher', Object.assign({}, values, { integrators_per_repo: 3 })).join('\n'), /integrators_per_repo is 3/, 'a count of 1 is a value, not a shape');
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

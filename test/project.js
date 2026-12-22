@@ -18,7 +18,7 @@ const CLAIM = (owner) => [{ id: 1, body: `Claimed by it (design).\n\n<!-- flow:c
 const HUB = {
   issues: [issue(1, []), issue(7, ['se:design'], { comments: 1 }), issue(8, ['se:wait-input']), issue(9, ['se:design'], { comments: 1 })],
   comments: { 7: CLAIM('run:5/1'), 9: CLAIM('session:session_me') },
-  runs: { 77: { id: 77, name: 'flow-runner #1 abcd', status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/77' } },
+  runs: { 1234567: { id: 1234567, name: 'flow-runner #1 abcd', status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/1234567' } },
 };
 
 function project({ remote = 'https://github.com/o/r.git', hub = HUB, files = {}, tool = true } = {}) {
