@@ -21,10 +21,10 @@ function groupView(p) {
   let list = [];                   // the groups as drawn last
   let readFor = '';
   const cards = new Map();         // key -> the card on screen: { e, issue, brief, ... }
-  const drafts = new Map();        // key -> the note typed
+  const drafts = new Map(p.typed); // key -> the note typed
   const seen = new Map();          // key -> the body the person saw here last
   const out = new Set();           // the cards the person took out of the group's bless
-  const answered = new Map();      // key -> { act, state: 'writing' | 'done', title, was: the card's last change before it }: until it waits again
+  const answered = new Map();      // key -> { act, state: 'writing' | 'done' | 'undoing', title, note: why no undo, was: the card's last change before it }: until it waits again
   const said = new Map();          // key -> what went wrong
   const briefs = new WeakMap();    // issue -> its brief: one per body read
   const briefOf = (i) => { let b = briefs.get(i); if (!b) { b = G.brief(i, p.tabOf(i)); briefs.set(i, b); } return b; };
@@ -69,6 +69,21 @@ function groupView(p) {
   const noteOf = (k) => (drafts.get(k) || '').trim();
 
   // ---------- One card ----------
+  // What a card gives, and the plan or the result.
+  function gist(b, tab) {
+    const out = b.outcome ? [rich('p', b.outcome, { class: 'gc-out' })] : [];
+    if (b.see) { const s = rich('p', b.see, { class: 'gc-see' }); s.prepend(el('b', { text: tab === 'output' ? 'You get: ' : 'The plan: ' })); out.push(s); }
+    return out;
+  }
+  // What a card that comes back needs first: the person's own last word, the newest version, the replies.
+  function again(s, replies) {
+    const out = [];
+    if (s && SAID[s.act]) {
+      out.push(el('p', { class: 'gc-again', text: SAID[s.act] + (s.text ? ': “' + s.text + '”' : '.') }));
+      if (s.since) { const x = rich('p', s.since); x.prepend(el('b', { text: 'Its newest version: ' })); out.push(x); }
+    }
+    return replies ? out.concat(replies) : out;
+  }
   function draw(c) {
     const { issue: i, brief: b, key: k } = c;
     const result = c.tab === 'output';
@@ -81,8 +96,7 @@ function groupView(p) {
       el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number }),
       el('label', { class: 'gc-in' }, c.inText, c.tick)), el('h3', { id, text: i.title }));
     if (c.changed) e.append(el('p', { class: 'gc-changed', text: 'The text changed since you read it here. This is the new version.' }));
-    if (b.outcome) e.append(rich('p', b.outcome, { class: 'gc-out' }));
-    if (b.see) { const s = rich('p', b.see, { class: 'gc-see' }); s.prepend(el('b', { text: result ? 'You get: ' : 'The plan: ' })); e.append(s); }
+    e.append(...gist(b, c.tab));
     c.replies = el('div');
     e.append(c.replies);
     if (b.summary) e.append(el('ul', { class: 'gc-sum' }, ...b.summary.map((x) => rich('li', x))));
@@ -159,11 +173,17 @@ function groupView(p) {
       const a = answered.get(k);
       c.e.dataset.done = a ? a.act : '';
       if (a) {
-        if (!c.over) { c.over = el('p', { class: 'gc-over' }); c.e.append(c.over); }
-        c.over.textContent = DONE_WORD[a.act] + (a.state === 'writing' ? ' (writing…)' : '') + ': ' + a.title;
+        if (!c.over) {
+          const b = el('button', { type: 'button', 'data-act': 'undo', text: 'Undo' });
+          b.addEventListener('click', () => undo([k]));
+          c.over = { box: el('div', { class: 'gc-over' }, el('p'), b), b };
+          c.e.append(c.over.box);
+        }
+        c.over.box.firstChild.textContent = DONE_WORD[a.act] + (p.unsent(k) ? ', not sent yet' : '') + ': ' + a.title + (a.note ? '. ' + a.note : '');
+        c.over.b.hidden = !!a.note || a.state === 'undoing' || !p.canUndo(k);
         continue;
       }
-      if (c.over) { c.over.remove(); c.over = null; }
+      if (c.over) { c.over.box.remove(); c.over = null; }
       const ans = ansOf(c), waits = waitsFor(c), ok = canBless(c), note = noteOf(k);
       for (const [id, q] of c.asks) { q.yes.setAttribute('aria-pressed', String(ans[id] === 'bless')); q.no.setAttribute('aria-pressed', String(ans[id] === 'send-back')); }
       c.tick.checked = inGroup(c);
@@ -183,11 +203,7 @@ function groupView(p) {
       if (c.sig !== sig) {
         c.sig = sig;
         c.replies.textContent = '';
-        if (s && SAID[s.act]) {
-          c.replies.append(el('p', { class: 'gc-again', text: SAID[s.act] + (s.text ? ': “' + s.text + '”' : '.') }));
-          if (s.since) { const x = rich('p', s.since); x.prepend(el('b', { text: 'Its newest version: ' })); c.replies.append(x); }
-        }
-        if (r) c.replies.append(r);
+        c.replies.append(...again(s, r));
       }
     }
     drawFoot(block);
@@ -214,12 +230,18 @@ function groupView(p) {
       if (block) foot.append(el('p', { class: 'msg', text: block }));
     } else {
       const next = list.length > 1 ? beside(1) : null;
+      const can = cur.keys.filter((k) => answered.has(k) && p.canUndo(k));
       foot.append(el('p', { class: 'g-done', text: cur.title + ' is done.' }));
       if (next) {
         const b = el('button', { type: 'button', 'data-group-act': 'next', text: 'Next: ' + next.title + ' (' + many(next.cards.length, 'card') + ')' });
         b.addEventListener('click', () => go(next.key));
         foot.append(el('div', { class: 'buttons' }, b));
       } else foot.append(el('p', { class: 'meta', text: 'Nothing else waits for you.' }));
+      if (can.length > 1) {
+        const b = el('button', { type: 'button', 'data-group-act': 'undo', text: 'Undo all ' + can.length });
+        b.addEventListener('click', () => undo(can));
+        foot.append(el('div', { class: 'buttons' }, b));
+      }
     }
     if (had) { const b = $('button', foot); if (b) b.focus({ preventScroll: true }); }
   }
@@ -248,6 +270,7 @@ function groupView(p) {
   async function write(c, act) {
     const r = await p.quick(c.key, act, noteOf(c.key), c.issue);
     // Later writes no note, so the note stays.
+    if (r.undone) { render(); return; }
     if (r.ok) { if (act !== 'later') drafts.delete(c.key); if (answered.has(c.key)) answered.get(c.key).state = 'done'; }
     // A card that no longer waits leaves one line that says so; any other comes back with the reason.
     else if (r.gone) answered.set(c.key, { act: 'gone', state: 'done', title: c.issue.title });
@@ -278,6 +301,17 @@ function groupView(p) {
     update();
     return Promise.all(yes.map((c) => write(c, 'bless')));
   }
+  // Takes answers back: the card stands here again, with its note.
+  async function undo(keys) {
+    p.setLog(PACE.add(p.log(), Date.now(), -keys.length));
+    await Promise.all(keys.map(async (k) => {
+      const a = answered.get(k);
+      a.state = 'undoing';
+      const r = await p.undo(k);
+      if (r.ok || r.undone) answered.delete(k); else { a.state = 'done'; a.note = r.note; }
+    }));
+    render();
+  }
   async function full(c) {
     const on = c.full.hidden;
     c.full.hidden = !on;
@@ -287,6 +321,13 @@ function groupView(p) {
   }
 
   // ---------- The screen ----------
+  // The group that holds a card, with the card in sight.
+  function open1(k) {
+    render();
+    const g = list.find((x) => (x.cards || []).some((i) => i._key === k));
+    if (g) go(g.key);
+    if (cards.has(k)) { cards.get(k).e.scrollIntoView({ block: 'start' }); cards.get(k).e.focus({ preventScroll: true }); }
+  }
   function go(key) {
     cur = null;
     answered.clear();
@@ -319,7 +360,7 @@ function groupView(p) {
     if (!cur) { box.textContent = ''; drawProgress(); return; }
     drawPick();
     $('#g-title').textContent = cur.title;
-    head.textContent = [cur.element, cur.unlocks ? many(cur.unlocks, 'card waits', 'cards wait') + ' on this group' : 'nothing waits on this group'].filter(Boolean).join(' · ');
+    head.textContent = [cur.name, cur.element, cur.unlocks ? many(cur.unlocks, 'card waits', 'cards wait') + ' on this group' : 'nothing waits on this group'].filter(Boolean).join(' · ');
     for (const k of [...cards.keys()]) if (!cur.keys.includes(k)) { cards.get(k).e.remove(); cards.delete(k); }
     cur.keys.forEach((k, at) => {
       const i = by.get(k), c = cards.get(k);
@@ -380,7 +421,10 @@ function groupView(p) {
     act();
   });
 
-  return { render: () => render(), keys: () => (cur ? cur.keys : []), writing: () => [...answered.values()].filter((a) => a.state === 'writing').length };
+  // The head of a card for the other views.
+  const intro = (k, i, tab) => gist(G.brief(i, tab), tab).concat(again(p.said(k), p.replies(k)));
+
+  return { intro, render: () => render(), open: open1, notes: () => [...drafts].filter(([, t]) => t.trim()), keys: () => (cur ? cur.keys : []) };
 }
 
 module.exports = { groupView };

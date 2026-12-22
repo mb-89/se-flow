@@ -64,7 +64,7 @@ async function open(browser, fake, o = {}) {
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
   // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
-  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
+  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&hold=' + (o.hold || 0) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto(PAGE_URL + hash);
   return { ctx, page, outside, errors };
 }
@@ -2126,7 +2126,7 @@ const LONG = (body) => body.replace('## Overview', '## Overview\n\n' + Array.fro
 test('T79 MVP is the first tab and the cockpit opens on it at every size: one card, the unparked ones by value, then the parked ones (CP1.16, F56.a)', async (b, fake) => {
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","decided:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
   eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent)).then((x) => x.slice(0, 2))), '["Now","Groups"]', 'its name says what it is');
   assert((await page.textContent('.sw-top')).includes('Matters most now'), 'and so does its head: ' + await page.textContent('.sw-top'));
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
@@ -3123,6 +3123,182 @@ test('R5.k: a token that GitHub refuses asks for a new one, in one short dialog,
   await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live', 5000, 'live again');
   eq(await page.inputValue(gc(1) + ' .answer-text'), 'Keep my words.', 'the note is still there');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '["tok-new"]', 'the refused token is gone');
+});
+
+const stored = (page, k) => page.evaluate((x) => JSON.parse(localStorage.getItem(x) || '[]'), k);
+const dc = (n) => '#decided .dc[data-card="' + n + '"]';
+const dcNow = (page, n) => page.textContent(dc(n) + ' .dc-now');
+
+test('R5.l: an answer can be undone: in its first moment with no trace, after that with a record that takes it back', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { hold: 1500, poll: 200 });
+  await page.fill(gc(1) + ' .answer-text', 'My note.');
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await page.click(gc(1) + ' [data-act="undo"]');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'My note.', 'the card is back with its note');
+  await page.waitForTimeout(1800);
+  eq(writes(fake).length, 0, 'nothing was written');
+  assert((await page.textContent('#g-progress')).includes('0 answered today'), 'and nothing counted');
+  // Later: GitHub has it, and no worker does.
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 5000, 'blessed');
+  await page.waitForTimeout(300);
+  await page.click(gc(1) + ' [data-act="undo"]');
+  await until(() => fake.issues.get(1).labels.includes('se:wait-input') && !fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'it waits again');
+  eq(marker(fake.issues.get(1).comments[1]).act, 'take-back', 'the record');
+  await until(() => page.isVisible(gc(1) + ' [data-act="bless"]'), 3000, 'the card is back');
+  await until(() => page.$(gc(1) + ' .gc-again').then((x) => !x), 3000, 'no word of an answer that counts no more');
+  // A worker was faster: the undo says so and writes nothing.
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await until(() => !fake.issues.get(2).labels.includes('se:wait-input'), 5000, 'blessed');
+  fake.delayFn = (r) => (r.query.since ? 3000 : 0);
+  fake.change(2, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+  await page.click(gc(2) + ' [data-act="undo"]');
+  await until(async () => /Too late to undo/.test(await page.textContent(gc(2))), 5000, 'too late');
+  eq(fake.issues.get(2).comments.length, 1, 'no second record');
+});
+
+test('R5.l: one undo takes back the bless of a whole group', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { hold: 2000 });
+  await page.selectOption('#g-pick', { index: 1 });
+  await page.click(gc(4) + ' [data-act="later"]');
+  await page.click('#g-foot [data-group-act="bless"]');
+  await page.click('#g-foot [data-group-act="undo"]');
+  await page.waitForTimeout(2300);
+  eq(writes(fake).length, 0, 'nothing was written');
+  eq(await page.isVisible(gc(5) + ' [data-act="bless"]') && await page.isVisible(gc(4) + ' [data-act="bless"]'), true, 'both cards are back');
+});
+
+test('R5.l: with no network the answers wait on the phone, also over a restart, and go out once when it is back', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx, errors } = await inGroups(b, fake, { viewport: PHONE, touch: true, poll: 300 });
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await ctx.setOffline(true);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await page.fill(gc(3) + ' .answer-text', 'Why do we need this?');
+  await page.click(gc(3) + ' [data-act="send-back"]');
+  await page.fill(gc(2) + ' .answer-text', 'Half a thought');
+  await until(async () => (await page.textContent('#banner')).includes('Your 2 answers wait on this device'), 5000, 'says that they wait: ' + await page.textContent('#banner'));
+  assert((await page.textContent(gc(1) + ' .gc-over')).includes('not sent yet'), 'and so does the card');
+  eq((await stored(page, 'se-flow.outbox')).length, 2, 'kept');
+  // The phone drops the page, and the owner opens it again with no network.
+  await page.reload();
+  await ready(page);
+  await page.waitForSelector(gc(2));
+  eq(JSON.stringify(await gCards(page)), '[2]', 'the answered cards do not wait again');
+  eq(await page.inputValue(gc(2) + ' .answer-text'), 'Half a thought', 'what was typed is still there');
+  eq(writes(fake).length, 0, 'nothing went out');
+  await ctx.setOffline(false);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && fake.issues.get(3).labels.includes('se:sent-back') && !fake.issues.get(3).labels.includes('se:wait-input'), 8000, 'both go out');
+  await page.waitForTimeout(500);
+  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(3).comments.length, '1 1', 'once each');
+  eq((await stored(page, 'se-flow.outbox')).length, 0, 'nothing waits any more');
+  eq((await page.textContent('#banner')).trim(), '', 'the notice goes');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l: the network goes after the record and before the label: the label follows, with no second record', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake);
+  fake.failFn = (r) => { if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) { ctx.setOffline(true); } return null; };
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the record');
+  fake.failFn = null;
+  await page.waitForTimeout(300);
+  await page.reload().catch(() => {});
+  await ctx.setOffline(false);
+  await page.reload();
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels follow');
+  eq(fake.issues.get(1).comments.length, 1, 'one record');
+});
+
+test('R5.l: a token that runs out in the middle loses no answer', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { poll: 60000 });
+  const old = fake.tokens[TOKEN];
+  delete fake.tokens[TOKEN];
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await page.waitForSelector('#renew[open]', { timeout: 5000 });
+  fake.tokens['tok-new'] = old;
+  await page.fill('#r-token', 'tok-new');
+  await page.click('#r-save');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'it goes out with the new token');
+  eq(fake.issues.get(1).comments.length, 1, 'once');
+});
+
+test('R5.l: Bless on the tab Now with no network waits on the device too', async (b, fake) => {
+  fake.add({ number: 1, title: 'TPL1.1 Alpha', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page, ctx } = await inSwipe(b, fake, { poll: 300 });
+  await ctx.setOffline(true);
+  await page.click('#sw-acts [data-act="bless"]');
+  await until(async () => (await page.textContent('#banner')).includes('Your answer waits on this device'), 5000, 'it waits');
+  await ctx.setOffline(false);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 8000, 'it goes out');
+  eq(fake.issues.get(1).comments.length, 1, 'once');
+});
+
+test('R5.l: Now has an undo too, and shows the brief and the replies before the card', async (b, fake) => {
+  for (const n of [1, 2]) fake.add({ number: n, title: 'TPL1.' + n + ' Card', labels: WAITS, body: gBody(CALM, 'TPL1'), comments: n === 1 ? [sentBack('Why?'), byTool('Because of the release.')] : [] });
+  const { page } = await inSwipe(b, fake, { hold: 1500 });
+  const t = await page.textContent('#sw-body');
+  assert(t.indexOf('The plan: 14 errors') >= 0 && t.indexOf('The plan: 14 errors') < t.indexOf('Bottom line'), 'the plan first');
+  await until(async () => /You sent it back: “Why\?”[\s\S]*Because of the release/.test(await page.textContent('#sw-body')), 3000, 'what came back');
+  await page.click('#sw-acts [data-act="bless"]');
+  await until(async () => (await swCard(page)) === 2, 3000, 'the next card');
+  assert((await page.textContent('#sw-last')).includes('You blessed it: TPL1.1 Card'), 'says what happened');
+  await page.click('#sw-last button');
+  await until(async () => (await swCard(page)) === 1, 3000, 'the card is back');
+  await page.waitForTimeout(1700);
+  eq(writes(fake).length, 0, 'nothing was written');
+});
+
+test('R5.m: Decided shows where each decided card is now, and brings a dropped one back', async (b, fake) => {
+  seedGroups(fake);
+  for (const n of [6, 7, 10, 11]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  fake.add({ number: 12, title: 'QQ1 Blocker', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(10) });
+  fake.issues.get(6).blockedBy = [12];
+  fake.add({ number: 13, title: 'QQ2 Dropped on another device', labels: ['se:package', 'se:iter-2', 'se:backlog'], body: gBody(CALM, 'QQ2'), comments: [{ body: answer('input', 'drop', 'x') }] });
+  const { page } = await inGroups(b, fake, { poll: 200, list: 300 });
+  for (const n of [1, 2, 6, 11]) await page.click(gc(n) + ' [data-act="bless"]');
+  await page.fill(gc(7) + ' .answer-text', 'Smaller.');
+  await page.click(gc(7) + ' [data-act="send-back"]');
+  await page.click(gc(10) + ' [data-act="drop"]'); await page.click(gc(10) + ' [data-act="drop"]');
+  await page.click(gc(3) + ' [data-act="later"]');
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'all out');
+  fake.change(2, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+  fake.change(11, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:wait-output']; });
+  await page.click('#tabs [data-tab="decided"]');
+  await until(async () => (await dcNow(page, 11)).startsWith('Built.'), 5000, 'the result waits');
+  eq(await dcNow(page, 1), 'Its build waits for the next free runner.', 'waits for the runner');
+  eq(await dcNow(page, 2), 'A worker builds it now.', 'runs');
+  await until(async () => (await dcNow(page, 6)).includes('QQ1 Blocker (building)'), 5000, 'names the card that blocks it');
+  eq(await dcNow(page, 7), 'Its rework waits for the next free runner.', 'sent back');
+  eq(await dcNow(page, 10), 'In the backlog. No worker takes it.', 'dropped');
+  assert((await page.textContent(dc(7))).includes('You sent it back: “Smaller.”'), 'the person\'s own words');
+  assert((await page.textContent('#decided')).includes('1 of them waits for you again.'), 'the head counts what waits');
+  eq(await page.$(dc(2) + ' button'), null, 'no undo for what a worker has');
+  await page.click(dc(10) + ' button');
+  await until(() => fake.issues.get(10).labels.includes('se:wait-input') && !fake.issues.get(10).labels.includes('se:backlog'), 5000, 'the dropped card waits again');
+  await page.click(dc(3) + ' button');
+  await until(() => !fake.issues.get(3).labels.includes('se:parked'), 5000, 'the one set aside too');
+  await page.click(dc(13) + ' button');
+  await until(() => fake.issues.get(13).labels.includes('se:wait-input'), 5000, 'and one dropped elsewhere');
+  await page.click(dc(11) + ' button');
+  await page.waitForSelector(gc(11));
+  eq(await page.getAttribute(gc(11) + ' .gc-kind', 'data-kind'), 'output', 'Look opens the card in its group');
+});
+
+test('R5.m: Decided says when the runner takes no work', async (b, fake) => {
+  seedGroups(fake);
+  fake.add({ number: 6, title: 'TPL1.6 Stuck', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: gBody(CALM, 'TPL1'), comments: [{ body: answer('input', 'bless', 'x') },
+    { body: 'Released by the runner (api-closed): the API has no credits. The card is back in its queue.\n\n<!-- flow:release {"kind":"api-closed"} -->', user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE' }] });
+  const { page } = await open(b, fake, { view: 'decided', storage: { 'se-flow.decided': JSON.stringify([{ k: 'acme/proj#6', title: 'TPL1.6 Stuck', act: 'bless', tab: 'input', at: Date.now() - 86400000 }]) } });
+  await ready(page);
+  await until(async () => /takes no work since .*no credits/.test(await page.textContent('#decided')), 5000, 'the notice');
+  assert((await page.textContent('#decided h2')).includes('Yesterday'), 'the day');
+  await page.setViewportSize(PHONE);
+  await phoneCheck(page, 'decided');
 });
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------

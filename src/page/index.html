@@ -611,14 +611,28 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .gc-acts button[aria-disabled="true"] { opacity: .5; }
 .gc-full { margin-top: 10px; }
 .gc-over { display: none; }
+.gc-over p { flex: 1; min-width: 0; margin: 0; }
 .gc:not([data-done=""]) { padding: 6px 14px; border-style: dashed; color: var(--muted); }
 .gc:not([data-done=""]) > * { display: none; }
-.gc:not([data-done=""]) > .gc-over { display: block; margin: 0; }
+.gc:not([data-done=""]) > .gc-over { display: flex; gap: 12px; align-items: center; margin: 0; }
+.gc-over button, .dc button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; flex: none; }
+.dc { border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; gap: 12px; align-items: center; }
+.dc > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dc p { margin: 2px 0; }
+.dc-now { font-weight: 600; }
+.dc[data-now="again"] .dc-now { color: var(--wait); }
+.dc[data-now="failed"] .dc-now { color: var(--bad); }
+#decided h2 { font-size: 17px; margin: 18px 0 0; }
+#decided .notice { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; }
 .g-foot { border-top: 1px solid var(--line); padding-top: 4px; }
 .g-foot button { min-height: 44px; font-weight: 600; text-align: left; }
 .g-foot button[data-group-act="bless"]:not(:disabled) { background: var(--ok); border-color: var(--ok); color: #fff; }
 @media (pointer: coarse) { .g-keys { display: none; } .gc:focus { outline: none; } }
 .sw-bar { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.sw-last { display: flex; gap: 12px; align-items: center; margin: 8px 0 0; color: var(--muted); }
+.sw-last[hidden] { display: none; }
+.sw-last span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sw-last button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
 .sw-top { margin: 0 0 6px; color: var(--muted); }
 .sw-top b { color: var(--fg); }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
@@ -633,8 +647,9 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 #sw-reason label { display: block; color: var(--muted); font-size: 14px; }
 #sw-reason textarea { font-size: 16px; min-height: 80px; }
 @media (max-width: 600px) {
-  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-  header .where { order: 5; flex-basis: 100%; white-space: normal; }
+  header { gap: 8px; padding: 6px 12px; }
+  header .where { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
   #tabs { padding: 6px 12px 0; }
   details.item > summary { flex-wrap: wrap; }
@@ -672,6 +687,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" data-tab="mvp" aria-selected="true">Now</button>
   <button type="button" role="tab" data-tab="groups" aria-selected="false">Groups</button>
+  <button type="button" role="tab" data-tab="decided" aria-selected="false">Decided</button>
   <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
   <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
 </nav>
@@ -687,6 +703,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     </div>
   </div>
   <div id="swipe" hidden>
+    <p id="sw-last" class="sw-last" role="status" hidden><span></span><button type="button" data-act="undo">Undo</button></p>
     <div id="sw-bar" class="sw-bar">
       <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
       <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
@@ -718,6 +735,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <div id="g-foot" class="g-foot"></div>
     <p id="g-empty" class="meta" hidden></p>
   </div>
+  <div id="decided" hidden></div>
   <div id="plan" hidden>
     <div id="plan-filters" role="group" aria-label="Show states">
       <label><input type="checkbox" value="waiting" checked> waits for you</label>
@@ -928,6 +946,12 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        record per card. Untick a card to take it out. A card whose question waits is never in it. If a card changed
        after you read it, nothing is written for it, and its new text shows. The line at the top counts the cards that
        wait and those you answered today in this browser, and tells how long the rest takes at your pace.</p>
+    <p><b>Undo:</b> an answered card folds to one line with <b>Undo</b>. In the first five seconds nothing has left your
+       device. After that, Undo works until a worker takes the card. A blessed result goes to the integrator: it has
+       no undo after the five seconds. <b>No network:</b> go on. Your answers and notes stay on this device and go out
+       when it is back, also if you close the page and open it again. The page itself needs the network to open.</p>
+    <p><b>Decided</b> lists what you decided on this device and where each card is now. "It waits for you again" has a
+       button that opens the card. A dropped card and one you set aside have <b>Bring back</b>.</p>
   </section>
 
   <section data-chapter-body="problems" hidden>

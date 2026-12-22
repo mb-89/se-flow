@@ -3,7 +3,7 @@
 // written once; the label steps follow (SE cockpit D9).
 //
 // plan: { rp: '/repos/owner/name', issue: the issue as GitHub sent it, act: an act of src/acts.js ('bless',
-//         'send back', 'park'), opts: the act's options, retry: true }
+//         'send back', 'park'), opts: the act's options, retry: true, recorded: its comment is written already }
 // With retry, label steps that fail stay queued, each card on its own, and retry() runs them again at the next poll. A new
 // answer on a card takes the place of the queued one; the same answer again only runs it again. A failure after the
 // comment throws an Error with recordWritten: true. A refusal of acts.steps throws before anything is written.
@@ -49,7 +49,7 @@ function makeWriter(gh) {
     const n = plan.issue.number;
     const old = pending.find((x) => x.rp === plan.rp && x.n === n);
     const again = !!old && !!record && old.record === record;
-    if (record && !again) await ACTS.perform([r.steps[0]], requestFor(plan.rp));
+    if (record && !again && !plan.recorded) await ACTS.perform([r.steps[0]], requestFor(plan.rp));
     try {
       const adds = rest.flatMap((s) => (s.body && s.body.labels) || []);
       if (old && !again) {
