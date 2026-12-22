@@ -154,20 +154,15 @@ async function runnerPart(v, inputs, signed) {
     ctx.say('No card was claimed: nothing to do.');
     return print(ctx, v, 0);
   }
-  let beat = null;
-  if (v.step === 'work') {
-    beat = event.startHeartbeat({ flowFile: ctx.flowFile, repo: ctx.repo, number: Number(card), work: ctx.work, runUrl: ctx.runUrl, token: ctx.token, env });
-    ctx.spawnImpl = event.withDeadline(ctx.settings.work_minutes);
-  }
+  if (v.step === 'work') ctx.spawnImpl = event.withDeadline(ctx.settings.work_minutes);
   let end;
   try {
     end = await runner.walk(ctx, part[0], part[1]);
+    if (end === 'claim' && !ctx.dryRun) await event.startHeartbeat({ flowFile: ctx.flowFile, repo: ctx.repo, number: Number(card), work: ctx.work, runUrl: ctx.runUrl, token: ctx.token, env });
   } catch (e) {
     // The platform's fault: the run ends here, its claim ends with it, and nothing on the card says it failed.
     if (e.fault) runner.sign(ctx, 'released', e.message);
     throw e;
-  } finally {
-    if (beat) { try { process.kill(-beat.pid); } catch (e) { /* ended by itself */ } }
   }
   // The step fails where the run ends: no claim, no sign-in or acknowledgement, an agent or a hand-in that failed.
   const answer = ctx.lastAnswer;

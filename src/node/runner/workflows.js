@@ -35,11 +35,14 @@ const FETCH = `      - uses: actions/setup-node@v5
           node "$FLOW" help > /dev/null
 `;
 
-// The secrets the tool reads, and the repository's variables, whole. The identifiers of the sign-in may be variables
-// or secrets.
-const SECRETS = `          GH_TOKEN: \${{ github.token }}
-          VARS: \${{ toJSON(vars) }}
-          ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }}
+// What a step gets, and no more: GitHub's token, where it writes on GitHub; the repository's variables, whole; the
+// sign-in to the Claude API. A process shows its environment to every other one of the job, so no step that runs the
+// agent gets the token. The identifiers of the sign-in may be variables or secrets.
+const TOKEN = `          GH_TOKEN: \${{ github.token }}
+`;
+const VARS = `          VARS: \${{ toJSON(vars) }}
+`;
+const signIn = (only = '') => `          ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY${only} }}
           ANTHROPIC_FEDERATION_RULE_ID: \${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: \${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: \${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
@@ -47,13 +50,13 @@ const SECRETS = `          GH_TOKEN: \${{ github.token }}
 `;
 
 // The parts of the runner's job, each its own step, so the jobs API shows how far a run came (`watch`): the step's
-// name, and the part `run --job runner --step` runs.
+// name, the part `run --job runner --step` runs, and whether it writes on GitHub.
 const RUNNER_STEPS = [
-  { part: 'claim', name: 'Claim' },
+  { part: 'claim', name: 'Claim', writes: true },
   { part: 'sign-in', name: 'Sign in' },
   { part: 'ack', name: 'Agent acknowledged' },
   { part: 'work', name: 'Work' },
-  { part: 'hand-in', name: 'Hand in', always: true },
+  { part: 'hand-in', name: 'Hand in', writes: true, always: true },
 ];
 
 // The end of a run asks for the next look (next.js): its own job, so a run that dies asks too. GitHub starts a workflow
@@ -130,7 +133,7 @@ jobs:
 ${FETCH}${RUNNER_STEPS.map((x) => `      - name: ${x.name}
         id: ${x.part}
 ${x.always ? '        if: \${{ always() }}\n' : ''}        env:
-${SECRETS}        run: node "$FLOW" run --job runner --step ${x.part}
+${x.writes ? TOKEN : ''}${VARS}${signIn()}        run: node "$FLOW" run --job runner --step ${x.part}
 `).join('')}${NEXT('run')}`;
 }
 
@@ -188,7 +191,7 @@ jobs:
 ${FETCH}      - name: Sweep
         id: sweep
         env:
-${SECRETS}        run: node "$FLOW" run --job sweep
+${TOKEN}${VARS}${signIn()}        run: node "$FLOW" run --job sweep
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -232,7 +235,7 @@ jobs:
 ${FETCH}      - name: The event
         id: event
         env:
-${SECRETS}        run: node "$FLOW" run --job events
+${TOKEN}${VARS}        run: node "$FLOW" run --job events
 `;
 }
 
@@ -270,9 +273,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-${FETCH}      - name: Look
+${FETCH}      # The look asks only whether there is a key.
+      - name: Look
         env:
-${SECRETS}        run: node "$FLOW" run --job next
+${TOKEN}${VARS}${signIn(" && 'set'")}        run: node "$FLOW" run --job next
 `;
 }
 

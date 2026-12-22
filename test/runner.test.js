@@ -163,6 +163,35 @@ test('R7.a: the runner workflow takes one card: no schedule, and it picks no nex
   for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''} {8}env:[\\s\\S]*?run: node "\\$FLOW" run --job runner --step ${s.part}\\n`));
 });
 
+// The names of what a step of the runner's workflow gets, from its text.
+const envOf = (text, step) => [...new RegExp(`- name: ${step}\\n[\\s\\S]*?env:\\n([\\s\\S]*?) {8}run:`).exec(text)[1].matchAll(/^ {10}(\w+):/gm)].map((m) => m[1]);
+
+test('R7: only the steps that write on GitHub get its token, and only a step that signs in gets the key', () => {
+  const text = workflows.runner();
+  const holds = (name) => workflows.RUNNER_STEPS.filter((s) => envOf(text, s.name).includes(name)).map((s) => s.part);
+  assert.deepStrictEqual(holds('GH_TOKEN'), ['claim', 'hand-in']);
+  assert.doesNotMatch(workflows.gate(), /ANTHROPIC/);
+  assert.match(workflows.next(), /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY && 'set' \}\}/, 'the look asks only whether there is one');
+});
+
+test('R7: the agent finds no GitHub token, not in the process that started it either', { skip: !fs.existsSync('/proc/self/environ') }, () => {
+  const tree = tmp();
+  const bin = tmp();
+  const seen = path.join(bin, 'seen');
+  fs.mkdirSync(path.join(tree, '.flow-runner', 'in'), { recursive: true });
+  fs.writeFileSync(path.join(tree, '.flow-runner', 'claim.json'), JSON.stringify({ number: 1, phase: 'design', model: tiers.TIERS.haiku }));
+  fs.writeFileSync(path.join(tree, '.flow-runner', 'in', 'prompt.md'), 'work');
+  fs.writeFileSync(path.join(bin, 'event.json'), '{"inputs":{"card":"1"}}');
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n{ env; tr '\\0' '\\n' < /proc/$PPID/environ; } > ${seen}\necho '{"type":"result","is_error":false}'\n`, { mode: 0o755 });
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: bin, FLOW_PROJECT: tree, GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: path.join(bin, 'event.json'), RUNNER_TEMP: bin };
+  for (const k of envOf(workflows.runner(), 'Work')) env[k] = k === 'VARS' ? '{}' : k === 'GH_TOKEN' ? 'ghs_FAKE' : /RULE|ORGAN/.test(k) ? '' : 'fake';
+  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--job', 'runner', '--step', 'work'], { encoding: 'utf8', env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const got = fs.readFileSync(seen, 'utf8');
+  assert.match(got, /ANTHROPIC_API_KEY=fake[\s\S]*ANTHROPIC_API_KEY=fake/, 'both environments were read');
+  assert.doesNotMatch(got, /ghs_FAKE/);
+});
+
 test('R7.d: a dry run on a recorded fixture says whether the runner would take the card, and writes nothing', () => {
   const env = { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '', ANTHROPIC_API_KEY: '', FLOW_BATCH_KEY: '' };
   const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'), '--json'], { encoding: 'utf8', env });
@@ -331,6 +360,8 @@ test('R4.b: a build works on its branch; the runner pushes the commits through a
 test('R7: the heartbeat keeps one comment with the last steps while the runner holds the card', async () => {
   const { deps, gh, writes } = stubs();
   const log = path.join(tmp(), 'progress.log');
+  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state: {} }), true);
+  assert.deepStrictEqual(writes, [], 'no comment before the agent works');
   fs.writeFileSync(log, '12:00:01 Bash: npm test\n12:00:09 Read: src/x.js\n');
   const state = {};
   assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), true);

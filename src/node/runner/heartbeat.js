@@ -1,5 +1,5 @@
 // The heartbeat (SPEC R7): while the job that works a card lives, it keeps one comment on the card with the agent's
-// last steps. It holds nothing: the claim ends with its run (SPEC R3.f).
+// last steps. The step that claims the card starts it, for that one holds the token. It holds nothing: the claim ends with its run (SPEC R3.f).
 const fs = require('fs');
 
 const HEARTBEAT = 'Heartbeat of the runner';
@@ -10,9 +10,10 @@ function lastSteps(log, n = 15) {
   return lines.map((x) => x.slice(0, 200)).join('\n').replace(/`/g, "'") || 'none yet';
 }
 
-// One beat. False once the card is no longer held: the hand-in is done. `state.id` keeps the comment's id.
+// One beat. False once the card is no longer held: the hand-in is done. No comment before the agent's first step. `state.id` keeps the comment's id.
 async function beat({ gh, deps, repo, number, log, runUrl, state, now = new Date() }) {
   if (!(await deps.held(repo, number))) return false;
+  if (!fs.existsSync(log)) return true;
   const body = `${HEARTBEAT}: ${runUrl}, at ${now.toISOString().slice(11, 16)} UTC. The agent's last steps, newest last:\n\n\`\`\`\n${lastSteps(log)}\n\`\`\``;
   if (state.id) await gh.editComment(state.id, body);
   else state.id = ((await gh.comment(number, body)) || {}).id;

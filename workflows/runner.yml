@@ -70,7 +70,6 @@ jobs:
       - name: Sign in
         id: sign-in
         env:
-          GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
@@ -81,7 +80,6 @@ jobs:
       - name: Agent acknowledged
         id: ack
         env:
-          GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}
@@ -92,7 +90,6 @@ jobs:
       - name: Work
         id: work
         env:
-          GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_FEDERATION_RULE_ID: ${{ secrets.ANTHROPIC_FEDERATION_RULE_ID }}

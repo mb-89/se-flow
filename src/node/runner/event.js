@@ -88,15 +88,15 @@ function installAgent(run = spawnSync, env = process.env) {
   return r.status === 0 ? '' : `npm could not install Claude Code ${CLAUDE_CODE.version} (${r.error ? r.error.message : `exit ${r.status}`})`;
 }
 
-// The heartbeat beside the agent: its own process, the token on standard input, no token in its environment.
-function startHeartbeat({ flowFile, repo, number, work, runUrl, token, env }) {
+// The heartbeat beside the agent: its own process, the token on standard input, no token in its environment. It goes on
+// through the later steps of the job (platform.js, process-outlives-step), and ends when the card is held no more.
+async function startHeartbeat({ flowFile, repo, number, work, runUrl, token, env }) {
   const clean = Object.assign({}, env);
   for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) delete clean[k];
   const log = fs.openSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'heartbeat.log'), 'a');
   const child = spawn(process.execPath, [flowFile, 'run', '--stage', 'heartbeat', '--repo', repo, '--card', String(number), '--work', work, '--run-url', runUrl], { env: clean, stdio: ['pipe', log, log], detached: true });
-  child.stdin.end(token + '\n');
+  await new Promise((r) => { child.stdin.on('error', r); child.stdin.end(token + '\n', r); });
   child.unref();
-  return child;
 }
 
 // A spawn that kills the agent after `minutes` (the work_minutes setting; the workflow's step limit before).
