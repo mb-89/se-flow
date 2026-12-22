@@ -143,6 +143,7 @@ async function runnerPart(v, inputs, signed) {
   });
   const ctx = context(v);
   ctx.path = [];
+  ctx.byItself = inputs.ask === nextLook.ASK;
   if (v.step === 'claim') {
     // The checkout holds every branch; the run starts from the integration branch the settings name.
     const base = ctx.settings.runner_base;

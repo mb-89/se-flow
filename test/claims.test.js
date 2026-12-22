@@ -124,6 +124,19 @@ test('R3.f: a GitHub that gives no answer ends no claim', async () => {
   assert.strictEqual(gh.labels(1), 'se:design se:runner');
 });
 
+test('R3.b, R7.b: a card named by hand is taken whatever its mark; a run that the tool started leaves it to a session', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const take = async (byItself) => {
+    const gh = github([[1, ['se:with-person']]]);
+    const ctx = { repo: 'o/r', settings: require('../src/node/runner/settings.js').load({}), deps: gh.doors(run(1)), wanted: 1, byItself, path: [], say: () => {}, work: tmp(), runUrl: 'RUN' };
+    return [await runner.walk(ctx, 'started', ['claim', 'claim_lost']), gh.labels(1), ctx.why];
+  };
+  assert.deepStrictEqual((await take(false)).slice(0, 2), ['claim', 'se:design se:runner se:with-person']);
+  const [end, labels, why] = await take(true);
+  assert.deepStrictEqual([end, labels], ['claim_lost', 'se:with-person']);
+  assert.match(why, /marked se:with-person/);
+});
+
 test('R7.b, R9.c: the claim goes by the settings of the run, a repository variable too', async () => {
   const gh = github([[1, []]]);
   gh.issues.get(1).author_association = 'OWNER';

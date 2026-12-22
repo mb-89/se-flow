@@ -209,7 +209,7 @@ test('R7.g, R7.c: the run is over for watch when its work is, not when the last 
 });
 
 // The command `run --job <name>` as the workflow runs it, on a GitHub behind the one door: { code, said, calls }.
-async function job(name, { cards, comments = {}, env = {}, event: ev }) {
+async function job(name, { cards, comments = {}, env = {}, event: ev, args = [] }) {
   const calls = [];
   const issues = cards.map(([n, labels, more]) => ({ ...issue(n, labels, more), comments: (comments[n] || []).length }));
   const got = (p) => {
@@ -231,7 +231,7 @@ async function job(name, { cards, comments = {}, env = {}, event: ev }) {
   Object.assign(process.env, mine);
   Object.assign(https, { fetch });
   console.log = (t) => said.push(t);
-  try { return { code: await require('../src/commands/run.js').run(['--job', name]), said: said.join('\n'), calls }; } finally {
+  try { return { code: await require('../src/commands/run.js').run(['--job', name, ...args]), said: said.join('\n'), calls }; } finally {
     console.log = before.log;
     https.fetch = before.fetch;
     for (const k of Object.keys(process.env)) if (!(k in before.env)) delete process.env[k];
@@ -259,4 +259,10 @@ test('R7.g: the job of the gate asks for a look when its event makes a card read
 test('R7, R9.c: every reader of the settings gets each one, the weights too', () => {
   assert.deepStrictEqual(Object.keys(settingsOf.load({})).sort(), Object.keys(world([]).settings).sort());
   assert.strictEqual(settingsOf.load({}, { order: { work: { behind: 9 } } }).order.work.behind, 9);
+});
+
+test('R7.b: the run that flow-next started claims no card that got the mark with-person since', async () => {
+  const r = await job('runner', { args: ['--step', 'claim'], cards: [[1, ['se:with-person']]], event: { inputs: { card: '1', ask: ASK } } });
+  assert.deepStrictEqual([r.code, r.calls.filter((c) => !c.startsWith('GET'))], [1, []], r.said);
+  assert.match(r.said, /marked se:with-person/);
 });

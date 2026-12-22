@@ -90,8 +90,8 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     },
 
     // Every card the runner may take, in pull's order. A card named by hand is taken even when a session's box
-    // would hold it (SE's rule): it is looked for in the agent's queue too.
-    async pull(cards, { settings = projectValues(), card: wanted } = {}) {
+    // would hold it (SE's rule): it is looked for in the agent's queue too. `byItself`: the tool named it, so not.
+    async pull(cards, { settings = projectValues(), card: wanted, byItself = false } = {}) {
       const p = need(mods, 'pull', 'src/pull.js', 'A2');
       const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js', 'A2').build(cards);
       const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), tiers: x.tiers, terms: x.terms, score: x.score });
@@ -103,8 +103,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       if (wanted) {
         entries = entries.filter((e) => e.card.number === wanted);
         if (!entries.length) {
-          const asAgent = p.pull({ role: 'agent', plan, settings }).order.filter((x) => x.card.number === wanted);
-          entries = asAgent.map(entry);
+          if (!byItself) entries = p.pull({ role: 'agent', plan, settings }).order.filter((x) => x.card.number === wanted).map(entry);
           if (!entries.length) why = p.why(wanted, { role: 'runner', plan, settings }).why;
         }
       }
