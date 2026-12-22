@@ -3,7 +3,7 @@ const card = require('../src/card.js');
 const plan = require('../src/plan.js');
 const settings = require('../src/settings.js');
 
-const PLAN_CARD = '---\nid: AB1.2\ntitle: Count the words\nestimate_min: 40\n---\n\n# AB1.2 Count the words\n\n## Overview\n\n**Outcome:** Count the words.\n';
+const PLAN_CARD = '---\nid: AB1.2\ntitle: Count the words\nestimate_min: 40\n---\n\n# AB1.2 Count the words\n\n**Outcome:** Count the words.\n';
 
 function issue(number, labels, more) {
   more = more || {};

@@ -1,0 +1,85 @@
+// The one order of the cards (SPEC R3.c), for the page, `waiting`, `pull`, `propose` and `round`: the keys of flow.json's
+// `order`, one after the other, then the plan order. Each key is one function in a table by its name (R1.c). A caller gives
+// the facts of a card, from an issue (`ofIssue`) or from a card of the plan (`ofCard`):
+//   { parked, urgent, waits: open blockers, opens: open cards that wait on it, estimate, changed, plan: { place, id, number } }
+// The links are GitHub's own, as its lists count them: the `blocked_by` line in a card's text is incomplete. Shared: runs in
+// node and in the browser.
+'use strict';
+const def = require('./definition.js');
+const B = require('./body.js');
+const C = require('./template/checks.js');
+
+const KEYS = {
+  unparked: (f) => (f.parked ? 0 : 1),
+  urgent: (f) => (f.urgent ? 1 : 0),
+  front: (f) => (f.waits > 0 ? 0 : 1),
+  opens: (f) => f.opens,
+  estimate: (f) => f.estimate,
+  changed: (f) => f.changed,
+};
+const keysOf = (f) => Object.fromEntries(def.order.keys.map((k) => {
+  if (!KEYS[k.id]) throw new Error(`flow.json names the key "${k.id}" and src/order.js has none; remedy: add it to its table`);
+  return [k.id, KEYS[k.id](f)];
+}));
+
+// The first key in which two cards differ, or undefined. A value nobody knows (null) comes last.
+const differs = (a, b) => def.order.keys.find((k) => a[k.id] !== b[k.id]);
+function compare(a, b) {
+  const k = differs(a.keys, b.keys);
+  if (!k) return byPlan(a.facts.plan, b.facts.plan);
+  const [x, y] = [a.keys[k.id], b.keys[k.id]];
+  if (x == null || y == null) return x == null ? 1 : -1;
+  return (x < y) === (k.best === 'low') ? -1 : 1;
+}
+// The items in order; `facts(item)` gives the facts of each. An entry of `sorted`: { item, facts, keys }.
+const sorted = (items, facts) => items.map((item) => { const f = facts(item); return { item, facts: f, keys: keysOf(f) }; }).sort(compare);
+const sort = (items, facts) => sorted(items, facts).map((x) => x.item);
+
+// ---------- The plan order: the repository, the package id in natural order, the number ----------
+
+// The id is the title's first word ("<id> <title>"), else `id:` in the front matter, else null: such a card comes last.
+function packageId(i) {
+  const m = /^([A-Z][A-Za-z]*\d+(?:\.\d+)*)\b/.exec(i.title || '');
+  if (m) return m[1];
+  const id = String(B.front(i.body).fields.id || '');
+  return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
+}
+function natural(a, b) {
+  const [ta, tb] = [a, b].map((x) => x.match(/\d+|\D+/g) || []);
+  for (let k = 0; k < Math.min(ta.length, tb.length); k += 1) {
+    const [x, y] = [ta[k], tb[k]];
+    if (/^\d/.test(x) && /^\d/.test(y) && Number(x) !== Number(y)) return Number(x) - Number(y);
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return ta.length - tb.length;
+}
+function byPlan(a, b) {
+  if (a.place !== b.place) return a.place - b.place;
+  if (!a.id !== !b.id) return a.id ? -1 : 1;
+  return (a.id && (natural(a.id.split('.')[0], b.id.split('.')[0]) || natural(a.id, b.id))) || a.number - b.number;
+}
+
+// ---------- The facts ----------
+
+// The cards of `starts` and every open card they wait for, directly or through others. `blockersOf(key)` gives the keys of
+// a card's open blockers.
+function path(starts, blockersOf) {
+  const seen = new Set(starts);
+  for (const k of seen) for (const b of blockersOf(k)) seen.add(b);
+  return seen;
+}
+
+const facts = (i, more) => ({ estimate: C.estimateOf(i.body), plan: { place: more.place, id: packageId(i), number: i.number }, ...more.facts });
+// Of an issue as GitHub's lists give it, with its repository in `_repo`. ctx: { repos: the repositories in their order,
+// parked(i), urgent(i): on the path to an urgent card }.
+const ofIssue = (i, ctx) => {
+  const links = i.issue_dependencies_summary || {};
+  return facts(i, { place: ctx.repos.indexOf(i._repo), facts: { parked: !!ctx.parked && ctx.parked(i), urgent: !!ctx.urgent && ctx.urgent(i), waits: links.blocked_by || 0, opens: links.blocking || 0, changed: i.updated_at || null } });
+};
+// Of a card of the plan (src/plan.js).
+const ofCard = (c, plan) => {
+  const ref = c.ref || plan.key(c.number);
+  return facts(c, { place: plan.places.indexOf(c.repo || plan.home), facts: { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt } });
+};
+
+module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, natural, byPlan };

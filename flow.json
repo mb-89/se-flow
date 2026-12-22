@@ -385,7 +385,13 @@
         "person"
       ],
       "takes": "cards that wait for a person",
-      "order": "review"
+      "filters": [
+        {
+          "id": "good_form",
+          "label": "its form holds: a broken card is named apart",
+          "new": true
+        }
+      ]
     },
     "work": {
       "by": [
@@ -415,168 +421,57 @@
           "label": "a design: within depth"
         },
         {
+          "id": "good_form",
+          "label": "its form holds: a broken card is named apart",
+          "new": true
+        },
+        {
           "id": "review_ceiling",
           "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
           "new": true
         }
       ],
-      "order": "work",
       "claim": "label, and a comment that names its owner",
       "gives": "the card and the chapters to deliver"
     }
   },
   "order": {
-    "algorithm": "tiers first; inside a tier, cost of delay divided by size: the card whose wait costs most per hour of work goes first",
-    "work": {
-      "tiers": [
-        {
-          "id": "urgent",
-          "label": "urgent, or on the path to an urgent card",
-          "best": "high"
-        },
-        {
-          "id": "milestone",
-          "label": "the current milestone, then the next, then the rest",
-          "best": "low"
-        }
-      ],
-      "terms": [
-        {
-          "id": "behind",
-          "label": "open cards behind it, up to 10",
-          "weight": 3
-        },
-        {
-          "id": "frontier",
-          "label": "1 when all it depends on is done: it moves the border of what is done",
-          "weight": 6
-        },
-        {
-          "id": "build",
-          "label": "1 for a build: a blessed design waits on it",
-          "weight": 8
-        },
-        {
-          "id": "rework",
-          "label": "1 when sent back: started work waits on it",
-          "weight": 6
-        }
-      ],
-      "size": {
-        "id": "size",
-        "label": "its size estimate, 1 to 5; 3 when it has none"
+    "algorithm": "one order for the page and every command: the first key in which two cards differ decides",
+    "keys": [
+      {
+        "id": "unparked",
+        "label": "not parked",
+        "best": "high"
+      },
+      {
+        "id": "urgent",
+        "label": "urgent, or on the path to an urgent card",
+        "best": "high"
+      },
+      {
+        "id": "front",
+        "label": "on the front: no open blocker",
+        "best": "high"
+      },
+      {
+        "id": "opens",
+        "label": "the most open cards wait on it",
+        "best": "high"
+      },
+      {
+        "id": "estimate",
+        "label": "the shorter estimate",
+        "best": "low"
+      },
+      {
+        "id": "changed",
+        "label": "unchanged for longer",
+        "best": "low"
       }
-    },
-    "review": {
-      "tiers": [
-        {
-          "id": "urgent",
-          "label": "urgent, or on the path to an urgent card",
-          "best": "high"
-        },
-        {
-          "id": "unparked",
-          "label": "not parked",
-          "best": "high"
-        },
-        {
-          "id": "milestone",
-          "label": "the current milestone, then the next, then the rest",
-          "best": "low"
-        }
-      ],
-      "terms": [
-        {
-          "id": "behind",
-          "label": "open cards behind it, up to 10",
-          "weight": 3
-        },
-        {
-          "id": "frontier",
-          "label": "1 when all it depends on is done",
-          "weight": 6
-        },
-        {
-          "id": "output",
-          "label": "1 for an output: a finished pull request waits on it",
-          "weight": 6
-        }
-      ],
-      "size": {
-        "id": "read",
-        "label": "minutes to read the part to bless, 1 at least"
-      }
-    },
-    "ties": "plan order, then the lower issue number",
-    "sample": [
-      {
-        "card": "A design on the path to a tool you marked urgent; in no milestone",
-        "urgent": 1,
-        "milestone": 2,
-        "behind": 1,
-        "frontier": 1,
-        "build": 0,
-        "rework": 0,
-        "size": 2
-      },
-      {
-        "card": "A build at the border, current milestone, 4 behind",
-        "urgent": 0,
-        "milestone": 0,
-        "behind": 4,
-        "frontier": 1,
-        "build": 1,
-        "rework": 0,
-        "size": 3
-      },
-      {
-        "card": "A design at the border, current milestone, 9 behind",
-        "urgent": 0,
-        "milestone": 0,
-        "behind": 9,
-        "frontier": 1,
-        "build": 0,
-        "rework": 0,
-        "size": 4
-      },
-      {
-        "card": "A design two steps out, current milestone",
-        "urgent": 0,
-        "milestone": 0,
-        "behind": 2,
-        "frontier": 0,
-        "build": 0,
-        "rework": 0,
-        "size": 2
-      },
-      {
-        "card": "Sent back, next milestone",
-        "urgent": 0,
-        "milestone": 1,
-        "behind": 1,
-        "frontier": 1,
-        "build": 0,
-        "rework": 1,
-        "size": 2
-      },
-      {
-        "card": "A small build, a later milestone",
-        "urgent": 0,
-        "milestone": 2,
-        "behind": 0,
-        "frontier": 1,
-        "build": 1,
-        "rework": 0,
-        "size": 1
-      }
-    ]
+    ],
+    "ties": "plan order: repository, package id, number"
   },
   "settings": [
-    {
-      "id": "order",
-      "value": "the weights in section 4",
-      "does": "A project sets its own weights. The terms and the tiers are code; a new term is a change to the tool."
-    },
     {
       "id": "price_urgent_behind",
       "value": 5,

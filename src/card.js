@@ -42,17 +42,6 @@ function labelOf(id) {
   throw new Error(`no state or mark "${id}"; expected one of ${ids.join(', ')}; remedy: use an id of flow.json`);
 }
 
-// The size estimate, 1 to 5: front matter `size`; else `estimate_min` (SE's cards) in steps of 30, 60, 120, 240
-// minutes; else null (pull takes 3).
-function sizeOf(body) {
-  const f = B.front(body).fields;
-  const n = Number(f.size);
-  if (Number.isInteger(n) && n >= 1 && n <= 5) return n;
-  const min = Number(f.estimate_min);
-  if (min > 0) return min <= 30 ? 1 : min <= 60 ? 2 : min <= 120 ? 3 : min <= 240 ? 4 : 5;
-  return null;
-}
-
 // How often the person sent the card back, per tab (SE's sent_backs). What the tool sent back is no word of the person.
 function sentBacksOf(comments) {
   const out = { input: 0, output: 0 };
@@ -109,18 +98,19 @@ function fromIssue(issue, more) {
     marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person') },
     blockedBy: sortRefs((more.blockedBy || []).map((x) => R.ref(x, repo))),
     blocking: sortRefs((more.blocking || []).map((x) => R.ref(x, repo))),
+    // The open cards that wait on it, by the count of GitHub's list; null where the answer does not say.
+    opens: issue.issue_dependencies_summary ? issue.issue_dependencies_summary.blocking || 0 : null,
     milestone: null,
     updatedAt: issue.updated_at || null,
     kind: has(gh.card) ? 'card' : isMilestone ? 'milestone' : 'issue',
     trusted: trusted(issue),
     claimed: has(gh.claim),
     suspect: has(gh.suspect),
-    size: sizeOf(issue.body),
     commentCount: issue.comments || 0,
     ...(comments ? fromComments(comments) : { comments: null, answer: null, sentBack: null, stopped: null, stopAt: null }),
   };
 }
 
 module.exports = {
-  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, unmarked, sizeOf, sentBacksOf,
+  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, unmarked, sentBacksOf,
 };

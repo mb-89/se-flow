@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const fixture = path.join(__dirname, 'fixtures', 'se-shaped.json');
@@ -17,26 +18,20 @@ test('R3.a: pull --as runner --repo mb-89/SE --json gives the next card from the
   const a = json('pull', '--as', 'runner', '--repo', 'mb-89/SE', '--fixture', fixture);
   assert.strictEqual(a.role, 'runner');
   assert.strictEqual(a.queue, 'work');
-  // The spec differs from SE's runner here (R3.b, R3.d): a design may run ahead of open blockers within the depth, and
-  // the score orders the queue; SE takes blessed builds first, in issue order (#204, se_runner_first).
-  assert.strictEqual(a.next.card.number, 211);
+  // The front first, the shorter estimate before the longer one; SE's runner took blessed builds first (se_runner_first).
+  assert.strictEqual(a.next.card.number, 201);
   assert.deepStrictEqual([a.next.move.from, a.next.move.to], ['ready', 'design']);
   assert.deepStrictEqual(a.next.chapters, require('../src/template/index.js').due('work-item', 'wait-input'), 'the chapters its push needs');
   assert.strictEqual(a.held.trusted_author, 1);
   assert.strictEqual(a.held.box_may_take, 3, 'with-person, sent back twice, a workflow file');
 });
 
-test('R3.d: with SE\'s order as settings (builds first, designs at the border), pull gives SE runner\'s first card', () => {
-  const a = json('pull', '--as', 'runner', '--repo', 'mb-89/SE', '--fixture', fixture, '--dir', path.join(__dirname, 'fixtures', 'se-order'));
-  assert.strictEqual(a.next.card.number, require(fixture).se_runner_first);
-});
-
 test('R3.a: pull --all gives the whole queue; an agent and the person get their own', () => {
   const all = json('pull', '--as', 'agent', '--fixture', fixture, '--all');
   assert.ok(all.order.length > 5);
-  assert.deepStrictEqual(all.order.slice(0, 2).map((x) => x.card.number), [217, 216]);
+  assert.deepStrictEqual(all.order.slice(0, 2).map((x) => x.card.number), [217, 208]);
   const review = json('pull', '--as', 'person', '--fixture', fixture, '--all');
-  assert.deepStrictEqual(review.order.map((x) => x.card.number), [221, 206, 207]);
+  assert.deepStrictEqual(review.order.map((x) => x.card.number), [206, 221, 207]);
   assert.strictEqual(review.waiting, 3);
   assert.deepStrictEqual(Object.keys(review.work), ['mb-89/se'], 'where an agent has work');
   assert.ok(review.work['mb-89/se'] >= all.order.length);
@@ -55,7 +50,8 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
   assert.strictEqual(json('why', '215', '--as', 'runner', '--fixture', fixture).held.id, 'within_depth');
   assert.strictEqual(json('why', '208', '--as', 'runner', '--fixture', fixture).held.id, 'box_may_take');
   assert.strictEqual(json('why', '210', '--as', 'runner', '--fixture', fixture).held.id, 'bless fits body');
-  assert.strictEqual(json('why', '201', '--as', 'runner', '--fixture', fixture).key, 'score');
+  assert.strictEqual(json('why', '201', '--as', 'runner', '--fixture', fixture).pulled, true);
+  assert.strictEqual(json('why', '203', '--as', 'runner', '--fixture', fixture).key, 'estimate');
 });
 
 test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.json, with the settings in them', () => {
@@ -73,7 +69,9 @@ test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.j
 });
 
 test('R9.c, R8.a: settings names each value and where it comes from', () => {
-  const s = json('settings', '--dir', path.join(__dirname, 'fixtures', 'se-order'));
+  const dir = tmp();
+  require('node:fs').writeFileSync(path.join(dir, 'se.yaml'), 'components:\n  flow:\n    depth: 0\n');
+  const s = json('settings', '--dir', dir);
   const depth = s.settings.find((x) => x.id === 'depth');
   assert.deepStrictEqual([depth.value, depth.source], [0, 'se.yaml components.flow']);
   assert.strictEqual(s.settings.find((x) => x.id === 'max_workers').source, 'default');

@@ -19,11 +19,9 @@ test('R1.c: every guard flow.json names has one function, and every function a n
   bothWays('guards', def.transitions.filter((t) => t.guard).map((t) => t.guard), engine.guards);
 });
 
-test('R1.c: every filter, tier, score term and size has one function, and every function a name', () => {
+test('R1.c: every filter and order key has one function, and every function a name', () => {
   bothWays('filters', Object.values(def.pull).flatMap((q) => (q.filters || []).map((f) => f.id)), pull.filters);
-  const orders = Object.values(def.pull).map((q) => def.order[q.order]);
-  bothWays('tiers', orders.flatMap((o) => o.tiers.map((t) => t.id)), pull.tiers);
-  bothWays('terms', orders.flatMap((o) => o.terms.map((t) => t.id).concat(o.size.id)), pull.terms);
+  bothWays('keys of the order', def.order.keys.map((k) => k.id), require('../src/order.js').KEYS);
 });
 
 test('R1.c: every procedure step has one function, and every function a name', () => {

@@ -8,7 +8,7 @@
     "number": 201,
     "title": "AB5.10 Word counter",
     "state": "open",
-    "body": "---\nid: AB5.10\ntitle: Word counter\nestimate_min: 40\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.10 Word counter\n\n## Overview\n\n**Outcome:** Word counter.\n",
+    "body": "---\nid: AB5.10\ntitle: Word counter\nestimate_min: 40\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.10 Word counter\n\n## About\n\n**Outcome:** Word counter.\n",
     "labels": [
      {
       "name": "se:package"
@@ -31,7 +31,7 @@
     "number": 202,
     "title": "AB5.11 Line counter",
     "state": "open",
-    "body": "---\nid: AB5.11\ntitle: Line counter\nestimate_min: 120\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.11 Line counter\n\n## Overview\n\n**Outcome:** Line counter.\n",
+    "body": "---\nid: AB5.11\ntitle: Line counter\nestimate_min: 120\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.11 Line counter\n\n## About\n\n**Outcome:** Line counter.\n",
     "labels": [
      {
       "name": "se:package"
@@ -75,7 +75,7 @@
     "number": 204,
     "title": "RUN5.1 Lease by heartbeat",
     "state": "open",
-    "body": "---\nid: RUN5.1\ntitle: Lease by heartbeat\nestimate_min: 90\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.1 Lease by heartbeat\n\n## Overview\n\n**Outcome:** Lease by heartbeat.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: RUN5.1\ntitle: Lease by heartbeat\nestimate_min: 90\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.1 Lease by heartbeat\n\n## About\n\n**Outcome:** Lease by heartbeat.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -101,7 +101,7 @@
     "number": 205,
     "title": "CP2.1 Saved cards",
     "state": "open",
-    "body": "---\nid: CP2.1\ntitle: Saved cards\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.1 Saved cards\n\n## Overview\n\n**Outcome:** Saved cards.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: CP2.1\ntitle: Saved cards\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.1 Saved cards\n\n## About\n\n**Outcome:** Saved cards.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -127,7 +127,7 @@
     "number": 206,
     "title": "CP2.2 Phone layout",
     "state": "open",
-    "body": "---\nid: CP2.2\ntitle: Phone layout\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.2 Phone layout\n\n## Overview\n\n**Outcome:** Phone layout.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: CP2.2\ntitle: Phone layout\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.2 Phone layout\n\n## About\n\n**Outcome:** Phone layout.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -153,7 +153,7 @@
     "number": 207,
     "title": "LOG2.1 Log rotation",
     "state": "open",
-    "body": "---\nid: LOG2.1\ntitle: Log rotation\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# LOG2.1 Log rotation\n\n## Overview\n\n**Outcome:** Log rotation.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
+    "body": "---\nid: LOG2.1\ntitle: Log rotation\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# LOG2.1 Log rotation\n\n## About\n\n**Outcome:** Log rotation.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
     "labels": [
      {
       "name": "se:package"
@@ -182,7 +182,7 @@
     "number": 208,
     "title": "SET1.1 Sign-in page",
     "state": "open",
-    "body": "---\nid: SET1.1\ntitle: Sign-in page\nestimate_min: 30\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# SET1.1 Sign-in page\n\n## Overview\n\n**Outcome:** Sign-in page.\n",
+    "body": "---\nid: SET1.1\ntitle: Sign-in page\nestimate_min: 30\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# SET1.1 Sign-in page\n\n## About\n\n**Outcome:** Sign-in page.\n",
     "labels": [
      {
       "name": "se:package"
@@ -208,7 +208,7 @@
     "number": 209,
     "title": "X1.1 A stranger's card",
     "state": "open",
-    "body": "---\nid: X1.1\ntitle: Stranger\nestimate_min: 20\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# X1.1 Stranger\n\n## Overview\n\n**Outcome:** Stranger.\n",
+    "body": "---\nid: X1.1\ntitle: Stranger\nestimate_min: 20\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# X1.1 Stranger\n\n## About\n\n**Outcome:** Stranger.\n",
     "labels": [
      {
       "name": "se:package"
@@ -231,7 +231,7 @@
     "number": 210,
     "title": "CP2.3 Swipe to bless",
     "state": "open",
-    "body": "---\nid: CP2.3\ntitle: Swipe to bless\nestimate_min: 45\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.3 Swipe to bless\n\n## Overview\n\n**Outcome:** Swipe to bless, changed after the bless.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: CP2.3\ntitle: Swipe to bless\nestimate_min: 45\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.3 Swipe to bless\n\n## About\n\n**Outcome:** Swipe to bless, changed after the bless.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -257,7 +257,7 @@
     "number": 211,
     "title": "CP2.4 Swipe undo",
     "state": "open",
-    "body": "---\nid: CP2.4\ntitle: Swipe undo\nestimate_min: 30\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.4 Swipe undo\n\n## Overview\n\n**Outcome:** Swipe undo.\n",
+    "body": "---\nid: CP2.4\ntitle: Swipe undo\nestimate_min: 30\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.4 Swipe undo\n\n## About\n\n**Outcome:** Swipe undo.\n",
     "labels": [
      {
       "name": "se:package"
@@ -278,7 +278,7 @@
     "number": 212,
     "title": "RUN5.2 Watchdog",
     "state": "open",
-    "body": "---\nid: RUN5.2\ntitle: Watchdog\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.2 Watchdog\n\n## Overview\n\n**Outcome:** Watchdog.\n",
+    "body": "---\nid: RUN5.2\ntitle: Watchdog\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.2 Watchdog\n\n## About\n\n**Outcome:** Watchdog.\n",
     "labels": [
      {
       "name": "se:package"
@@ -307,7 +307,7 @@
     "number": 213,
     "title": "RUN5.3 Chain",
     "state": "open",
-    "body": "---\nid: RUN5.3\ntitle: Chain\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.3 Chain\n\n## Overview\n\n**Outcome:** Chain.\n",
+    "body": "---\nid: RUN5.3\ntitle: Chain\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.3 Chain\n\n## About\n\n**Outcome:** Chain.\n",
     "labels": [
      {
       "name": "se:package"
@@ -328,7 +328,7 @@
     "number": 214,
     "title": "RUN5.4 Chain stop",
     "state": "open",
-    "body": "---\nid: RUN5.4\ntitle: Chain stop\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.4 Chain stop\n\n## Overview\n\n**Outcome:** Chain stop.\n",
+    "body": "---\nid: RUN5.4\ntitle: Chain stop\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.4 Chain stop\n\n## About\n\n**Outcome:** Chain stop.\n",
     "labels": [
      {
       "name": "se:package"
@@ -349,7 +349,7 @@
     "number": 215,
     "title": "RUN5.5 Chain report",
     "state": "open",
-    "body": "---\nid: RUN5.5\ntitle: Chain report\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.5 Chain report\n\n## Overview\n\n**Outcome:** Chain report.\n",
+    "body": "---\nid: RUN5.5\ntitle: Chain report\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN5.5 Chain report\n\n## About\n\n**Outcome:** Chain report.\n",
     "labels": [
      {
       "name": "se:package"
@@ -370,7 +370,7 @@
     "number": 216,
     "title": "CP2.5 Diff view",
     "state": "open",
-    "body": "---\nid: CP2.5\ntitle: Diff view\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.5 Diff view\n\n## Overview\n\n**Outcome:** Diff view.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
+    "body": "---\nid: CP2.5\ntitle: Diff view\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.5 Diff view\n\n## About\n\n**Outcome:** Diff view.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
     "labels": [
      {
       "name": "se:package"
@@ -396,7 +396,7 @@
     "number": 217,
     "title": "RUN6.2 Gate workflow",
     "state": "open",
-    "body": "---\nid: RUN6.2\ntitle: Gate workflow\nestimate_min: 30\nwhere: [.github/workflows/card-gate.yml]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN6.2 Gate workflow\n\n## Overview\n\n**Outcome:** Gate workflow.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: RUN6.2\ntitle: Gate workflow\nestimate_min: 30\nwhere: [.github/workflows/card-gate.yml]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# RUN6.2 Gate workflow\n\n## About\n\n**Outcome:** Gate workflow.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -422,7 +422,7 @@
     "number": 218,
     "title": "AB5.13 Sentence counter",
     "state": "open",
-    "body": "---\nid: AB5.13\ntitle: Sentence counter\nestimate_min: 90\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.13 Sentence counter\n\n## Overview\n\n**Outcome:** Sentence counter.\n",
+    "body": "---\nid: AB5.13\ntitle: Sentence counter\nestimate_min: 90\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# AB5.13 Sentence counter\n\n## About\n\n**Outcome:** Sentence counter.\n",
     "labels": [
      {
       "name": "se:package"
@@ -443,7 +443,7 @@
     "number": 221,
     "title": "LOG2.2 Log search",
     "state": "open",
-    "body": "---\nid: LOG2.2\ntitle: Log search\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# LOG2.2 Log search\n\n## Overview\n\n**Outcome:** Log search.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
+    "body": "---\nid: LOG2.2\ntitle: Log search\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# LOG2.2 Log search\n\n## About\n\n**Outcome:** Log search.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n",
     "labels": [
      {
       "name": "se:package"
@@ -469,7 +469,7 @@
     "number": 222,
     "title": "CP2.6 Two states",
     "state": "open",
-    "body": "---\nid: CP2.6\ntitle: Two states\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.6 Two states\n\n## Overview\n\n**Outcome:** Two states.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: CP2.6\ntitle: Two states\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# CP2.6 Two states\n\n## About\n\n**Outcome:** Two states.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -498,7 +498,7 @@
     "number": 223,
     "title": "IDEA1 Someday",
     "state": "open",
-    "body": "---\nid: IDEA1\ntitle: Someday\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# IDEA1 Someday\n\n## Overview\n\n**Outcome:** Someday.\n",
+    "body": "---\nid: IDEA1\ntitle: Someday\nestimate_min: 60\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# IDEA1 Someday\n\n## About\n\n**Outcome:** Someday.\n",
     "labels": [
      {
       "name": "se:package"
@@ -524,7 +524,7 @@
     "number": 230,
     "title": "TR2.1 Trace reader",
     "state": "open",
-    "body": "---\nid: TR2.1\ntitle: Trace reader\nestimate_min: 200\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# TR2.1 Trace reader\n\n## Overview\n\n**Outcome:** Trace reader.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
+    "body": "---\nid: TR2.1\ntitle: Trace reader\nestimate_min: 200\nwhere: [se/internal/x.go]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# TR2.1 Trace reader\n\n## About\n\n**Outcome:** Trace reader.\n\n## Design\n\nThe design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. The design says what to build and how to test it. \n",
     "labels": [
      {
       "name": "se:package"
@@ -594,7 +594,7 @@
    {
     "id": 20400,
     "created_at": "2026-12-19T10:00:00Z",
-    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"64171cd220fe8e93dda5083b4b0e96aee266bae20c749ceff3d2397412ce137c\"} -->\n**Blessed**",
+    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"a84fcce3cb12f3d54bdff6f304150aa3564b2655ad9d62c2df0b6d03f83476b6\"} -->\n**Blessed**",
     "author_association": "OWNER",
     "user": {
      "login": "mb-89"
@@ -616,7 +616,7 @@
    {
     "id": 21000,
     "created_at": "2026-12-19T10:00:00Z",
-    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"61af923b0ede840ce987328b320611e43f64b0662dcb118bdf728af77af4bce9\"} -->\n**Blessed**",
+    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"b4d40a334f38de89aae2796a9c3e4391fb220b684eb30ceeec2a3516624f1f77\"} -->\n**Blessed**",
     "author_association": "OWNER",
     "user": {
      "login": "mb-89"
@@ -647,7 +647,7 @@
    {
     "id": 21700,
     "created_at": "2026-12-19T10:00:00Z",
-    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"59ab5683bfff9d8047c872ec9a73e6f012446e07ed521241d9be111fa1d4f591\"} -->\n**Blessed**",
+    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"a2b7fbb10467f6ebcf76d906848e2ee1106cf7991adfc1b8c1e3a32a09769bc8\"} -->\n**Blessed**",
     "author_association": "OWNER",
     "user": {
      "login": "mb-89"
@@ -658,7 +658,7 @@
    {
     "id": 23000,
     "created_at": "2026-12-19T10:00:00Z",
-    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"2a4741c15c6005b52bb565dbe7de50ce4534c6c98fb60bd957bf9923ff2fa788\"} -->\n**Blessed**",
+    "body": "<!-- se:answer {\"v\":1,\"tab\":\"input\",\"act\":\"bless\",\"part_sha256\":\"3ca5813269ed591bc8d101b8fcb397665c00fbc169707cc7c86a0be68349374b\"} -->\n**Blessed**",
     "author_association": "OWNER",
     "user": {
      "login": "mb-89"

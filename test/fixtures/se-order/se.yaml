@@ -1,9 +1,0 @@
-# SE keeps its runner order (builds first, designs only at the border) by settings alone.
-components:
-  flow:
-    source: github:mb-89/se-flow
-    version: 0.1.0
-    depth: 0
-    order:
-      work:
-        build: 100

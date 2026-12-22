@@ -23,7 +23,7 @@ function flowValue(id) {
 }
 
 // Every setting: the default, then the project's section (`project`: src/node/project.js), then the repository variable
-// FLOW_<NAME> in the environment. A number stays a number. The weights (`order`) are a map: no variable holds them.
+// FLOW_<NAME> in the environment. A number stays a number.
 function load(env = process.env, project = {}) {
   const out = { ...defaults(), ...project };
   const take = (id, fallback) => {

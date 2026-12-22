@@ -13,7 +13,7 @@ const { blessedPart } = require('../../src/template/bless.js');
 const REPO = 'mb-89/SE';
 const body = (id, title, opts) => {
   opts = opts || {};
-  let b = `---\nid: ${id}\ntitle: ${title}\nestimate_min: ${opts.min || 60}\nwhere: [${opts.where || 'se/internal/x.go'}]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# ${id} ${title}\n\n## Overview\n\n**Outcome:** ${title}.\n`;
+  let b = `---\nid: ${id}\ntitle: ${title}\nestimate_min: ${opts.min || 60}\nwhere: [${opts.where || 'se/internal/x.go'}]\n---\n\n## Versions\n\n| Version | Date | Event | What changed |\n|---|---|---|---|\n| v1 | 2026-12-01 | Plan card | Written from the plan. |\n\n# ${id} ${title}\n\n## About\n\n**Outcome:** ${title}.\n`;
   if (opts.design) b += `\n## Design\n\n${'The design says what to build and how to test it. '.repeat(opts.long || 20)}\n`;
   if (opts.built) b += `\n## Implementation\n\nBuilt as designed.\n\n## Field report\n\nNothing new.\n`;
   return b;
@@ -33,7 +33,7 @@ const b230 = body('TR2.1', 'Trace reader', { design: true, min: 200 });
 const issues = [
   issue(201, 'AB5.10 Word counter', [], body('AB5.10', 'Word counter', { min: 40 })),
   issue(202, 'AB5.11 Line counter', [], body('AB5.11', 'Line counter', { min: 120 }), { issue_dependencies_summary: { blocked_by: 1, total_blocked_by: 1 } }),
-  issue(203, 'AB5.12 Old form card', [], body('AB5.12', 'Old form card').replace('## Overview\n\n', '')),
+  issue(203, 'AB5.12 Old form card', [], body('AB5.12', 'Old form card').replace('## About\n\n', '')),
   issue(204, 'RUN5.1 Lease by heartbeat', ['se:input-blessed'], b204, { comments: 1 }),
   issue(205, 'CP2.1 Saved cards', ['se:sent-back'], body('CP2.1', 'Saved cards', { design: true }), { comments: 1 }),
   issue(206, 'CP2.2 Phone layout', ['se:wait-input'], body('CP2.2', 'Phone layout', { design: true })),

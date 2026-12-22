@@ -5,6 +5,7 @@
 // follow it. Every question takes a number of the home repository or a ref. Shared: runs in node and in the browser.
 const def = require('./definition.js');
 const R = require('./ref.js');
+const { path } = require('./order.js');
 
 const doneState = def.states.find((s) => s.closed).id;
 
@@ -53,12 +54,7 @@ function build(cards, opts) {
   const open = (r) => unmerged(r).filter((d) => !settled(d));
 
   // Every open, not-done dependency, directly or through others, in any repository.
-  function upstream(r) {
-    const seen = new Set();
-    const todo = [r];
-    while (todo.length) for (const d of open(todo.pop())) if (!seen.has(d) && d !== r) { seen.add(d); todo.push(d); }
-    return seen;
-  }
+  const upstream = (r) => new Set([...path([r], open)].filter((d) => d !== r));
 
   // Every open card that waits on this one, directly or through others (SE's dependents). Milestones are no work.
   function behind(r) {
@@ -119,12 +115,7 @@ function build(cards, opts) {
   }
 
   // The urgent cards and every open card they depend on, directly or through others, in any repository (R3.c).
-  const urgent = new Set();
-  for (const [r, c] of by) {
-    if (!c.open || !c.marks.urgent) continue;
-    urgent.add(r);
-    for (const d of upstream(r)) urgent.add(d);
-  }
+  const urgent = path([...by].filter(([, c]) => c.open && c.marks.urgent).map(([r]) => r), open);
 
   const isOpenWork = (c) => c.kind === 'card' && c.open && c.state !== doneState;
   // The border: open cards, not done, whose dependencies are all done.
@@ -136,6 +127,8 @@ function build(cards, opts) {
 
   return {
     home,
+    // The repositories in plan order: the home one first, then the others by name.
+    places: [home, ...[...new Set(cards.map((c) => c.repo || home))].filter((r) => r !== home).sort()],
     cards: by,
     key: k,
     card: (x) => by.get(k(x)),
@@ -144,23 +137,10 @@ function build(cards, opts) {
     upstream: (x) => upstream(k(x)),
     behind: (x) => behind(k(x)),
     depth: (x) => depth(k(x)),
-    frontier: (x) => open(k(x)).length === 0,
     milestones: planned.map((m) => ({ ref: m, number: by.get(m).number, repo: by.get(m).repo, title: by.get(m).title, met: met(m) })),
     met: (x) => met(k(x)),
     current: unmet[0] || null,
     next: unmet[1] || null,
-    // 0 for the current milestone, 1 for the next, 2 for the rest and for no milestone (flow.json's tier).
-    milestoneRank: (x) => {
-      const c = by.get(k(x));
-      const i = c && c.milestone != null ? unmet.indexOf(c.milestone) : -1;
-      return i < 0 || i > 1 ? 2 : i;
-    },
-    // The plan order of a card, for ties: its milestone's place, then none.
-    planIndex: (x) => {
-      const c = by.get(k(x));
-      const i = c && c.milestone != null ? planned.indexOf(c.milestone) : -1;
-      return i < 0 ? Infinity : i;
-    },
     urgent: (x) => urgent.has(k(x)),
     border,
     repos,

@@ -5,6 +5,7 @@ const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const runnerSettings = require('../node/runner/settings.js');
+const { apart } = require('../pull.js');
 const { settled } = require('../node/runner/propose.js');
 
 module.exports = {
@@ -26,7 +27,7 @@ module.exports = {
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
     if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
-    for (const l of source.incomplete(src)) console.log(l);
+    for (const l of [apart(r.broken, src.plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
     if (failed.length) console.log(`Not complete: could not read the comments of ${failed.join(', ')}, so a run may have stopped there. Remedy: run it again later.`);
     return 0;
   },

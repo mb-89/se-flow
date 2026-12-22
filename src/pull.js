@@ -1,10 +1,10 @@
-// Pull (SPEC R3): one rule gives each caller the next card. The work queue: the filters, then the tiers, then the
-// score of flow.json's `order`; the review queue the same with its own terms. Filters, tiers, terms and sizes are
-// each one function in a table keyed by flow.json's names (R1.c). Shared: runs in node and in the browser.
+// Pull (SPEC R3): one rule gives each caller the next card: the filters of its queue, then the one order (src/order.js). Each
+// filter is one function in a table keyed by flow.json's names (R1.c). Shared: runs in node and in the browser.
 const def = require('./definition.js');
 const engine = require('./engine.js');
 const B = require('./body.js');
-const bless = require('./template/bless.js');
+const template = require('./template/index.js');
+const ORDER = require('./order.js');
 const R = require('./ref.js');
 const { trusted } = require('./answers.js');
 
@@ -13,7 +13,17 @@ const { trusted } = require('./answers.js');
 // parked ones too, as the review queue counts them. `underWay`: the cards a worker has, which will wait too. `starting`:
 // the cards that start before the one in question (order). The person's own pull, and --lift, leave the high mark out.
 const openCards = (plan) => [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-const waitingIn = (plan) => openCards(plan).filter((c) => forPerson.has(c.state));
+const waitingIn = (plan) => openCards(plan).filter((c) => forPerson.has(c.state) && !broken(c, plan));
+// Why the form of a card is broken, or ''. The trace is the home project's, so it says nothing of another repository's card.
+// Every look at the queue asks for every card, so the answer stands while the card has the same text and state.
+const judged = new WeakMap();
+function broken(c, plan) {
+  const was = judged.get(c);
+  if (was && was.body === c.body && was.state === c.state) return was.why;
+  const why = template.problems(c, !c.repo || c.repo === plan.home ? undefined : null).join('; ');
+  judged.set(c, { body: c.body, state: c.state, why });
+  return why;
+}
 function limits(ctx) {
   const { settings } = ctx;
   const cards = openCards(ctx.plan);
@@ -60,6 +70,11 @@ const filters = {
     const d = ctx.plan.depth(keyOf(c, ctx));
     return d <= max ? null : `it is a design ${d === Infinity ? 'in a dependency cycle' : d + ' steps out'}, beyond the depth ${max}; remedy: finish what it depends on, or raise depth`;
   },
+  // The page leaves such a card out too. A worker still takes one that was sent back: it repairs the form.
+  good_form: (c, ctx, move) => {
+    const why = move.rework ? '' : broken(c, ctx.plan);
+    return why ? `its form is broken: ${why}; remedy: whoever wrote it repairs the text (node flow.html check <file>)` : null;
+  },
   review_ceiling: (c, ctx, move) => {
     if (!newDesign(c, ctx, move)) return null;
     const l = ctx.limits || limits(ctx);
@@ -92,29 +107,6 @@ function freed(c, ctx) {
 // Why the high mark holds a design back, and the work there is instead.
 const aboveCeiling = (l) => `no more new designs start: ${l.waiting} card(s) wait for the person, ${l.underWay} are under way${l.starting ? ` and ${l.starting} start first` : ''}, and review_ceiling is ${l.ceiling}; `
   + 'remedy: build the blessed inputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
-
-// Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
-const tiers = {
-  urgent: (c, ctx) => (ctx.plan.urgent(keyOf(c, ctx)) ? 1 : 0),
-  unparked: (c) => (c.marks.parked ? 0 : 1),
-  milestone: (c, ctx) => ctx.plan.milestoneRank(keyOf(c, ctx)),
-};
-
-// Each score term: (card, ctx, move) -> a number; and each size: the divisor, 1 at least.
-const terms = {
-  behind: (c, ctx) => Math.min(10, ctx.plan.behind(keyOf(c, ctx)).length),
-  frontier: (c, ctx) => (ctx.plan.frontier(keyOf(c, ctx)) ? 1 : 0),
-  build: (c, ctx, move) => (move.to === 'build' ? 1 : 0),
-  rework: (c) => (c.state === 'sent-back' ? 1 : 0),
-  output: (c) => (c.state === 'wait-output' ? 1 : 0),
-  size: (c) => c.size || 3,
-  // Minutes to read the part to bless, at 200 words a minute: the design's part for an input, the build's for an
-  // output; the whole body where the card has no such chapters.
-  read: (c) => {
-    const part = bless.blessedPart(c.body, c.state === 'wait-output' ? 'output' : 'input') || c.body;
-    return Math.max(1, Math.ceil((part.match(/\S+/g) || []).length / 200));
-  },
-};
 
 // A card's key in the plan: its ref (src/ref.js).
 const keyOf = (c, ctx) => c.ref || ctx.plan.key(c.number);
@@ -180,38 +172,6 @@ function held(c, ctx) {
   return null;
 }
 
-// One card's place: its tiers, terms, size and score (SPEC R3.c, R3.d).
-function rate(c, ctx, move) {
-  const o = def.order[def.pull[ctx.queue].order];
-  const weights = ctx.settings.order[ctx.queue];
-  const t = {};
-  for (const tier of o.tiers) t[tier.id] = fn(tiers, tier.id, 'tier')(c, ctx);
-  const s = {};
-  let sum = 0;
-  for (const term of o.terms) {
-    s[term.id] = fn(terms, term.id, 'term')(c, ctx, move);
-    sum += weights[term.id] * s[term.id];
-  }
-  const size = Math.max(1, fn(terms, o.size.id, 'size')(c, ctx, move));
-  return { tiers: t, terms: s, size, score: Math.round((sum / size) * 1000) / 1000 };
-}
-
-// The queue in order: tiers first, then the score, then plan order, then the lower issue number.
-function compare(ctx) {
-  const o = def.order[def.pull[ctx.queue].order];
-  return (a, b) => {
-    for (const tier of o.tiers) {
-      const d = a.tiers[tier.id] - b.tiers[tier.id];
-      if (d) return tier.best === 'high' ? -d : d;
-    }
-    if (a.score !== b.score) return b.score - a.score;
-    const pa = ctx.plan.planIndex(keyOf(a.card, ctx));
-    const pb = ctx.plan.planIndex(keyOf(b.card, ctx));
-    if (pa !== pb) return pa < pb ? -1 : 1;
-    return byRef(keyOf(a.card, ctx), keyOf(b.card, ctx));
-  };
-}
-
 function context(opts) {
   if (!opts.plan || !opts.settings) throw new Error('pull needs a plan and the settings; remedy: pass { plan, settings } (src/plan.js, src/settings.js)');
   const role = opts.role;
@@ -219,13 +179,17 @@ function context(opts) {
   return Object.assign({}, opts, { role, queue: queueOf(role, opts.queue) });
 }
 
+// One line that names the broken cards apart, or ''.
+const apart = (list, plan) => (list.length ? `${list.length} card(s) are in no queue, for their form is broken: ${list.map((x) => plan.short(x.card)).join(', ')}. node flow.html why <card> says what is wrong.` : '');
+
 // Every card of the plan: the ones in the queue in order, and the ones held back with why. `only`: the numbers of the
 // home repository's cards in question, for a worker that was started for them. `review`: what the person's queue
 // allows, and why it holds designs back, where it does.
 function order(opts) {
   const ctx = context(opts);
   ctx.limits = limits(ctx);
-  const queue = [];
+  const found = [];
+  const bad = [];
   const out = [];
   // By ref: a card of another repository may have the same number.
   const only = ctx.only && new Set(ctx.only.map(ctx.plan.key));
@@ -233,10 +197,14 @@ function order(opts) {
     if (only && !only.has(keyOf(c, ctx))) continue;
     const m = moveOf(c, ctx);
     const h = m.held || held(c, ctx);
+    // Named apart, whatever else holds it back.
+    const why = m.move && filters.good_form(c, ctx, m.move);
+    if (why) bad.push({ card: keyOf(c, ctx), why });
     if (h) out.push({ card: c, held: h });
-    else queue.push(Object.assign({ card: c, move: m.move }, rate(c, ctx, m.move)));
+    else found.push({ card: c, move: m.move });
   }
-  queue.sort(compare(ctx));
+  // `behind`: the open cards that wait on it, directly or through others, for the price (R7.d).
+  const queue = ORDER.sorted(found, (x) => ORDER.ofCard(x.card, ctx.plan)).map((x) => ({ ...x.item, keys: x.keys, behind: ctx.plan.behind(keyOf(x.item.card, ctx)).length }));
   // Each card that starts will wait for the person. What always goes counts first; the new designs share the places left
   // under the high mark, the best first.
   const isNew = (x) => newDesign(x.card, ctx, x.move);
@@ -251,7 +219,7 @@ function order(opts) {
   const back = out.filter((x) => x.held.id === 'review_ceiling');
   const review = { waiting: l.waiting, underWay: l.underWay, held: back.length, why: back.length ? back[back.length - 1].held.why : '' };
   out.sort((a, b) => byRef(keyOf(a.card, ctx), keyOf(b.card, ctx)));
-  return { role: ctx.role, queue: ctx.queue, order: go, held: out, review };
+  return { role: ctx.role, queue: ctx.queue, order: go, held: out, broken: bad, review };
 }
 
 // The next card for the role, or null with what holds the rest back.
@@ -260,8 +228,8 @@ function pull(opts) {
   return Object.assign(o, { next: o.order[0] || null });
 }
 
-// Why a card is not pulled now (SPEC R8.a): the filter or guard that holds it back, or the tier or score of the
-// cards before it.
+// Why a card is not pulled now (SPEC R8.a): the filter or guard that holds it back, or the key in which the
+// first card is before it.
 function why(x, opts) {
   const o = order(opts);
   const plan = opts.plan;
@@ -277,13 +245,11 @@ function why(x, opts) {
   if (i === 0) return { number, ref: r, pulled: true, rank: 1, of: o.order.length, why: `${name} is next for the ${o.role}` };
   const first = o.order[0];
   const fname = plan.short(keyOf(first.card, { plan }));
-  const tierList = def.order[def.pull[o.queue].order].tiers;
-  const tier = tierList.find((t) => first.tiers[t.id] !== me.tiers[t.id]);
+  const key = ORDER.differs(first.keys, me.keys);
   const ahead = o.order.slice(0, i).map((e) => plan.short(keyOf(e.card, { plan })));
-  const reason = tier
-    ? `the tier ${tier.id} (${tier.label}): ${fname} has ${first.tiers[tier.id]}, ${name} has ${me.tiers[tier.id]}`
-    : first.score !== me.score ? `the score: ${fname} has ${first.score}, ${name} has ${me.score}` : 'the ties: plan order, then the lower issue number';
-  return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
+  const says = (v) => (v == null ? 'none' : v);
+  const reason = key ? `the key ${key.id} (${key.label}): ${fname} has ${says(first.keys[key.id])}, ${name} has ${says(me.keys[key.id])}` : `the ties: ${def.order.ties}`;
+  return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: key ? key.id : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
-module.exports = { forSession, waitingIn, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
+module.exports = { forSession, waitingIn, limits, needsWhole, filters, held, moveOf, apart, order, pull, why, queueOf };

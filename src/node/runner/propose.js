@@ -47,7 +47,7 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
       } else cards.push(Object.assign(one, { box: 'session', door: null, closed: true, why: `the API takes no work now (${state.why})` }));
       continue;
     }
-    const urgent = urgentPrice({ card: c, tiers: x.tiers, terms: x.terms }, settings);
+    const urgent = urgentPrice({ card: c, keys: x.keys, behind: x.behind }, settings);
     if (phase === 'design' && settings.batch === 'on' && !urgent) {
       cards.push(Object.assign(one, { box: 'api', door: 'batch', why: 'needs no person, not urgent: in one batch at half the price' }));
       continue;
@@ -63,7 +63,7 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
     either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: dispatch(x) })),
     probe: tried ? { card: tried.number, ref: tried.ref, model: tried.model.id, workflow: dispatch(tried) } : null,
   };
-  return { api: { open: state.open, since: state.since, why: state.why }, review: o.review, cards, start };
+  return { api: { open: state.open, since: state.since, why: state.why }, review: o.review, broken: o.broken, cards, start };
 }
 
 // The proposal over what a read of the cards gave (cards-source.js), with the comments of each card the API would take:

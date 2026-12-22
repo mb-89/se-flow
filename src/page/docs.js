@@ -53,11 +53,6 @@ const CSS = `
 #docs svg .n.tool rect,#docs svg .n.tool polygon{stroke:var(--mute)}
 #docs svg .e.tool path{stroke:var(--mute);stroke-dasharray:2 3}
 #docs .h3{font:600 16px Inter,sans-serif;margin:8px 0}
-#docs .weights{display:grid;gap:8px}
-#docs .weights label{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center;font-size:14px}
-#docs .weights input{font:600 16px Inter,sans-serif;width:64px;min-height:44px;padding:0 8px;border-radius:8px;border:1.5px solid var(--cobi);background:var(--bg);color:var(--ink)}
-#docs .weights input:focus-visible{outline:3px solid var(--cobi);outline-offset:2px}
-#docs #t-sample tr.top td{font-weight:600}
 #docs .key .t{border:0;border-top:2px dotted var(--mute);border-radius:0;height:0}
 `;
 
@@ -88,13 +83,9 @@ const MARKUP = `
 <p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 4. Parked cards are the second half of the review queue: none is shown while an unparked one waits.</p>
 
 <h2>4. The pick algorithm</h2>
-<p>Tiers come first. A card a person marks urgent goes first, and so does every open card on its path, even a tool in no milestone: marking the goal prioritizes the way there. Then the current milestone, then the next. Inside a tier, each card gets a score: what its wait costs, divided by its size. The cost is a weighted sum of what the card moves: work behind it, the border of what is done, a blessed design or started work waiting on it. How long a card has waited does not count: a card planned for later may wait. A project sets the weights; the tiers and terms are code, and the exact shape can change later.</p>
-<div class="cols">
-<div><h3 class="h3">Work queue weights</h3><div id="w-work" class="weights"></div></div>
-<div><h3 class="h3">Try it: the work queue on six sample cards</h3>
-<div class="tw"><table id="t-sample"><thead><tr><th>#</th><th>Card</th><th>Tier</th><th>Size</th><th>Score</th></tr></thead><tbody></tbody></table></div>
-<p class="note">Change a weight and the order changes here. The review queue works the same way, with its own terms: <span id="f-review"></span>.</p></div>
-</div>
+<p>One order, for the page and every command. The first line in which two cards differ decides. What a person marks urgent goes first, and so does every open card on its path. Then the front, layer by layer.</p>
+<ol id="f-order"></ol>
+<p class="note" id="f-ties"></p>
 
 <h2>5. The dispatcher and the integrators</h2>
 <div class="scroll"><figure><svg id="f-loop" role="img" aria-label="What the dispatcher does: it answers the person, and keeps one living integrator for each repository with work"></svg></figure></div>
@@ -120,7 +111,7 @@ const MARKUP = `
 <div class="cols">
 <ol>
 <li><b>One source.</b> The definition sits in the tool file's manifest. Every act looks up its transition. A move it does not list is refused, and the refusal names the moves that are listed.</li>
-<li><b>Names map to code.</b> Each guard, score term and step is a name in the data and one function in the code. A test fails when a name has no function, or a function has no name.</li>
+<li><b>Names map to code.</b> Each guard, order key and step is a name in the data and one function in the code. A test fails when a name has no function, or a function has no name.</li>
 <li><b>Who may act is data.</b> <code>by</code> lists the roles; only a person is listed for a reserved act.</li>
 </ol>
 <ol start="4">
@@ -165,9 +156,6 @@ function drawAll() {
     return out;
   };
   const by = (roles) => roles.join(', ');
-  // The pick algorithm: tiers first, then score = weighted cost of delay / size, highest first.
-  const score = (q, card, weights) => q.terms.reduce((sum, t) => sum + (weights[t.id] ?? t.weight) * (card[t.id] || 0), 0) / Math.max(1, card[q.size.id] || 3);
-  const formula = (q) => '(' + q.terms.map((t) => t.weight + '·' + t.id).join(' + ') + ') / ' + q.size.id;
 
   function draw(id, nodes, edges, rankdir) {
     if (!window.dagre) { const s = document.getElementById(id); if (s) s.outerHTML = '<p class="note">' + esc(NO_DAGRE) + '</p>'; return; }
@@ -246,15 +234,14 @@ function drawAll() {
 
   // 3. Pulling work out. The states a worker pulls from come from the transitions.
   const R = F.pull.review, Wk = F.pull.work;
-  const orderLines = (q) => q.tiers.map((t, i) => (i ? 'Then ' : 'First ') + t.label).flatMap((l) => wrap(l, 30)).concat(['Inside a tier, the highest score:'])
-    .concat(wrap(formula(q), 30)).concat(['Ties: ' + F.order.ties]);
+  const orderLines = F.order.keys.map((k, i) => (i ? 'Then ' : 'First ') + k.label).flatMap((l) => wrap(l, 30)).concat(wrap('Ties: ' + F.order.ties, 30));
   const pullable = [...new Set(F.transitions.filter((t) => t.act === 'pull').map((t) => t.from))];
   const label = (id) => F.states.find((s) => s.id === id).label.toLowerCase();
   const pn = [
     {id: 'p0', lines: ['pull'], kind: 'end'},
     {id: 'role', lines: ['Role?'], kind: 'decision'},
     {id: 'rv', lines: wrap('Takes ' + R.takes, 24), person: true},
-    {id: 'ro', lines: orderLines(F.order[R.order]), person: true},
+    {id: 'ro', lines: orderLines, person: true},
     {id: 'rg', lines: ['The card to review'], kind: 'end'},
     {id: 'skip', lines: wrap('Next card; none left: nothing, and why', 22)}];
   const pe = [{from: 'p0', to: 'role'}, {from: 'role', to: 'rv', lines: ['review · person']}, {from: 'rv', to: 'ro'}, {from: 'ro', to: 'rg'}];
@@ -266,7 +253,7 @@ function drawAll() {
     pe.push({from: f.id, to: 'skip', lines: ['no']});
     prev = f.id;
   });
-  pn.push({id: 'wo', lines: orderLines(F.order[Wk.order])},
+  pn.push({id: 'wo', lines: orderLines},
     {id: 'wc', lines: wrap('Claim: ' + Wk.claim, 24)}, {id: 'wg', lines: wrap('Gives ' + Wk.gives, 24), kind: 'end'});
   pe.push({from: prev, to: 'wo', lines: ['yes']}, {from: 'wo', to: 'wc'}, {from: 'wc', to: 'wg'});
   draw('f-pull', pn, pe, 'TB');
@@ -289,24 +276,9 @@ function drawAll() {
   });
   draw('f-git', gn, ge, 'TB');
 
-  // 4. The pick algorithm, live on the sample cards.
-  const WQ = F.order.work, weights = {};
-  document.getElementById('w-work').innerHTML = WQ.terms.map((t) =>
-    '<label><input type="number" min="0" max="50" step="1" inputmode="numeric" value="' + t.weight + '" data-term="' + t.id + '" aria-label="Weight of ' + esc(t.id) + '"><span><code>' + esc(t.id) + '</code>: ' + esc(t.label) + '</span></label>').join('') +
-    '<p class="note">Divided by <code>' + esc(WQ.size.id) + '</code>: ' + esc(WQ.size.label) + '.</p>';
-  document.getElementById('f-review').textContent = formula(F.order.review) + ', with ' + F.order.review.size.id + ' = ' + F.order.review.size.label;
-  const rank = () => {
-    const tierCmp = (a, b) => { for (const t of WQ.tiers) { const d = (b[t.id] || 0) - (a[t.id] || 0); if (d) return t.best === 'high' ? d : -d; } return 0; };
-    const ms = ['current', 'next', 'later'];
-    const rows = F.order.sample.map((c) => ({c, s: score(WQ, c, weights)})).sort((a, b) => tierCmp(a.c, b.c) || b.s - a.s);
-    document.querySelector('#t-sample tbody').innerHTML = rows.map((r, i) =>
-      '<tr' + (i ? '' : ' class="top"') + '><td>' + (i + 1) + '</td><td>' + esc(r.c.card) + '</td><td>' + (r.c.urgent ? 'urgent' : ms[r.c.milestone]) + '</td><td>' + r.c.size + '</td><td>' + r.s.toFixed(1) + '</td></tr>').join('');
-  };
-  document.getElementById('w-work').addEventListener('input', (e) => {
-    const v = Number(e.target.value);
-    if (e.target.dataset.term && Number.isFinite(v)) { weights[e.target.dataset.term] = Math.max(0, v); rank(); }
-  });
-  rank();
+  // 4. The pick algorithm.
+  document.getElementById('f-order').innerHTML = F.order.keys.map((k) => '<li>' + esc(k.label) + '</li>').join('');
+  document.getElementById('f-ties').textContent = 'Ties: ' + F.order.ties + '.';
 
   // 8 and 9. The tables.
   const fmt = (v) => Array.isArray(v) ? v.join(', ') : String(v);

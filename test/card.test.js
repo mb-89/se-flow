@@ -40,12 +40,6 @@ test('R3.b: only the owner, a member, a collaborator or the runner writes a trus
   assert.strictEqual(mk(1, [], { association: 'NONE', login: 'github-actions[bot]' }).trusted, true);
 });
 
-test('R3.d: the size comes from the front matter: size, else estimate_min, else none', () => {
-  assert.strictEqual(card.sizeOf('---\nsize: 4\n---\n'), 4);
-  assert.deepStrictEqual([20, 40, 90, 200, 600].map((m) => card.sizeOf(`---\nestimate_min: ${m}\n---\n`)), [1, 2, 3, 4, 5]);
-  assert.strictEqual(card.sizeOf('no front matter'), null);
-});
-
 test('sha256 gives the same hash as node crypto', () => {
   for (const s of ['', 'abc', 'ü ✓ 🙂', 'x'.repeat(1000), 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64)]) {
     assert.strictEqual(sha256(s), crypto.createHash('sha256').update(s, 'utf8').digest('hex'));

@@ -14,7 +14,7 @@ const { tmp } = require('./tmp.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
-const BODY = '---\nid: A1\n---\n\n## Overview\n\nO.\n\n## Design\n\nD.\n';
+const BODY = '---\nid: A1\nestimate_min: 40\n---\n\nO.\n\n## Design\n\nD.\n';
 const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(BODY, 'input')) })} --\x3e`;
 
 function issue(repo, number, labels, sum, more) {
@@ -81,7 +81,7 @@ test('R3.b: the runner takes only cards of its own repository; a session worker 
   assert.strictEqual(w.held.id, 'box_may_take');
   assert.match(w.why, /a card of mb-89\/se-flow, and the runner works only in mb-89\/se; a session worker takes it/);
   const agent = pull.order({ role: 'agent', plan, settings: values });
-  assert.deepStrictEqual(agent.order.map((x) => [x.card.ref, x.tiers.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1], ['mb-89/se#2', 0]]);
+  assert.deepStrictEqual(agent.order.map((x) => [x.card.ref, x.keys.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1], ['mb-89/se#2', 0]]);
   assert.deepStrictEqual(plan.repos, { 'mb-89/se': 2, 'mb-89/se-flow': 2 });
 });
 
@@ -105,7 +105,7 @@ test('R3.c: the provider sees the consumer\'s urgent card: its own blocker goes 
   assert.deepStrictEqual(plan.card(10).blocking, ['mb-89/se#1']);
   assert.strictEqual(plan.urgent(9), true);
   const o = pull.order({ role: 'agent', plan, settings: values });
-  assert.deepStrictEqual(o.order.map((x) => [x.card.ref, x.tiers.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1]]);
+  assert.deepStrictEqual(o.order.map((x) => [x.card.ref, x.keys.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1]]);
 });
 
 test('R3.b: the consumer\'s card leaves the wait by itself when the blocker closes', async () => {

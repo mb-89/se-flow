@@ -35,7 +35,7 @@ async function settle(opts, readComments) {
 }
 
 function brief(c) {
-  return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
+  return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy };
 }
 
 // What a review asks the person first: the open questions with their options, then the choices the worker made in place
@@ -54,7 +54,7 @@ function asks(x) {
 function entry(x) {
   // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
-  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { keys: x.keys, behind: x.behind });
 }
 
 module.exports = {
@@ -77,7 +77,7 @@ module.exports = {
       repo, role: r.role, queue: r.queue,
       next: r.next ? entry(r.next) : null,
       waiting: r.order.length,
-      held,
+      held, broken: r.broken,
       review: r.review,
       milestones: { current: plan.current, next: plan.next },
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
@@ -97,12 +97,12 @@ module.exports = {
       return 0;
     }
     const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state : `${x.move.from} -> ${x.move.to}`}`
-      + ` (tiers ${Object.entries(x.tiers).map(([k, v]) => k + ' ' + v).join(', ')}; score ${x.score})`;
+      + ` (${Object.entries(x.keys).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ')})`;
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
       if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
-      for (const l of source.incomplete(src)) console.log(l);
+      for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
       return 0;
     }
     const list = o.all ? r.order : [r.next];
@@ -114,7 +114,7 @@ module.exports = {
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
-    for (const l of source.incomplete(src)) console.log(l);
+    for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
     return 0;
   },
 };
