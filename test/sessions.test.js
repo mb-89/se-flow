@@ -85,6 +85,21 @@ test('R9.f: setup merges: what the project has stays; only the wildcard rules th
   assert.deepStrictEqual([json(p, '.mcp.json').mcpServers.other, json(p, '.mcp.json').more], [{ command: 'x' }, 1]);
 });
 
+test('R9.f: setup takes out what it once wrote and no agent needs: rules, the environment with the path of a container; what is the project\'s own stays', () => {
+  const old = ['list_events', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
+  const settings = { env: { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' }, permissions: { allow: [...old, 'mcp__flow__gone', 'mcp__mine__x', 'mcp__claude-code-remote__archive_session'] } };
+  const at = (env) => { const p = project({ files: { '.claude/settings.json': JSON.stringify({ ...settings, env }) } }); setup(p, '--write'); return p; };
+  const p = at(settings.env);
+  const now = json(p, '.claude/settings.json');
+  assert.strictEqual(now.env, undefined);
+  assert.doesNotMatch(p.read('.claude/settings.json'), /\/root|\/tmp|\/home/);
+  assert.deepStrictEqual(now.permissions.allow.slice(0, 2), ['mcp__mine__x', 'mcp__claude-code-remote__archive_session'], 'a rule the project set itself');
+  assert.ok(!now.permissions.allow.some((r) => old.includes(r) || r === 'mcp__flow__gone'));
+  assert.deepStrictEqual(json(at({ A: '1', NODE_EXTRA_CA_CERTS: '/my/ca' }), '.claude/settings.json').env, { A: '1', NODE_EXTRA_CA_CERTS: '/my/ca' });
+  assert.strictEqual(json(p, '.mcp.json').mcpServers.flow.timeout, 600000);
+  assert.strictEqual(step(setup(p), 'sessions').status, 'ok', 'a second look finds nothing to do');
+});
+
 test('R9.f: setup leaves what it cannot read or did not write, and says so', () => {
   const p = project({ files: { '.claude/settings.json': '{ "a": 1, }', '.mcp.json': JSON.stringify({ mcpServers: { flow: { command: 'mine' } } }), '.claude/agents/worker.md': 'My own worker.' } });
   const s = step(setup(p, '--write'), 'sessions');

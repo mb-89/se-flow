@@ -19,8 +19,9 @@ const SETTINGS = '.claude/settings.json';
 const DRAFT = '.flow/work-model-draft.md';
 const HEADING = '## Who works here';
 
-// Claude Code fills the variable, or takes the folder it was started in.
-const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'] };
+// Claude Code fills the variable, or takes the folder it was started in. `timeout`: how long one call may take, in ms (Claude Code's
+// page mcp, "Time limits on MCP tool calls"). A cloud session ended calls after 60 s all the same, so `round` answers before (round.js).
+const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'], timeout: 600000 };
 
 // The tools a role's text names: what it needs, and nothing else.
 const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
@@ -36,6 +37,10 @@ const allow = () => [...sessionTools(), ...flowTools()];
 const deny = () => def.commands.filter((c) => c.reserved).map((c) => `Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`);
 // Rules that setup once asked for, and that Auto mode drops.
 const DROPPED = ['Bash(node:*)', 'Bash(npm:*)', 'Bash(node /tmp/flow.html:*)', 'Bash(sh RUNME.cmd:*)', 'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)'];
+// The tools of a session that setup once allowed, and that no agent's steps name any more.
+const UNUSED = ['list_events', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
+// The environment that setup once asked for: the tool finds the proxy and its CAs by itself, and the path is one of a container.
+const OLD_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' };
 // Rules that setup once asked for, and that let more through than the three agents need.
 const WIDE = ['Bash(git:*)', 'Bash(gh api:*)'];
 
@@ -105,7 +110,11 @@ function look({ root, write = false }) {
     const all = now.mcpServers === undefined ? (now.mcpServers = {}) : now.mcpServers;
     if (!isMap(all)) { left(`${MCP}: mcpServers is no map, so setup leaves it; remedy: correct the file.`); return ''; }
     const mine = all[SERVER];
-    if (mine && mine.command === ENTRY.command && JSON.stringify(mine.args) === JSON.stringify(ENTRY.args)) return '';
+    if (mine && mine.command === ENTRY.command && JSON.stringify(mine.args) === JSON.stringify(ENTRY.args)) {
+      if (mine.timeout !== undefined) return '';
+      mine.timeout = ENTRY.timeout;
+      return `gives a call of the server ${SERVER} ${ENTRY.timeout / 60000} minutes`;
+    }
     if (mine) { left(`${MCP} has another server named ${SERVER}, so setup leaves it; remedy: give that one another name, or set its command to ${JSON.stringify(ENTRY)}.`); return ''; }
     all[SERVER] = ENTRY;
     return `names the flow tool as the MCP server ${SERVER}`;
@@ -123,14 +132,19 @@ function look({ root, write = false }) {
     const p = now.permissions === undefined ? (now.permissions = {}) : now.permissions;
     if (!isMap(p) || ['allow', 'deny'].some((k) => p[k] !== undefined && !Array.isArray(p[k]))) { left(`${SETTINGS}: its permissions are no lists of rules, so setup leaves it; remedy: correct the file.`); return ''; }
     const had = p.allow || [];
+    const wanted = allow();
     const gone = had.filter((r) => DROPPED.includes(r));
-    const more = allow().filter((r) => !had.includes(r));
+    const spare = had.filter((r) => !wanted.includes(r) && (UNUSED.includes(r) || r.startsWith(toolName(''))));
+    const env = isMap(now.env) ? Object.keys(OLD_ENV).filter((k) => now.env[k] === OLD_ENV[k]) : [];
+    const more = wanted.filter((r) => !had.includes(r));
     const no = deny().filter((r) => !(p.deny || []).includes(r));
     const wide = had.filter((r) => WIDE.includes(r));
     if (wide.length) says.push(`${SETTINGS} allows ${wide.join(', ')}: any write with your sign-in, a comment in your name or a forced push too, and no check looks at it. The agents need neither rule. You decide: setup leaves them.`);
-    if (!gone.length && !more.length && !no.length) return '';
-    Object.assign(p, { allow: had.filter((r) => !gone.includes(r)).concat(more), deny: (p.deny || []).concat(no) });
-    return [more.length && `allows ${more.join(', ')}`, no.length && `denies ${no.join(', ')}`, gone.length && `takes out ${gone.join(', ')}, which does nothing in Auto mode`].filter(Boolean).join('; ');
+    if (![gone, spare, env, more, no].some((x) => x.length)) return '';
+    for (const k of env) delete now.env[k];
+    if (env.length && !Object.keys(now.env).length) delete now.env;
+    Object.assign(p, { allow: had.filter((r) => !gone.includes(r) && !spare.includes(r)).concat(more), deny: (p.deny || []).concat(no) });
+    return [more.length && `allows ${more.join(', ')}`, no.length && `denies ${no.join(', ')}`, gone.length && `takes out ${gone.join(', ')}, which does nothing in Auto mode`, spare.length && `takes out ${spare.join(', ')}, which no agent needs any more`, env.length && `takes out ${env.join(' and ')} of env, which the tool needs no more`].filter(Boolean).join('; ');
   });
 
   const out = [MCP, SETTINGS, '.claude/agents/worker.md'].filter((f) => ignored(root, f));
