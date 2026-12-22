@@ -33,7 +33,7 @@ function outcomeOf(w, body) {
   const all = B.lines((B.chapter(body, 'Overview') || { inner: '' }).inner);
   const at = all.findIndex((l) => !l.inert && /^Outcome:[ \t]*\S/.test(l.text));
   if (at < 0) return (w.chapters.Overview || {}).outcome || '';
-  const end = all.findIndex((l, i) => i > at && (l.inert || l.level || !l.text.trim() || B.isRow(l.text) || /^Bottom line:/.test(l.text)));
+  const end = all.findIndex((l, i) => i > at && (l.inert || l.level || !l.text.trim() || l.row || /^Bottom line:/.test(l.text)));
   return all.slice(at, end < 0 ? all.length : end).map((l) => l.text).join('\n').replace(/^Outcome:[ \t]*/, '');
 }
 // The section "For the person" of a card that is no work item, as plain lines, from the raw text; null without one.
@@ -109,15 +109,17 @@ function missing(w, ids) {
 const bottom = (w, name) => { const c = w.chapters[name]; return c && c.bottom ? { from: name, text: c.bottom, why: 'the whole card rests on it' } : null; };
 
 // brief(issue, tab): { item: a work item or not, outcome, see, lines: every line of the Bottom line, points: those that
-// a bless waits for, choices: what the worker chose in place of a question, silent: a design that names neither a question
+// a bless waits for, choices: what the worker chose in place of a question, taken: the questions an issue took, loose:
+// the text outside the table of a point list, silent: a design that names neither a question
 // nor a choice, doubt, summary }. summary is null where a card that is no work item has none: nothing to bless.
 function brief(i, tab) {
   if (!C.isWorkItem(i.body)) {
     const s = summaryLines(i.body, tab);
-    return { item: false, outcome: '', see: '', lines: [], points: [], choices: [], silent: false, doubt: null, summary: s && s.map(plain) };
+    return { item: false, outcome: '', see: '', lines: [], points: [], choices: [], taken: [], loose: [], silent: false, doubt: null, summary: s && s.map(plain) };
   }
   const w = C.workItem(i.body);
-  const { lines, choices } = C.bottomLine(w, tab === 'output' ? 'implementation' : 'design');
+  const b = C.bottomLine(w, tab === 'output' ? 'implementation' : 'design');
+  const { lines, choices } = b;
   const waits = C.blockers(lines, {});
   const points = lines.filter((l) => waits.includes(l.id)).map((l) => pointOf(l, w));
   const see = (w.chapters[tab === 'output' ? 'Implementation' : 'Design'] || {}).bottom || '';
@@ -126,10 +128,10 @@ function brief(i, tab) {
   if (!points.length) for (const f of DOUBTS[tab === 'output' ? 'output' : 'input']) { doubt = f(w) || null; if (doubt) break; }
   if (!points.length && !doubt) doubt = { from: 'Outcome', text: outcome, why: 'the whole card rests on it' };
   if (doubt) doubt.text = capital(plain(first(doubt.text)));
-  return { item: true, outcome, see: capital(plain(see)), lines, points, choices: choices.map((c) => ({ id: c.id, text: c.text, instead: c.instead, why: c.why })), silent: tab !== 'output' && C.silent(lines), doubt, summary: null };
+  return { item: true, outcome, see: capital(plain(see)), lines, points, choices: choices.map((c) => ({ id: c.id, text: c.text, instead: c.instead, why: c.why })), taken: b.taken.map((l) => ({ id: l.id, text: l.text, issue: l.disp })), loose: b.loose, silent: tab !== 'output' && C.silent(b), doubt, summary: null };
 }
 // The words of a brief, for the first guess of the time it takes.
-const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, sentences(p.why, 2), p.options, p.yes]), ...b.choices.flatMap((c) => [c.text, c.instead, sentences(c.why, 2)])]
+const wordsOf = (b) => [b.outcome, b.see, b.doubt && b.doubt.text, ...(b.summary || []), ...b.points.flatMap((p) => [p.text, sentences(p.why, 2), p.options, p.yes]), ...b.choices.flatMap((c) => [c.text, c.instead, sentences(c.why, 2)]), ...b.taken.concat(b.loose).map((x) => x.text)]
   .join(' ').split(/\s+/).filter(Boolean).length;
 
 // ---------- The groups ----------

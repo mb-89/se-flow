@@ -2772,6 +2772,19 @@ test('R5.f, R5.j: a card shows the options of each question and each choice the 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('R5.f: text under a point list that is no row shows on the card, and the card is not in the group\'s bless by itself', async (b, fake) => {
+  const text = (x) => x.replace(/\| ID \| Point[^]*?\n\n/, '- OP1: Delete the user data, or keep it?\n\n');
+  for (const n of [1, 2]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(n === 1 ? text(CALM) : CALM, 'TPL1') });
+  const { page, errors } = await inGroups(b, fake);
+  const t = await page.textContent(gc(1));
+  assert(t.includes('Outside the table of Open points') && t.includes('Delete the user data, or keep it?') && !t.includes('No question for you') && !t.includes('names no open question'), 'the text: ' + t);
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'the person puts it in');
+  assert((await page.textContent(gc(2))).includes('With an issue already: OP1 Old error texts in the help stay. (#2772)'), 'a question an issue took');
+  await page.click('#tabs [data-tab="mvp"]');
+  await until(async () => /Outside the table of Open points/.test(await page.textContent('#swipe')) || (await page.textContent('#sw-title')).includes('TPL1.2'), 3000, 'MVP');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.g: bless, bless with a note, send back, later and drop: one record per card, the same as the other views write', async (b, fake) => {
   seedGroups(fake);
   for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1') });

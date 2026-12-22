@@ -104,11 +104,13 @@ function groupView(p) {
       e.append(el('p', { class: 'gc-label', text: b.points.length === 1 ? 'One question for you' : b.points.length + ' questions for you' }), asks(b.points));
     } else if (b.doubt) {
       const d = rich('p', b.doubt.text, { class: 'gc-doubt' });
-      d.prepend(el('b', { text: 'No question for you. Check this first: ' }));
+      d.prepend(el('b', { text: (b.loose.length ? '' : 'No question for you. ') + 'Check this first: ' }));
       d.append(el('span', { class: 'meta', text: ' (' + b.doubt.from + ': ' + b.doubt.why + ')' }));
       e.append(d);
     }
     if (b.choices.length) e.append(el('p', { class: 'gc-label', text: b.choices.length === 1 ? 'One choice the worker made' : b.choices.length + ' choices the worker made' }), asks(b.choices));
+    for (const x of b.taken) { const t = rich('p', x.id + ' ' + x.text + ' (' + x.issue + ')'); t.prepend(el('b', { text: 'With an issue already: ' })); e.append(t); }
+    for (const l of [...new Set(b.loose.map((x) => x.list))]) e.append(el('p', { class: 'gc-label', text: 'Outside the table of ' + l + ', so no button answers it' }), el('ul', { class: 'gc-sum' }, ...b.loose.filter((x) => x.list === l).map((x) => rich('li', x.text))));
     if (b.silent) e.append(el('p', { class: 'meta', text: SILENT }));
     c.waits = el('p', { class: 'gc-waits' });
     c.note = el('textarea', { class: 'answer-text', rows: '1', 'aria-label': 'Your note on ' + i.title, placeholder: 'Your note' });
@@ -309,8 +311,9 @@ function groupView(p) {
       if (!i && !answered.has(k)) { if (c) { c.e.remove(); cards.delete(k); } return; }
       if (i && (!c || c.issue.body !== i.body || c.issue.title !== i.title || c.tab !== p.tabOf(i))) {
         const n = { key: k, issue: i, tab: p.tabOf(i), brief: briefOf(i), changed: !!c && c.issue.body !== i.body };
-        // A new text needs a new look: it is not in the group's bless until the person puts it there.
-        if (n.changed) out.add(k);
+        // A new text needs a new look, and text no button answers needs one too: the card is not in the group's bless
+        // until the person puts it there.
+        if (n.changed || (n.brief.loose.length && !c)) out.add(k);
         cards.set(k, n);
         const e = draw(n);
         if (c) c.e.replaceWith(e);

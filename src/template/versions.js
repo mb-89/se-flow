@@ -22,15 +22,14 @@ const clean = (t) => String(t == null ? '' : t).replace(/\|/g, '/').replace(/\s+
 function parse(body) {
   const all = B.lines(body);
   const lines = all.map((l) => l.text);
-  const isRow = (l) => !!l && !l.inert && B.isRow(l.text);
   const h = all.findIndex((l) => l.level === 2 && B.same(l.name, 'Versions'));
   if (h < 0) return null;
   let end = all.findIndex((l, i) => i > h && (l.level === 1 || l.level === 2));
   if (end < 0) end = lines.length;
-  const first = all.findIndex((l, i) => i > h && i < end && isRow(l));
+  const first = all.findIndex((l, i) => i > h && i < end && l.row);
   if (first < 0) return { lines, section: h, at: -1, head: [], model: -1, rows: [] };
   let last = first;
-  while (last + 1 < end && isRow(all[last + 1])) last++;
+  while (last + 1 < end && all[last + 1].row) last++;
   const head = B.cells(lines[first]);
   const rows = [];
   for (let i = first + 1; i <= last; i++) {

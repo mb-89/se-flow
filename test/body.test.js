@@ -86,3 +86,12 @@ test('R4.a: only src/body.js reads the structure of a body by a pattern', () => 
   const own = files.filter((f) => /\^(##|#[ \\]|---|\\s\*\\\||\\s\*\(?`{3})/.test(fs.readFileSync(path.join(src, f), 'utf8')));
   assert.deepStrictEqual(own, [], 'remedy: use front, lines, chapters or cells of src/body.js');
 });
+
+test('R4.d: a table row is one with outer pipes or without, as GitHub reads it', () => {
+  const rows = (body) => B.lines(body).filter((l) => l.row).map((l) => l.text);
+  assert.deepStrictEqual(rows('A | B\n---|---\nx | y\n| z | w |\nq | r\nno pipe\ns | t\n'), ['A | B', '---|---', 'x | y', '| z | w |', 'q | r']);
+  assert.deepStrictEqual(rows('| A | B |\n|---|---|\nx | y\n\nx | y\n'), ['| A | B |', '|---|---|', 'x | y']);
+  assert.deepStrictEqual(rows('a | b\ntext\n\nA \\| B\n---|---\n\nA | B\n---\n```\nA | B\n---|---\n```\n'), [], 'no head with its row of dashes');
+  const bare = 'Version | Date | Event | Model | What changed\n---|---|---|---|---\nv1 | d | New | m | x\n';
+  assert.strictEqual(versions.parse('## Versions\n\n' + bare).rows.length, 1, 'the Versions table too');
+});

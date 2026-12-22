@@ -1207,7 +1207,8 @@ function startCockpit() {
       for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
-    if (tab !== 'output' && SEChecks.silent(b.lines)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
+    for (const x of b.loose) top.append(el('p', { class: 'loose', text: 'Outside the table of ' + x.list + ': ' + x.text }));
+    if (tab !== 'output' && SEChecks.silent(b)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
       const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });

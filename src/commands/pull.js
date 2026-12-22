@@ -38,7 +38,7 @@ function brief(c) {
 }
 
 // What a review asks the person first: the open questions with their options, then the choices the worker made in place
-// of one (SPEC R5.j). Nothing for another move, or a card of another template.
+// of one, then what else the person should know (SPEC R5.j). Nothing for another move, or a card of another template.
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
@@ -46,6 +46,7 @@ function asks(x) {
   return {
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
     choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
+    also: [...b.taken.map((l) => `${l.id} is with ${l.disp}: ${l.text}`), ...b.loose.map((l) => `Outside the table of ${l.list}: ${l.text}`)],
   };
 }
 
@@ -96,9 +97,9 @@ module.exports = {
     }
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
-      const { questions = [], choices = [] } = asks(x);
+      const { questions = [], choices = [], also = [] } = asks(x);
       return [...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
-        ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`)];
+        ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);

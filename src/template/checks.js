@@ -92,16 +92,20 @@ function shapeOf(head) {
 }
 const POINT_SHAPES = ['choices', 'deviations', 'open points', 'legacy points'];
 const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
-// The work item of a body: its metadata, its chapters with rows, points and bottom lines, and its other sections.
+// The work item of a body: its metadata, its chapters with rows, points and bottom lines, its other sections, and the
+// loose text under its point lists: { chapter, list, text } per line that is no row.
 // Each row keeps its body order (seq), so the Bottom line can list it stably.
+const pointList = (ch, sub) => !!ch && (ch.def.points || []).some((l) => norm(l.name) === norm(sub));
 function workItem(body) {
   // A session's GitHub tools add their footer at the end of what they write; it is no part of the last chapter.
   const text = B.withoutFooter(body);
   const lines = B.lines(text);
-  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [] };
+  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [], loose: [] };
   let ch = null, sub = null, seq = 0;
   for (let k = 0; k < lines.length; k++) {
-    const { text: line, inert, level, name } = lines[k];
+    const { text: line, inert, level, name, row } = lines[k];
+    // Under a point list stand its rows and its bottom line, or "None.". Any other text the person would miss.
+    if (!row && !level && pointList(ch, sub) && /[\p{L}\p{N}?]/u.test(line.replace(/<[^>]*>/g, '')) && !/^[\s*_-]*(none\b[^?]*$|bottom line:)/i.test(line)) w.loose.push({ chapter: ch.name, list: sub, text: line.trim() });
     if (inert) { if (ch) ch.last = ''; continue; }
     if (level === 2) {
       const def = TEMPLATE.chapters.find((c) => B.same(c.name, name));
@@ -115,9 +119,9 @@ function workItem(body) {
     if (level === 1) { ch = null; continue; }
     if (!ch) continue;
     if (level === 3) { sub = name; ch.last = line; continue; }
-    if (B.isRow(line)) {
+    if (row) {
       const block = [];
-      while (k < lines.length && !lines[k].inert && B.isRow(lines[k].text)) block.push(lines[k++].text);
+      while (k < lines.length && lines[k].row) block.push(lines[k++].text);
       k--;
       ch.last = block[block.length - 1];
       const head = B.cells(block[0]);
@@ -372,11 +376,15 @@ function bottomLine(w, review) {
   const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
-  return { lines, questions, choices, shares: { g, y, r: 100 - g - y }, bottoms };
+  // A question that an issue took waits for nobody here, and text outside the table of a point list is no line: a review
+  // names both.
+  const taken = lines.filter((l) => l.needs === 'decision' && !isQuestion(l));
+  const loose = w.loose.filter((l) => TEMPLATE.chapters.find((c) => c.name === l.chapter).review === review);
+  return { lines, questions, choices, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
-// Whether the lines hold neither a question to the person nor a choice of the worker: a design may have left one out. A
-// point with another need is neither.
-const silent = (lines) => !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
+// Whether a Bottom line holds neither a question to the person nor a choice of the worker: a design may have left one
+// out. A point with another need is neither.
+const silent = ({ lines, loose }) => !loose.length && !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
 const SILENT = 'The worker names no open question and no choice of its own.';
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
@@ -393,5 +401,5 @@ function swipeOrder(items, isParked, order) {
   return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
+  judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf, isQuestion,
   bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };

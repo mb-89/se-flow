@@ -95,6 +95,8 @@ package flow
 	// A review: the questions to the person, then the choices the worker made in place of one.
 	questions?: [...{id: string, question: string, options: string, proposal: string}]
 	choices?: [...{id: string, choice: string, instead: string, why: string}]
+	// The questions an issue took, and the text outside the table of a point list, one sentence each.
+	also?: [...string]
 	// The model the card's phase starts on, on every box; null in the review queue.
 	model: {tier: "haiku" | "sonnet" | "opus", id: string} | null
 	tiers: {[string]: number}

@@ -132,3 +132,12 @@ test('R5.h: the pace: today\'s cards, the time for one, breaks left out, and the
   assert.strictEqual(PACE.perCard(log), min);
   assert.deepStrictEqual(PACE.left(log, 10, 400), { min: 10, guess: false });
 });
+
+test('R5.f, R5.j: a brief says what stands under a point list outside its table, and which questions an issue took', () => {
+  const at = (body) => G.brief(iss(1, 'X', body), 'input');
+  const took = at(calm(WI));
+  assert.deepStrictEqual([took.points, took.taken.map((t) => t.id + ' ' + t.issue), took.loose, took.silent], [[], ['OP1 #2772'], [], false]);
+  const text = at(calm(WI).replace(/\| ID \| Point[^]*?\n\n/, '- OP1: Delete the user data, or keep it?\n\n'));
+  assert.deepStrictEqual([text.loose.map((l) => l.text), text.silent], [['- OP1: Delete the user data, or keep it?'], false]);
+  assert.strictEqual(at(calm(WI).replace(/\| ID \| Point[^]*?\n\n/, 'None.\n\n')).silent, true);
+});
