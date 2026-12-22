@@ -26,6 +26,7 @@
 'use strict';
 const def = require('./definition.js');
 const B = require('./body.js');
+const R = require('./ref.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
@@ -102,7 +103,9 @@ const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, bo
 const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404: true });
 // How long a claim's label may come after its comment.
 const SETTLE = 120000;
-const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
+// The issues a field names, here or in another repository (src/ref.js), as their paths; a text that names none is refused.
+const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => R.ref(x))
+  .map((r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.numberOf(r)}`);
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
@@ -131,20 +134,18 @@ const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] :
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
-    const plan = numbersOf(o.plan)[0] || null;
+    const plan = issuesOf(o.plan)[0];
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
     mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
-    const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
-    // A milestone depends on the cards it names; a planned card is one a milestone depends on.
-    if (kind === 'milestone') {
-      for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
-        steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
-        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`b${b}.id`) } });
-      }
-    }
-    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
+    // A milestone depends on the cards it names; a planned card is one a milestone depends on. What the card names is
+    // read first: a name that leads nowhere writes no card.
+    const blockers = kind === 'milestone' ? issuesOf(B.front(o.body).fields.blocked_by) : [];
+    const steps = [...blockers, ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
+    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' });
+    blockers.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
+    if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     return { from: 'new', to: t.to, steps };
   },
 
@@ -267,8 +268,8 @@ const ACTS = {
   plan(card, o) {
     const t = transition(card.state, 'plan', o.role);
     const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
-    const m = numbersOf(o.milestone)[0];
-    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
+    const m = issuesOf(o.milestone)[0];
+    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
     return { from: card.state, to: t.to, steps };
   },
   // A design that waits for the person is dropped by an answer, with its record; a ready card just goes.
@@ -366,6 +367,8 @@ async function perform(list, request, seed) {
       answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
       if (!(s.ok404 && e.status === 404)) {
+        // A new card is there from its first step on: written again, it would be there twice.
+        if (results.new) e.message += `\n#${results.new.number} is written, and this link of it is not (${s.method} ${fillPath(s.path, results)}); remedy: do not write it again, add the link on GitHub`;
         if (!s.or || !s.or.when.test(e.message)) throw e;
         answer = s.or.answer;
       }

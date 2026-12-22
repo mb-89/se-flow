@@ -57,7 +57,7 @@ test('R2.a: new checks the card in the state it will have', async () => {
   const seen = [];
   gapsFor = (c) => { seen.push(c.state); return []; };
   await run(fake(), null, 'create', { body: BODY, role: 'agent' });
-  await run(fake({ 'POST issues': { id: 9050, number: 50 } }), null, 'create', { body: BODY, role: 'agent', plan: 3 });
+  await run(fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }), null, 'create', { body: BODY, role: 'agent', plan: 3 });
   assert.deepStrictEqual(seen, ['backlog', 'ready']);
 });
 
@@ -70,7 +70,7 @@ test('R2.b: a card with no plan link goes to the backlog', async () => {
 });
 
 test('R2.b: a card linked into a plan is ready, and the milestone depends on it', async () => {
-  const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
+  const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) });
   await run(gh, null, 'create', { body: BODY, role: 'agent', plan: '#3' });
   const w = gh.writes();
   assert.deepStrictEqual(w[0].body.labels, ['se:package']);
@@ -86,6 +86,29 @@ test('R2.c: a milestone has no content; it depends on each card it names', async
     { method: 'POST', path: 'issues/60/dependencies/blocked_by', body: { issue_id: 9004 } },
     { method: 'POST', path: 'issues/60/dependencies/blocked_by', body: { issue_id: 9005 } },
   ]);
+});
+
+test('R2.c: a milestone may wait on cards of other repositories; a name that is no card is refused, not left out', async () => {
+  const ms = (list) => `---\ntemplate: milestone\nblocked_by: ${list}\n---\n# M1 The first iteration\n`;
+  const gh = fake({ 'POST issues': { id: 9060, number: 60 }, 'GET issues/4': issue(4, []), 'GET /repos/o/other/issues/5': { id: 77, number: 5 } });
+  await run(gh, null, 'create', { body: ms('["#4", "o/other#5"]'), role: 'person' });
+  assert.deepStrictEqual(gh.writes().slice(1).map((w) => w.body.issue_id), [9004, 77]);
+  const none = fake();
+  await assert.rejects(run(none, null, 'create', { body: ms('["#4", "ER1.4"]'), role: 'person' }), /"ER1.4" names no issue.*remedy: /);
+  await assert.rejects(run(none, null, 'create', { body: BODY, role: 'agent', plan: 'the first one' }), /names no issue/);
+  assert.deepStrictEqual(none.calls, []);
+  const linked = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET /repos/o/other/issues/3': { id: 78, number: 3 } });
+  assert.strictEqual((await run(linked, null, 'create', { body: BODY, role: 'agent', plan: 'o/other#3' })).to, 'ready');
+  assert.deepStrictEqual(linked.writes()[1], { method: 'POST', path: '/repos/o/other/issues/3/dependencies/blocked_by', body: { issue_id: 9050 } });
+});
+
+test('R2.a: a card is written only once what it names is read; a link that fails after it says the card is there', async () => {
+  const none = fake({ 'POST issues': { id: 9050, number: 50 } });
+  await assert.rejects(run(none, null, 'create', { body: BODY, role: 'agent', plan: 999 }), /issues\/999/);
+  await assert.rejects(run(none, null, 'create', { body: '---\ntemplate: milestone\nblocked_by: [998]\n---\n# M1 One\n', role: 'person' }), /issues\/998/);
+  assert.deepStrictEqual(none.writes(), []);
+  const half = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []), 'POST issues/3/dependencies/blocked_by': { status: 502 } });
+  await assert.rejects(run(half, null, 'create', { body: BODY, role: 'agent', plan: 3 }), /502.*#50 is written, .*do not write it again/s);
 });
 
 test('R2.a: template gives the template before any writing, every row of it', () => {
