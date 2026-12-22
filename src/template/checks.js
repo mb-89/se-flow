@@ -4,6 +4,7 @@
 'use strict';
 const flowDef = require('../definition.js');
 const B = require('../body.js');
+const ANSWERS = require('../answers.js');
 
 // ---------- States ----------
 // A check works on the state ids of flow.json. A card (src/card.js) carries its state already. A raw GitHub issue
@@ -33,39 +34,22 @@ function stateIdsOf(x) {
 // An answered state and the answers that fit it: [tab or null for either, acts]. The tab is the half of the card the
 // person blessed: input (the design) or output (the build).
 const ANSWERED = { 'input-blessed': ['input', ['bless', 'bless-with-changes']], 'sent-back': [null, ['send-back']], done: ['output', ['bless', 'bless-with-changes']] };
-// The integrator's bless is a plain comment that starts with this text, with no answer marker. The text may go on with
-// its reason in brackets or after a comma. Older comments start with SE's old text; they count the same, for good.
-const INTEGRATOR = 'Blessed by the integrator';
-const OLD_INTEGRATOR = 'Accepted by the integrator (DEC-U76)';
 // The states an integrator's bless fits: an output it blessed, and an input whose bless it carries over.
 const INTEGRATOR_STATES = ['input-blessed', 'done'];
 function estimateOf(body) {
   const n = B.front(body).fields.estimate_min;
   return typeof n === 'number' && n >= 0 ? n : null;
 }
-// The person's answer comment starts with `<!-- se:answer {json} --` and `>`. The marker keeps SE's name, so SE's records
-// stay readable.
-const ANSWER_MARK = 'se:answer';
-function parseAnswer(body) {
-  const m = /^<!-- se:answer (\{.*?\}) -{2}>/.exec(body || '');
-  if (!m) return null;
-  try { return JSON.parse(m[1]); } catch (e) { return { bad: true }; }
-}
-const isIntegratorBless = (c) => !!c && (/^Blessed by the integrator[\s(,:]/.test(String(c.body || '')) || String(c.body || '').startsWith(OLD_INTEGRATOR));
-// A record: the person's answer comment, or the integrator's bless.
-const isRecord = (c) => !!parseAnswer(c && c.body) || isIntegratorBless(c);
-// The newest record must fit the answered state. Who wrote it is shown, not judged.
+// The newest record must fit the answered state. Which trusted writer wrote it is shown, not judged.
 function judge(comments, st) {
-  const recs = (comments || []).filter(isRecord);
-  const c = recs[recs.length - 1];
-  if (!c) return { ok: false, why: 'has no answer comment' };
-  const app = c.performed_via_github_app;
-  const by = (c.user && c.user.login) || 'unknown';
+  const a = ANSWERS.records(comments).pop();
+  if (!a) return { ok: false, why: 'has no answer comment' };
+  const app = a.c.performed_via_github_app;
+  const by = (a.c.user && a.c.user.login) || 'unknown';
   const via = app ? (app.slug || app.name || 'an app') : null;
-  if (isIntegratorBless(c)) {
-    return INTEGRATOR_STATES.includes(st) ? { ok: true, by, via, integrator: true, at: c.created_at } : { ok: false, why: 'does not fit the newest answer comment (a bless by the integrator)' };
+  if (a.integrator) {
+    return INTEGRATOR_STATES.includes(st) ? { ok: true, by, via, integrator: true, at: a.c.created_at } : { ok: false, why: 'does not fit the newest answer comment (a bless by the integrator)' };
   }
-  const a = parseAnswer(c.body);
   if (a.bad || a.v !== 1) return { ok: false, why: 'has an answer comment that cannot be read' };
   const rule = ANSWERED[st];
   if (rule && ((rule[0] && a.tab !== rule[0]) || !rule[1].includes(a.act))) return { ok: false, why: 'does not fit the newest answer comment (' + a.act + ' of the ' + a.tab + ')' };
@@ -108,16 +92,20 @@ function shapeOf(head) {
 }
 const POINT_SHAPES = ['choices', 'deviations', 'open points', 'legacy points'];
 const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
-// The work item of a body: its metadata, its chapters with rows, points and bottom lines, and its other sections.
+// The work item of a body: its metadata, its chapters with rows, points and bottom lines, its other sections, and the
+// loose text under its point lists: { chapter, list, text } per line that is no row.
 // Each row keeps its body order (seq), so the Bottom line can list it stably.
+const pointList = (ch, sub) => !!ch && (ch.def.points || []).some((l) => norm(l.name) === norm(sub));
 function workItem(body) {
   // A session's GitHub tools add their footer at the end of what they write; it is no part of the last chapter.
   const text = B.withoutFooter(body);
   const lines = B.lines(text);
-  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [] };
+  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [], loose: [] };
   let ch = null, sub = null, seq = 0;
   for (let k = 0; k < lines.length; k++) {
-    const { text: line, inert, level, name } = lines[k];
+    const { text: line, inert, level, name, row } = lines[k];
+    // Under a point list stand its rows and its bottom line, or "None.". Any other text the person would miss.
+    if (!row && !level && pointList(ch, sub) && /[\p{L}\p{N}?]/u.test(line.replace(/<[^>]*>/g, '')) && !/^[\s*_-]*(none\b[^?]*$|bottom line:)/i.test(line)) w.loose.push({ chapter: ch.name, list: sub, text: line.trim() });
     if (inert) { if (ch) ch.last = ''; continue; }
     if (level === 2) {
       const def = TEMPLATE.chapters.find((c) => B.same(c.name, name));
@@ -131,9 +119,9 @@ function workItem(body) {
     if (level === 1) { ch = null; continue; }
     if (!ch) continue;
     if (level === 3) { sub = name; ch.last = line; continue; }
-    if (B.isRow(line)) {
+    if (row) {
       const block = [];
-      while (k < lines.length && !lines[k].inert && B.isRow(lines[k].text)) block.push(lines[k++].text);
+      while (k < lines.length && lines[k].row) block.push(lines[k++].text);
       k--;
       ch.last = block[block.length - 1];
       const head = B.cells(block[0]);
@@ -148,7 +136,7 @@ function workItem(body) {
           r.important = r.mark === '!';
           const q = ch.def.questions.find((x) => x.id === r.id);
           r.fact = !!(q && q.fact);
-          r.chapter = ch.name; r.seq = seq++;
+          r.cells = c; r.chapter = ch.name; r.seq = seq++;
           ch.rows.push(r);
         }
       } else if (POINT_SHAPES.includes(shape)) {
@@ -173,6 +161,14 @@ function workItem(body) {
     }
   }
   return w;
+}
+// The deviation a point names in place of a text of its own (PS2.11), or null: that point says what the deviation says.
+const deviationOf = (w, p) => Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.shape === 'deviations' && x.id === p.text.trim()) || null;
+// What each row and point of a body says, by its ID: { id: text }. An answer to one holds while its text stays (SPEC R5.g).
+function sayings(body) {
+  const w = workItem(body);
+  const all = Object.values(w.chapters).flatMap((c) => [...c.rows, ...c.points]);
+  return Object.fromEntries(all.map((x) => [x.id, JSON.stringify([x.cells, x.kind === 'point' && (deviationOf(w, x) || {}).cells])]));
 }
 const questionsOf = (def, kind) => def.questions.filter((q) => !q.kinds || q.kinds.includes(kind));
 const DISPOSITION = /^(#\d+|[\w.-]+\/[\w.-]+#\d+|none)$/;
@@ -322,8 +318,7 @@ function workItemProblems(body, st) {
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
         if (!legacy) out.push(...whyNotProblems(p, w));
-        const dv = /^DV\d+$/.exec(p.text.trim());
-        if (dv && !Object.values(w.chapters).some((c) => c.points.some((x) => x.shape === 'deviations' && x.id === dv[0]))) out.push('open point ' + p.id + ' names ' + dv[0] + ', which is no deviation of this card');
+        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this card');
       } else {
         if (!TEMPLATE.legacy.criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
         if (!p.disp) out.push('point ' + p.id + ' has no disposition: an issue such as #12, or none');
@@ -388,21 +383,23 @@ function bottomLine(w, review) {
   const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
-  return { lines, questions, choices, shares: { g, y, r: 100 - g - y }, bottoms };
+  // A question that an issue took waits for nobody here, and text outside the table of a point list is no line: a review
+  // names both.
+  const taken = lines.filter((l) => l.needs === 'decision' && !isQuestion(l));
+  const loose = w.loose.filter((l) => TEMPLATE.chapters.find((c) => c.name === l.chapter).review === review);
+  return { lines, questions, choices, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
-// Whether the lines hold neither a question to the person nor a choice of the worker: a design may have left one out. A
-// point with another need is neither.
-const silent = (lines) => !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
+// Whether a Bottom line holds neither a question to the person nor a choice of the worker: a design may have left one
+// out. A point with another need is neither.
+const silent = ({ lines, loose }) => !loose.length && !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
 const SILENT = 'The worker names no open question and no choice of its own.';
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
 function lineAnswers(comments) {
   const out = {};
-  for (const c of (comments || []).slice().reverse()) {
-    const a = parseAnswer(c && c.body);
-    if (!a || a.bad || !a.lines) continue;
-    for (const id of Object.keys(a.lines)) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: c.created_at || '' };
+  for (const a of ANSWERS.records(comments).reverse()) {
+    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: a.c.created_at || '' };
   }
   return out;
 }
@@ -410,6 +407,6 @@ function lineAnswers(comments) {
 function swipeOrder(items, isParked, order) {
   return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
 }
-module.exports = { STATE_IDS, ANSWERED, ANSWER_MARK, INTEGRATOR, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  parseAnswer, isIntegratorBless, isRecord, judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf,
+module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
+  judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
   bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };

@@ -3,12 +3,13 @@
 // "## Design" inside a code fence is text of a draft, no chapter. Shared: no node built-ins.
 //
 //   front(body)          { fields, rest, has, raw }: the front matter as plain values, its text, and the text after it
-//   lines(body)          [{ text, inert, level, name }] per line. An inert line is front matter, or stands in a code
-//                        fence or in an HTML block: it has no structure. A heading has its level and its name, else 0, ''
+//   lines(body)          [{ text, inert, level, name, row }] per line. An inert line is front matter, or stands in a code
+//                        fence or in an HTML block: it has no structure. A heading has its level and its name, else 0, ''.
+//                        row: it is a row of a table, with outer pipes or without, as GitHub reads it
 //   chapters(body)       [{ name, text, inner }]: each "## " chapter up to the next one; inner is without its heading
 //   chapter(body, name)  the first chapter of that name, or null
 //   same(a, b)           whether two names are the same: case and outer space do not count
-//   isRow(line)          whether a line is a table row; isRule(line): the row of dashes under the head
+//   isRule(line)         whether a row is the row of dashes under the head
 //   cells(line)          the cells of a table row
 //   withoutFooter(body)  the body without the footers a session's GitHub access appended
 'use strict';
@@ -64,18 +65,26 @@ function blockOf(line) {
   return ends(line) === 'last' ? () => 'out' : ends;
 }
 
+// A table's head: a line with a pipe, over a row of dashes with as many cells.
+const PIPE = /(?<!\\)\|/;
+const RULE = /^\s*\|?(\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$/;
+const headOf = (line, next) => PIPE.test(line) && PIPE.test(next || '') && RULE.test(next) && cells(line).length === cells(next).length;
+
 function lines(body) {
   const { raw, rest } = front(body);
-  const out = raw ? raw.replace(/\n$/, '').split('\n').map((text) => ({ text, inert: true, level: 0, name: '' })) : [];
+  const out = raw ? raw.replace(/\n$/, '').split('\n').map((text) => ({ text, inert: true, level: 0, name: '', row: false })) : [];
   if (raw && !raw.endsWith('\n')) return out;
-  let block = null;
-  for (const text of rest.split('\n')) {
+  let block = null, table = false;
+  const all = rest.split('\n');
+  all.forEach((text, i) => {
     const at = block ? block(text) : 'out';
     if (at === 'out') block = blockOf(text);
     const h = block ? null : HEADING.exec(text);
-    out.push({ text, inert: !!block, level: h ? h[1].length : 0, name: h ? (h[2] || '').trim() : '' });
+    // A line with no pipe at its start is a row in a table whose head has its row of dashes, or it is that head.
+    table = !block && !h && PIPE.test(text) && (table || headOf(text, all[i + 1]));
+    out.push({ text, inert: !!block, level: h ? h[1].length : 0, name: h ? (h[2] || '').trim() : '', row: table || (!block && /^\s*\|/.test(text)) });
     if (at === 'last') block = null;
-  }
+  });
   return out;
 }
 
@@ -89,7 +98,6 @@ function chapters(body) {
 }
 const chapter = (body, name) => chapters(body).find((c) => same(c.name, name)) || null;
 
-const isRow = (line) => /^\s*\|/.test(line);
 const isRule = (line) => /^\s*\|?\s*:?-{2,}/.test(line);
 // The outer pipes off, split at each pipe that is not escaped.
 function cells(line) {
@@ -106,4 +114,4 @@ function withoutFooter(body) {
   return b;
 }
 
-module.exports = { front, lines, chapters, chapter, same, isRow, isRule, cells, withoutFooter };
+module.exports = { front, lines, chapters, chapter, same, isRule, cells, withoutFooter };

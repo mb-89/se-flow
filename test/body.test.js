@@ -9,6 +9,7 @@ const B = require('../src/body.js');
 const sha256 = require('../src/sha256.js');
 const acts = require('../src/acts.js');
 const bless = require('../src/template/bless.js');
+const answers = require('../src/answers.js');
 const checks = require('../src/template/checks.js');
 const versions = require('../src/template/versions.js');
 
@@ -18,7 +19,7 @@ const DRAFT = ['````markdown', '---', 'template: retro', '---', '# <id>', '', '#
   '## Versions', '', '| Version | Date | Event | What changed |', '|---|---|---|---|', '| v9 | <date> | Draft | The draft says one thing. |', '````'].join('\n');
 const FENCED = BODY.replace('## Design\n', () => `## Design\n\n${DRAFT}\n`);
 const names = (body) => B.chapters(body).map((c) => c.name);
-const recordOf = (body) => bless.parse({ body: bless.record({ tab: 'input', act: 'bless', body }) });
+const recordOf = (body) => answers.parse({ body: bless.record({ tab: 'input', act: 'bless', body }) });
 
 test('R5.a: a heading in a code fence, an HTML comment or the front matter is no heading', () => {
   const inside = (open, close) => names(`## A\n${open}\n## no\n${close}\n## B\n`);
@@ -61,7 +62,7 @@ test('R5.a: each chapter the checks read is covered, however its heading is writ
 
 test('R4.b: the first commit of the build is the whole blessed design', () => {
   const card = { number: 7, title: 'ER1.4 x', state: 'input-blessed', labels: [], body: FENCED };
-  const comments = [{ body: bless.record({ tab: 'input', act: 'bless', body: FENCED }), user: { login: 'p' } }];
+  const comments = [{ body: bless.record({ tab: 'input', act: 'bless', body: FENCED }), author_association: 'OWNER', user: { login: 'p' } }];
   const first = acts.steps(card, 'pull', { role: 'agent', comments }).steps.find((s) => s.save === 'first');
   assert.ok(first.body.message.includes(DRAFT));
   assert.ok(first.body.message.includes('| D7 |'));
@@ -84,4 +85,13 @@ test('R4.a: only src/body.js reads the structure of a body by a pattern', () => 
   const files = fs.readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.js') && f !== 'body.js' && !f.startsWith('vendor'));
   const own = files.filter((f) => /\^(##|#[ \\]|---|\\s\*\\\||\\s\*\(?`{3})/.test(fs.readFileSync(path.join(src, f), 'utf8')));
   assert.deepStrictEqual(own, [], 'remedy: use front, lines, chapters or cells of src/body.js');
+});
+
+test('R4.d: a table row is one with outer pipes or without, as GitHub reads it', () => {
+  const rows = (body) => B.lines(body).filter((l) => l.row).map((l) => l.text);
+  assert.deepStrictEqual(rows('A | B\n---|---\nx | y\n| z | w |\nq | r\nno pipe\ns | t\n'), ['A | B', '---|---', 'x | y', '| z | w |', 'q | r']);
+  assert.deepStrictEqual(rows('| A | B |\n|---|---|\nx | y\n\nx | y\n'), ['| A | B |', '|---|---|', 'x | y']);
+  assert.deepStrictEqual(rows('a | b\ntext\n\nA \\| B\n---|---\n\nA | B\n---\n```\nA | B\n---|---\n```\n'), [], 'no head with its row of dashes');
+  const bare = 'Version | Date | Event | Model | What changed\n---|---|---|---|---\nv1 | d | New | m | x\n';
+  assert.strictEqual(versions.parse('## Versions\n\n' + bare).rows.length, 1, 'the Versions table too');
 });

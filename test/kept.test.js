@@ -85,6 +85,40 @@ test('R4.d: a redo keeps the points and the requirements of the card, except a l
   assert.match(kept.gaps(card, card.body.replace('serves: [Q5]', 'serves: [Q6]'), {}).join('\n'), /^`serves` held Q5 and does not any more/);
 });
 
+test('R4.d: the ID alone keeps no point: another text under it, or a question that asks no more, is refused', () => {
+  const card = { body: design(OPS + ASK) };
+  const gaps = (rows) => kept.gaps(card, design(rows), {});
+  assert.deepStrictEqual(gaps(OPS + ASK.replace('Rename `guard/check`?', 'Rename `guard/check` now, or keep the name?')), [], 'the text goes on');
+  assert.match(gaps(OPS + '| OP1 | Name the flag `--fix` or `--repair`? | | decision | One or the other. | `--fix` | |\n').join('\n'), /^point OP1 \("Rename `guard\/check`\?"\) was on the card and says something else now: keep it, or answer it/);
+  assert.match(gaps(OPS + ASK.replace('| | decision |', '| It is a contract. | mechanism |')).join('\n'), /^point OP1 .* and asks the person no more: /);
+  assert.deepStrictEqual(gaps(CHS + '| CH1 | OP1: the old name stays. | A rename. | No caller asks. |\n\n' + OPS + ASK.replace('Rename `guard/check`?', 'Name the flag?')), [], 'a choice says what became of it');
+  // The same for the points of a refused hand-in.
+  assert.strictEqual(kept.gaps({ body: top }, design(OPS + ASK2.replace('OP2', 'OP1')), { earlier: [design(OPS + ASK)] }).length, 1);
+});
+
+test('R4.d, R5.f: a hand-in fills no disposition: an issue there would hide the question', () => {
+  const taken = ASK.replace('| |\n', '| #7 |\n');
+  assert.match(kept.gaps({ number: 7, body: top }, design(OPS + taken), {}).join('\n'), /^open point OP1: disposition "#7" is not the worker's to write: the integrator or the person fills it; remedy: leave it empty/);
+  assert.match(kept.gaps({ body: design(OPS + ASK) }, design(OPS + taken), {}).join('\n'), /disposition "#7"/);
+  assert.deepStrictEqual(kept.gaps({ body: design(OPS + taken) }, design(OPS + taken), {}), [], 'one that the card has stays');
+});
+
+test('R4.d: a question the reader cannot see is refused, however it is written; a table without outer pipes is read', () => {
+  const rows = (OPS + ASK).split('\n\n')[1].trimEnd();
+  const bare = rows.split('\n').map((l) => l.replace(/^\|\s?/, '').replace(/\s?\|$/, '')).join('\n');
+  const under = (t) => design('### Open points\n\n' + t + '\n');
+  const seen = (b) => C.bottomLine(C.workItem(b), 'design').questions.map((q) => q.id + ' ' + q.text);
+  assert.deepStrictEqual(seen(under(bare)), ['OP1 Rename `guard/check`?']);
+  assert.deepStrictEqual(kept.gaps({ body: top }, under(bare), {}), []);
+  // A row without its first pipe goes on in the table over it.
+  assert.deepStrictEqual(seen(under(rows + '\n' + ASK2.slice(2).trimEnd())).length, 2);
+  for (const [name, t] of Object.entries({ list: '- OP1: Rename it, or keep it?', quote: rows.replace(/^/gm, '> '), fence: '```\n' + rows + '\n```', details: '<details>\n<summary>One question</summary>\n' + rows + '\n</details>', text: 'None of them fits: rename it?' })) {
+    assert.match(kept.gaps({ body: top }, under(t), {}).join('\n'), /^text under ### Open points in Design is no row of its table, so the person does not see it as a point: ".*; remedy: write each point as a row/, name);
+    assert.deepStrictEqual(kept.gaps({ body: under(t) }, under(t), {}), [], name + ': what the card had is not this hand-in\'s');
+  }
+  for (const t of ['None.', '- **None**: the design names no question.', '<details>\n\n' + rows + '\n\n</details>']) assert.deepStrictEqual(kept.gaps({ body: top }, under(t), {}), [], t);
+});
+
 test('R4.d: a refused push leaves its points on the card, once, and the push after it cannot drop them', async () => {
   const comments = [];
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: top }), 'GET issues/7/comments?per_page=100&page=1': () => comments, 'POST issues/7/comments': (b) => { comments.push(owner(b.body)); return {}; } });
@@ -141,7 +175,7 @@ test('R5.j: pull --as person names the questions first, then the choices', async
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-')), 'cards.json');
   const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-shaped.json'), 'utf8'));
   // A card that waits for the person asks a question and names a choice.
-  for (const a of Object.values(recorded.responses)) for (const i of Array.isArray(a) ? a : []) if (i.number === 206) i.body = design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK);
+  for (const a of Object.values(recorded.responses)) for (const i of Array.isArray(a) ? a : []) if (i.number === 206) i.body = design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK + ASK2.replace('| |\n', '| #9 |\n') + '\n- And who tells the callers?\n');
   fs.writeFileSync(file, JSON.stringify(recorded));
   const said = [];
   const log = console.log;
@@ -150,9 +184,10 @@ test('R5.j: pull --as person names the questions first, then the choices', async
     await pull.run(['--as', 'person', '--fixture', file, '--all']);
     await pull.run(['--as', 'person', '--fixture', file, '--all', '--json']);
   } finally { console.log = log; }
-  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\./);
+  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\.\n +OP2 is with #9: Where do old logs go\?\n +Outside the table of Open points: - And who tells the callers\?/);
   const next = JSON.parse(said[1]).order.find((x) => x.card.number === 206);
   assert.deepStrictEqual([next.questions.map((q) => q.id), next.choices.map((c) => c.instead)], [['OP1'], ['Rename it.']]);
+  assert.strictEqual(next.also.length, 2);
 });
 
 test('R4.d: check --was names what the hand-in dropped, so a worker without GitHub sees it before the push', async () => {

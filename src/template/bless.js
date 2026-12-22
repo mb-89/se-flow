@@ -5,14 +5,14 @@
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
 //   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
 //     lines?: { <row id>: act }, notes?: { <row id>: text } }
-// The marker keeps SE's name, so the records SE's cards hold today stay readable.
+// The marker keeps SE's name, so the records SE's cards hold today stay readable. src/answers.js reads it.
 'use strict';
 const B = require('../body.js');
 const sha256 = require('../sha256.js');
 const template = require('./index.js');
 const { isWorkItem, TEMPLATE } = require('./checks.js');
+const { MARK } = require('../answers.js');
 
-const MARK = 'se:answer';
 const CLOSE = '--' + '>';
 
 // The tab a waiting state answers: the design input or the design output.
@@ -47,27 +47,6 @@ function record(a) {
   return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${HUMAN[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
 }
 
-// The record of a comment, or null; { bad: true } where the line cannot be read. `text` holds the person's words.
-function parse(comment) {
-  const body = String((comment && comment.body) || '').replace(/\r\n/g, '\n');
-  const m = new RegExp('^<!-- ' + MARK + ' (\\{.*?\\}) ' + CLOSE + '\\n?').exec(body);
-  if (!m) return null;
-  try {
-    return Object.assign(JSON.parse(m[1]), { text: body.slice(m[0].length).replace(/^\*\*[^*]+\*\*[^\n]*\n?/, '').trim() });
-  } catch (e) {
-    return { bad: true };
-  }
-}
-
-// The newest record among the comments, or null.
-function newest(comments) {
-  for (const c of (comments || []).slice().reverse()) {
-    const r = parse(c);
-    if (r && !r.bad) return Object.assign(r, { by: (c.user && c.user.login) || null, at: c.created_at || null });
-  }
-  return null;
-}
-
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.
 function withoutEscalations(body) {
   const at = B.lines(body);
@@ -84,4 +63,4 @@ function standsFor(body, rec) {
   return !!rec.part_sha256 && rec.part_sha256 === sha256(blessedPart(b, rec.tab || 'input'));
 }
 
-module.exports = { MARK, TAB, blessedPart, record, parse, newest, standsFor };
+module.exports = { TAB, blessedPart, record, standsFor };

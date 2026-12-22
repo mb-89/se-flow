@@ -3,8 +3,9 @@
 // that passed must be in the next hand-in, or a row must name what became of them. The same holds for the requirements
 // in `serves`. Shared: no node built-ins.
 //
-//   gaps(card, body, { comments, earlier })  the points that are gone without an answer. earlier: the refused bodies of
-//                                            this run, which no comment holds yet
+//   gaps(card, body, { comments, earlier })  the points that are gone without an answer, and what the hand-in adds that
+//                                            hides a point from the person. earlier: the refused bodies of this run,
+//                                            which no comment holds yet
 //   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none
 'use strict';
 const { trusted } = require('../card.js');
@@ -27,13 +28,18 @@ function answered(now, id, shape) {
   return now.some((x) => (x.shape !== 'open points' || shape !== 'open points') && name.test(x.cells.slice(1).join(' | ')));
 }
 
-// The points of `before` that `now` neither holds nor answers. A point is the same by its text, else by its ID; each
-// row of `now` stands for one point, so a point that takes the ID of a deleted one does not hide it.
+// Whether a row of `now` under the ID of `p` still says it: it holds each word of its text, so a text may go on.
+const words = (t) => t.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [];
+const says = (x, p) => { const all = words(x.cells.join(' ')); return words(p.text).every((w) => all.includes(w)); };
+
+// The points of `before` that `now` neither holds nor answers. A point is the same by its text, else by its ID with its
+// words, and a question is still one; each row of `now` stands for one point.
 function gone(before, now) {
   const left = now.slice();
   const take = (f) => { const i = left.findIndex(f); if (i >= 0) left.splice(i, 1); return i >= 0; };
-  return before.filter((p) => !take((x) => x.shape === p.shape && same(x.text, p.text)))
-    .filter((p) => !take((x) => x.shape === p.shape && x.id === p.id))
+  const like = (x, p) => x.shape === p.shape && (C.isQuestion(x) || !C.isQuestion(p));
+  return before.filter((p) => !take((x) => like(x, p) && same(x.text, p.text)))
+    .filter((p) => !take((x) => like(x, p) && x.id === p.id && says(x, p)))
     .filter((p) => !answered(now, p.id, p.shape));
 }
 
@@ -53,11 +59,19 @@ function gaps(card, body, { comments = [], earlier = [] } = {}) {
   const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(HEAD));
   const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
     .concat([...refused, ...earlier].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
-  const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and is gone: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
+  // What the hand-in has in its place, if anything.
+  const fate = (p) => { const x = now.find((y) => y.shape === p.shape && y.id === p.id); return !x ? 'is gone' : says(x, p) ? 'asks the person no more' : 'says something else now'; };
+  const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and ${fate(p)}: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
   const serves = (b) => C.listOf(C.workItem(b).front.serves || []).map(String);
   for (const f of serves(card.body)) {
     if (!serves(body).includes(f) && !answered(now, f)) out.push(`\`serves\` held ${f} and does not any more: ${HOW}| CH<n> | ${f}: <what you chose> | <the other option> | <why> |`);
   }
+  // What would hide a point from the person. What the card had already is not this hand-in's.
+  const had = pointsOf(card.body);
+  for (const x of now) if (x.shape === 'open points' && x.disp && !had.some((p) => p.id === x.id && p.disp === x.disp)) out.push(`open point ${x.id}: disposition "${x.disp}" is not the worker's to write: the integrator or the person fills it; remedy: leave it empty`);
+  const loose = (b) => C.workItem(b).loose;
+  const old = loose(card.body).map((l) => l.text);
+  for (const l of loose(body)) if (!old.includes(l.text)) out.push(`text under ### ${l.list} in ${l.chapter} is no row of its table, so the person does not see it as a point: "${l.text}"; remedy: write each point as a row, and other text above the list`);
   return [...new Set(out)];
 }
 

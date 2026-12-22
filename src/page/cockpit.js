@@ -7,6 +7,7 @@ const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
 const STORE = require('./store.js');
+const ANSWERS = require('../answers.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
 const VERSION = require('../version.js');
@@ -291,7 +292,6 @@ function startCockpit() {
   const STATE_WORDS = { [LABEL['design']]: 'designing', [LABEL['wait-input']]: 'design input', [LABEL['input-blessed']]: 'input blessed', [LABEL['build']]: 'building', [LABEL['wait-output']]: 'built', [LABEL['sent-back']]: 'sent back', null: 'ready' };
 
   // ---------- The answer of an answered item (D14): who wrote it is shown, not judged ----------
-  const { parseAnswer } = SEChecks;
   // Comments: read with ETags for answered items (who answered) and waiting items (agent replies after the
   // person's latest answer). A read happens only when the issue changed; a 304 is free.
   const ccache = new Map();        // key -> {etag, updated, comments}
@@ -313,6 +313,12 @@ function startCockpit() {
     ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
     return comments;
   }
+  // The person's answers in a card's comments, oldest first; and the replies after the latest one, newest first.
+  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator);
+  function repliesIn(comments) {
+    const mine = personAnswers(comments).map((r) => r.c);
+    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).reverse() : [];
+  }
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
     const s = stateOf(i);
@@ -322,15 +328,10 @@ function startCockpit() {
   async function commentTask(i, force) {
     const s = stateOf(i);
     const comments = await commentsOf(i, force);
-    const answers = comments.filter((c) => parseAnswer(c.body));
     if (ANSWERED[s[0]]) {
       const j = SEChecks.judge(comments, s[0]);
       proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
-    } else {
-      // An agent's reply: every non-answer comment after the person's latest answer.
-      const last = answers.length ? comments.lastIndexOf(answers[answers.length - 1]) : -1;
-      notes.set(i._key, last < 0 ? [] : comments.slice(last + 1).filter((c) => !parseAnswer(c.body)).reverse());
-    }
+    } else notes.set(i._key, repliesIn(comments));
   }
 
   // ---------- Reading and polling (D4) ----------
@@ -504,7 +505,9 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
-      await retryLabels();
+      // A label step that still fails stops no read: the page says so after it.
+      const late = await retryLabels().then(() => null, (e) => e);
+      if (late && rateLimited(late)) throw late;
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -527,7 +530,7 @@ function startCockpit() {
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
-      setLive();
+      if (late) handleError(late); else setLive();
     } catch (e) { handleError(e); }
     finally { running = false; }
     schedule();
@@ -781,17 +784,14 @@ function startCockpit() {
     // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
     commentsOf(i).then((comments) => {
       if (!d.open || $('.panel', d) !== p) return;
-      const ans = comments.filter((c) => parseAnswer(c.body));
-      const a = ans[ans.length - 1];
+      const a = personAnswers(comments).pop();
       if (a) {
-        const pa = parseAnswer(a.body) || {};
-        const words = (HUMAN[pa.tab] && HUMAN[pa.tab][pa.act]) || 'Answered';
-        const text = (a.body || '').replace(/^<!--[^\n]*-{2}>\n?[^\n]*\n?/, '').trim();
+        const words = (HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered';
         p.append(el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.created_at).toLocaleString() }),
-          text ? el('p', { class: 'answer-quote', text }) : ''));
-        const after = comments.slice(comments.lastIndexOf(a) + 1).filter((c) => !parseAnswer(c.body));
-        if (after.length) { notes.set(i._key, after.slice().reverse()); const r = repliesEl(i._key); if (r) p.append(r); }
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : ''));
+        const after = repliesIn(comments);
+        if (after.length) { notes.set(i._key, after); const r = repliesEl(i._key); if (r) p.append(r); }
       }
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
       return (i.body_html ? Promise.resolve(i.body_html) : gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }).then((r) => (i.body_html = r.data.body_html)))
@@ -1005,11 +1005,9 @@ function startCockpit() {
       }
     }
     const mine = [];
-    for (const c of comments || []) {
-      const a = parseAnswer(c.body);
-      if (!a || a.bad || !HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
-      const note = String(c.body).split('\n').slice(2).join(' ').trim();
-      mine.push({ kind: 'person', date: String(c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(note) });
+    for (const a of personAnswers(comments)) {
+      if (!HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
+      mine.push({ kind: 'person', date: String(a.c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(a.text.replace(/\n/g, ' ')) });
     }
     // Time order: an answer goes after the version it answered (the k-th answer after the k-th version), unless
     // its date is earlier than that version's date.
@@ -1071,19 +1069,29 @@ function startCockpit() {
   // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
   // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
-  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs }
+  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
+  // note are for the text the person read: with another text of the line, they are gone.
+  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
   const REVIEW = { input: 'design', output: 'implementation' };
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
-  function linesOf(k) { if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set() }); return lineState.get(k); }
+  function linesOf(k, issue) {
+    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
+    const ls = lineState.get(k);
+    if (ls.body !== issue.body) {
+      const says = SEChecks.sayings(issue.body);
+      for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
+      Object.assign(ls, { body: issue.body, says });
+    }
+    return ls;
+  }
   // The lines of an issue's review and the lines that keep Bless greyed out.
   function wiLines(issue) {
     const b = SEChecks.bottomLine(SEChecks.workItem(issue.body), REVIEW[tabOf(issue)]);
     return b.lines;
   }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k).ans); }
+  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k, issue).ans); }
   function lineDetail(l) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
@@ -1114,8 +1122,8 @@ function startCockpit() {
     }
     return box;
   }
-  function lineRow(k, d, l, last) {
-    const st = linesOf(k);
+  function lineRow(k, d, l, last, issue) {
+    const st = linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
@@ -1145,6 +1153,8 @@ function startCockpit() {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
+      // The page may hold a newer text by now: the answer is for the one this row shows.
+      linesOf(k, issue);
       // A second click on a pressed answer takes it back.
       if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
@@ -1200,16 +1210,17 @@ function startCockpit() {
     const rest = b.lines.filter((l) => !shown.includes(l));
     if (shown.length) {
       const box = el('div', { class: 'lines' });
-      for (const l of shown) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(box);
     } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
       const box = el('div', { class: 'lines' });
-      for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of rest) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
-    if (tab !== 'output' && SEChecks.silent(b.lines)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
+    for (const x of b.loose) top.append(el('p', { class: 'loose', text: 'Outside the table of ' + x.list + ': ' + x.text }));
+    if (tab !== 'output' && SEChecks.silent(b)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
       const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });
@@ -1349,12 +1360,8 @@ function startCockpit() {
       const s = stateOf(i);
       const c = ccache.get(i._key);
       if (!c || i.state !== 'open' || s.length !== 1) continue;
-      const answers = c.comments.filter((x) => parseAnswer(x.body));
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
-      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) {
-        const last = answers.length ? c.comments.lastIndexOf(answers[answers.length - 1]) : -1;
-        notes.set(i._key, last < 0 ? [] : c.comments.slice(last + 1).filter((x) => !parseAnswer(x.body)).reverse());
-      }
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
     }
   }
   // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues
@@ -1768,7 +1775,7 @@ function startCockpit() {
   function lineOpts(k, issue, act) {
     if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
     const all = wiLines(issue);
-    const ls = lineState.get(k) || { ans: {}, notes: {} };
+    const ls = linesOf(k, issue);
     if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
     const lines = {}, notes = {};
     for (const l of all) {
@@ -1785,9 +1792,9 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const ls = lineState.get(k);
-    const notes = ls ? Object.keys(ls.notes).filter((id) => ls.notes[id].trim()) : [];
-    const lineSent = !!ls && Object.values(ls.ans).includes('send-back');
+    const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
+    const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
+    const lineSent = Object.values(ls.ans).includes('send-back');
     if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
@@ -1929,6 +1936,7 @@ function startCockpit() {
   let swTop = null;                // the key on screen: it stays while the person reads, until it is answered
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
   let swReadFor = '';              // the keys read last
+  const swTexts = new Map();       // key -> the comment typed on a card the person parked
   const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
   const swEl = { card: $('#sw-card'), body: $('#sw-body'), msg: $('#sw-msg'), text: $('#sw-text'), acts: $('#sw-acts'), reason: $('#sw-reason') };
   function swOrder() {
@@ -1939,7 +1947,7 @@ function startCockpit() {
     if (!swipeOn()) return;
     const order = swOrder();
     // While the first read fills the queue, the top follows the order; then it stays while the person reads.
-    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swComment(false); swEl.text.value = ''; swEl.msg.textContent = ''; }
+    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
     const at = swTop ? order.indexOf(swTop) : -1;
     const next = order.filter((k) => k !== swTop)[0];
     const keys = [swTop, next].filter(Boolean);
@@ -2035,6 +2043,7 @@ function startCockpit() {
       return;
     }
     if (act === 'park') {
+      if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
       return parkItem(k, true, swEl.msg, swEl.acts);
@@ -2119,7 +2128,7 @@ function startCockpit() {
           return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
         }
         await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
-        lineState.delete(k);
+        if (act !== 'later') lineState.delete(k);
         opened.delete(k);
         ov.done = true;
         return { ok: true };
@@ -2153,7 +2162,7 @@ function startCockpit() {
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
     log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
   });
-  window.addEventListener('beforeunload', (e) => { if (groupsView.writing()) e.preventDefault(); });
+  window.addEventListener('beforeunload', (e) => { if (groupsView.writing() || writer.pending.length) e.preventDefault(); });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {

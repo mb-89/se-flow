@@ -4,7 +4,8 @@
 //
 // plan: { rp: '/repos/owner/name', issue: the issue as GitHub sent it, act: an act of src/acts.js ('bless',
 //         'send back', 'park'), opts: the act's options, retry: true }
-// With retry, label steps that fail stay queued, and retry() runs them again at the next poll. A failure after the
+// With retry, label steps that fail stay queued, each card on its own, and retry() runs them again at the next poll. A new
+// answer on a card takes the place of the queued one; the same answer again only runs it again. A failure after the
 // comment throws an Error with recordWritten: true. A refusal of acts.steps throws before anything is written.
 'use strict';
 const ACTS = require('../acts.js');
@@ -12,7 +13,7 @@ const ACTS = require('../acts.js');
 const isRecord = (s) => !!s && s.method === 'POST' && /(^|\/)comments$/.test(s.path);
 
 function makeWriter(gh) {
-  const pending = [];
+  const pending = [];              // { rp, n, steps: those not done yet, record: its comment, adds: the labels it sets, error }
   // acts' request: a path below repos/<owner>/<name>/, through the page's gh().
   const requestFor = (rp) => async (method, path, body) => (await gh(rp + '/' + path, { method, body })).data;
   // One run at a time: a poll may ask while an answer is still written, and two runs would skip each other's steps.
@@ -21,27 +22,46 @@ function makeWriter(gh) {
     if (!running) running = run().finally(() => { running = null; });
     return running;
   }
+  // Every entry gets its try; the first failure is the run's.
   async function run() {
-    while (pending.length) {
-      const x = pending[0];
-      while (x.steps.length) {
-        await ACTS.perform([x.steps[0]], requestFor(x.rp));
-        x.steps.shift();
-      }
-      pending.shift();
+    let failed = null;
+    for (const x of pending.slice()) {
+      try {
+        while (x.steps.length && pending.includes(x)) {
+          await ACTS.perform([x.steps[0]], requestFor(x.rp));
+          x.steps.shift();
+        }
+        drop(x);
+      } catch (e) { x.error = e; failed = failed || e; }
     }
+    if (failed) throw failed;
+  }
+  const drop = (x) => { if (pending.includes(x)) pending.splice(pending.indexOf(x), 1); };
+  // Runs the queue until x is done or has failed.
+  async function finish(x) {
+    x.error = null;
+    while (pending.includes(x)) { await retry().catch(() => {}); if (x.error) throw x.error; }
   }
   async function write(plan) {
     const r = ACTS.steps(ACTS.cardOf(plan.issue), plan.act, Object.assign({ role: 'person' }, plan.opts));
-    const record = isRecord(r.steps[0]) ? r.steps[0] : null;
-    const rest = record ? r.steps.slice(1) : r.steps;
-    if (record) await ACTS.perform([record], requestFor(plan.rp));
+    const record = isRecord(r.steps[0]) ? r.steps[0].body.body : '';
+    let rest = record ? r.steps.slice(1) : r.steps;
+    const n = plan.issue.number;
+    const old = pending.find((x) => x.rp === plan.rp && x.n === n);
+    const again = !!old && !!record && old.record === record;
+    if (record && !again) await ACTS.perform([r.steps[0]], requestFor(plan.rp));
     try {
+      const adds = rest.flatMap((s) => (s.body && s.body.labels) || []);
+      if (old && !again) {
+        drop(old);
+        if (running) await running.catch(() => {});
+        rest = old.adds.filter((l) => !adds.includes(l)).map((l) => ACTS.unlabel(n, l)).concat(rest);
+      }
       if (plan.retry === false) await ACTS.perform(rest, requestFor(plan.rp));
       else {
-        const x = { rp: plan.rp, steps: rest.slice() };
-        pending.push(x);
-        do await retry(); while (pending.includes(x));
+        const x = again ? old : { rp: plan.rp, n, steps: rest.slice(), record, adds };
+        if (!again) pending.push(x);
+        await finish(x);
       }
     } catch (e) {
       if (record) e.recordWritten = true;
