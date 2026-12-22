@@ -132,15 +132,18 @@ async function next(ctx) {
     left.forEach((l) => say(l));
     if (!starts.length) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }
     let slots = free.slots;
+    const refused = [];
     for (const s of starts) {
       if (free.hour <= 0) break;
       if (s.runner && slots <= 0) continue;
-      if (!ctx.dryRun) await gh.dispatch(s.workflow, ctx.ref, s.inputs);
+      // One start that GitHub refuses (a workflow that is off or missing) holds back no other one.
+      try { if (!ctx.dryRun) await gh.dispatch(s.workflow, ctx.ref, s.inputs); } catch (e) { if (e.passing) throw e; refused.push(`${s.what} did not start: ${e.message}`); continue; }
       free.hour -= 1;
       if (s.runner) slots -= 1;
       made.push(s);
       say(`${ctx.dryRun ? 'A real look would start' : 'Started'} ${s.what}.`);
     }
+    if (refused.length) throw new Error(`${refused.join('; ')}; remedy: node flow.html setup says what the project lacks; the next look tries it again`);
     if (made.length || waited || ctx.dryRun || !free.opens) {
       if (starts.length > made.length) say(`${starts.length - made.length} more wait: the end of a run looks again.`);
       return made;

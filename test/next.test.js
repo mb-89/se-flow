@@ -67,6 +67,14 @@ test('R7.g: a look starts one run per ready card and one sweep, up to max_worker
   assert.deepStrictEqual(r.numbers().slice(4), ['4']);
 });
 
+test('R7.g: a start that GitHub refuses holds back no other start, and the look ends red with what it refused', async () => {
+  const r = repository([[5, []], [6, []], build(1), build(2)]);
+  const { dispatch } = r.gh;
+  r.gh.dispatch = async (file, ...a) => { if (file === 'flow-sweep.yml') throw new Error('GitHub refuses it (403): the workflow is disabled'); return dispatch(file, ...a); };
+  await assert.rejects(r.look(), /one sweep of #5, #6 did not start: GitHub refuses it \(403\): the workflow is disabled/);
+  assert.deepStrictEqual(r.numbers().sort(), ['1', '2']);
+});
+
 test('R7.g: nothing starts where no card waits, without a sign-in, or with runs_per_hour 0; the claims are looked at all the same', async () => {
   const none = repository([[1, ['se:wait-input']], [2, ['se:with-person']]]);
   assert.match(await none.look(), /Nothing to start/);
