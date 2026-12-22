@@ -3,14 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const https = require('../src/node/https.js');
 const cache = require('../src/node/cache.js');
 const { hub } = require('./fixtures/counted-hub.js');
+const { tmp } = require('./tmp.js');
 
 const COMMANDS = { waiting: ['waiting', '--json', '--all'], propose: ['propose', '--json'], 'propose --lift': ['propose', '--json', '--lift'], pull: ['pull', '--as', 'agent', '--json'] };
-const temp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
 const real = https.fetch;
 const env = { ...process.env };
 test.afterEach(() => { https.fetch = real; process.env = { ...env }; });
@@ -19,9 +18,9 @@ test.afterEach(() => { https.fetch = real; process.env = { ...env }; });
 function begin() {
   const h = hub();
   https.fetch = h.fetch;
-  const project = temp('flow-copy-project-');
+  const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.yaml'), 'depth: 2\n');
-  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_CACHE: temp('flow-copy-'), FLOW_PROJECT: project, FLOW_FIXTURE: '' });
+  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_CACHE: tmp(), FLOW_PROJECT: project, FLOW_FIXTURE: '' });
   const file = (end) => path.join(process.env.FLOW_CACHE, end);
   const run = async ([name, ...args]) => {
     const said = [];
@@ -162,7 +161,7 @@ test('R3.g: each read of all cards writes the cards that wait for the person bes
 
 test('R3.g: the copy keeps what each command used today or yesterday, and drops the rest', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1, 12) });
-  const at = { FLOW_CACHE: temp('flow-copy-') };
+  const at = { FLOW_CACHE: tmp() };
   const use = (...paths) => { const c = cache.open('o/r', at); for (const p of paths) if (!c.get(p)) c.set(p, 'e', p); c.save(Date.now()); return Object.keys(JSON.parse(fs.readFileSync(c.file, 'utf8'))).sort(); };
   assert.deepStrictEqual(use('a', 'b'), ['a', 'b']);
   assert.deepStrictEqual(use('a'), ['a', 'b']);

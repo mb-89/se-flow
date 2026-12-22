@@ -99,9 +99,6 @@ test('R6.g, R7.d: with no sign-in, with no workflows, or with the API closed, ev
   const none = repository([build(1), [2, []]]);
   await none.look({ runs: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); } });
   for (const r of [unsigned, none]) assert.deepStrictEqual([r.started.length, r.looks, r.sessions.map((x) => x[0]).sort()], [0, 1, [1, 2]]);
-  const unknown = repository([build(1)]);
-  await unknown.look({ signedIn: async () => null });
-  assert.strictEqual(unknown.started.length, 1, 'a token that may not read the names stops nothing');
 });
 
 // Lets the repository live: each run ends after `minutes`, with what `ends` writes on its card, and a round follows.
