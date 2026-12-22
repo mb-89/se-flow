@@ -26,8 +26,12 @@ function renderMarkdown(md) {
     list = null;
   };
   // GitHub shows no HTML comment, and a rule of three dashes as a line.
+  let code = null;
   for (const line of (md || '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
     let m;
+    // A code fence: GitHub shows its lines, and nothing of what stands behind the opening signs.
+    if (line.startsWith('```')) { flush(); if (code) out.push('<div class="highlight"><pre>' + escapeHtml(code.join('\n')) + '</pre></div>'); code = code ? null : []; continue; }
+    if (code) { code.push(line); continue; }
     if (/^-{3,}$/.test(line)) { flush(); out.push('<hr>'); continue; }
     if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
       flush();

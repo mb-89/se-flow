@@ -1370,7 +1370,14 @@ function startCockpit() {
       }
       const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
       if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
-      for (const n of sec.nodes) body.append(clean(inert(n)));
+      // The tests that a design brings are code: closed, up to the next heading or the bottom line (R4.e).
+      let tests = null;
+      for (const n of sec.nodes) {
+        const h = headingOf(n);
+        if (h ? h.level <= 3 : /^bottom line:/i.test((n.textContent || '').trim())) tests = null;
+        if (h && h.level === 3 && h.text === 'tests' && def.name === 'Design') { tests = render1({ label: 'Tests', nodes: [] }, false); body.append(tests); continue; }
+        (tests ? tests.lastChild : body).append(clean(inert(n)));
+      }
     }
     return ticket;
   }

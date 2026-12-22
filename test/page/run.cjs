@@ -2294,6 +2294,25 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('T72h the tests of a design are closed, and what stands after them is not (R4.e)', async (b, fake) => {
+  const code = '### Tests\n\n```js test/x.test.js\n# no heading\nlong code\n```\n\nBottom line: 14 errors';
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: wiEdit(WI_BODY, 'Bottom line: 14 errors', code) });
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await openItem(page, 1);
+  await page.$eval('[data-item="1"] details[data-chapter="Design"]', (d) => { d.open = true; });
+  const at = '[data-item="1"] details[data-chapter="Design"] details[data-section="Tests"]';
+  eq(await page.$eval(at, (d) => d.open), false, 'closed');
+  eq(await page.textContent(at + ' > summary'), 'Tests', 'its name');
+  assert((await page.textContent(at)).includes('long code'), 'the code stands in it');
+  assert(!(await page.textContent(at)).includes('Bottom line:'), 'the bottom line does not');
+  assert((await page.textContent('[data-item="1"] details[data-chapter="Design"]')).includes('Bottom line: 14 errors'), 'it stands after it');
+  await page.click(at + ' > summary');
+  await until(() => page.$eval(at, (d) => d.open), 2000, 'a tap opens it');
+  await phoneCheck(page, 'a design with tests');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T72c the open points come by how much they matter: red before yellow; inside a colour what states its criticality, impact or likelihood, the highest first; then the order of the card (R5.j)', async (b, fake) => {
   const row = (id, point, disp, needs = 'mechanism') => '| ' + [id, point, 'It breaks.', needs, needs === 'decision' ? '`auto` or an opt-in: which the person wants is a product choice' : '`src/x.js` must change: it is outside `where`', 'Take it.', disp].join(' | ') + ' |\n';
   const old = /\| OP1 \| Old error texts in the help stay\. .*\n/;
