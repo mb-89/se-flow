@@ -24,7 +24,7 @@ async function get(fetch, url, token) {
 
 // One consumer: { repo, status: 'none' | 'ok' | 'fail', says: [...] }.
 async function checkOne(c, opts) {
-  const { fetch, token, file, cue } = opts;
+  const { fetch, token } = opts;
   const ref = c.ref || 'main';
   const says = [];
   const raw = (p) => `https://raw.githubusercontent.com/${c.repo}/${encodeURIComponent(ref)}/${p}`;
@@ -33,6 +33,11 @@ async function checkOne(c, opts) {
   if (expects.status === 404) return { repo: c.repo, status: 'none', says: [`${c.repo}: consumer has no expectation yet (${c.expects} on ${ref}); nothing to check`] };
   if (expects.status !== 200) throw new Error(`${c.repo}: GitHub answered ${expects.status} for ${c.expects}; expected 200 or 404; remedy: check the network and the token, then run the check again`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-consumer-'));
+  try { return await against(c, { ...opts, raw, api, expects, dir, says }); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// The expectation and the examples of one consumer against this build, in the folder `dir`.
+async function against(c, { fetch, token, file, cue, raw, api, expects, dir, says }) {
   const expectsFile = path.join(dir, 'expects.cue');
   fs.writeFileSync(expectsFile, expects.text);
   if (!cue) return { repo: c.repo, status: 'fail', says: [`${c.repo}: has an expectation, and there is no cue binary to unify it; remedy: install cue (go install cuelang.org/go/cmd/cue@v0.11.1)`] };

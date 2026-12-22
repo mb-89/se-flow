@@ -5,13 +5,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { parse, github, runFlow, sh, tmp } = require('./actions.js');
+const { parse, github, runFlow, sh } = require('./actions.js');
 const workflows = require('../src/node/runner/workflows.js');
 const def = require('../flow.json');
 const { issue } = require('./fixtures/acts/github.js');
 const bless = require('../src/template/bless.js');
+const { tmp } = require('./tmp.js');
 
 const linux = { skip: !fs.existsSync('/proc/self/environ') };
 const ONE_JOB = fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-one-job.yml'), 'utf8');
@@ -83,6 +83,18 @@ test('R7.h: the agent finds what asks for the job\'s identity in no environment,
 });
 
 // ---------- a run, from its start to its end ----------
+
+test('R7.d: a run without a sign-in writes nothing, and says in its sign that it took no card; a dry run with one says so', async () => {
+  const world = await design();
+  try {
+    const none = await start(workflows.runner(), world, { secrets: {} });
+    assert.match(none.jobs.claim.log, /::notice title=no-sign-in::no sign-in, took no card/);
+    assert.deepStrictEqual([none.jobs.claim.result, none.jobs.work.result], ['success', 'skipped']);
+    assert.match((await start(workflows.sweep(), world, { secrets: {}, inputs: { cards: '7' } })).jobs.sweep.log, /::notice title=no-sign-in::/);
+    assert.match((await start(workflows.runner(), world, { inputs: { card: '7', dry_run: 'true' } })).jobs.claim.log, /::notice title=signed-in::/);
+    assert.ok(world.calls.every((c) => c.startsWith('GET')), 'nothing was written');
+  } finally { await world.close(); }
+});
 
 test('R7.h, R7.g: a design goes through the three jobs with only the rights each names, and starts nothing at its end', async () => {
   const world = await design();
@@ -233,14 +245,19 @@ test('R7.h: a path that no checkout may hold is refused, by its parts', () => {
     sh(['update-ref', 'HEAD', commit], tree);
     const file = path.join(tmp(), 'commits.bundle');
     git.pack(tree, file, claim);
-    assert.match(git.take(tree, file, claim).wrong, /is no path of a checkout|git cannot read them/, name);
+    const took = git.take(tree, file, claim);
+    git.drop(took);
+    assert.match(took.wrong, /is no path of a checkout|git cannot read them/, name);
   }
   sh(['update-ref', 'HEAD', start], tree);
   const none = path.join(tmp(), 'commits.bundle');
   git.pack(tree, none, claim);
-  assert.deepStrictEqual([fs.existsSync(none), git.take(tree, none, claim).committed], [false, false]);
+  const empty = git.take(tree, none, claim);
+  assert.deepStrictEqual([fs.existsSync(none), empty.committed], [false, false]);
   fs.writeFileSync(none, 'no bundle');
-  assert.match(git.take(tree, none, claim).wrong, /git cannot read them/);
+  const broken = git.take(tree, none, claim);
+  assert.match(broken.wrong, /git cannot read them/);
+  for (const x of [empty, broken]) git.drop(x);
 });
 
 test('R7.h: the hand-in reads the result by its fields: a type and a length for each, no link, no mark of the tool', () => {
@@ -313,7 +330,7 @@ test('R7.h, R7.c: watch reads the three jobs; an end counts only from the hand-i
 test('R7.h: setup asks that the check of a branch names its rights, writes nothing and can be started', async () => {
   const setup = require('../src/node/runner/setup.js');
   const look = async (text) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-check-'));
+    const root = tmp();
     try {
       if (text !== null) {
         fs.mkdirSync(path.join(root, '.github', 'workflows'), { recursive: true });
@@ -488,7 +505,9 @@ function taken(make, files = {}) {
   make(tree, commit);
   const file = path.join(tmp(), 'commits.bundle');
   git.pack(tree, file, claim);
-  return git.take(tree, file, claim);
+  const took = git.take(tree, file, claim);
+  git.drop(took);
+  return took;
 }
 
 test('R7.h: a link is judged by where the system may follow it, not by its text alone', () => {

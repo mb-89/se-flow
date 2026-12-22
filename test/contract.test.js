@@ -10,6 +10,7 @@ const contract = require('../contract/run.js');
 const consumers = require('../contract/consumers.js');
 const step = require('../contract/step.js');
 const def = require('../flow.json');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const file = path.join(root, 'flow.html');
@@ -25,7 +26,7 @@ test('R8.a: every example of the contract gets its answer from the build, and fi
 });
 
 test('R8.a: an example the build does not meet fails, and names where', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-ex-'));
+  const dir = tmp();
   fs.writeFileSync(path.join(dir, '01-wrong.json'), JSON.stringify({ title: 'a wrong promise', request: { cmd: 'how', args: ['agent'] }, ok: true, answer: { role: 'person', procedures: [] } }));
   const r = await contract.run({ file, examples: dir, cue: 'off' });
   const [role, procedures] = r.results[0].problems;

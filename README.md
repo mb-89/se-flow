@@ -89,7 +89,9 @@ nothing until you add `--write`.
    comes from.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
-   to click for each. Without a sign-in every run is a dry run.
+   to click for each. Without a sign-in every run is a dry run and takes no card, and the rounds give every card to a session.
+   `setup --write --sign-in yes` (or `no`) writes your answer into `.flow/setup.json` where setup cannot read the secrets;
+   without an answer the first round asks once with a dry run.
 5. **The three agents.** `setup --write` writes what they need, and merges it into what the project has. Commit it:
    - `.mcp.json`: the flow tool as an MCP server (`node flow.html mcp`);
    - `.claude/agents/dispatcher.md`, `integrator.md` and `worker.md`: each only starts its role. An agent file that setup did

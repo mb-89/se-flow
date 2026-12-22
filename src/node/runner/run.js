@@ -98,7 +98,7 @@ const STATE_OF_KIND = { [API_CLOSED]: 'api-closed', 'sign-in': 'sign-in-refused'
 function sign(ctx, state, why) {
   ctx.state = { state, why: why || '' };
   const text = String(why || state).replace(/[\r\n]+/g, ' ').slice(0, 900);
-  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${['claimed', 'started', 'done'].includes(state) ? 'notice' : 'error'} title=${state}::${text}`);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${['claimed', 'started', 'done', 'signed-in', 'no-sign-in'].includes(state) ? 'notice' : 'error'} title=${state}::${text}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**${state}**: ${text}\n\n`);
 }
 
@@ -336,6 +336,7 @@ async function handInCard(ctx) {
       if (e.fault) { how = 'released'; kind = PLATFORM; } else { how = 'stopped'; refusedPush = true; }
     }
   }
+  git.drop(work);
   const giveBack = (o) => ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, owner: c.owner, ...o });
   const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);

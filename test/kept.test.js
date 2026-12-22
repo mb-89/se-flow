@@ -4,8 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { tmp } = require('./tmp.js');
 
 const acts = require('../src/acts.js');
 const act = require('../src/node/act.js');
@@ -147,7 +147,7 @@ test('R4.d: the sweep asks for a point a later round dropped, and the card it pu
   const answers = [design(OPS + NO_OPTIONS), design(''), design('')].map((b) => `<card>\n${b}\n</card>\n<report>Done.</report>`);
   const asked = [];
   const released = [];
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
+  const out = tmp();
   const door = { name: 'batch', submit: async (rs) => { asked.push(rs[0]); return { ids: rs.map((r) => r.id) }; }, wait: async () => true };
   door.results = async (b) => b.ids.map((id) => ({ id: engine.customId(id, asked.length), text: answers[asked.length - 1], cost: 0 }));
   const real = engine.standardDoor;
@@ -176,7 +176,7 @@ test('R4.d: the sweep asks for a point a later round dropped, and the card it pu
 
 test('R5.j: pull --as person names the questions first, then the choices', async () => {
   const pull = require('../src/commands/pull.js');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-')), 'cards.json');
+  const file = path.join(tmp(), 'cards.json');
   const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-shaped.json'), 'utf8'));
   // A card that waits for the person asks a question and names a choice.
   for (const a of Object.values(recorded.responses)) for (const i of Array.isArray(a) ? a : []) if (i.number === 206) i.body = design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK + ASK2.replace('| |\n', '| #9 |\n') + '\n- And who tells the callers?\n');
@@ -195,7 +195,7 @@ test('R5.j: pull --as person names the questions first, then the choices', async
 });
 
 test('R4.d: check --was names what the hand-in dropped, so a worker without GitHub sees it before the push', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
+  const dir = tmp();
   const file = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
   const args = ['--state', 'wait-input', '--was', file('was.md', top), '--comments', file('comments.json', JSON.stringify([owner(kept.record([design(OPS + ASK)]))]))];
   const said = [];

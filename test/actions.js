@@ -6,16 +6,12 @@
 'use strict';
 const fs = require('node:fs');
 const http = require('node:http');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { CLAUDE_CODE } = require('../src/node/runner/agent.js');
+const { tmp } = require('./tmp.js');
 
 const FLOW_HTML = path.join(__dirname, '..', 'flow.html');
-const made = [];
-const tmp = () => { made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-actions-'))); return made[made.length - 1]; };
-// The folders of this process go with it.
-process.on('exit', () => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 const sh = (args, cwd) => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
@@ -273,4 +269,4 @@ async function runFlow(text, o) {
   return run;
 }
 
-module.exports = { parse, names, github, runFlow, sh, tmp };
+module.exports = { parse, names, github, runFlow, sh };

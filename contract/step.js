@@ -69,13 +69,15 @@ async function oldExamplesFailing(prev, file) {
   const has = git('ls-tree', '-r', '--name-only', prev, 'contract/').split('\n').filter(Boolean);
   if (!has.includes('contract/flow.cue')) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-prev-'));
-  for (const f of has) {
-    const to = path.join(dir, f);
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.writeFileSync(to, execFileSync('git', ['show', `${prev}:${f}`], { cwd: root }));
-  }
-  const r = await contract.run({ file, examples: path.join(dir, 'contract', 'examples'), schema: path.join(dir, 'contract', 'flow.cue'), cue: 'required' });
-  return r.results.filter((x) => x.problems.length).map((x) => `${x.file} fails: ${x.problems.join('; ').slice(0, 300)}`);
+  try {
+    for (const f of has) {
+      const to = path.join(dir, f);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, execFileSync('git', ['show', `${prev}:${f}`], { cwd: root }));
+    }
+    const r = await contract.run({ file, examples: path.join(dir, 'contract', 'examples'), schema: path.join(dir, 'contract', 'flow.cue'), cue: 'required' });
+    return r.results.filter((x) => x.problems.length).map((x) => `${x.file} fails: ${x.problems.join('; ').slice(0, 300)}`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 async function check({ tag, previous, file }) {

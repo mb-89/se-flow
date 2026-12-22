@@ -129,3 +129,15 @@ test('R9.g: the words of the person come as a draft in a file of its own, and co
   fs.writeFileSync(path.join(p.root, 'CLAUDE.md'), `# Mine\n\n${sessions.HEADING}\n\nMy words.\n`);
   assert.strictEqual(step(setup(p), 'work-model').status, 'ok');
 });
+
+test('R9.d, R7.d: setup writes down whether the project has a sign-in, where a round reads it', async () => {
+  const signIn = require('../src/node/runner/sign-in.js');
+  const p = project();
+  const says = () => JSON.parse(p.flow(['setup', '--json', '--repo', 'o/r'], { GH_TOKEN: '' }).stdout).steps.find((s) => s.id === 'sign-in');
+  assert.match(says().says[0], /cannot read .*--sign-in yes, or --sign-in no/);
+  const r = p.flow(['setup', '--write', '--sign-in', 'no', '--repo', 'o/r'], { GH_TOKEN: '' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(signIn.read(p.root).sign_in, false);
+  assert.match(says().says[0], /no sign-in .*starts no run/);
+  assert.match(p.flow(['setup', '--sign-in', 'maybe']).stderr, /expected yes or no; remedy: /);
+});

@@ -69,3 +69,11 @@ test('R7.c: watch finds a run by its ask where GitHub answers the workflow\'s na
   const r = await w.look(gh, 'ab12cd');
   assert.deepStrictEqual([r.run, r.card], [1234567, 7]);
 });
+
+test('R7.c, R7.d: a run without a Claude sign-in is named so, not as done; the agent\'s job cannot say it', async () => {
+  const gh = fakeGh({ status: 'completed', conclusion: 'success', steps: { Claim: 'success' }, signs: [['no-sign-in', 'x']] });
+  const none = await w.look(gh, '1234567');
+  assert.deepStrictEqual([none.state, none.why, none.signedIn], ['no-sign-in', 'no sign-in, took no card', false]);
+  gh.jobs = async () => [{ id: 42, name: 'work', status: 'completed', conclusion: 'success', steps: [] }];
+  assert.deepStrictEqual([(await w.look(gh, '1234567')).signedIn, (await w.look(fakeGh({ signs: [['claimed', 'x']] }), '1234567')).signedIn], [null, true]);
+});

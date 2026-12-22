@@ -153,6 +153,9 @@ function take(tree, file, claim) {
   }
 }
 
+// What `take` made goes: its folder is of no use after the push.
+const drop = (work) => { if (work.clean) fs.rmSync(work.clean, { recursive: true, force: true }); };
+
 // Pushes the commit to the branch. A push is safe to repeat. GitHub's "rejected" judges the commits; any other failure is
 // the platform's (door.js).
 async function push(clean, commit, branch, repo, token, remote, wait) {
@@ -166,4 +169,4 @@ async function push(clean, commit, branch, repo, token, remote, wait) {
   }, { wait });
 }
 
-module.exports = { BOT, BOT_EMAIL, withToken, git, tip, prepare, pack, take, push, keepOut };
+module.exports = { BOT, BOT_EMAIL, withToken, git, tip, prepare, pack, take, drop, push, keepOut };

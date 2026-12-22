@@ -8,9 +8,9 @@ const path = require('node:path');
 const https = require('../src/node/https.js');
 const cache = require('../src/node/cache.js');
 const { hub } = require('./fixtures/counted-hub.js');
+const { tmp } = require('./tmp.js');
 
 const COMMANDS = { waiting: ['waiting', '--json', '--all'], propose: ['propose', '--json'], 'propose --lift': ['propose', '--json', '--lift'], pull: ['pull', '--as', 'agent', '--json'] };
-const temp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
 const real = https.fetch;
 const env = { ...process.env };
 test.afterEach(() => { https.fetch = real; process.env = { ...env }; });
@@ -19,9 +19,9 @@ test.afterEach(() => { https.fetch = real; process.env = { ...env }; });
 function begin(settings = 'depth: 2\n') {
   const h = hub();
   https.fetch = h.fetch;
-  const project = temp('flow-copy-project-');
+  const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.yaml'), settings);
-  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_CACHE: temp('flow-copy-'), FLOW_PROJECT: project, FLOW_FIXTURE: '' });
+  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_CACHE: tmp(), FLOW_PROJECT: project, FLOW_FIXTURE: '' });
   const file = (end) => path.join(process.env.FLOW_CACHE, end);
   const run = async ([name, ...args], repo = h.repo) => {
     const said = [];
@@ -210,7 +210,7 @@ test('R3.g: a write to another repository counts for each plan that holds a card
 });
 
 test('R3.g: an older read that ends last replaces neither the copy nor the list of the cards that wait', () => {
-  const at = { FLOW_CACHE: temp('flow-copy-') };
+  const at = { FLOW_CACHE: tmp() };
   const now = Date.now();
   const [older, newer] = [cache.open('o/r', at), cache.open('o/r', at)];
   newer.set('a', 'e', 'new');
@@ -282,7 +282,7 @@ test('R3.g: a list without a blocker that the token was not told of is not kept 
 test('R3.g: a cache that fails makes no write and no read fail', async (t) => {
   const w = begin();
   const n = ready(w.h)[0].number;
-  const file = temp('flow-copy-') + '/a-file';
+  const file = tmp() + '/a-file';
   fs.writeFileSync(file, '');
   const ok = async (what) => {
     assert.ok(await write(w.h.repo, n), what);
@@ -290,7 +290,7 @@ test('R3.g: a cache that fails makes no write and no read fail', async (t) => {
   };
   process.env.FLOW_CACHE = file;
   await ok('the folder is a file');
-  process.env.FLOW_CACHE = temp('flow-copy-');
+  process.env.FLOW_CACHE = tmp();
   for (const text of ['null', '{"a', '[]']) { fs.writeFileSync(w.file('mb-89__se.json'), text); await ok(text); }
   // A user id with no name has no home folder.
   const home = t.mock.method(os, 'homedir', () => { throw new Error('uv_os_homedir returned ENOENT'); });
@@ -383,7 +383,7 @@ test('R3.g: each read of all cards writes the cards that wait for the person bes
 
 test('R3.g: the copy keeps what each command used today or yesterday, and drops the rest', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1, 12) });
-  const at = { FLOW_CACHE: temp('flow-copy-') };
+  const at = { FLOW_CACHE: tmp() };
   const use = (...paths) => { const c = cache.open('o/r', at); for (const p of paths) if (!c.get(p)) c.set(p, 'e', p); c.save(Date.now()); return Object.keys(JSON.parse(fs.readFileSync(c.file, 'utf8'))).sort(); };
   assert.deepStrictEqual(use('a', 'b'), ['a', 'b']);
   assert.deepStrictEqual(use('a'), ['a', 'b']);

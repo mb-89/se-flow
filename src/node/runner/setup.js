@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const parts = require('../../parts.js');
+const signs = require('./sign-in.js');
 const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
@@ -66,7 +67,7 @@ function checkStep(root, wf) {
 
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
 // `tool`: the flow.html that runs, or null from the sources.
-async function walk({ root, repo, gh, write = false, tool = null }) {
+async function walk({ root, repo, gh, write = false, tool = null, signedIn = null }) {
   const steps = [];
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
@@ -144,12 +145,26 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     `- A key: the repository secret ${parts.SECRET}. The batch sweep (half the price) signs in either way.`,
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];
-  if (names === null) { signIn.status = 'unknown'; signIn.says.push('Setup cannot read the repository variables and secrets (a token with admin rights reads them); check them by hand.', ...how); }
-  else {
+  // What a round reads, for GitHub gives it no names either: with `false` there, it starts no run at all.
+  const wrote = signs.read(root);
+  let answer = signedIn;
+  if (names === null) {
+    const has = signedIn === null ? (wrote || {}).sign_in : signedIn;
+    if (has) signIn.says.push(`You said that the project has a sign-in (${signs.FILE}).`);
+    else {
+      signIn.status = has === false ? 'todo' : 'unknown';
+      signIn.says.push(has === false ? `You said that the project has no sign-in (${signs.FILE}): each round gives its cards to sessions and starts no run.` : 'Setup cannot read the repository variables and secrets (a token with admin rights reads them). Say it: setup --write --sign-in yes, or --sign-in no. Until then the first round asks with a dry run.', ...how);
+    }
+  } else {
     const identity = names.has('ANTHROPIC_FEDERATION_RULE_ID') && names.has('ANTHROPIC_ORGANIZATION_ID');
     const key = names.has(parts.SECRET);
     if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && `the key ${parts.SECRET}`].filter(Boolean).join(' and ')}.`);
     else { signIn.status = 'todo'; signIn.says.push(...how); }
+    answer = identity || key;
+  }
+  if (answer !== null && (signedIn !== null || !wrote || wrote.sign_in !== answer)) {
+    if (write) signs.write(root, answer);
+    signIn.says.push(`${signs.FILE}: ${write ? 'written. Commit it.' : 'setup --write writes this answer, for the rounds to read.'}`);
   }
 
   const prs = step('pull-requests', 'Pull requests by Actions');

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const github = require('../src/node/github.js');
+const { tmp } = require('./tmp.js');
 
 const fixture = require('./fixtures/se-shaped.json');
 
@@ -105,9 +106,8 @@ test('R3.a: the next read asks with the saved ETags, and what has not changed co
 
 test('R3.a: the saved copy is a file per repository; FLOW_CACHE=off keeps none', () => {
   const fs = require('node:fs');
-  const os = require('node:os');
   const cache = require('../src/node/cache.js');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-cache-'));
+  const dir = tmp();
   const c = cache.open('o/r', { FLOW_CACHE: dir });
   c.set('a', '"e"', [1]);
   assert.strictEqual(c.save(), true);

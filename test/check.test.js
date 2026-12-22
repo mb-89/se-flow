@@ -5,14 +5,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const C = require('../src/template/checks.js');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
 const check = (args, input) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'check', ...args], { input, encoding: 'utf8' });
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-check-'));
+const dir = tmp();
 const put = (name, v) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)); return f; };
 const iss = (labels, body, state) => ({ number: 9, title: 'AA9 X', state: state || 'open', labels: labels.map((name) => ({ name })), body });
 const EST = (n) => '---\nid: X\nestimate_min: ' + n + '\n---\n# T\n';

@@ -5,7 +5,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const settings = require('../src/settings.js');
@@ -15,11 +14,11 @@ const runner = require('../src/node/runner/run.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const template = require('../src/template/index.js');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const FLOW = path.join(root, 'flow.html');
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-project-'));
 // A project with SE's se.yaml section.
 function seProject(section) {
   const dir = tmp();

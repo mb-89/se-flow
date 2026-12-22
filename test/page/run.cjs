@@ -6,6 +6,7 @@
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { tmp } = require('../tmp.js');
 // Playwright is no dependency of se-flow: where it is not installed (as in CI), the page's tests are skipped.
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
@@ -1400,7 +1401,7 @@ test('T46 an open item without estimate_min is a problem, never zero minutes; do
 test('T47 writer check: check.cjs runs the page\'s own item checks on one issue; a failing write is refused', async (b, fake) => {
   const fs2 = require('fs');
   const os = require('os');
-  const dir = fs2.mkdtempSync(path.join(os.tmpdir(), 'se-check-'));
+  const dir = tmp();
   const put = (name, v) => { const f = path.join(dir, name); fs2.writeFileSync(f, JSON.stringify(v)); return f; };
   const iss = (labels, body, state) => ({ number: 9, title: 'AA9 X', state: state || 'open', labels: labels.map((name) => ({ name })), body });
   let r = runCheck([put('ok.json', iss(['se:package', 'se:wait-input'], IN_EST(30)))]);
@@ -1829,7 +1830,7 @@ test('T63 no "SE cockpit" status bar: one status light per repository and chapte
 // A JSON file for check.cjs, in a fresh temporary folder.
 let putDir = null;
 function putFile(name, v) {
-  if (!putDir) putDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'se-check-'));
+  if (!putDir) putDir = tmp();
   const f = path.join(putDir, name); fs.writeFileSync(f, JSON.stringify(v)); return f;
 }
 const OLD_INTEGRATOR = 'Accepted by the integrator (DEC-U76): went to plan, no deviation.';
@@ -2662,7 +2663,7 @@ const savedState = (page) => page.evaluate(() => new Promise((ok) => {
 // A copy of the page whose script differs by one comment: another page version, in the same browser storage.
 function otherPage() {
   const os = require('os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'se-cockpit-'));
+  const dir = tmp();
   const html = fs.readFileSync(PAGE, 'utf8').replace('<title>se-flow</title>', '<title>se-flow</title><!-- another page version -->');
   const p = path.join(dir, 'flow.html');
   fs.writeFileSync(p, html);

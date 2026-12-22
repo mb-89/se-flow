@@ -4,10 +4,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const def = require('../flow.json');
@@ -25,7 +25,6 @@ const { ownerHere } = require('../src/node/act.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
 const S = settingsOf.load({});
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-runner-'));
 const card = (number, extra = {}) => ({ number, title: `Card ${number}`, body: '', labels: [], marks: { parked: false, urgent: false, withPerson: false }, ...extra });
 const front = (lines) => `---\nid: X1\ntemplate: work-item\n${lines}---\n\n## Overview\n`;
 

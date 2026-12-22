@@ -21,6 +21,8 @@ const { settled } = require('./runner/propose.js');
 const { going, heldBack, batchOf, ASK } = require('./runner/tries.js');
 const money = require('./runner/money.js');
 const merge = require('./runner/merge.js');
+const signIn = require('./runner/sign-in.js');
+const watch = require('./runner/watch.js');
 const { judge } = require('../merge.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
@@ -58,13 +60,15 @@ const live = (runs) => runs.filter((r) => r.status !== 'completed').length;
 // one more session on the same fault.
 const GAVE_UP = /^Released: ([\s\S]+) \(session:[\w-]+\)\. /;
 function gaveUp(card) {
-  const m = GAVE_UP.exec(String(((card.comments || []).filter(trusted).pop() || {}).body || ''));
-  return m && !/^its (session|owner) has ended$/.test(m[1]) ? m[1] : '';
+  const last = (card.comments || []).filter(trusted).pop() || {};
+  const m = GAVE_UP.exec(String(last.body || ''));
+  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}` } : null;
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift = false, started = '', ended = '', again = '', now = () => Date.now() }) {
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, started = '', ended = '', again = '', now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
-  const st = { sessions: {}, told: [], ...store.get() };
+  // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
+  const st = { sessions: {}, told: [], signs: {}, again: {}, ...store.get() };
   const did = [];
   for (const x of begun) st.sessions[x.card] = { id: x.id, at: now() };
   for (const x of over) {
@@ -115,24 +119,49 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
 
   // A batch that is out: its answers are paid for, so a sweep that only goes on with it starts first.
   // Without a sign-in it would only fail, so it waits, and the person hears it.
-  const unsigned = out.size > 0 && (await gh.signedIn()) === false;
+  let api = null;
+  const signed = async () => { api = api || (await signIn.known({ gh, runs, wrote, seen: st.signs })); st.signs = api.seen; return api; };
+  const unsigned = out.size > 0 && (await signed()).ok === false;
   const starts = unsigned ? [] : [...out].map(([id, { cards, resume }]) => ({ w: WORKFLOWS.sweep, inputs: { cards: cards.join(' '), resume: resume.join(' ') }, what: `a sweep that fetches the answers of the batch of run ${id} for ${cards.map((n) => `#${n}`).join(', ')}, which are paid for` }));
   // The boxes. The API box takes nothing without its workflows, without a sign-in, or once the day's money is spent: then its
   // cards go to sessions, as `propose` does while the API is closed.
   const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs));
   const anew = String(again).split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/^#/, '')));
   const released = [];
-  for (const x of open) {
-    const c = by.get(x.number);
+  const again_ = {};
+  for (const n of new Set([...open.map((x) => x.number), ...anew.filter((x) => by.has(x))])) {
+    const c = by.get(n);
     if (!c.comments && c.commentCount && src.api) await github.comments(repo, src.api, c);
-    const why = anew.includes(x.number) ? '' : gaveUp(c);
-    if (why) released.push({ card: x.number, why });
+    const gave = gaveUp(c);
+    if (!gave) continue;
+    if (anew.includes(n) || st.again[n] === gave.said) again_[n] = gave.said; else released.push({ card: n, why: gave.why });
   }
+  // A card that no round looked at now keeps its word: it may be on its way.
+  st.again = { ...Object.fromEntries(Object.entries(st.again).filter(([n]) => by.has(Number(n)) && !open.some((x) => x.number === Number(n)))), ...again_ };
   const want = open.filter((x) => !released.some((r) => r.card === x.number));
   let shut = '';
-  if (want.some((x) => x.box !== 'session')) {
+  const first = want.find((x) => x.box !== 'session');
+  if (first) {
     const day = await money.day(gh.api, repo, settings.day_budget_usd, now());
-    shut = !lists[0] || !lists[1] ? 'the project has no workflows for it' : (await gh.signedIn()) === false ? 'it has no sign-in (node flow.html setup)' : day.left <= 0 ? money.words(day, settings.day_budget_usd) : '';
+    if (!lists[0] || !lists[1]) shut = 'the project has no workflows for it';
+    else if (day.left <= 0) shut = money.words(day, settings.day_budget_usd);
+    else {
+      const known = await signed();
+      shut = known.ok === null ? await check(first.number) : known.ok ? '' : known.why;
+    }
+  }
+  // Nobody knows whether the runs have a sign-in: one dry run says it, and the round waits for its answer, so that no card waits for
+  // the next round. Why the API box stays closed, or ''.
+  async function check(card) {
+    let r;
+    try {
+      r = await watch.start(gh, { card, ask: signIn.ASK, ref, dryRun: true, within: settings.start_check_min, ...clock });
+    } catch (e) {
+      if (e.passing) throw e;
+      return `the check of its sign-in did not start: ${e.message}; remedy: node flow.html setup says what the project lacks`;
+    }
+    did.push(`Asked whether the runs have a Claude sign-in${r.run ? ` (run ${r.run}, a dry run)` : ''}: ${r.signedIn ? 'yes' : r.signedIn === false ? signIn.NONE : 'no answer yet'}.`);
+    return r.signedIn ? '' : r.signedIn === false ? signIn.because(r.run) : 'the check of its sign-in has not said yet whether it has one';
   }
   const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || [])), sessions: Math.max(0, settings.max_workers - held) };
   const [chosen, batch] = [[], []];
@@ -174,7 +203,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   ].filter(Boolean);
   const tell = words.filter((t) => !st.told.includes(t));
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
-  store.set({ sessions: st.sessions, told: words, closed: !proposal.api.open });
+  store.set({ sessions: st.sessions, signs: st.signs, again: st.again, told: words, closed: !proposal.api.open });
   return {
     repo, did, start, look, released, tell,
     waits: more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
