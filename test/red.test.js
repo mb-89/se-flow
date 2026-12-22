@@ -201,3 +201,23 @@ test('R7.h: the rows that a job hands over have a bound, and what is wrong comes
   const got = brief(rows);
   assert.deepStrictEqual([got.length, got[0].class, got[0].line.length], [100, 'pass', 150]);
 });
+
+// ---------- a session hands in ----------
+
+test('R4.e: a session\'s push runs the tests of its design before it writes, and check names a design that brings none', () => {
+  const { project: session } = require('./project.js');
+  const { body } = require('./fixtures/acts/github.js');
+  const card = (check) => `${body.replace('Bottom line: 14 errors', `${check === null ? '' : `### Tests\n\n${block('js test/a.test.js', `${ONE}test('one', () => assert.ok(${check}));`)}\n\n`}Bottom line: 14 errors`)}\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-22 | Design | | x |\n`;
+  const p = session({ files: { 'flow.yaml': 'red_tests: on\n', 'green.md': card('true'), 'red.md': card('false'), 'none.md': card(null) } });
+  sh(['add', 'flow.yaml'], p.root); sh(['commit', '-q', '-m', 'base'], p.root);
+  const wrote = () => p.writes().filter((w) => !(w.method === 'POST' && /comments$/.test(w.path))).length;
+  const no = p.flow(['push', '9', 'green.md']);
+  assert.notStrictEqual(no.status, 0);
+  assert.match(no.stderr, /the test "one" in `test\/a\.test\.js` passes before anything is built/);
+  assert.strictEqual(wrote(), 0);
+  assert.match(p.flow(['check', 'none.md', '--card', '9']).stdout, /the Design brings no test/);
+  const yes = p.flow(['push', '9', 'red.md']);
+  assert.strictEqual(yes.status, 0, yes.stderr);
+  assert.ok(wrote() > 0);
+  assert.deepStrictEqual(sh(['worktree', 'list'], p.root).split('\n').length, 1);
+});
