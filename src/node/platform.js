@@ -79,7 +79,7 @@ const older = (a, b) => { const [x, y] = [numbers(a), numbers(b)]; const i = x.f
 // The texts of the workflows: the ones the tool writes, and the ones of the project at hand.
 function workflowTexts(ctx) {
   const out = Object.keys(workflows.WORKFLOWS).map((id) => workflows[id]());
-  const dir = path.join(project.rootOf(ctx.dir), '.github', 'workflows');
+  const dir = path.join(project.find(ctx.dir).top, '.github', 'workflows');
   if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (/\.ya?ml$/.test(f)) out.push(fs.readFileSync(path.join(dir, f), 'utf8'));
   return out;
 }

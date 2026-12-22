@@ -21,10 +21,10 @@ const nap = (s) => new Promise((r) => setTimeout(r, s * 1000));
 // The longest wait for a rate limit: a job on GitHub Actions waits out the hour, a person at a terminal does not.
 const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3600 : 60);
 
-// A rate limit: { s, known }, the seconds until it opens again and whether the answer names them; null where the answer
-// is no rate limit.
 // A spend cap of the Claude API answers 429 too, and no wait of a job opens it.
 const CAPPED = /enforced_spend_limit_reached/;
+// A rate limit: { s, known }, the seconds until it opens again and whether the answer names them; null where the answer
+// is no rate limit.
 function limited(r, text) {
   if ((r.status !== 403 && r.status !== 429) || CAPPED.test(text)) return null;
   const get = (n) => (r.headers && r.headers.get ? r.headers.get(n) : null);

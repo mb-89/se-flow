@@ -74,4 +74,4 @@ function trace(dir) {
   return traces.get(file);
 }
 
-module.exports = { load, effective, trace };
+module.exports = { find, load, effective, trace };

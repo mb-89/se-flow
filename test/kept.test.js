@@ -155,7 +155,7 @@ test('R5.j: pull --as person names the questions first, then the choices', async
   assert.deepStrictEqual([next.questions.map((q) => q.id), next.choices.map((c) => c.instead)], [['OP1'], ['Rename it.']]);
 });
 
-test('R4.d: check --was names what the hand-in dropped, so a worker without GitHub sees it before the push', () => {
+test('R4.d: check --was names what the hand-in dropped, so a worker without GitHub sees it before the push', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-kept-'));
   const file = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
   const args = ['--state', 'wait-input', '--was', file('was.md', top), '--comments', file('comments.json', JSON.stringify([owner(kept.record([design(OPS + ASK)]))]))];
@@ -164,8 +164,8 @@ test('R4.d: check --was names what the hand-in dropped, so a worker without GitH
   console.log = (t) => said.push(t);
   try {
     const check = require('../src/commands/check.js');
-    assert.strictEqual(check.run([file('kept.md', design(OPS + ASK)), ...args]), 0, said.join('\n'));
-    assert.strictEqual(check.run([file('gone.md', design('')), ...args]), 1);
+    assert.strictEqual(await check.run([file('kept.md', design(OPS + ASK)), ...args]), 0, said.join('\n'));
+    assert.strictEqual(await check.run([file('gone.md', design('')), ...args]), 1);
   } finally { console.log = log; }
   assert.match(said.join('\n'), /^point OP1 .* is gone/);
 });

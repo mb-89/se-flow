@@ -300,7 +300,7 @@ test('R5.g: a drop takes a design that waits into the backlog: one record with t
   const [rec, add, ...rm] = gh.writes();
   const r = bless.parse(rec.body);
   assert.deepStrictEqual([r.tab, r.act, r.text], ['input', 'drop', 'We do not need this.']);
-  assert.strictEqual(r.part_sha256, bless.sha256(bless.blessedPart(BODY, 'input')));
+  assert.strictEqual(r.part_sha256, sha256(bless.blessedPart(BODY, 'input')));
   assert.deepStrictEqual(add.body, { labels: [L('backlog')] });
   assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('wait-input'), L('parked')]);
   assert.strictEqual(out.to, 'backlog');

@@ -92,6 +92,9 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
+	// A review: the questions to the person, then the choices the worker made in place of one.
+	questions?: [...{id: string, question: string, options: string, proposal: string}]
+	choices?: [...{id: string, choice: string, instead: string, why: string}]
 	// The model the card's phase starts on, on every box; null in the review queue.
 	model: {tier: "haiku" | "sonnet" | "opus", id: string} | null
 	tiers: {[string]: number}
