@@ -116,7 +116,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
-  GitHub again for cards that have not changed. (UC5, UC2)
+  GitHub again for cards that have not changed. Nothing scrolls to the side, from 360 px up: "I never want to have to
+  scroll to the side" (the person, 22 Dec). A drawing is laid out for the width it has, and stands in the middle:
+  "figures and diagrams should be centered". (UC5, UC2)
 - e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, Queues and
   Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
   drop-down of the repositories, the menu and the buttons, and no other text. (UC5)

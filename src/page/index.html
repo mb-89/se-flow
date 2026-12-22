@@ -542,7 +542,13 @@ dialog h3 { font-size: 17px; }
 .ticket .table-wrap { overflow-x: auto; max-width: 100%; }
 .ticket table { border-collapse: collapse; margin: 6px 0; }
 .ticket th, .ticket td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
-.ticket pre { overflow-x: auto; max-width: 100%; }
+.ticket .long { overflow-wrap: anywhere; }
+.ticket .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
+.ticket .stacked tr:not(:has(> td)) { display: none; }
+.ticket .stacked tr { margin: 0 0 8px; border: 1px solid var(--line); }
+.ticket .stacked :is(th, td) { border: 0; }
+.ticket .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
+.ticket pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }
 .ticket .summary { border-left: 0; padding: 0; background: none; }
 .ticket > details.group { border-top: 0; }
@@ -623,6 +629,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   details.item .title { min-width: 10em; }
   details.item .tag, details.item .repo { white-space: normal; }
   .panel { padding: 4px 12px 12px 12px; }
+  .ticket dl.meta-list { grid-template-columns: fit-content(45%) 1fr; }
   .plan-row { grid-template-columns: minmax(0, 1fr) auto; }
   .plan-row a { grid-column: 1 / -1; grid-row: 2; }
   .plan-row .flow { grid-column: 1 / -1; grid-row: 3; }

@@ -9,6 +9,7 @@ const ACTS = require('../acts.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
+const { fitTable } = require('./table.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -960,7 +961,7 @@ function startCockpit() {
         continue;
       }
       if (DROP.has(t)) continue;
-      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(w); continue; }
+      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(fitTable(w)); continue; }
       if (!KEEP.has(t)) { frag.append(clean(c)); continue; }
       const e = document.createElement(t.toLowerCase());
       if (t === 'A') {

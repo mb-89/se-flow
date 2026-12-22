@@ -3638,37 +3638,161 @@ test('R5.k: "Nothing waits for you" needs a read of every repository; until then
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
 const FLOW = require('../../flow.json');
 const DAGRE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js';
-test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every setting and command; without dagre it says why', async (b) => {
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+// The flow page, with dagre from cdnjs when this machine reaches it, and with none when `dagre` is false.
+let dagreText;
+async function openDocs(b, viewport, dagre = true) {
+  if (dagreText === undefined) { try { const r = await fetch(DAGRE_URL); dagreText = r.ok ? await r.text() : null; } catch (e) { dagreText = null; } }
+  const ctx = await b.newContext({ viewport });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  // dagre from cdnjs when this machine reaches it; else the view without diagrams.
-  let dagre = null;
-  try { const r = await fetch(DAGRE_URL); if (r.ok) dagre = await r.text(); } catch (e) { dagre = null; }
-  await page.route(DAGRE_URL, (route) => (dagre ? route.fulfill({ status: 200, contentType: 'text/javascript', body: dagre }) : route.abort()));
+  await page.route(DAGRE_URL, (route) => (dagre && dagreText ? route.fulfill({ status: 200, contentType: 'text/javascript', body: dagreText }) : route.abort()));
   await page.goto(PAGE_URL + '#docs');
   await page.waitForSelector('body[data-docs]', { timeout: 10000 });
+  return { ctx, page, errors };
+}
+test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every setting and command', async (b) => {
+  const { page, errors } = await openDocs(b, { width: 390, height: 844 });
   eq(await page.isVisible('#view-queues'), false, 'the queues are hidden');
   const settings = await page.$$eval('#t-settings tbody tr code', (cs) => cs.map((c) => c.textContent));
   eq(JSON.stringify(settings), JSON.stringify(FLOW.settings.map((x) => x.id)), 'every setting of flow.json');
   const cmds = await page.$$eval('#t-cmds tbody tr code', (cs) => cs.map((c) => c.textContent));
   eq(JSON.stringify(cmds), JSON.stringify(FLOW.commands.map((c) => 'node flow.html ' + c.cmd)), 'every command of flow.json');
   eq(JSON.parse(await page.textContent('#src')).version, FLOW.version, 'the definition as it is');
-  if (dagre) {
-    eq(await page.getAttribute('body', 'data-docs'), 'drawn', 'drawn with dagre');
-    const labels = await page.$$eval('#f-life .n text:not(.sub)', (ts) => ts.map((t) => t.textContent));
-    for (const st of FLOW.states) assert(labels.includes(st.label), 'the state ' + st.label + ' is drawn');
-    for (const id of ['f-put', 'f-pull', 'f-loop', 'f-runner', 'f-git']) assert((await page.$$('#' + id + ' .n')).length > 2, id + ' is drawn');
-  } else {
-    eq(await page.getAttribute('body', 'data-docs'), 'no-dagre', 'no dagre');
-    assert((await page.textContent('#docs')).includes('needs the layout library dagre'), 'says why');
-  }
-  eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll at 390 px');
   // Back to the queues: the page starts afresh, without the docs.
   await page.click('#docs-back');
   await page.waitForFunction(() => !document.querySelector('#docs'), null, { timeout: 5000 });
   eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+// ---------- Nothing scrolls to the side (SPEC R5.d) ----------
+const WIDTHS = [360, 390, 768, 1280, 1848];
+// What must be in each drawing, from flow.json: the steps, and the moves as "from to".
+const moves = (list) => list.map(([x, y]) => x + ' ' + y).sort();
+const GIT = FLOW.transitions.filter((t) => t.git).length;
+const DRAWN = {
+  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves(FLOW.transitions.flatMap((t) => [].concat(t.from).map((f) => [f, t.to]))) },
+  'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
+  // pull: its role, the four steps of the review, a question for the state and for each filter, and the five ends of the work.
+  'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
+  'f-git': { count: [2 + 2 * GIT, 1 + 2 * GIT] },
+};
+test('R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too', async (b) => {
+  for (const dagre of [true, false]) {
+    const { page, ctx, errors } = await openDocs(b, { width: WIDTHS[0], height: 900 }, dagre);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const got = await page.$$eval('#docs svg', (all) => all.map((svg) => {
+        const box = svg.getBoundingClientRect(), panel = svg.closest('.panel').getBoundingClientRect();
+        const scale = box.width / svg.viewBox.baseVal.width, seen = svg.getBBox();
+        const boxes = [...svg.querySelectorAll('.n')].map((n) => ({ id: n.dataset.node, r: n.getBoundingClientRect() }))
+          .concat([...svg.querySelectorAll('.lab')].map((n) => ({ id: 'the label ' + n.parentNode.textContent, r: n.getBoundingClientRect() })));
+        const over = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
+        return {
+          id: svg.id, left: box.left - panel.left, right: panel.right - box.right, out: seen.x < -1 || seen.y < -1 || seen.x + seen.width > svg.viewBox.baseVal.width + 1 || seen.y + seen.height > svg.viewBox.baseVal.height + 1,
+          small: Math.min(...[...svg.querySelectorAll('text')].map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
+          nodes: [...svg.querySelectorAll('.n')].map((n) => n.dataset.node), edges: [...svg.querySelectorAll('.e[data-move]')].map((e) => e.dataset.move).sort(),
+          over: boxes.flatMap((p, i) => boxes.slice(i + 1).filter((q) => over(p.r, q.r)).map((q) => p.id + ' and ' + q.id)),
+        };
+      }));
+      eq(got.map((d) => d.id).sort().join(), Object.keys(DRAWN).sort().join(), 'the drawings');
+      for (const d of got) {
+        const where = d.id + ' at ' + width + ' px' + (dagre ? '' : ' without dagre') + ': ', want = DRAWN[d.id];
+        assert(d.left >= 0 && Math.abs(d.left - d.right) <= 2, where + 'not in the middle: ' + d.left + ' left, ' + d.right + ' right');
+        assert(d.small >= 11 - 0.01, where + 'text of ' + d.small + ' px');
+        assert(!d.out, where + 'something lies outside the drawing');
+        eq(d.over.join('; '), '', where + 'boxes or labels that lie over each other');
+        if (want.count) eq(d.nodes.length + ' ' + d.edges.length, want.count.join(' '), where + 'its steps and moves');
+        else {
+          eq(d.nodes.slice().sort().join(), want.nodes.map((n) => n.id || n).sort().join(), where + 'its steps');
+          eq(d.edges.join(), typeof want.edges[0] === 'string' ? want.edges.join() : moves(want.edges).join(), where + 'its moves');
+        }
+      }
+    }
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+    await ctx.close();
+  }
+});
+
+// Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.
+const sideways = (page) => page.evaluate(() => {
+  const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');
+  const out = [], named = [], root = document.documentElement;
+  const say = (e, text) => { named.push(e); out.push(text); };
+  if (root.scrollWidth > root.clientWidth) out.push('the page: ' + root.scrollWidth + ' px');
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.closest('svg') !== null && e.tagName !== 'svg') continue;
+    // A place is named once: what lies inside it follows from it.
+    if (named.some((n) => n.contains(e))) continue;
+    if (!e.checkVisibility({ visibilityProperty: true })) continue;
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    if (!r.width || !r.height) continue;
+    const where = (e.parentElement.closest('[id],[class]') ? name(e.parentElement.closest('[id],[class]')) + ' > ' : '') + name(e);
+    if (e.scrollWidth > e.clientWidth + 1 && cs.overflowX !== 'visible' && cs.textOverflow !== 'ellipsis') say(e, where + ': ' + e.scrollWidth + ' px in ' + e.clientWidth);
+    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+  }
+  return out;
+});
+const WORD = 'averyveryverylongwordwithoutspaces'.repeat(3), LONG_PATH = 'packages/some-product/src/node/runner/a-folder-with-a-long-name/another-folder/file.with.a.long.name.test.js';
+const row = (cell, cells) => '<tr>' + cells.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>';
+const WIDE = '<table><thead>' + row('th', ['#', 'Requirement', 'Criticality', 'Responsible', 'Description', 'Verification', 'Location', 'Consequence']) + '</thead><tbody>' +
+  row('td', ['1', 'The importer refuses a broken file', 'high', 'the integrator', 'It names every problem of the file at once, with the line.', '<code>npm run test:importer -- --watch=false</code>', LONG_PATH, 'unrecoverable']) + row('td', ['2', WORD, 'low', 'person', 'short', 'none', '<code>' + LONG_PATH + '</code>', '-']) + '</tbody></table>';
+const WIDE_BODY = H(1, 'CP9 ' + WORD) + H(2, 'For the person') + '<ol><li>One thing in <code>' + LONG_PATH + '</code>.</li></ol>' + H(2, 'Bottom line') + '<p>' + LONG_PATH + ' ' + WORD + '</p>' +
+  H(2, 'Decisions') + WIDE + '<table><tbody>' + row('td', ['Path', LONG_PATH]) + row('td', ['Word', WORD]) + '</tbody></table>' +
+  H(2, 'Tests') + '<pre><code>node flow.html push 123 ./a-file-with-a-long-name.md --repo owner/a-repository-with-a-long-name --as agent --by session_0123456789abcdef\n    ' + WORD + '</code></pre>';
+test('no view of the tool needs a sideways scroll, in the page or in any part of it, from 360 to 1848 px', async (b, fake) => {
+  const found = [];
+  const look = async (page, view) => {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => { for (const d of document.querySelectorAll('main details, #docs details, dialog[open] details')) d.open = true; });
+      await page.waitForTimeout(100);
+      for (const f of await sideways(page)) found.push(view + ' at ' + width + ' px: ' + f);
+    }
+  };
+  seedPlan(fake, 100);
+  fake.add({ number: 1, title: 'CP1 A long title with ' + LONG_PATH, body: '---\nestimate_min: 10\n---\nx', body_html: WIDE_BODY, labels: ['se:package', 'se:iter-2', 'se:wait-input'], comments: [{ body: 'A comment with ' + LONG_PATH + ' and ' + WORD }] });
+  fake.add({ number: 2, title: 'CP2 ' + WORD, labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUTPUT_BODY });
+  fake.add({ number: 3, title: 'CP3 A work item', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page, ctx } = await open(b, fake, { view: 'mvp', poll: 60000 });
+  await ready(page);
+  await until(() => page.$('#sw-body .ticket'), 5000, 'the card is read');
+  await look(page, 'MVP');
+  await page.click('#sw-acts [data-act="comment"]');
+  await look(page, 'MVP with the comment open');
+  await page.click('#tabs [data-tab="queues"]');
+  for (const n of [1, 2, 3]) {
+    if (!(await page.isVisible('#panel-' + n))) await page.click('[data-item="' + n + '"] > summary');
+    await page.waitForSelector('#panel-' + n + '[data-loaded="1"]', { timeout: 5000 });
+  }
+  await look(page, 'Queues with open issues');
+  await page.click('#tabs [data-tab="plan"]');
+  await look(page, 'Plan');
+  await page.click('#where > summary');
+  await look(page, 'the list of repositories');
+  await page.click('#where [data-act="add"]');
+  await look(page, 'the form for a repository');
+  await page.keyboard.press('Escape');
+  for (const [act, box] of [['help', '#help'], ['settings', '#settings']]) {
+    await page.evaluate(() => { document.getElementById('menu').open = true; });
+    if (act === 'help') await look(page, 'the menu');
+    await page.click('#menu [data-action="' + act + '"]');
+    await page.waitForSelector(box + '[open]');
+    for (const c of act === 'help' ? await page.$$('#help [data-chapter]') : [null]) {
+      if (c) await c.click();
+      await look(page, act + (c ? ', ' + await c.textContent() : ''));
+    }
+    await page.keyboard.press('Escape');
+  }
+  await ctx.close();
+  const first = await open(b, fake, { fresh: true });
+  await first.page.waitForSelector('#first[open]');
+  await look(first.page, 'the token form');
+  await first.ctx.close();
+  const docs = await openDocs(b, { width: 360, height: 900 });
+  await look(docs.page, 'the flow page');
+  assert(!found.length, 'places that need a sideways scroll:\n' + [...new Set(found)].join('\n'));
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
