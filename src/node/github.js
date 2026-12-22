@@ -8,7 +8,7 @@
 //   "304 Not Modified" costs no request of the rate limit, which the page shares;
 // - the blockers and the comments of a card that the list shows unchanged come from the saved copy with no request.
 // One card (`readCard`) costs its issue, its comments and the chain of its open blockers, never the lists.
-// Token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. Requests go through the one door (door.js).
+// Requests go through the one door (door.js), with the token of token.js.
 // Tests use a recorded fixture, never the network.
 const def = require('../definition.js');
 const card = require('../card.js');
@@ -19,19 +19,8 @@ const R = require('../ref.js');
 const PAGE = 100;
 const POOL = 20;
 
-function token(env) {
-  env = env || process.env;
-  if (env.GH_TOKEN) return env.GH_TOKEN;
-  if (env.GITHUB_TOKEN) return env.GITHUB_TOKEN;
-  try {
-    return require('child_process').execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch (e) {
-    throw new Error('no GitHub token: GH_TOKEN and GITHUB_TOKEN are empty and `gh auth token` gave none; expected one of them; remedy: export GH_TOKEN=<a token that reads the repository>');
-  }
-}
-
 // A REST door for the reader: (method, path) -> the parsed answer (door.js). `opts.cache` (get/set) makes GET requests
-// conditional; `opts.fetch` replaces the transport. `opts.who`: the sign of the token (cache.js), so what this token cannot
+// conditional; `opts.fetch` replaces the transport. `opts.who`: the sign of the token (token.js), so what this token cannot
 // read is kept for it alone; `opts.now`: a read of the cards of now takes no such answer from the copy.
 const restApi = (token, opts = {}) => Object.assign(door.github({ token, cache: opts.cache, fetchImpl: opts.fetch }), { who: opts.who, now: opts.now });
 
@@ -342,4 +331,4 @@ async function comments(repo, api, c) {
   return c;
 }
 
-module.exports = { token, restApi, fixtureApi, recording, read, readCard, comments, labelledAt, pool, POOL, FOREIGN };
+module.exports = { restApi, fixtureApi, recording, read, readCard, comments, labelledAt, pool, POOL, FOREIGN };

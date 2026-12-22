@@ -279,6 +279,15 @@ test('R3.g: a list without a blocker that the token was not told of is not kept 
   assert.deepStrictEqual(await blockers(), ['o/far#7']);
 });
 
+test('R3.g: a file that another user put in the folder is no copy', { skip: !process.getuid }, async (t) => {
+  const w = begin();
+  await w.run(COMMANDS.waiting);
+  assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true);
+  t.mock.method(process, 'getuid', () => 54321);
+  assert.deepStrictEqual(cache.open(w.h.repo).at, 0);
+  assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false);
+});
+
 test('R3.g: a cache that fails makes no write and no read fail', async (t) => {
   const w = begin();
   const n = ready(w.h)[0].number;

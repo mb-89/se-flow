@@ -8,7 +8,6 @@
 // other repositories too. A read that began before it, or during it, may hold a card as it was.
 // Beside the copy lies a small file for other programs, <owner>__<name>.waiting.json: the cards that wait for the
 // person at that read (contract/flow.cue, #Waiting). SE shows their number from it, and never asks GitHub.
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -63,7 +62,9 @@ function open(repo, env) {
     // The time first: a copy that another command puts there in between is newer than this says.
     const time = timeOf(file);
     try {
-      const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // A file that another user put there is no copy of ours.
+      const mine = !process.getuid || fs.statSync(file).uid === process.getuid();
+      const all = mine && JSON.parse(fs.readFileSync(file, 'utf8'));
       if (all && typeof all === 'object') [old, at] = [all, time];
     } catch (e) { /* no copy */ }
   }
@@ -118,13 +119,10 @@ function stale(env) {
   }
 }
 
-// A short sign of a token, which does not lead back to it: the copy says with it who read it.
-const signOf = (token) => crypto.createHash('sha256').update(`se-flow ${token}`).digest('hex').slice(0, 16);
-
 // The cards that wait for the person, for other programs: [{ card: ref, state }], as they were at the time `at`.
 function waiting(repo, at, cards, env) {
   const file = fileOf(repo, 'waiting.json', env);
   try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards }), at); } catch (e) { /* the readers see the time of the last one */ }
 }
 
-module.exports = { open, folder, fileOf, stale, signOf, waiting };
+module.exports = { open, folder, fileOf, stale, waiting };

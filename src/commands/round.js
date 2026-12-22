@@ -1,6 +1,6 @@
 // `round` (SPEC R6.g): one round of the integrator (src/node/round.js).
 const args = require('../node/cli-args.js');
-const github = require('../node/github.js');
+const { need } = require('../node/token.js');
 const project = require('../node/project.js');
 const rest = require('../node/runner/rest.js');
 const settingsOf = require('../node/runner/settings.js');
@@ -22,7 +22,7 @@ module.exports = {
   async run(argv) {
     const o = args.parse(argv, ['repo', 'dir', 'json', 'lift', 'started', 'ended', 'again'], ['json', 'lift']);
     const repo = repoOf(o.repo, process.env, o.dir).full;
-    const gh = rest.door(repo, github.token());
+    const gh = rest.door(repo, need());
     const { root, values } = project.load(o.dir);
     const r = await round({
       repo, gh, deps: real(), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, started: o.started, ended: o.ended, again: o.again,

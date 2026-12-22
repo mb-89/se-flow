@@ -38,7 +38,7 @@ if (hub) https.request = (target, init, done) => {
   req.destroy = () => {};
   req.end = () => setImmediate(() => {
     const a = answer(init.method, url, body && JSON.parse(body));
-    const res = Object.assign(new EventEmitter(), { statusCode: a === null ? 404 : 200, headers: {} });
+    const res = Object.assign(new EventEmitter(), { statusCode: a === null ? 404 : 200, headers: { etag: '"e"' } });
     done(res);
     res.emit('data', Buffer.from(JSON.stringify(a === null ? { message: 'Not Found' } : a)));
     res.emit('end');

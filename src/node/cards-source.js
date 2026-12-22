@@ -14,11 +14,12 @@
 const fs = require('fs');
 const github = require('./github.js');
 const cache = require('./cache.js');
+const tokens = require('./token.js');
 const { repoOf } = require('./github-write.js');
 const { waitingIn } = require('../pull.js');
 
 const FRESH_S = 60;
-// Where the copy keeps the sign of the token that read it.
+// Where the copy keeps who read it: { who: the sign of the token, gh: the sign-in of gh that gave it (token.js) }.
 const BY = 'token';
 
 function open(opts) {
@@ -30,13 +31,17 @@ function open(opts) {
   }
   const repo = repoOf(opts.repo, process.env, opts.dir).full;
   const copy = cache.open(repo);
+  const by = (copy.get(BY) || {}).data || {};
   const age = Date.now() - copy.at;
-  const token = github.token();
-  const who = cache.signOf(token);
-  const same = (copy.get(BY) || {}).data === who;
-  copy.fresh = !opts.now && age >= 0 && age <= FRESH_S * 1000 && copy.at > copy.written && same;
-  if (!same) copy.set(BY, null, who);
-  const api = github.restApi(token, { cache: copy, who, now: opts.now });
+  const inTime = !opts.now && age >= 0 && age <= FRESH_S * 1000 && copy.at > copy.written;
+  // The same sign-in of gh gives the same token, so an answer of the copy asks gh for none: that starts a program. That this
+  // user owns the file is not enough: a session of theirs may hold a token with fewer rights in its environment.
+  const gh = tokens.inEnv() ? null : tokens.signIn();
+  let token = inTime && gh && gh === by.gh ? null : tokens.need();
+  const who = token ? tokens.signOf(token) : by.who;
+  copy.fresh = inTime && by.who === who;
+  if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh });
+  const api = github.restApi(() => { token = token || tokens.need(); return token; }, { cache: copy, who, now: opts.now });
   return { repo, api, stats: api.stats, copy, save: () => copy.save() };
 }
 
