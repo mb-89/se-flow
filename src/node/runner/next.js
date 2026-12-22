@@ -18,8 +18,8 @@ const pull = require('../../pull.js');
 const engine = require('../../engine.js');
 const def = require('../../definition.js');
 const { WORDS, closes } = require('../../api.js');
-const { trusted } = require('../../card.js');
-const { ownerOf, runOf } = require('../../owner.js');
+const { trusted, labelsOf } = require('../../card.js');
+const { isClaim, ownerOf, runOf } = require('../../owner.js');
 const github = require('../github.js');
 const { settled } = require('./propose.js');
 const { lookAtClaims } = require('./run.js');
@@ -65,7 +65,7 @@ function heldBack(card, runs, now) {
   let claim = null;
   for (const c of after) {
     const body = c.body || '';
-    if (/^Claimed by /.test(body)) { claim = c; continue; }
+    if (isClaim(c)) { claim = c; continue; }
     const ends = closes(body) || body.startsWith(WORDS.escalated);
     if (!ends && !body.startsWith(WORDS.released)) continue;
     // The claim names the run in the tool's own words.
@@ -132,15 +132,18 @@ async function next(ctx) {
     left.forEach((l) => say(l));
     if (!starts.length) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }
     let slots = free.slots;
+    const refused = [];
     for (const s of starts) {
       if (free.hour <= 0) break;
       if (s.runner && slots <= 0) continue;
-      if (!ctx.dryRun) await gh.dispatch(s.workflow, ctx.ref, s.inputs);
+      // One start that GitHub refuses (a workflow that is off or missing) holds back no other one.
+      try { if (!ctx.dryRun) await gh.dispatch(s.workflow, ctx.ref, s.inputs); } catch (e) { if (e.passing) throw e; refused.push(`${s.what} did not start: ${e.message}`); continue; }
       free.hour -= 1;
       if (s.runner) slots -= 1;
       made.push(s);
       say(`${ctx.dryRun ? 'A real look would start' : 'Started'} ${s.what}.`);
     }
+    if (refused.length) throw new Error(`${refused.join('; ')}; remedy: node flow.html setup says what the project lacks; the next look tries it again`);
     if (made.length || waited || ctx.dryRun || !free.opens) {
       if (starts.length > made.length) say(`${starts.length - made.length} more wait: the end of a run looks again.`);
       return made;
@@ -151,19 +154,28 @@ async function next(ctx) {
 }
 
 // Whether an event of an issue makes work for the runner: a sentence that says how, or ''. A card becomes ready by a
-// label (a bless, a send back, a card set free) or because its last open blocker closes. It reads that card and what it
-// waits on, not the plan: most events make no work, and the runs of a repository share a small quota.
+// label (a bless, a send back, a card set free, a claim of a session that ends) or because its last open blocker closes.
+// Two events make work beside their card: a card that leaves the person's queue frees a place for a new design
+// (review_ceiling), and urgent lets a design and what it waits on pass that mark. It reads that card and what it waits on, not the plan: most events make no work, and the runs of a repository share a small quota.
 const LABELS = {
   labeled: () => [def.github.card, ...engine.transitions.filter((t) => t.act === 'pull').flatMap((t) => state(t.from).labels)],
-  unlabeled: () => [def.marks.parked.label, def.marks['with-person'].label, ...state('backlog').labels],
+  unlabeled: () => [def.marks.parked.label, def.marks['with-person'].label, ...state('backlog').labels, ...engine.claimedLabels],
 };
+const WAITS = def.states.filter((s) => s.person).flatMap((s) => s.labels);
+// The labels of an answer after which the card itself is no work.
+const PUT_AWAY = ['done', 'backlog'].flatMap((id) => state(id).labels);
 async function makesWork(event, { repo, api, settings }) {
   const n = event.issue.number;
+  const has = (list) => labelsOf(event.issue).some((l) => list.includes(l));
+  const label = (event.label || {}).name;
+  const left = `#${n} left the person's queue`;
   if (event.action === 'closed') {
     const waits = ((await api('GET', `repos/${repo}/issues/${n}/dependencies/blocking?per_page=100`)) || []).filter((i) => i.state === 'open');
-    return waits.length ? `#${n} is closed, and ${waits.map((i) => `#${i.number}`).join(', ')} waited on it` : '';
+    return waits.length ? `#${n} is closed, and ${waits.map((i) => `#${i.number}`).join(', ')} waited on it` : has(WAITS) ? left : '';
   }
-  if (event.action !== 'reopened' && !(LABELS[event.action] && LABELS[event.action]().includes((event.label || {}).name))) return '';
+  if (event.action === 'unlabeled' && WAITS.includes(label) && has(PUT_AWAY)) return left;
+  if (event.action === 'labeled' && label === def.marks.urgent.label) return `#${n} is urgent now`;
+  if (event.action !== 'reopened' && !(LABELS[event.action] && LABELS[event.action]().includes(label))) return '';
   let src;
   try { src = await github.readCard(repo, api, n, { role: 'runner' }); } catch (e) {
     if (/is no card or milestone/.test(e.message)) return '';

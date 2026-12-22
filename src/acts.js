@@ -7,11 +7,11 @@
 //                                                   seed { repo: { owner, name } }
 //   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
 //
-// A step is { method, path, body?, save?, ok404?, unless?, or? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
+// A step is { method, path, body?, save?, ok404?, unless?, or?, stop? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
 // is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field; each string
 // there goes out as it is, for a card's text may hold braces of its own.
 // `unless(results)` skips the step when it answers true. `or` { when, answer }: the answer that stands for a refusal whose
-// text matches `when`.
+// text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
@@ -26,6 +26,7 @@
 'use strict';
 const def = require('./definition.js');
 const B = require('./body.js');
+const R = require('./ref.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
@@ -74,7 +75,8 @@ function transition(state, act, role, to) {
 
 // ---------- helpers ----------
 
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+// An id that Git takes in the name of a branch.
+const SAFE_ID = /^(?!.*\.\.)(?!.*\.(?:lock)?$)[A-Za-z0-9][A-Za-z0-9.-]*$/;
 // The card's id: `id:` of the front matter, else the title's first word, else its number.
 function idOf(card) {
   const f = B.front(card.body).fields;
@@ -99,7 +101,12 @@ function relabel(n, add, remove) {
 // The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
 const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
 const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
-const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
+const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404: true });
+// How long a claim's label may come after its comment.
+const SETTLE = 120000;
+// The issues a field names, here or in another repository (src/ref.js), as their paths; a text that names none is refused.
+const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => R.ref(x))
+  .map((r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.numberOf(r)}`);
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
@@ -128,20 +135,18 @@ const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] :
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
-    const plan = numbersOf(o.plan)[0] || null;
+    const plan = issuesOf(o.plan)[0];
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
     mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
-    const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
-    // A milestone depends on the cards it names; a planned card is one a milestone depends on.
-    if (kind === 'milestone') {
-      for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
-        steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
-        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`b${b}.id`) } });
-      }
-    }
-    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
+    // A milestone depends on the cards it names; a planned card is one a milestone depends on. What the card names is
+    // read first: a name that leads nowhere writes no card.
+    const blockers = kind === 'milestone' ? issuesOf(B.front(o.body).fields.blocked_by) : [];
+    const steps = [...blockers, ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
+    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' });
+    blockers.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
+    if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     return { from: 'new', to: t.to, steps };
   },
 
@@ -183,7 +188,23 @@ const ACTS = {
     }
     // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
     // the comment of its own claim. The runner's claim has the claim label too.
-    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`));
+    steps.push({ ...comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`), save: 'mine' });
+    // GitHub has no lock: two may claim at once, each from its own read. The first comment holds the card. Whoever finds
+    // an earlier claim that its read did not have, or one of a moment ago whose label is still to come, or a card that
+    // moved, takes its own comment away and writes no label.
+    const known = o.comments || [];
+    const ids = new Set(known.map((c) => c.id));
+    steps.push({ method: 'GET', path: `issues/${n}/comments?per_page=100&page=${Math.floor(known.length / 100) + 1}`, save: 'since' }, { method: 'GET', path: `issues/${n}`, save: 'now' });
+    const lost = (r) => {
+      const before = known.concat(r.since.filter((c) => !ids.has(c.id) && c.id < r.mine.id)).filter(answers.trusted);
+      const [last] = before.slice(-1);
+      const by = claimOwner.ownerOf(before);
+      const rival = before.some((c) => !ids.has(c.id) && claimOwner.isClaim(c)) || (last && claimOwner.isClaim(last) && Date.parse(r.mine.created_at) - Date.parse(last.created_at) < SETTLE);
+      if (rival && by !== o.owner) return `was claimed by ${by || 'somebody who is not named'}`;
+      const now = cardOf(r.now);
+      return now.state === (card.cut ? null : card.state) ? '' : `moved to ${now.open ? now.state || 'no one state' : 'closed'}`;
+    };
+    steps.push({ ...unsay('{mine.id}'), unless: (r) => !lost(r), stop: (r) => refuse(`#${n} ${lost(r)} at the same moment`, 'a card that nobody else moves', 'take another card; nothing but this claim was written, and it is gone again') });
     const runs = o.role === 'runner';
     steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));
     return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
@@ -198,6 +219,11 @@ const ACTS = {
     const n = card.number;
     if (o.claim !== undefined && !(require('./engine.js').held(card) && claimOwner.ownerOf(o.comments) === o.claim)) {
       throw refuse(`the claim of #${n} is not of ${o.claim || 'this hand-in'} any more`, 'the claim the work was done under', `node flow.html moves ${n} says where it stands`);
+    }
+    // A session holds what it claimed: a hand-in after its claim ended would end the claim, and take the place of the work, of the one that has the card now.
+    const holder = claimOwner.ownerOf(o.comments);
+    if (o.claim === undefined && o.owner && holder && holder !== o.owner) {
+      throw refuse(`the claim of #${n} is of ${holder}, not of ${o.owner}`, 'the claim the work was done under', `look whether ${holder} has ended; then node flow.html release ${n} --owner ${holder}, node flow.html claim ${n}, and push again`);
     }
     mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     if (body !== card.body) {
@@ -243,8 +269,8 @@ const ACTS = {
   plan(card, o) {
     const t = transition(card.state, 'plan', o.role);
     const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
-    const m = numbersOf(o.milestone)[0];
-    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
+    const m = issuesOf(o.milestone)[0];
+    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
     return { from: card.state, to: t.to, steps };
   },
   // A design that waits for the person is dropped by an answer, with its record; a ready card just goes.
@@ -307,11 +333,22 @@ function mark(card, id, o) {
   return { from: card.state, to: card.state, steps, mark: id, on: !o.off };
 }
 
+// The card in the state the act starts from: a move that was cut between its two labels goes on from the first one.
+function standing(card, act) {
+  if (card.state || card.kind !== 'card' || !ACTS_OF_MOVES.has(act)) return card;
+  const engine = require('./engine.js');
+  const t = engine.cutMoves(card).find((x) => x.act === act);
+  if (t) return { ...card, state: t.from, cut: true };
+  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card));
+}
+// The moves; an act of the tool alone finds its state itself.
+const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r === 'tool')).map((t) => t.act));
+
 function steps(card, act, opts = {}) {
   const f = ACTS[act];
   if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
   if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
-  return f(card, opts);
+  return f(act === 'create' ? card : standing(card, act), opts);
 }
 
 // ---------- running the steps ----------
@@ -341,11 +378,15 @@ async function perform(list, request, seed) {
     try {
       answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
-      if (s.ok404 && e.status === 404) continue;
-      if (!s.or || !s.or.when.test(e.message)) throw e;
-      answer = s.or.answer;
+      if (!(s.ok404 && e.status === 404)) {
+        // A new card is there from its first step on: written again, it would be there twice.
+        if (results.new) e.message += `\n#${results.new.number} is written, and this link of it is not (${s.method} ${fillPath(s.path, results)}); remedy: do not write it again, add the link on GitHub`;
+        if (!s.or || !s.or.when.test(e.message)) throw e;
+        answer = s.or.answer;
+      }
     }
     if (s.save) results[s.save] = answer;
+    if (s.stop) throw s.stop(results);
   }
   return results;
 }

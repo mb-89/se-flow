@@ -67,6 +67,14 @@ test('R7.g: a look starts one run per ready card and one sweep, up to max_worker
   assert.deepStrictEqual(r.numbers().slice(4), ['4']);
 });
 
+test('R7.g: a start that GitHub refuses holds back no other start, and the look ends red with what it refused', async () => {
+  const r = repository([[5, []], [6, []], build(1), build(2)]);
+  const { dispatch } = r.gh;
+  r.gh.dispatch = async (file, ...a) => { if (file === 'flow-sweep.yml') throw new Error('GitHub refuses it (403): the workflow is disabled'); return dispatch(file, ...a); };
+  await assert.rejects(r.look(), /one sweep of #5, #6 did not start: GitHub refuses it \(403\): the workflow is disabled/);
+  assert.deepStrictEqual(r.numbers().sort(), ['1', '2']);
+});
+
 test('R7.g: nothing starts where no card waits, without a sign-in, or with runs_per_hour 0; the claims are looked at all the same', async () => {
   const none = repository([[1, ['se:wait-input']], [2, ['se:with-person']]]);
   assert.match(await none.look(), /Nothing to start/);
@@ -272,6 +280,20 @@ test('R7.g: an event asks for a look only where it makes a card ready for the ru
   const n = calls.length;
   for (const [a, i, l] of [['labeled', 3, 'se:wait-input'], ['unlabeled', 1, 'se:wait-input'], ['labeled', 1, 'bug'], ['edited', 1], ['opened', 1]]) assert.strictEqual(await at(a, i, l), '', a);
   assert.strictEqual(calls.length, n, 'and asks GitHub nothing for the others');
+});
+
+test('R7.g, R6.d: an event asks for a look where it frees a place in the person\'s queue, lifts its mark for a card, or ends a claim', async () => {
+  const { settings } = world([]);
+  const { api } = answers({ 1: issueOf(1, [def.github.card]), 3: issueOf(3, [def.github.card, 'se:wait-input']), 4: issueOf(4, [def.github.card, 'se:output-blessed']), 5: issueOf(5, [def.github.card, 'se:backlog']) });
+  const at = (action, n, label, labels = []) => makesWork({ action, issue: { number: n, labels: labels.map((name) => ({ name })) }, label: { name: label } }, { repo: 'o/r', api, settings });
+  assert.match(await at('unlabeled', 4, 'se:wait-output', ['se:output-blessed']), /#4 left the person's queue/);
+  assert.match(await at('unlabeled', 5, 'se:wait-input', ['se:backlog']), /#5 left the person's queue/);
+  assert.match(await at('closed', 6, undefined, ['se:wait-output']), /#6 left the person's queue/);
+  assert.strictEqual(await at('labeled', 5, 'se:backlog', ['se:backlog']), '', 'a new card of the backlog');
+  assert.strictEqual(await at('unlabeled', 3, 'se:wait-input', ['se:input-blessed']), '', 'its new label asked already');
+  assert.match(await at('labeled', 1, 'se:urgent'), /#1 is urgent/);
+  assert.strictEqual(await at('unlabeled', 1, 'se:design'), '#1 is ready', 'a session gave its claim up');
+  assert.strictEqual(await at('unlabeled', 3, 'se:design'), '', 'a session handed it in');
 });
 
 test('R7.g: a project with older workflow files keeps its gate: the event says what is missing', async () => {

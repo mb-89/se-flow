@@ -91,13 +91,16 @@ function installAgent(run = spawnSync, env = process.env) {
   return r.status === 0 ? '' : `npm could not install Claude Code ${CLAUDE_CODE.version} (${r.error ? r.error.message : `exit ${r.status}`})`;
 }
 
-// A spawn that kills the agent after `minutes` (the work_minutes setting; the workflow's step limit before).
-function withDeadline(minutes, base = spawn) {
+// A spawn that ends the agent after `minutes` (the work_minutes setting; the workflow's step limit before): it is asked to
+// end, and killed `grace` ms later.
+function withDeadline(minutes, base = spawn, grace = 60000) {
   return (cmd, args, opts) => {
     const child = base(cmd, args, opts);
-    const timer = setTimeout(() => { child.outOfTime = true; try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, minutes * 60000);
-    if (timer.unref) timer.unref();
-    child.on('close', () => clearTimeout(timer));
+    const kill = (signal) => { try { child.kill(signal); } catch (e) { /* gone */ } };
+    const timers = [];
+    const after = (ms, f) => timers.push(setTimeout(f, ms).unref());
+    after(minutes * 60000, () => { child.outOfTime = true; kill('SIGTERM'); after(grace, () => kill('SIGKILL')); });
+    for (const end of ['exit', 'close']) child.on(end, () => timers.forEach(clearTimeout));
     return child;
   };
 }

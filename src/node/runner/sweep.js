@@ -42,8 +42,10 @@ ${worker}
 ${template.skeleton('work-item')}`;
 
 function parse(text) {
-  const card = /<card>\n?([\s\S]*?)\n?<\/card>/.exec(text || '');
-  const report = /<report>([\s\S]*?)<\/report>/.exec(text || '');
+  // The card may name the tags itself: its end is the one before the report, or the last one.
+  const all = String(text || '');
+  const card = /<card>\n?([\s\S]*?)\n?<\/card>\s*(?=<report>|$)/.exec(all) || /<card>\n?([\s\S]*)\n?<\/card>/.exec(all);
+  const report = /<report>([\s\S]*)<\/report>/.exec(card ? all.slice(card.index + card[0].length) : all);
   return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? unmarked(report[1].trim()) : '' };
 }
 
@@ -108,6 +110,7 @@ async function sweep(o) {
     const now = card && held(card) ? ownerOf(await readComments(n)) : null;
     // A state of the version before names no owner: its claims are of a run.
     const same = now !== null && (kept.owner === undefined ? !!runOf(now) : now === kept.owner);
+    if (same) kept.owner = now;
     if (same || entries.some((e) => e.card.number === n && e.phase === kept.phase)) plan.push({ card, ...kept, claimed: same });
     else {
       row({ card: { number: n }, phase: kept.phase }, 'left', 'the claim ended, and the card moved on without this answer');

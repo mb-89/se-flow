@@ -165,10 +165,13 @@ validate it with CUE and render diagrams from it. It touches SE's rule "Markdown
 
 ## Hosting
 
-se-flow's GitHub Pages hosts two files, and only two (the person, 21 Dec):
+se-flow's GitHub Pages hosts the page twice (the person, 21 Dec):
 
 - `…/se-flow/dev/`: the build of `main`, replaced at each merge. Every user looks at this one; it is a dev tool.
 - `…/se-flow/release/`: the latest release, for a user who wants to stand still.
+
+Beside each stands one more file, `sw.js` (the person, 22 Dec), and nothing else is hosted. A browser keeps a page for a
+time with no network only through such a file of its own; the page works without it, so R9.a stands.
 
 The link names the repositories: `#repos=owner/name,owner/name`. The part after `#` never leaves the browser. A
 link with `#repos=` shows those repositories; a link without it shows the person's stored list. The token stays in

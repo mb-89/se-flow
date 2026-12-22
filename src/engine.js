@@ -121,4 +121,15 @@ const claimedStates = new Set(transitions.filter((t) => t.act === 'lease ends').
 const claimedLabels = new Set([...claimedStates].map(card.labelOf));
 const held = (c) => c.claimed || c.labels.some((l) => claimedLabels.has(l));
 
-module.exports = { transitions, guards, moves, act, held, reworkPhase, claimedStates, claimedLabels };
+// A card in two states: a move writes its new label, then takes the old one off, and it was cut short in between. The
+// moves from one of the two states to the other, that somebody makes; the same move again ends it.
+function cutMoves(c) {
+  const both = def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).map((s) => s.id);
+  return transitions.filter((t) => t.from !== t.to && both.includes(t.from) && both.includes(t.to) && !t.by.every((r) => r === 'tool'));
+}
+const cutText = (c) => {
+  const acts = [...new Set(cutMoves(c).map((t) => t.act))];
+  return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
+};
+
+module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, reworkPhase, claimedStates, claimedLabels };

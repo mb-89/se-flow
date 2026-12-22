@@ -114,6 +114,26 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
+- k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
+  back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
+  the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
+  page goes on with what it holds. (UC5)
+- l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
+  After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
+  restart of the page, and go out once each when it is back. So does what the person has typed. An answer that was cut
+  short is finished later by one part of the page only, and only while its own record is the newest on the card: a newer
+  answer from another device wins. A card the person has answered is not listed; it comes back into the queue by
+  itself when it needs them again. (UC5)
+- m. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
+  open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
+  line at the top says how many cards the front has, how many of them open others, and how many come later. After an
+  answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
+  card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
+  that blocks others closes, the page reads the links again within a minute. (UC5)
+- n. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
+  network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
+  last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
+  page works as before (R9.a). (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
@@ -154,7 +174,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
 - g. The runner starts on its own, and leans on no schedule. The look for work (`flow-next`) ends the claims of ended
   runs and starts what `propose` gives the API box. The end of each run asks for a look, also of a run that died. An
-  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker. A schedule at
+  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker; and where it
+  frees a place in the person's queue (R6.d) or makes a card urgent. A schedule at
   minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
   events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
   at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,
