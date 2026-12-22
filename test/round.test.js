@@ -14,7 +14,7 @@ const ago = (min) => new Date(NOW - min * 60000).toISOString();
 const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
 
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null } = {}) {
+function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null, mute = null } = {}) {
   const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
@@ -33,7 +33,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
     api: async (m, p) => (/labels=/.test(p) ? [...issues.values()].filter((i) => p.includes(encodeURIComponent(i.labels[1] ? i.labels[1].name : 'none'))) : []),
     run: async (id) => [...runs, ...merges].find((x) => String(x.id) === String(id)),
     jobs: async (id) => [{ id, name: 'claim', status: 'completed', conclusion: 'success', steps: [] }],
-    annotations: async (id) => (signs[id] ? [{ title: signs[id], message: 'x' }] : []),
+    annotations: async (id) => { if (mute) throw mute; return signs[id] ? [{ title: signs[id], message: 'x' }] : []; },
     signedIn: async () => api,
     runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : f === 'flow-merge.yml' ? merges : []),
     dispatch: async (w, ref, inputs) => { asked.push([w, inputs || {}]); if (w === 'flow-merge.yml') { merges.unshift({ id: 8000000, status: 'queued', created_at: ago(0) }); return { workflow_run_id: 8000000 }; } if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7 }; },
@@ -217,4 +217,19 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
 test('R6.g: a session that stays silent asks for no round after round', async () => {
   const h = hub([[1, ['se:design'], { min: 600, comments: [claimed('session:session_a')] }]]);
   assert.strictEqual((await h.go()).then, 'Look at the sessions of "look". Then call round with ended (each one that has ended, the same way). Has none ended? End your turn.');
+});
+
+test('R7.d: a token that may not read what the runs say ends no round: sessions take the cards, and the person hears how to say it', async () => {
+  const mute = Object.assign(new Error('GitHub answers 403: Resource not accessible by personal access token'), { status: 403 });
+  const h = hub([[1, []]], { settings: { batch: 'off' }, api: null, runs: [dry(41, 90)], mute });
+  const r = await h.go();
+  assert.deepStrictEqual([h.asked, r.start.map((x) => x.card)], [[], [1]], 'a dry run would tell it nothing either');
+  assert.match(r.tell.join('\n'), /nobody knows whether it has a sign-in, .*403.*remedy: .*--sign-in yes, or no/);
+  await h.go({ wrote: { sign_in: true, at: ago(30) } });
+  assert.strictEqual(h.asked.length, 1, 'what setup wrote counts');
+  // No run is there yet: the first dry run gives no answer that this token may read.
+  const first = hub([[1, []]], { settings: { batch: 'off' }, api: null, says: 'signed-in', mute });
+  assert.deepStrictEqual((await first.go()).start.map((x) => x.card), [1]);
+  const down = hub([[1, []]], { settings: { batch: 'off' }, api: null, runs: [dry(41, 90)], mute: Object.assign(new Error('no answer'), { passing: true }) });
+  assert.deepStrictEqual((await down.go()).start.map((x) => x.card), [1]);
 });

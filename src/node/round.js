@@ -166,7 +166,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     else if (day.left <= 0) shut = money.words(day, settings.day_budget_usd);
     else {
       const known = await signed();
-      shut = known.ok === null ? await check(first.number) : known.ok ? '' : known.why;
+      shut = known.ok ? '' : known.why || await check(first.number);
     }
   }
   // Nobody knows whether the runs have a sign-in: one dry run says it, and the round waits for its answer, so that no card waits for
@@ -176,8 +176,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     try {
       r = await watch.start(gh, { card, ask: signIn.ASK, ref, dryRun: true, within: settings.start_check_min, ...clock });
     } catch (e) {
-      if (e.passing) throw e;
-      return `the check of its sign-in did not start: ${e.message}; remedy: node flow.html setup says what the project lacks`;
+      return `the check of its sign-in gave no answer: ${e.message}; remedy: node flow.html setup --write --sign-in yes, or no`;
     }
     did.push(`Asked whether the runs have a Claude sign-in${r.run ? ` (run ${r.run}, a dry run)` : ''}: ${r.signedIn ? 'yes' : r.signedIn === false ? signIn.NONE : 'no answer yet'}.`);
     return r.signedIn ? '' : r.signedIn === false ? signIn.because(r.run) : 'the check of its sign-in has not said yet whether it has one';
