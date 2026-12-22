@@ -90,7 +90,7 @@ module.exports = {
       for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
     }
     Object.assign(answer, source.gaps(src));
-    if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, age: src.age, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
       console.log(JSON.stringify(answer, null, 2));

@@ -78,6 +78,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   runs. The tool cannot know whether a session lives: it ends no session's claim by itself. The look names the claim
   and its session; the integrator looks at the session and tells `round` that it has ended, and a worker that stops
   releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
+- g. A command that only reads answers from the saved copy of GitHub's answers, and asks GitHub only for what changed. A
+  copy of the last minute answers alone, and the answer says its age. The runner, a claim and each other act ask GitHub.
+  Each read of all cards also writes the cards that wait for the person, with the time, into a small file beside the
+  copy: another program shows them from there and never asks GitHub. (UC3, UC5)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
 - a. `push` checks the chapters of the target state and refuses with every gap. (UC4)

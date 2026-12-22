@@ -104,9 +104,10 @@ function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method
 }
 
 // GitHub's REST API: api(method, path, body) -> the parsed answer; `path` has no leading slash. `token` is the text, or
-// a function that gives it. `cache` (get, set) makes each GET conditional. `keep` { mark, holds? }: a saved answer with
-// the same mark, for which holds(answer) is true, is given with no request; then keep.used is set. `api.stats` counts the
-// requests, the ones answered from the saved copy (304), and the time.
+// a function that gives it. `cache` (get, set) makes each GET conditional; `keep` { mark, holds? }: a saved answer with the same
+// mark, for which holds(answer) is true, is given with no request. Where `cache.fresh` is true, the mark
+// alone decides, and a saved answer of a call without `keep` is given too. `api.saved(path, keep)` gives such an answer or null, and never asks; `api.save(path, data, mark)`
+// keeps what other answers told. `api.stats` counts the requests, the ones answered from the saved copy (304), and the time.
 // A label is safe to repeat: it is there once. A Git commit no branch names yet is safe too. A comment is not: readers
 // count them (a send back, a release), so a lost one is looked for first, among those of the last minutes.
 const REPEATS = /\/issues\/\d+\/labels$|\/git\/commits$/;
@@ -115,13 +116,17 @@ const LOOK_BACK_MS = 300000;
 function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
   const counted = (u, i) => { stats.requests += 1; return fetchImpl(u, i); };
+  function held(path, keep) {
+    const saved = cache && cache.get(path);
+    if (!saved) return null;
+    const good = keep ? saved.mark === keep.mark && (cache.fresh || !keep.holds || keep.holds(saved.data)) : cache.fresh;
+    return good ? saved.data : null;
+  }
   async function api(method, path, body, keep) {
     const t0 = Date.now();
+    const known = method === 'GET' ? held(path, keep) : null;
+    if (known) return known;
     const saved = method === 'GET' && cache ? cache.get(path) : null;
-    if (saved && keep && saved.mark === keep.mark && (!keep.holds || keep.holds(saved.data))) {
-      keep.used = true;
-      return saved.data;
-    }
     const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': GITHUB_VERSION, 'User-Agent': 'se-flow' };
     if (saved && saved.etag) headers['If-None-Match'] = saved.etag;
     const written = method === 'POST' && COMMENT.test(path) ? async () => {
@@ -147,6 +152,8 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     }
   }
   api.stats = stats;
+  api.saved = held;
+  api.save = (path, data, mark) => { if (cache) cache.set(path, null, data, mark); };
   return api;
 }
 

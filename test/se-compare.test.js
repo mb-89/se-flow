@@ -32,9 +32,10 @@ test('R3.a: SE\'s 285 cards are read with one request per page of the listing, a
   assert.deepStrictEqual(cards.find((c) => c.repo !== 'mb-89/se').blocking, ['mb-89/se#2523', 'mb-89/se#2538', 'mb-89/se#2605']);
   const kinds = {};
   for (const p of asked) { const k = p.replace(/\d+/g, 'N'); kinds[k] = (kinds[k] || 0) + 1; }
-  assert.deepStrictEqual(Object.values(kinds).sort((a, b) => a - b), [1, 1, 3, 18, 153], JSON.stringify(kinds));
-  // 4 pages of the two listings; the blockers of the 153 cards that count an open one; the comments of the 18 cards
-  // whose guards read them (input blessed, sent back); the blocker in another repository. 176 requests, POOL at once.
+  assert.deepStrictEqual(Object.values(kinds).sort((a, b) => a - b), [1, 1, 3, 18, 27, 57], JSON.stringify(kinds));
+  // 4 pages of the two listings; the links of the 153 cards that count an open blocker, told by 57 of them and by 27
+  // blockers; the comments of the 18 cards whose guards read them (input blessed, sent back); the blocker in another
+  // repository. 107 requests, POOL at once.
 });
 
 test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that run ahead within the depth', async () => {

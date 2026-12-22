@@ -91,7 +91,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     async readCards(repo, o) { return (await self.read(repo, o)).cards; },
     // The same with the plan over them and the door they came through (cards-source.js).
     async read(repo, { fixture } = {}) {
-      const got = fresh && fresh.repo === repo ? fresh.got : await need(mods, 'source', 'src/node/cards-source.js', 'A2').cardsFor({ repo, fixture });
+      const got = fresh && fresh.repo === repo ? fresh.got : await need(mods, 'source', 'src/node/cards-source.js', 'A2').cardsFor({ repo, fixture, now: true });
       fresh = null;
       if (got.plan) plans.set(got.cards, got.plan);
       return got;

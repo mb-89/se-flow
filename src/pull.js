@@ -12,10 +12,12 @@ const { trusted } = require('./answers.js');
 // has the only slow step, so what workers make waits there. `waiting`: the cards that wait for the person, the
 // parked ones too, as the review queue counts them. `underWay`: the cards a worker has, which will wait too. `starting`:
 // the cards that start before the one in question (order). The person's own pull, and --lift, leave the high mark out.
+const openCards = (plan) => [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
+const waitingIn = (plan) => openCards(plan).filter((c) => forPerson.has(c.state));
 function limits(ctx) {
   const { settings } = ctx;
-  const cards = [...ctx.plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-  const waiting = cards.filter((c) => forPerson.has(c.state)).length;
+  const cards = openCards(ctx.plan);
+  const waiting = waitingIn(ctx.plan).length;
   const further = (waiting < settings.review_floor ? 1 : 0) + Math.max(0, ctx.deeper || 0);
   return {
     waiting, underWay: cards.filter((c) => engine.claimedStates.has(c.state)).length, starting: 0,
@@ -284,4 +286,4 @@ function why(x, opts) {
   return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
-module.exports = { forSession, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
+module.exports = { forSession, waitingIn, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
