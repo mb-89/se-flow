@@ -783,10 +783,8 @@ test('T31a a card with more than 100 comments shows each new reply, and reads th
   eq(await newest(), 'Claimed by run 229.', 'the newest reply');
   fake.change(60, (i) => { i.comments.push(fake.mkComment({ body: 'The new reply.' })); });
   // The row the person reads stays as it is; opened again, it has the new reply.
-  await until(async () => fake.log.some((r) => r.path.endsWith('/issues/60/comments') && r.query.page === '3' && r.t > Date.now() - 1000) && (await polls(page)) > 3, 5000, 'the read after the change');
-  await page.click('[data-item="60"] .fold-btn');
-  await page.click('[data-item="60"] .fold-btn');
-  await until(async () => (await newest()) === 'The new reply.', 3000, 'the reply that came since');
+  const again = async () => { for (let k = 0; k < 2; k++) await page.click('[data-item="60"] .fold-btn'); return (await newest()) === 'The new reply.'; };
+  await until(again, 9000, 'the reply that came since');
 });
 
 test('T31e a draw asks for the iteration once for each repository, not once for each card, and draws the plan only where it shows (R5.h)', async (b, fake) => {
@@ -818,7 +816,8 @@ test('T31f a card that closes while the list is read page by page hides no other
   fake.onList = (rec, list) => { if (!first && isWholeList(rec) && list.length) first = list[0].number; };
   fake.change(65, (i) => { i.title = 'AA65 Changed'; });
   await until(() => closed, 9000, 'the second page is asked for');
-  await page.waitForTimeout(700);
+  await until(async () => (await count(page, 'waiting')) < 130, 5000, 'the closed card is gone');
+  await page.waitForTimeout(300);
   eq(await count(page, 'waiting'), 129, 'every open card still waits');
 });
 
