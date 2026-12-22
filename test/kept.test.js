@@ -78,7 +78,7 @@ test('R4.d: the next hand-in keeps each point of a refused one, or a row names w
   assert.doesNotMatch(kept.record([marked]), /<!--/);
   assert.deepStrictEqual(kept.gaps({ body: top }, marked, { comments: [owner(kept.record([marked]))] }), [], 'the point is still the same');
   // Private data of a refused hand-in goes on no card, and the next one keeps the point without it.
-  const mail = 'jane.roe' + '@mailbox.test';
+  const mail = 'jane.roe' + '@corp.net';
   const asks = (who) => design(OPS + ASK.replace('| OP1 | ', `| OP1 | ${who}: `));
   assert.ok(asks(mail).includes(mail) && !kept.record([asks(mail)]).includes(mail));
   assert.deepStrictEqual(kept.gaps({ body: top }, asks('Jane'), { comments: [owner(kept.record([asks(mail)]))], earlier: [asks(mail)] }), []);

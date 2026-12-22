@@ -137,7 +137,7 @@ function named(card, body) {
 }
 
 // The private data in the lines that a hand-in adds or changes: its line and its kind, never the text.
-const INSTEAD = { secret: 'take it out, and name where it is kept', 'email address': 'write who is meant without the address', 'home path': 'write the path without the name of the user' };
+const INSTEAD = { secret: 'take it out, and name where it is kept', 'email address': 'write who is meant without the address', 'home path': 'write the path without the name of the user', 'company host': 'write what it is, without the name of the host', machine: 'write what it is, without its name' };
 function privateGaps(card, body) {
   const [old, now] = [card.body, body].map((b) => String(b || '').split(/\r?\n/));
   return privateIn(body).filter((p) => now.slice(p.line - 1, p.last).some((l) => !old.includes(l)))
