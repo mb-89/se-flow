@@ -40,7 +40,7 @@ function github(cards, runs = {}) {
       comments.get(i.number).push(Object.assign({ id: id += 1, created_at: new Date().toISOString(), body: b.body }, gh.as || BOT));
       return comments.get(i.number).at(-1);
     }
-    if (method === 'PATCH') Object.assign(i, b);
+    if (method === 'PATCH') Object.assign(i, b, b.labels ? { labels: b.labels.map((name) => ({ name })) } : {});
     return JSON.parse(JSON.stringify(i));
   };
   gh.labels = (n) => issues.get(n).labels.map((l) => l.name).filter((l) => l !== 'se:package').sort().join(' ');

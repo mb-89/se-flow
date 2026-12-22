@@ -14,8 +14,10 @@ async function day(api, repo, limit, now) {
   if (!limit) return { spent: 0, left: Infinity, opens: null };
   const from = now - DAY;
   const mine = [];
+  // From the full hour on, so that the next round asks the same question, and GitHub answers for nothing where no comment is new.
+  const since = new Date(from - (from % 3600000)).toISOString().slice(0, 19);
   for (let page = 1; ; page += 1) {
-    const got = (await api('GET', `repos/${repo}/issues/comments?since=${new Date(from).toISOString().slice(0, 19)}Z&per_page=100&page=${page}`)) || [];
+    const got = (await api('GET', `repos/${repo}/issues/comments?since=${since}Z&per_page=100&page=${page}`)) || [];
     mine.push(...got.filter((c) => def.github.bots.includes((c.user || {}).login) && Date.parse(c.created_at) > from));
     if (got.length < 100) break;
   }

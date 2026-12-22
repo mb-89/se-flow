@@ -1371,6 +1371,13 @@
       "new": true
     },
     {
+      "cmd": "calls",
+      "who": "person, agent",
+      "says": "Which door of this machine (the commands, the server of an agent, a job) asked GitHub how often in the last hour, how many of the calls cost nothing, and what is left of GitHub's hour.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "propose",
       "who": "integrator",
       "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",

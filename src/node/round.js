@@ -418,6 +418,8 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: 'its second look is over: it holds no card, and has no work to keep, whatever its list says' }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
+  // The comments that this round read are the next one's too.
+  if (src.save) src.save();
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, ...(cut ? { began: [...st.began, ...done] } : {}) });
   return {
     repo, did, start, look, archive, released: [...released, ...designs.weak], tell,

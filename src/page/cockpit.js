@@ -22,13 +22,14 @@ const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const TRACE = require('./trace.js');
+const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -238,6 +239,9 @@ function startCockpit() {
     try {
       r = await fetch(api + path, { method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch (e) { throw new HttpError(-1, 'network: ' + e.message); }
+    // The page's own count (src/calls.js), on this device: { minutes, rate }. It stands nowhere on the page.
+    const was = loadJson(KEY.calls, {});
+    store(KEY.calls, JSON.stringify({ minutes: CALLS.add(was.minutes || [], { conditional: !!o.etag, unchanged: r.status === 304 }), rate: CALLS.rateOf((h) => r.headers.get(h)) || was.rate }));
     if (r.status === 304) return { status: 304, etag: r.headers.get('ETag') || o.etag };
     if (!r.ok) {
       let msg = r.statusText;

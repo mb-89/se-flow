@@ -52,10 +52,37 @@ const far = (repo, n, labels, over = {}) => ({
 });
 const ready = (h) => [...h.issues.values()].filter((i) => i.state === 'open' && !i.labels.some((l) => /wait|sent|bless|build|design/.test(l.name)));
 
-test('R3.g: with no copy, a command asks 107 answers, and not one for each of the 153 blocked cards', async () => {
+test('R3.g: with no copy, a command asks 92 answers, and not one for each of the 153 blocked cards', async () => {
   const out = {};
   for (const name of Object.keys(COMMANDS)) out[name] = await begin().cost(name);
-  assert.deepStrictEqual(out, all([107, 0], [151, 0]), '[counted, free]');
+  assert.deepStrictEqual(out, all([92, 0], [136, 0]), '[counted, free]');
+});
+
+test('R3.g, R3.e: a text that names as many open blockers as GitHub counts saves the question; where the counts at the other end differ, GitHub is asked, and it decides', async () => {
+  const w = begin();
+  const first = await source.cardsFor({ repo: w.h.repo });
+  const [a, b, c] = ready(w.h).map((i) => i.number).filter((n) => { const x = first.plan.card(n); return x && !x.blockedBy.length && !x.blocking.length; }).slice(0, 3);
+  const text = (n, v) => w.h.edit(n, { body: `---\nid: X${n}\nblocked_by: ["#${v}"]\n---\n` });
+  const asked = () => w.h.counted.some((p) => p.endsWith(`/${c}/dependencies/blocked_by`));
+  const blockers = async () => { const src = await source.cardsFor({ repo: w.h.repo, now: true }); return src.plan.card(c).blockedBy.map((r) => Number(r.split('#')[1])); };
+  assert.deepStrictEqual(await blockers(), []);
+  w.h.link(c, a);
+  text(c, a);
+  w.h.counted = [];
+  assert.deepStrictEqual([await blockers(), asked()], [[a], false]);
+  text(c, b);
+  w.h.counted = [];
+  assert.deepStrictEqual([await blockers(), asked()], [[a], true], 'the text names another one than the link');
+});
+
+test('R3.g, R5.o: the look for the person asks for no comment of an output whose repository has other work already', async () => {
+  const w = begin('depth: 2\nmerge: "on"\nvisible: "README.md"\n');
+  const free = (await source.cardsFor({ repo: w.h.repo })).cards.filter((c) => c.state === 'ready' && !c.blockedBy.length).slice(0, 8).map((c) => c.number);
+  for (const n of free) { w.h.label(n, 'none', 'se:wait-output'); w.h.edit(n, { comments: 1 }); }
+  w.h.counted = [];
+  const { work } = await w.run([...COMMANDS.waiting, '--now']);
+  assert.ok(work['mb-89/se'] >= 1);
+  assert.deepStrictEqual(w.h.counted.filter((p) => free.some((n) => p.endsWith(`/${n}/comments`))), []);
 });
 
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
@@ -192,7 +219,7 @@ test('R3.g: a repository has one copy, whatever the case of its name, and a writ
   assert.deepStrictEqual(await again('mb-89/se'), [0, 0]);
   await write('mb-89/se', ready(w.h)[0].number);
   assert.deepStrictEqual(await again('MB-89/SE'), [0, 7]);
-  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
+  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).filter((f) => f !== 'calls').sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
   const { storeOf } = require('../src/node/round.js');
   storeOf('mb-89/SE').set({ told: ['x'] });
   assert.deepStrictEqual(storeOf('mb-89/se').get(), { told: ['x'] });
@@ -296,7 +323,7 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     const w = begin();
     await w.run(COMMANDS.waiting);
     fs.writeFileSync(w.file('last-write'), '');
-    fs.writeFileSync(w.file('usage.json'), '{}');
+    fs.writeFileSync(w.file('calls'), '');
     fs.utimesSync(w.file('last-write'), new Date(0), new Date(0));
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true, 'the copy is fresh');
     // As the kernel answers for a file that is not ours, and for a folder that is not.
@@ -304,7 +331,7 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     await write(w.h.repo, ready(w.h)[0].number);
     t.mock.restoreAll();
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false, locked.join());
-    assert.ok(fs.existsSync(w.file('usage.json')), 'the count of the hour is no copy');
+    assert.ok(fs.existsSync(w.file('calls')), 'the count of the hour is no copy');
   }
 });
 
@@ -315,7 +342,9 @@ test('R3.g: the copy that an older version left under the name in GitHub\'s case
   await w.run(COMMANDS.waiting);
   assert.strictEqual(mode(), 0o700);
   fs.rmSync(process.env.FLOW_CACHE, { recursive: true });
-  require('../src/node/cache.js').count(100, Date.now() / 1000 + 1800);
+  const calls = require('../src/node/calls.js');
+  calls.count({}, null);
+  calls.lastHour();
   assert.strictEqual(mode(), 0o700, 'also where the count of the hour is the first file');
   await w.run(COMMANDS.waiting);
   fs.writeFileSync(w.file('mb-89__SE.json'), '{}');
@@ -466,7 +495,7 @@ test('R3.g: once 4,000 questions of the hour are used, a session reads the copy 
   await write(w.h.repo, ready(w.h)[0].number);
   assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'what this machine wrote itself, it reads');
   // The hour is over: the count of the last one says nothing.
-  fs.writeFileSync(w.file('usage.json'), JSON.stringify({ used: 4900, reset: Date.now() - 1000 }));
+  fs.writeFileSync(w.file('calls'), JSON.stringify({ door: 'commands', minutes: [], rates: { core: { used: 4900, reset: Date.now() - 1000 } } }) + '\n');
   w.later();
   assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0);
 });

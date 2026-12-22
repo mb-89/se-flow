@@ -97,7 +97,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   GitHub counts the questions of the person's page and of all their sessions together. Once 4,000 are used in an hour, a
   session's reads answer from the copy until the hour is over, and the answer says so: the rest is the person's.
   Each read of all cards also writes the cards that wait for the person, with the time, into a small file beside the
-  copy: another program shows them from there and never asks GitHub. (UC3, UC5)
+  copy: another program shows them from there and never asks GitHub. Each door, which is the page, the commands, the server of
+  an agent and a job, counts its own calls of the last hour as totals: how many, how many were conditional, and how many GitHub
+  answered with "not changed", and it keeps what GitHub said last of the hour. `calls` says it for the doors of a machine, and a
+  job writes it into its log. A read of all cards takes a blocker from the card's text where GitHub's counts at both ends agree
+  with it. A round's own questions are conditional too. A text and labels that change together go out in one call. (UC3, UC5)
 - h. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
   takes one that was sent back, to repair it. (UC3, UC5)
 

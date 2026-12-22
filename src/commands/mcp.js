@@ -85,6 +85,7 @@ module.exports = {
     if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
     running(require('../node/project.js').find().root || process.cwd());
     process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
+    require('../node/calls.js').self.door = 'mcp';
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
     const at = { role: role || kept.get(), changed: () => { kept.set(at.role); say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); } };

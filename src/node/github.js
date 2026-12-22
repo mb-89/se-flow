@@ -15,6 +15,8 @@ const card = require('../card.js');
 const plan = require('../plan.js');
 const door = require('./door.js');
 const R = require('../ref.js');
+const { idOf } = require('../acts.js');
+const { named } = require('../blockers.js');
 
 const PAGE = 100;
 const POOL = 20;
@@ -101,7 +103,7 @@ const markOf = (i, ...counts) => (i.updated_at ? [today(), i.updated_at, ...coun
 // (`told` of each blocker), as what then acts by itself may not start behind the wrong one.
 const markOfTold = (i) => ['told', today(), linksOf(i).blocked_by, linksOf(i).total_blocked_by].join(' ');
 
-function named(repo) {
+function homeOf(repo) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw new Error(`the repository "${repo}" is no owner/name; expected like mb-89/SE; remedy: --repo <owner>/<name>`);
   return repo.toLowerCase();
 }
@@ -155,7 +157,7 @@ async function one(api, r, unread) {
 // One card or milestone (a number of `repo`, or a ref) and every open blocker it waits on, directly or through others:
 // what its guards and its filters read, and nothing else of the plan. `linked`: an open issue waits on it.
 async function readCard(repo, api, x, { role } = {}) {
-  const home = named(repo);
+  const home = homeOf(repo);
   const r = R.ref(x, home);
   const none = () => new Error(`${R.short(r, home)} is no card or milestone of ${R.repoOf(r)}; expected an issue labelled as one; remedy: check the number and --repo`);
   let i;
@@ -220,7 +222,7 @@ async function linksBetween(api, home, issues, known, ask, waiters) {
 // repository that waits on one of ours is read with the cards that wait on it, so the urgent path, the cards behind
 // and the depth follow them.
 async function read(repo, api) {
-  const home = named(repo);
+  const home = homeOf(repo);
   const byNumber = new Map();
   const lists = await Promise.all([def.github.card, def.github.milestone].map((label) => paged(api, `repos/${home}/issues?state=open&labels=${encodeURIComponent(label)}`)));
   for (const i of lists.flat()) if (!i.pull_request) byNumber.set(i.number, i);
@@ -242,6 +244,16 @@ async function read(repo, api) {
   }
   const dependents = new Map();
   const asked = new Set(kept.keys());
+  // A card's text names its blockers too. Where it names as many open ones of the lists as GitHub counts for the card, nothing is asked:
+  // GitHub's counts at the other ends check it below, like a saved answer, and where they differ the card is asked. So the links decide, never the text.
+  const byId = new Map(issues.map((i) => [idOf(i), R.make(home, i.number)]));
+  for (const i of issues) {
+    const r = R.make(home, i.number);
+    if (!linksOf(i).blocked_by || kept.has(r) || !marks.get(r)) continue;
+    const { refs, ids } = named(i.body, home);
+    const open = [...new Set([...refs, ...ids.map((x) => byId.get(x))])].filter((b) => listed.has(b));
+    if (open.length === linksOf(i).blocked_by) kept.set(r, open);
+  }
   const ask = (r) => { asked.add(r); return blockersOf(api, r, marks.get(r) && { mark: marks.get(r), holds: holds(byNumber.get(R.numberOf(r))) }); };
   const blockers = await linksBetween(api, home, issues, new Map(kept), ask, dependents);
   // The blockers that others told are saved like an answer, so the next read asks nothing for them.

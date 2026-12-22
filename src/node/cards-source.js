@@ -14,6 +14,7 @@
 const fs = require('fs');
 const github = require('./github.js');
 const cache = require('./cache.js');
+const { lastHour } = require('./calls.js');
 const tokens = require('./token.js');
 const { repoOf } = require('./github-write.js');
 const { ownerHere } = require('./act.js');
@@ -44,7 +45,7 @@ function open(opts) {
   const gh = tokens.inEnv() ? null : tokens.signIn();
   let token = inTime && gh && gh === by.gh ? null : tokens.need();
   const who = token ? tokens.signOf(token) : by.who;
-  const u = !opts.now && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? cache.usage() : null;
+  const u = !opts.now && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? lastHour().rates.core : null;
   copy.spared = !inTime && u && u.used >= SHARE ? u : null;
   copy.fresh = (inTime && by.who === who) || !!copy.spared;
   if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh });

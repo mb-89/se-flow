@@ -7,7 +7,8 @@
 // A caller that sees fault 'platform' neither moves the card forward nor marks it.
 'use strict';
 const https = require('./https.js');
-const { stale, count } = require('./cache.js');
+const { stale } = require('./cache.js');
+const calls = require('./calls.js');
 
 // The version of GitHub's REST API every call names (src/node/platform.js watches its end).
 const GITHUB_VERSION = '2022-11-28';
@@ -127,7 +128,11 @@ const COMMENT = /\/issues\/\d+\/comments$/;
 const LOOK_BACK_MS = 300000;
 function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say, env }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
-  const counted = (u, i) => { stats.requests += 1; return fetchImpl(u, i); };
+  const counted = async (u, i) => {
+    stats.requests += 1;
+    let r = null;
+    try { r = await fetchImpl(u, i); return r; } finally { calls.count({ conditional: !!i.headers['If-None-Match'], unchanged: !!r && r.status === 304 }, r && r.headers && r.headers.get && ((h) => r.headers.get(h)), env); }
+  };
   function held(path, keep) {
     const saved = cache && cache.get(path);
     if (!saved) return null;
@@ -151,7 +156,6 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     try {
       const r = await send(`GitHub (${method} ${path})`, `${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
         { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), made: written, wait, say });
-      if (r.headers.get('x-ratelimit-resource') !== 'search') count(r.headers.get('x-ratelimit-used'), r.headers.get('x-ratelimit-reset'), env);
       if (r.status === 304 && saved) {
         stats.notModified += 1;
         if (keep && saved.mark !== keep.mark) cache.set(path, saved.etag, saved.data, keep.mark);

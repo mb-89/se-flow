@@ -221,14 +221,14 @@ test('R4.a: push refuses with every gap of the target state; the card keeps its 
   assert.deepStrictEqual(gh.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/7/comments']);
 });
 
-test('R4.a: a design is pushed back: the body, then the wait state, then a comment; no branch', async () => {
+test('R4.a, R3.g: a design is pushed back: the body and the wait state in one call, then a comment; no branch', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
   // The update names its model (se-flow #27).
   const body = require('../src/template/versions.js').stamp('old', BODY, { date: '2026-12-21', event: 'Design', model: 'opus', what: 'The design.' });
   const out = await run(gh, 7, 'push', { body, role: 'agent' });
   assert.deepStrictEqual(gh.writes().map((c) => `${c.method} ${c.path}`), [
-    'PATCH issues/7', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('design'))}`, 'POST issues/7/comments']);
-  assert.deepStrictEqual(gh.writes()[1].body, { labels: [L('wait-input')] });
+    'PATCH issues/7', 'POST issues/7/comments']);
+  assert.deepStrictEqual(gh.writes()[0].body.labels, ['se:package', L('wait-input')]);
   assert.strictEqual(out.to, 'wait-input');
   assert.strictEqual(out.branch, null);
 });

@@ -280,8 +280,10 @@ const ACTS = {
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
       });
     }
-    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
+    // A text and its labels go out in one call, which the card shows as one change; the labels are those of the card as it was read just now.
+    const [on, off] = [[labelOf(t.to)].filter(Boolean), [labelOf(card.state), ...claimLabels(card)]];
+    if (body === card.body) steps.push(...relabel(n, on, off));
+    else steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body, labels: [...new Set((card.labels || []).filter((l) => !off.includes(l)).concat(on))] } });
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');

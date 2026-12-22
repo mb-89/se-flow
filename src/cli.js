@@ -19,6 +19,10 @@ async function main(argv) {
   }
   try {
     const code = await cmd.run(rest);
+    // A job's machine goes with its count, so its log keeps it.
+    const { self, lastHour } = require('./node/calls.js');
+    const asked = self.door === 'job' && name !== 'calls' && lastHour().doors.job;
+    if (asked) console.error(`flow: this job asked GitHub ${asked.asked} times in the last hour; ${asked.unchanged} of the answers cost nothing.`);
     return typeof code === 'number' ? code : 0;
   } catch (e) {
     console.error(`flow: ${name}: ${e.message}`);

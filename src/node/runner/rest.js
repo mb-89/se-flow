@@ -3,11 +3,11 @@
 // the errors are the one door's (src/node/door.js).
 const { github } = require('../door.js');
 
-function door(repo, token, { fetchImpl, wait } = {}) {
+function door(repo, token, { fetchImpl, wait, cache } = {}) {
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw new Error(`runner: the repository is "${repo || ''}"; expected owner/name; remedy: pass --repo owner/name or set GITHUB_REPOSITORY`);
   }
-  const api = github({ token, fetchImpl, wait });
+  const api = github({ token, fetchImpl, wait, cache });
   const r = `repos/${repo}`;
   return {
     api,
