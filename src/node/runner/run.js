@@ -336,6 +336,7 @@ async function handInCard(ctx) {
       if (e.fault) { how = 'released'; kind = PLATFORM; } else { how = 'stopped'; refusedPush = true; }
     }
   }
+  git.drop(work);
   const giveBack = (o) => ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, owner: c.owner, ...o });
   const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);

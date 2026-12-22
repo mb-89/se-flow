@@ -2,16 +2,15 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const toolfile = require('../src/node/toolfile.js');
 const roles = require('../src/roles.js');
 const { FILE } = require('../src/manifest.js');
 const settings = require('../src/settings.js').defaults();
+const { tmp } = require('./tmp.js');
 
 const HTML = path.join(__dirname, '..', 'flow.html');
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-tool-')));
 const page = (version, built, more = '') => `${built == null ? '' : `<meta name="flow-built" content="${built}">\n`}<script type="application/json" id="flow-manifest">{"version":"${version}"}</script>${more}`;
 // A project, and beside it the file that runs; `there` is the project's file.
 function project(running, there) {

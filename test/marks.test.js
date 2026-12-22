@@ -15,6 +15,7 @@ const { propose } = require('../src/node/runner/propose.js');
 const { sweep } = require('../src/node/runner/sweep.js');
 const { fromIssue } = require('../src/card.js');
 const { mk, issue, world } = require('./helpers.js');
+const { tmp } = require('./tmp.js');
 
 const blessed = { comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] };
 const many = (n, labels, from) => Array.from({ length: n }, (_, i) => mk(from + i, labels));
@@ -39,7 +40,7 @@ async function run(cards, card, more) {
 }
 async function swept(cards, named, more) {
   const { d, claims, settings } = doors(cards);
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-marks-'));
+  const out = tmp();
   const r = await sweep({ repo: 'o/r', deps: d, settings, numbers: named, out, door: 'list', ...more });
   return { claims, out, rows: r.rows.map((x) => [x.number, x.result]), report: r.report };
 }
@@ -152,7 +153,7 @@ test('R6.d: start --lift gives the workflow the input lift, and leaves it out wi
 });
 
 test('R6.d: the runner\'s job in flow.html holds a design of SE\'s recorded plan back, and takes it with the input lift', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lift-'));
+  const dir = tmp();
   const file = path.join(dir, 'event.json');
   for (const [lift, status, says] of [['false', 1, /^Not taken: #2447 .*no more new designs start: 125 card/m], ['true', 0, /^Dry run: a real run would claim #2447 /m]]) {
     fs.writeFileSync(file, JSON.stringify({ inputs: { card: '2447', lift } }));

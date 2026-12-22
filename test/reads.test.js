@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
@@ -13,6 +12,7 @@ const pull = require('../src/pull.js');
 const { look } = require('../src/commands/moves.js');
 const settings = require('../src/settings.js').defaults();
 const project = require('../src/node/project.js');
+const { tmp } = require('./tmp.js');
 
 const recorded = path.join(__dirname, 'fixtures', 'se-recorded.json.gz');
 const fixture = JSON.parse(zlib.gunzipSync(fs.readFileSync(recorded)).toString('utf8'));
@@ -22,7 +22,7 @@ const run = (args, opts = {}) => spawnSync(process.execPath, [path.join(__dirnam
 
 // A folder tree: { path: text }; `git` marks its top as a Git tree.
 function tree(files, git = true) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-reads-')));
+  const dir = tmp();
   if (git) fs.mkdirSync(path.join(dir, '.git'));
   for (const [f, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });

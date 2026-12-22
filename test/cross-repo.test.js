@@ -10,6 +10,7 @@ const settings = require('../src/settings.js');
 const card = require('../src/card.js');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
+const { tmp } = require('./tmp.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
@@ -88,8 +89,7 @@ test('R3.a: pull names the card\'s repository first, and how agent says that is 
   const { spawnSync } = require('node:child_process');
   const path = require('node:path');
   const fs = require('node:fs');
-  const os = require('node:os');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-x-')), 'world.json');
+  const file = path.join(tmp(), 'world.json');
   fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);

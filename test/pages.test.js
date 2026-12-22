@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const yml = fs.readFileSync(path.join(root, '.github', 'workflows', 'pages.yml'), 'utf8');
@@ -16,7 +16,7 @@ const script = (name) => {
 };
 
 test('R5.n: the site holds the page and its worker, for dev and for the release, and refuses any other file', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-'));
+  const dir = tmp();
   fs.mkdirSync(path.join(dir, 'site'));
   fs.copyFileSync(path.join(root, 'site', 'sw.js'), path.join(dir, 'site', 'sw.js'));
   // The build and GitHub stand in: one release, whose check passed.

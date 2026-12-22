@@ -6,6 +6,6 @@
   "description": "One HTML file that runs the work of a project kept as GitHub issues",
   "scripts": {
     "build": "node build.js",
-    "test": "node build.js && node --test"
+    "test": "node build.js && node run-tests.js"
   }
 }

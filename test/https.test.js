@@ -3,13 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 const net = require('node:net');
 const { spawnSync } = require('node:child_process');
 const flowHttps = require('../src/node/https.js');
+const { tmp } = require('./tmp.js');
 
 test('R3.a: NO_PROXY names the hosts that go direct', () => {
   const env = { NO_PROXY: 'localhost,.internal,example.com' };
@@ -24,7 +24,7 @@ test('R8.b: a CA bundle that cannot be read is refused with the remedy', () => {
 const openssl = spawnSync('openssl', ['version']).status === 0;
 
 test('R3.a: a request goes through HTTPS_PROXY with CONNECT, trusting the CA bundle SSL_CERT_FILE names', { skip: !openssl && 'no openssl' }, async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-https-'));
+  const dir = tmp();
   const key = path.join(dir, 'k.pem');
   const cert = path.join(dir, 'c.pem');
   const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert, '-days', '1'], { encoding: 'utf8' });

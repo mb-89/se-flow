@@ -4,12 +4,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { TIERS } = require('../src/model.js');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const versions = require('../src/template/versions.js');
 const acts = require('../src/acts.js');
 const def = require('../flow.json');
 const runner = require('../src/node/runner/run.js');
+const { tmp } = require('./tmp.js');
 
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
 const ROW = { date: '2026-12-21', event: 'Build', by: 'session:a', what: 'Built it.' };
@@ -82,7 +82,7 @@ test('R4.a, R2.a: check names every fault of a text that push refuses, for it as
 });
 
 test('R7: the runner stamps its row with the run, and names no model on the card', async () => {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-models-'));
+  const work = tmp();
   for (const d of ['in', 'out']) fs.mkdirSync(path.join(work, d));
   const old = BODY.replace(/^## Design[\s\S]*$/m, '');
   fs.writeFileSync(path.join(work, 'in', 'card.md'), old);

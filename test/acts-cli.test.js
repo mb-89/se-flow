@@ -5,8 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const hasChecks = fs.existsSync(path.join(root, 'src', 'template', 'checks.js'));
@@ -15,7 +15,7 @@ const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'acts', 'card.md')
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDECODE', 'GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'].includes(k)));
 const flow = (args, env = {}) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', env: Object.assign({}, clean, env) });
 function file(text) {
-  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-')), 'card.md');
+  const f = path.join(tmp(), 'card.md');
   fs.writeFileSync(f, text);
   return f;
 }
@@ -23,7 +23,7 @@ function file(text) {
 test('R3.f, R4.b: the claim and the push of a session take the project\'s integration branch; --base names another', async () => {
   const act = require('../src/node/act.js');
   const kept = { run: act.run, project: process.env.FLOW_PROJECT, log: console.log };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-'));
+  const dir = tmp();
   fs.writeFileSync(path.join(dir, 'flow.yaml'), 'runner_base: develop\n');
   const bases = [];
   try {
