@@ -3,12 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { makeOutbox } = require('../src/page/outbox.js');
 
-function world(send, disk = { v: null }, lock) {
-  const w = { t: 0, timers: [], sent: [], elsewhere: [], disk };
+function world(send, disk = { v: null }) {
+  const w = { t: 0, timers: [], sent: [], disk };
   w.box = makeOutbox({
     read: () => JSON.parse(w.disk.v || '[]'), write: (l) => { w.disk.v = JSON.stringify(l); },
     hold: 5000, now: () => w.t, later: (f, ms) => w.timers.push({ at: w.t + ms, f }),
-    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {}, lock, elsewhere: (e) => w.elsewhere.push(e.k),
+    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {},
   });
   w.go = async (ms) => { w.t += ms; for (const x of w.timers.splice(0)) if (x.at <= w.t) x.f(); else w.timers.push(x); await new Promise((r) => setTimeout(r, 5)); };
   return w;
@@ -43,20 +43,15 @@ test('R5.l: with no network the answers stay, in their order, over a restart; th
   assert.deepStrictEqual(again.box.list(), []);
 });
 
-test('R5.l: two pages send one at a time, and each learns of what the other one sent', async () => {
-  let held = Promise.resolve();
-  const lock = (f) => { const r = held.then(f); held = r.catch(() => {}); return r; };
-  const disk = { v: null }, slow = () => new Promise((r) => setTimeout(() => r({ ok: true }), 5));
-  const one = world(slow, disk, lock), two = world(slow, disk, lock);
-  const mine = one.box.add({ k: 'r#1', act: 'bless' });
-  two.box.add({ k: 'r#2', act: 'bless' });
-  await Promise.all([one.box.pump(true), two.box.pump(true)]);
-  assert.deepStrictEqual(one.sent.concat(two.sent).sort(), ['r#1', 'r#2']);
-  await one.box.pump(true); await two.box.pump(true);
-  assert.deepStrictEqual(await mine, { ok: true });
-  // Each page hears of its own answer, whoever sent it.
-  assert.ok(one.sent.concat(one.elsewhere).includes('r#1') && two.sent.concat(two.elsewhere).includes('r#2'));
-  assert.strictEqual(disk.v, '[]');
+test('R5.l: an answer that is written, but whose label GitHub refuses, stays and holds back no other', async () => {
+  let refuse = true;
+  const w = world(async (e) => (refuse && e.k === 'r#1' ? { later: true } : { ok: true }));
+  w.box.add({ k: 'r#1', act: 'bless' }); w.box.add({ k: 'r#2', act: 'bless' });
+  await w.box.pump(true);
+  assert.deepStrictEqual([w.sent, w.box.list().map((e) => e.k)], [['r#1', 'r#2'], ['r#1']]);
+  refuse = false;
+  await w.box.pump(true);
+  assert.deepStrictEqual(w.box.list(), []);
 });
 
 test('R5.l: when the page goes out of sight, the answers go at once; an answer that another page sent is not sent again', async () => {

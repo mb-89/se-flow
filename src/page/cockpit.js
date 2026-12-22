@@ -1,11 +1,11 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (write.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (outbox.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
-const WRITE = require('./write.js');
+const ACTS = require('../acts.js');
 const VERSIONS = require('../template/versions.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
@@ -24,7 +24,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -366,8 +366,7 @@ function startCockpit() {
       issues.set(i._key, i);
       // Fresh data after the write ends the local move: GitHub's labels rule from now on, even if an agent has
       // already moved the item on.
-      const o = overrides.get(i._key);
-      if (o && o.done) overrides.delete(i._key);
+      if (overrides.has(i._key) && !outbox.find(i._key)) overrides.delete(i._key);
     }
   }
   const HEAD = (repo) => repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=all&sort=updated&direction=desc&per_page=1';
@@ -536,9 +535,6 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
-      // A label step that still fails stops no read: the page says so after it.
-      const late = await retryLabels().then(() => null, (e) => e);
-      if (late && rateLimited(late)) throw late;
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -561,7 +557,8 @@ function startCockpit() {
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
-      if (late) handleError(late); else { setLive(); lookAround(); }
+      setLive();
+      lookAround();
       outbox.pump();
     } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
@@ -1986,10 +1983,6 @@ function startCockpit() {
     const d = itemEls.get(k);
     if (d) d.open = true;
   }
-  // D9: the comment is the record; labels follow and are retried. All writes go through write(plan): src/page/write.js.
-  const writer = WRITE.makeWriter(gh, { load: () => loadJson(KEY.writes, []), save: (list) => store(KEY.writes, list.length ? JSON.stringify(list) : null) });
-  const write = writer.write;
-  const retryLabels = writer.retry;
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
   // The row moves at once; a failed write puts it back with the reason.
   async function parkItem(k, on, msg, buttons) {
@@ -2237,7 +2230,7 @@ function startCockpit() {
     }[e.act]();
   }
   function move(e) {
-    overrides.set(e.k, Object.assign({ done: false }, planOf(e).ov));
+    overrides.set(e.k, planOf(e).ov);
     if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
   }
   // The acts that write a label and no record.
@@ -2249,62 +2242,62 @@ function startCockpit() {
     // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
     write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
     hold: HOLD_MS, now: () => Date.now(), later: (f, ms) => setTimeout(f, ms), send: (e) => sendAnswer(e),
-    // One tab at a time. After a wait for its turn, a tab gives the storage a moment: what the tab before it wrote there
-    // can arrive later than the lock.
-    lock: navigator.locks ? (f) => { const t = Date.now(); return navigator.locks.request('se-flow.outbox', async () => { if (Date.now() - t > 20) await new Promise((r) => setTimeout(r, 250)); return f(); }); } : undefined,
-    elsewhere: (e) => { const ov = overrides.get(e.k); if (ov) ov.done = true; },
     changed: () => { if (banner.dataset.kind === 'offline') setBanner(offlineText(), 'offline'); renderSoon(); },
   });
+  // An answer that is thrown away, with its words, so the person can copy them. It stays until the page is loaded again.
+  const CHANGED = 'This card changed somewhere else, your answer was not sent. Reload.';
+  const ACT_WORD = { bless: 'Bless', 'send-back': 'Send back', later: 'Later', drop: 'Drop', plan: 'Plan it again', unpark: 'Unpark' };
+  function sayLost(e) {
+    const lines = Object.keys(Object.assign({}, e.lines, e.notes)).map((id) => id + ': ' + [ACT_WORD[(e.lines || {})[id]], (e.notes || {})[id]].filter(Boolean).join(', '));
+    $('#lost').hidden = false;
+    $('#lost > ul').append(el('li', {}, el('b', { text: e.title }), ' ' + CHANGED, el('pre', { text: [ACT_WORD[e.act], e.text].concat(lines).filter(Boolean).join('\n') })));
+  }
+  $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
+  // One answer. Right before it writes, it reads the card: with another state or text than the answer was given on, nothing
+  // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left.
   async function sendAnswer(e) {
-    const p = planOf(e), k = e.k;
+    const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
     // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id)) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
-    const rp = repoPath(e.repo);
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note !== CHANGED) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
     try {
-      const read = await gh(rp + '/issues/' + e.number, { media: 'application/vnd.github.full+json' });
-      const now = read.data;
-      const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
-      const to = p.ov.add.find((l) => STATES.includes(l));
-      let comments = null, issue = now;
-      if (e.tried) comments = await commentsOf(Object.assign({}, now, { _key: k, _repo: e.repo }), true);
-      // A try before this one was cut short after its record: only the labels are missing, or not even they.
-      const ours = e.tried ? comments.filter((c) => { const r = ANSWERS.parse(c); return r && !r.bad && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; }).pop() : null;
-      // A newer record from another device wins over it.
-      const over = !!ours && ANSWERS.records(comments).pop().c !== ours, recorded = !!ours && !over;
-      // The act reads the comments as they were before its own record.
-      if (recorded) comments = comments.filter((c) => c !== ours);
-      // GitHub had taken the labels too, and the card may have gone on since, to a worker: nothing is left to write.
-      if (recorded && !(st.includes(p.from) && st.every((l) => l === p.from || l === to))) return done();
-      if (e.act === 'plan' && e.tried && !st.length) return done();
-      if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
-      else if (over || now.state !== 'open' || (!['unpark', 'plan'].includes(e.act) && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+      const read = await gh(path, { media: 'application/vnd.github.full+json' });
+      const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
+      const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
+      const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
+      if (!here || (!['unpark', 'plan'].includes(e.act) && sha256(now.body) !== e.sha)) {
         overrides.delete(k);
         merge(e.repo, [now]);
-        const gone = over || now.state !== 'open' || st.join() !== p.from;
-        return back(gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+        if (e.sent) return done();
+        sayLost(e);
+        return back(CHANGED, { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
-      // GitHub's own clock: a record from this time on is this answer's.
-      // An undo in another tab, at the last moment, wins.
-      if (!e.tried && !outbox.note(e, { tried: now.updated_at })) { overrides.delete(k); return { undone: true }; }
-      await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: !NO_RECORD.includes(e.act), recorded });
+      outbox.note(e, { tried: true });
+      const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
+      for (const s of ACTS.steps(ACTS.cardOf(issue), p.act, Object.assign({ role: 'person' }, p.opts)).steps) {
+        const record = s.path.endsWith('/comments');
+        if (record && e.sent) continue;
+        if (!record) outbox.note(e, { sent: true });
+        await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
+      }
       mayWrite(e.repo, true);
       return done();
     } catch (x) {
       if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
-      handleError(x);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
-      // The outbox alone holds it then; with any other refusal of a label, the writer alone does (write.js).
-      if (x.status === -1 || x.status === 401 || rateLimited(x)) { writer.forget(rp, e.number); return { wait: true }; }
-      return back(x.recordWritten ? 'Your answer was written, but the label change failed: ' + x.message + '. The page tries again at the next poll.' : 'Not written: ' + x.message + '.');
+      if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return { wait: true }; }
+      if (e.sent && !NO_RECORD.includes(e.act)) {
+        setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
+        return { later: true };
+      }
+      handleError(x);
+      return back('Not written: ' + x.message + '.');
     }
     function done() {
       if (!NO_RECORD.includes(e.act)) lineState.delete(k);
       opened.delete(k);
-      const ov = overrides.get(k);
-      if (ov) ov.done = true;
       return { ok: true };
     }
   }
@@ -2661,8 +2654,6 @@ function startCockpit() {
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
     try {
-      // An answer the page before this one did not finish. One that still fails is tried again at each poll.
-      if (writer.pending.length) await retryLabels().catch(() => {});
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
@@ -2694,8 +2685,6 @@ function startCockpit() {
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
-  // Both memories may hold an answer that was cut short. Each looks at GitHub before it writes, so they end in the same
-  // state with one record; neither is emptied here, for what this first read shows may be out of date.
   for (const e of outbox.list()) { earlier.add(e.id); move(e); }
   start();
 }
