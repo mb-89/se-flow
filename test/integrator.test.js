@@ -52,7 +52,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
   all(t,
     /Started by the dispatcher, or by the person in the Claude app: .*in Auto mode\. You work no card and use no shell/,
     /More living sessions with the same title than integrators_per_repo, without the one you replace\? \(mcp__claude-code-remote__list_sessions, found by the title integrator mb-89\/SE: it takes no tag/,
-    /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
+    /Ask for the round: it picks the work, decides between an API run and a session for each card, lets in what the rule allows, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
     /archive_session for each entry of "archive", .*only a session that you started yourself or took over with a round, never one that holds a claim, and none that says it has work that is not on GitHub/,
@@ -81,7 +81,7 @@ test('R6.g: the dispatcher and the integrator need no shell in any step: each st
 test('R6.a: how agent gives the worker its steps, as the worker agent file starts it: claim, sign, work, hand in, report', () => {
   all(text('agent'),
     /Started by the integrator with the worker agent: one card, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you, in Auto mode; start no session and make no scheduled task\. /,
-    /Claimed the card\? \(mcp__flow__claim; a worker that loses its claim ends\) no: go to 3; yes: go to 4\./,
+    /Claimed the card\? \(mcp__flow__claim; a worker that loses its claim ends; one that is asked for a second look at designs claims nothing and does what its prompt says, with mcp__flow__look\) no: go to 3; yes: go to 4\./,
     /Message the integrator at once: claimed \(/,
     /Message the integrator: the card, its state now, what you checked, what is open; then end/);
 });

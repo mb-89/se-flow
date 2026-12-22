@@ -1,0 +1,119 @@
+// The one rule by which a design starts without the bless of the person (SPEC R5.s; the person, 22 Dec: "designs I would not notice. I
+// guess yes ... Every design needs to serve something"). The rule of the output is its other half (src/merge.js judge): a build that
+// changes something a person sees waits for them, whoever let its design start. The setting `by_rule` switches both off or narrows them.
+// Shared: runs in node and in the browser.
+'use strict';
+const B = require('./body.js');
+const answers = require('./answers.js');
+const bless = require('./template/bless.js');
+const checks = require('./template/checks.js');
+const claimOwner = require('./owner.js');
+const merge = require('./merge.js');
+const { packageId } = require('./order.js');
+const sha256 = require('./sha256.js');
+const { unmarked } = require('./card.js');
+
+const NOTHING = /^nothing\.?$/i;
+const partOf = (body) => sha256(bless.blessedPart(body, 'input'));
+
+// ---------- the second look ----------
+
+// The word of a second agent on a design: { by: its session, part: the hash of the text it read, nothing, evidence }.
+const MARK = 'flow:look';
+const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');
+const lookRecord = ({ by, body, nothing, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), nothing: !!nothing })} --` + `>\n**A second look at the design** (${by}): ${nothing ? 'a person would notice nothing' : 'a person may notice something'}.\n\n${unmarked(String(evidence).trim())}`;
+function looks(card) {
+  return (card.comments || []).filter(answers.trusted).flatMap((c) => {
+    const m = LOOK.exec(String(c.body || ''));
+    if (!m) return [];
+    try { return [{ ...JSON.parse(m[1]), evidence: c.body.split('\n\n').slice(1).join('\n\n').trim() }]; } catch (e) { return []; }
+  });
+}
+// The look at the text as it stands, or null.
+const lookAt = (card) => looks(card).filter((l) => l.part === partOf(card.body)).pop() || null;
+// Who wrote the design: the owner of the claim before its last hand-in, '' where nobody is named.
+function authorOf(card) {
+  const list = card.comments || [];
+  const i = list.findLastIndex((c) => answers.trusted(c) && String(c.body || '').startsWith('Handed in (wait-input)'));
+  return i < 0 ? '' : claimOwner.ownerOf(list.slice(0, i));
+}
+
+// ---------- what it names ----------
+
+const front = (card) => B.front(card.body).fields;
+const whereOf = (card) => checks.listOf(front(card).where || []).map(String);
+const serves = (card) => checks.listOf(front(card).serves || []).map(String).filter(Boolean);
+// The group of a card: the first part of its id, like ER1 of ER1.4; '' where it has none.
+const groupOf = (card) => (packageId(card) || '').split('.')[0];
+
+// Why the setting by_rule leaves this to the person, or ''. `on`, `off`, or paths and groups (`group:ER1`) separated by spaces; ! before
+// one takes it out, and the last that fits counts. Where the first one has no !, only what the setting names goes by the rule.
+function narrowed(setting, files, group) {
+  const s = String(setting == null ? 'on' : setting).trim();
+  if (s === 'on') return '';
+  if (s === 'off' || !s) return 'the setting by_rule is off';
+  const rules = s.split(/\s+/).map((x) => { const no = x.startsWith('!'); const p = x.replace(/^!/, ''); return { yes: !no, group: /^group:(.+)$/.exec(p), p, re: merge.glob(p) }; });
+  const ok = (file) => rules.reduce((was, r) => ((r.group ? r.group[1] === group : r.re.test(file) || (!r.yes && inside(r.p, file))) ? r.yes : was), !rules[0].yes);
+  const not = (files.length ? files : ['']).find((f) => !ok(f));
+  return not === undefined ? '' : `the setting by_rule leaves ${not || 'it'} to the person`;
+}
+// Whether a pattern names something inside a folder.
+const inside = (p, folder) => folder.endsWith('/') && p.replace(/^\*\*\//, '').startsWith(folder);
+
+// The files a design names that a person reads as such: documents, pages, texts of rules. Code may start; its build is judged by what it
+// changes. A folder counts by what the setting says of it; `hasCode(folder)` says whether code stands in it.
+function documents(files, visible, hasCode) {
+  return files.filter((f) => {
+    if (merge.CODE.test(f)) return false;
+    const folder = f.endsWith('/') || !/\.[^/.]+$/.test(f);
+    if (!folder) return merge.visible([{ file: f, text: '', whole: '' }], visible).length > 0;
+    const at = f.endsWith('/') ? f : `${f}/`;
+    const said = merge.rulesOf(visible).filter((r) => r.re.test(at) || r.re.test(`${at}x`)).pop();
+    return !!said && said.seen && !hasCode(at);
+  });
+}
+
+// ---------- the rule ----------
+
+// { to, why, by }:
+//   pass   it starts by the rule; `by`: who looked, and what the look found
+//   look   all but the second look is there
+//   wait   the person decides, and why; `says`: the design says itself that nobody notices it, so the reason is worth a word
+// `ctx`: { visible, byRule, unserved(list) -> why the requirements are none or '', group: what the person did to its group or '', hasCode }.
+// A card whose comments are not read yet is judged without them, so most cost no read.
+function judge(card, ctx = {}) {
+  const claims = NOTHING.test(String(front(card).noticed || '').trim());
+  const wait = (why) => ({ to: 'wait', why, says: claims });
+  if (card.state !== 'wait-input') return wait('it is no design that waits');
+  if (!claims) return wait('it does not say that a person would notice nothing (noticed: nothing)');
+  const where = whereOf(card);
+  const narrow = narrowed(ctx.byRule, where, groupOf(card));
+  if (narrow) return wait(narrow);
+  if (card.marks.withPerson || card.marks.parked) return wait('the person marked or parked it');
+  if (ctx.group) return wait(ctx.group);
+  if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
+  const form = checks.problems(card, null, null);
+  if (form.length) return wait(`its form is broken: ${form[0]}`);
+  const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'design');
+  const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes' && l.met !== 'n/a');
+  if (red.length) return wait(`${red.map((l) => l.id).join(', ')} is not green`);
+  const asked = lines.filter(merge.asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
+  if (asked.length) return wait(`${asked.join(', ')} asks the person`);
+  const to = serves(card);
+  const none = !to.length ? 'it serves nothing; remedy: name the requirement it serves in serves, or drop it' : ctx.unserved ? ctx.unserved(to) : 'nobody can say whether what it serves exists';
+  if (none) return wait(none);
+  if (!String(ctx.visible || '').trim()) return wait('the project does not say what a person sees (the setting visible)');
+  const read = documents(where, ctx.visible, ctx.hasCode || (() => false));
+  if (read.length) return wait(`a person reads what it changes: ${read.join(', ')}`);
+  if (!card.comments) return { to: 'look', why: 'its comments are not read', says: true };
+  if (answers.records(card.comments).some((r) => !r.bad && !r.integrator && r.by !== 'tool' && r.act === 'send-back')) return wait('the person sent it back before');
+  if (merge.waitsFor(card.comments)) return wait('the tool asked the person about it');
+  const look = lookAt(card);
+  if (!look) return { to: 'look', why: 'no second agent has looked at it', says: true };
+  const author = authorOf(card);
+  if (!author || !look.by || look.by === author) return wait('nothing says that the second look came from another agent than its author');
+  if (!look.nothing) return wait(`a second agent found something that a person may notice: ${look.evidence.replace(/\s+/g, ' ').slice(0, 200)}`);
+  return { to: 'pass', why: '', by: look, serves: to };
+}
+
+module.exports = { judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };

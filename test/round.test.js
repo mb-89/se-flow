@@ -315,6 +315,52 @@ test('R5.o, R6.g: what is not proven stands apart from what is; a yes that waits
   assert.ok(!t.some((x) => /last run of the workflow|Up to/.test(x)), t.join('\n'));
 });
 
+test('R5.s, R6.g: a design that nobody would notice gets a second look on a small model, starts by the rule, and is built in the same round', async () => {
+  const rule = require('../src/design-rule.js');
+  const CLOSE = '--' + '>';
+  const body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const by = [{ id: 1, ...me, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}`, created_at: ago(90) }, { id: 2, ...me, body: 'Handed in (wait-input).', created_at: ago(80) }];
+  const h = hub([[1, ['se:wait-input'], { comments: [...by] }], [2, ['se:wait-input'], { comments: [...by] }], [3, ['se:wait-input'], { comments: [...by] }], [4, ['se:wait-input']]], { settings: { visible: 'README.md', max_workers: 2 } });
+  for (const n of [1, 2, 3]) h.issues.get(n).body = body.replace('id: ER1.4', `id: ER${n}.4`);
+  h.issues.get(3).body = h.issues.get(3).body.replace('serves: [Q5]', 'serves: [Q9]');
+  for (const [n, i] of h.issues) i.title = `ER${n}.4 A card`;
+  const ctx = { unserved: (l) => (l.includes('Q5') ? '' : 'it serves Q9, and there is no such requirement; remedy: name one'), hasCode: () => false };
+  const go = (o) => h.go({ rule: ctx, ...o });
+  const first = await go();
+  assert.deepStrictEqual(first.start.map((x) => [x.card, x.title, x.model]), [[1, 'worker o/r#1 (second look)', require('../src/model.js').TIERS.haiku]]);
+  assert.match(first.start[0].prompt, /For each of the cards 1, 2:[\s\S]*mcp__flow__look[\s\S]*session_boss/);
+  assert.ok(first.tell.some((t) => /^#3: its design waits for you, though it says that nobody notices it: it serves Q9/.test(t)), first.tell.join('\n'));
+  // The session is on its way, then at work: nobody starts a second one, and it is not archived.
+  const second = await go({ started: '1=session_l' });
+  assert.deepStrictEqual([second.start, second.archive], [[], []]);
+  h.notes.get(1).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(1).body, nothing: true, evidence: 'Only the log module.' }), created_at: ago(10) });
+  h.notes.get(2).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(2).body, nothing: false, evidence: 'The help changes.' }), created_at: ago(10) });
+  const third = await go();
+  assert.ok(h.writes.includes('POST issues/1/comments') && h.writes.includes('POST issues/1/labels'), h.writes.join());
+  assert.match(third.did.join('\n'), /#1: its design starts by the rule/);
+  assert.ok(third.tell.some((t) => /^#2: .*a second agent found something that a person may notice: The help changes/.test(t)), third.tell.join('\n'));
+  assert.deepStrictEqual(third.archive.map((x) => x.session), ['session_l']);
+  // Switched off, it asks for nothing and lets nothing in.
+  const off = hub([[1, ['se:wait-input'], { comments: [...by] }]], { settings: { visible: 'README.md', by_rule: 'off' } });
+  off.issues.get(1).body = body;
+  assert.deepStrictEqual([(await off.go({ rule: ctx })).start, off.writes], [[], []]);
+});
+
+test('R5.s: a second look that leaves no word is asked for twice, then the person hears it', async () => {
+  const CLOSE = '--' + '>';
+  const h = hub([[1, ['se:wait-input'], { comments: [{ id: 1, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}`, user: { login: 'p' }, author_association: 'OWNER', created_at: ago(90) }, { id: 2, body: 'Handed in (wait-input).', user: { login: 'p' }, author_association: 'OWNER', created_at: ago(80) }] }]], { settings: { visible: 'README.md' } });
+  h.issues.get(1).body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
+  const go = (min, o) => h.go({ rule: { unserved: () => '', hasCode: () => false }, now: () => NOW + min * 60000, ...o });
+  assert.strictEqual((await go(0)).start.length, 1);
+  assert.strictEqual((await go(1, { started: '1=session_a' })).start.length, 0);
+  assert.strictEqual((await go(40)).start.length, 1, 'half an hour later another one');
+  await go(41, { started: '1=session_b' });
+  const last = await go(80);
+  assert.deepStrictEqual(last.start, []);
+  assert.ok(last.tell.some((t) => /two sessions were to look at it and left no word/.test(t)), last.tell.join('\n'));
+});
+
 test('R6.g: a call that was cut comes again with the same words: no run and no merge starts twice, no worker is named twice, and what nobody heard is said again', async () => {
   const back = { id: 5, body: 'Released: no access (session:session_x). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(5) };
   const h = hub([[1, ['se:accepted']], [2, []], [3, HARD], [4, HARD, { comments: [back] }]], { settings: { merge: 'on', batch: 'off' }, api: true });

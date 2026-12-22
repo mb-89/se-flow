@@ -323,6 +323,7 @@ const ACTS = {
   // the tool wrote it.
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
+    if (o.bodySha && o.bodySha !== sha256(card.body)) throw refuse(`the text of #${card.number} has changed since it was judged`, 'the text that the rule was asked about', 'the next round asks again');
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
@@ -370,7 +371,7 @@ const ACTS = {
 const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
 // What a move of the tool takes off: the state, and its own mark with-person (`unmark`), which has had its answer.
 const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
-const byTool = (card, act, text) => comment(card.number, bless.record({ tab: 'output', act, by: 'tool', body: card.body, text }));
+const byTool = (card, act, text) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text }));
 
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {

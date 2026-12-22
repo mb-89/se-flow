@@ -238,6 +238,16 @@
     },
     {
       "from": "wait-input",
+      "to": "input-blessed",
+      "act": "pass",
+      "by": [
+        "tool"
+      ],
+      "guard": "nobody would notice it, and it serves something",
+      "new": true
+    },
+    {
+      "from": "wait-input",
       "to": "sent-back",
       "act": "send back",
       "by": [
@@ -617,6 +627,12 @@
       "new": true
     },
     {
+      "id": "by_rule",
+      "value": "on",
+      "does": "What goes in without the person's yes: a design that nobody would notice and that serves something, and a build that changes nothing a person sees. on; off: everything waits for them; or paths and groups separated by spaces, with ! before what stays theirs, like !src/api/ !group:ER1, and the last that fits counts. It works from the next round on; retro counts what they changed afterwards.",
+      "new": true
+    },
+    {
       "id": "max_workers",
       "value": 3,
       "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner beside them.",
@@ -651,8 +667,19 @@
       "nodes": [
         {
           "id": "s",
-          "label": "New work",
+          "label": "New work, of the person or of an agent",
           "kind": "end"
+        },
+        {
+          "id": "fits_open",
+          "label": "A find of an agent that fits an open card?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "attach",
+          "label": "It goes on that card as a comment; no new card",
+          "new": true
         },
         {
           "id": "template",
@@ -684,8 +711,14 @@
         },
         {
           "id": "linked",
-          "label": "Linked into a plan, or an agent's trivial find?",
+          "label": "Linked into a plan?",
           "kind": "decision"
+        },
+        {
+          "id": "trivial",
+          "label": "An agent's own find, trivial with its reason?",
+          "kind": "decision",
+          "new": true
         },
         {
           "id": "backlog",
@@ -700,7 +733,17 @@
       "edges": [
         [
           "s",
-          "template"
+          "fits_open"
+        ],
+        [
+          "fits_open",
+          "attach",
+          "yes"
+        ],
+        [
+          "fits_open",
+          "template",
+          "no"
         ],
         [
           "template",
@@ -737,13 +780,23 @@
         ],
         [
           "linked",
-          "backlog",
-          "no"
+          "ready",
+          "yes"
         ],
         [
           "linked",
+          "trivial",
+          "no"
+        ],
+        [
+          "trivial",
           "ready",
           "yes"
+        ],
+        [
+          "trivial",
+          "backlog",
+          "no"
         ]
       ]
     },
@@ -767,7 +820,7 @@
         },
         {
           "id": "work",
-          "label": "The bell rings, or the person says look: which repositories have work for an agent?",
+          "label": "The bell rings (the person says look, or the timer they switched on): which repositories have work for an agent?",
           "new": true
         },
         {
@@ -898,12 +951,12 @@
         },
         {
           "id": "round",
-          "label": "Ask for the round: it does all that needs no session, and answers with a short list",
+          "label": "Ask for the round: it picks the work, decides between an API run and a session for each card, lets in what the rule allows, and answers with a short list",
           "new": true
         },
         {
           "id": "start",
-          "label": "Start each worker of the list, as it stands there",
+          "label": "Start each session of the list, as it stands there: workers, and the second look at designs that nobody would notice",
           "new": true
         },
         {
@@ -1066,6 +1119,196 @@
           "hand_in"
         ]
       ]
+    },
+    "overview": {
+      "nodes": [
+        {
+          "id": "bell",
+          "label": "The bell: the person says look, or a timer rings once an hour, where they switched it on",
+          "kind": "end",
+          "person": true,
+          "new": true
+        },
+        {
+          "id": "dispatcher",
+          "label": "The dispatcher looks which repositories have work",
+          "new": true
+        },
+        {
+          "id": "integrator",
+          "label": "One integrator for each repository, always a session: it is woken or started, and does its round",
+          "new": true
+        },
+        {
+          "id": "box",
+          "label": "The round picks the cards. In an API run or in a session?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "run",
+          "label": "An API run on GitHub works one card, or a batch of designs",
+          "new": true
+        },
+        {
+          "id": "session",
+          "label": "A worker session works one card",
+          "new": true
+        },
+        {
+          "id": "phase",
+          "label": "A design, or a build?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "design_rule",
+          "label": "A design: would nobody notice it, does it ask nothing, and does it serve something?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "second",
+          "label": "A second agent looks for something noticeable. Does it find nothing?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "design_starts",
+          "label": "It starts by the rule; the record says so",
+          "new": true
+        },
+        {
+          "id": "design_waits",
+          "label": "The person reads the design: bless, or send back",
+          "person": true,
+          "new": true
+        },
+        {
+          "id": "build_rule",
+          "label": "A build: is each check green, and does nothing change that a person sees?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "build_waits",
+          "label": "The person reads the output: bless, or send back",
+          "person": true,
+          "new": true
+        },
+        {
+          "id": "merged",
+          "label": "The tool merges it once the check is green with the newest base",
+          "new": true
+        },
+        {
+          "id": "retro",
+          "label": "The retro: how much went in by the rule, and what did the person change afterwards?",
+          "person": true,
+          "new": true
+        },
+        {
+          "id": "brake",
+          "label": "The brake: by_rule lets the agents decide less, from the next round on",
+          "person": true,
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "bell",
+          "dispatcher"
+        ],
+        [
+          "dispatcher",
+          "integrator"
+        ],
+        [
+          "integrator",
+          "box"
+        ],
+        [
+          "box",
+          "run",
+          "run"
+        ],
+        [
+          "box",
+          "session",
+          "session"
+        ],
+        [
+          "run",
+          "phase"
+        ],
+        [
+          "session",
+          "phase"
+        ],
+        [
+          "phase",
+          "design_rule",
+          "design"
+        ],
+        [
+          "phase",
+          "build_rule",
+          "build"
+        ],
+        [
+          "design_rule",
+          "second",
+          "yes"
+        ],
+        [
+          "design_rule",
+          "design_waits",
+          "no"
+        ],
+        [
+          "second",
+          "design_starts",
+          "yes"
+        ],
+        [
+          "second",
+          "design_waits",
+          "no"
+        ],
+        [
+          "design_starts",
+          "integrator",
+          "its build"
+        ],
+        [
+          "design_waits",
+          "integrator",
+          "blessed"
+        ],
+        [
+          "build_rule",
+          "merged",
+          "yes"
+        ],
+        [
+          "build_rule",
+          "build_waits",
+          "no"
+        ],
+        [
+          "build_waits",
+          "merged",
+          "blessed"
+        ],
+        [
+          "merged",
+          "retro"
+        ],
+        [
+          "retro",
+          "brake"
+        ]
+      ]
     }
   },
   "commands": [
@@ -1146,6 +1389,20 @@
       "cmd": "close <card>",
       "who": "integrator",
       "says": "Closes a card that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "look <card>",
+      "who": "agent",
+      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes what this agent found, with its evidence.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "retro",
+      "who": "person, dispatcher",
+      "says": "How many designs and builds went in by the rule, and which of them the person changed afterwards, with the kind of decision.",
       "json": true,
       "new": true
     },
@@ -1278,6 +1535,7 @@
       "how",
       "waiting",
       "new",
+      "retro",
       "settings"
     ],
     "integrator": [
@@ -1298,6 +1556,7 @@
       "push",
       "release",
       "new",
+      "look",
       "settings"
     ]
   }

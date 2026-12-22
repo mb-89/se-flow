@@ -122,7 +122,7 @@ test('R8.e: each command that how prints for a session runs as it is printed, in
       seen.add(line);
       // Card 9 is the session's own: it hands that one in, and gives it up.
       const own = /flow\.html (push|release) /.test(line);
-      const run = line.replace(/<[^>]+>/g, (x) => { assert.ok(FILL[x], `${line}: ${x}`); return own && x === '<n>' ? '9' : FILL[x]; });
+      const run = line.replace(/<[^>]+>/g, (x) => { assert.ok(FILL[x], `${line}: ${x}`); return own && x === '<n>' ? '9' : / look /.test(line) && x === '<n>' ? '8' : FILL[x]; });
       const r = project().sh(run);
       assert.strictEqual(r.status, 0, `${run}: ${r.stderr}${r.stdout}`);
     }
