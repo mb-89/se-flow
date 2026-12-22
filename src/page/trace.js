@@ -46,11 +46,11 @@ const GAP = 3, MORE = 13, WIDE = 84;     // between two boxes, the width of "+n"
 
 // The diagram, or null without a chain: the card at the bottom, and each step above what serves it. Hover, focus or a tap
 // on a box shows its details. `el` is the page's maker of elements; card: { id, title, serves, repo }. On a `narrow` page
-// two boxes stand side by side, with three lines of text, else three boxes with two.
+// at most two boxes stand side by side, else three; where they are small, a box has three lines of text, else two.
 function draw(el, trace, card, narrow) {
   const c = chain(trace, card.serves, narrow ? 2 : 3);
   if (!c) return null;
-  const tall = narrow ? 3 : 2, BOX = tall * LINE + AIR;
+  const tall = narrow || c.rows[0].boxes.filter((b) => !b.more).length > 2 ? 3 : 2, BOX = tall * LINE + AIR;
   const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
   const item = (id) => trace.items[id] || {}, at = (id) => trace.levels.indexOf(item(id).kind);
   // A few words for a box: the title, else what the thing shall do. An id with no number is a name and needs none.

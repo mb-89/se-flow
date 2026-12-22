@@ -2111,6 +2111,16 @@ test('T72h a requirement on another way stands behind "+n" with its own way in t
   eq(await page.$$eval('[data-item="1"] .t-plot path.t-none', (ps) => ps.length), 1, 'the one dashed line');
 });
 
+test('T72h2 three requirements side by side on a wide page: the boxes have a line more, and no word is cut (R5.s)', async (b, fake) => {
+  const { page } = await openTrace(b, fake, { serves: 'Q5, Q6, Q9, Q7', change: (items) => {
+    items.Q9 = { ...items.Q6, title: 'Operating system' };
+    items.Q5.title = 'Package managers';
+    items.Q6.title = 'Three timed budgets';
+  } });
+  eq((await boxes(page, 1)).slice(3, 7).join(), 'Q5 Package managers,Q6 Three timed budgets,Q9 Operating system,+1');
+  eq(JSON.stringify(await page.$$eval('[data-item="1"] .t-box > span', (es) => es.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map((e) => e.textContent))), '[]', 'cut');
+});
+
 test('T72i the mouse crosses another box on its way to the details, and they stay (R5.s)', async (b, fake) => {
   const { page, tip, box } = await openTrace(b, fake);
   await page.hover(box('0:Q6'));
