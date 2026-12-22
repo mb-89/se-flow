@@ -33,6 +33,8 @@ const OUTPUT_BODY = INPUT_BODY + ['## Design output', '', '### For the person', 
 const BODY_X = '---\nestimate_min: 10\n---\nx';
 // A poll: what changed since the last read, with its own ETag (SPEC R5.i).
 const isListPoll = (r) => r.method === 'GET' && r.path.endsWith('/issues') && !!r.query.since;
+// The polls that GitHub has answered: a request stands in the log before its answer.
+const polled = (log) => log.filter((r) => isListPoll(r) && r.status);
 // The whole list of open cards, for the dependency links.
 const isWholeList = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.labels === 'se:package' && r.query.per_page === '100';
 function sha256(s) { return crypto.createHash('sha256').update(s, 'utf8').digest('hex'); }
@@ -237,8 +239,8 @@ test('T7 unchanged polls cost no rate and bypass the browser cache', async (b, f
   await until(async () => (await polls(page)) >= 2, 5000, 'first polls');
   const rate0 = fake.rateUsed;
   const n0 = fake.log.length;
-  await until(async () => fake.log.slice(n0).filter(isListPoll).length >= 20, 10000, '20 polls');
-  const heads = fake.log.slice(n0).filter(isListPoll);
+  await until(async () => polled(fake.log.slice(n0)).length >= 20, 10000, '20 polls');
+  const heads = polled(fake.log.slice(n0));
   assert(heads.every((r) => r.inm), 'each poll sends If-None-Match');
   assert(heads.every((r) => r.status === 304), 'each poll answered 304');
   eq(fake.rateUsed, rate0, 'rate unchanged');
@@ -284,12 +286,13 @@ test('T10 401 opens help; 403 Retry-After pauses', async (b, fake) => {
   {
     const { page, ctx } = await open(b, fake, { poll: 100 });
     await ready(page);
-    fake.failNext = { status: 403, headers: { 'Retry-After': '2' }, body: { message: 'secondary rate limit' } };
-    await until(async () => (await page.textContent('#banner')).includes('paused'), 3000, 'pause banner');
-    const n0 = fake.log.length;
-    await new Promise((r) => setTimeout(r, 1000));
-    eq(fake.log.length, n0, 'no request while paused');
-    await until(async () => fake.log.length > n0, 4000, 'polls again after the wait');
+    // A poll gets the refusal, not a look at the setup that is still under way. The log has the time between two polls: it
+    // is right however busy the machine is.
+    let refused = null;
+    fake.failFn = (r) => (!refused && isListPoll(r) ? (refused = r, { status: 403, headers: { 'Retry-After': '2' }, body: { message: 'secondary rate limit' } }) : null);
+    await until(async () => (await page.textContent('#banner')).includes('paused'), 5000, 'pause banner');
+    const next = await until(() => fake.log.slice(fake.log.indexOf(refused) + 1).find(isListPoll), 10000, 'polls again after the wait');
+    assert(next.t - refused.t >= 2000, 'no poll while paused: the next after ' + (next.t - refused.t) + ' ms');
     await ctx.close();
   }
 });
@@ -547,7 +550,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   eq(fake.rateUsed, rate0, 'no rate while unchanged');
   // The gone repository appears: its line goes and its items come.
   fake.add({ repo: 'acme/gone', number: 1, title: 'GO1 Back', labels: ['se:package', 'se:iter-1'] });
-  await until(async () => !(await page.$('#repo-errors [data-repo="acme/gone"]')), 3000, 'gone repository recovers');
+  await until(async () => !(await page.$('#repo-errors [data-repo="acme/gone"]')), 10000, 'gone repository recovers, with its turn among four and a read of its own');
 });
 
 test('T22 the agent block: inline, generic, complete, and the same text as the help chapter', async (b, fake) => {
@@ -1074,7 +1077,8 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   fake.change(5, (i) => { i.title = 'Blessed input, new title'; });
   await page.reload();
   await until(async () => (await page.textContent('[data-item="5"] .title')) === 'Blessed input, new title', 5000, 'change read');
-  await new Promise((r) => setTimeout(r, 300));
+  // The page saves once it has read all that changed.
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved again');
   const after = fake.log.slice(n2).filter((r) => /\/comments/.test(r.path));
   eq(JSON.stringify(after.map((r) => r.path)), '["/repos/acme/proj/issues/5/comments"]', 'comments of the changed issue only');
   assert(after[0].inm, 'with If-None-Match');
@@ -1473,11 +1477,12 @@ test('T48 the buffer holds startable work only; a new dependency link shows with
   eq(fake.issues.get(5).updated_at, u0, 'no update time changed');
   eq(await page.getAttribute('#footer', 'data-blocked'), '3', 'blocked count follows');
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
-  // Unchanged polls are 304 and cost no rate.
+  // Unchanged polls are 304 and cost no rate, once the look at the setup is over too.
+  await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
   const rate0 = fake.rateUsed;
   const n0 = fake.log.length;
-  await until(() => fake.log.slice(n0).filter(isListPoll).length >= 4, 5000, 'list polls');
-  assert(fake.log.slice(n0).filter(isListPoll).every((r) => r.inm && r.status === 304), 'list polls with If-None-Match, 304');
+  await until(() => polled(fake.log.slice(n0)).length >= 4, 5000, 'list polls');
+  assert(polled(fake.log.slice(n0)).every((r) => r.inm && r.status === 304), 'list polls with If-None-Match, 304');
   eq(fake.rateUsed, rate0, 'rate unchanged');
   // A link that goes away while the page is closed shows after a reload.
   await page.goto('about:blank');
@@ -2006,9 +2011,9 @@ test('T72c the page says when the trace could not be read, and why; a project th
   const { page, errors } = await open(b, fake, { poll: 60000, storage: { 'se-flow.repos': all.join('\n') } });
   await ready(page);
   await until(async () => (await said('acme/gone')).includes('gone.json, which the setting trace names, is not there. Remedy:'), 5000, 'a file that is not there: ' + await said('acme/gone'));
-  assert((await said('acme/broken')).includes('not checked against the trace. broken.json could not be read'), 'broken JSON');
-  assert((await said('acme/odd')).includes('names the setting "dept"'), 'broken settings');
-  assert((await said('acme/shut')).includes('lacks a right of the token to read its files'), 'a refused read');
+  await until(async () => (await said('acme/broken')).includes('not checked against the trace. broken.json could not be read'), 5000, 'broken JSON');
+  await until(async () => (await said('acme/odd')).includes('names the setting "dept"'), 5000, 'broken settings');
+  await until(async () => (await said('acme/shut')).includes('lacks a right of the token to read its files'), 5000, 'a refused read');
   assert(!(await said('acme/none')).includes('trace'), 'no trace is named');
   eq((await page.textContent('#repo-errors')).trim(), '', 'no red line over the cards: the list of repositories says it');
   eq(fake.requests((r) => r.path.includes('trace65')).length, 0, 'no path of its own');
@@ -2791,9 +2796,9 @@ test('R5.i: a changed card is the only card a poll reads; a card that closes or 
   const { page } = await open(b, fake, { poll: 100 });
   await ready(page);
   eq(fake.log.filter(isWholeList).length, 0, 'the first read has every open card once: no second list for the polls');
-  const n0 = fake.log.length;
+  // Also what a poll brings that was already on its way at the change.
   const sent = [];
-  fake.onList = (rec, list) => { if (fake.log.indexOf(rec) >= n0) sent.push(...list.map((i) => i.number)); };
+  fake.onList = (rec, list) => { sent.push(...list.map((i) => i.number)); };
   fake.change(7, (i) => { i.title = 'AA1.7 New title'; });
   await until(async () => (await page.textContent('[data-item="7"] .title')) === 'AA1.7 New title', 3000, 'the change shows');
   await until(async () => fake.log.slice(-2).every((r) => isListPoll(r) && r.status === 304), 3000, 'free again');
@@ -3069,7 +3074,13 @@ test('R5.l: an answer that another tab has sent is not sent again, and a card th
   await page.waitForTimeout(500);
   eq(fake.issues.get(1).comments.length, 1, 'one record');
   fake.change(1, (i) => { i.labels = WAITS.slice(); });
-  for (const p of [page, two]) await until(async () => (await items(p, 'waiting')).sort().join() === '1,2,3', 5000, 'it waits again in each tab');
+  for (const p of [page, two]) {
+    await until(async () => (await items(p, 'waiting')).sort().join() === '1,2,3', 5000, 'it waits again in each tab').catch(async (e) => {
+      const saw = async (x) => ({ waiting: await items(x, 'waiting'), buffer: await items(x, 'buffer'), ...await x.evaluate(() => ({ body: { ...document.body.dataset }, banner: document.querySelector('#banner').textContent, outbox: localStorage.getItem('se-flow.outbox') })) });
+      throw new Error(e.message + '; the first tab saw ' + JSON.stringify(await saw(page)) + '; the second ' + JSON.stringify(await saw(two))
+        + '; GitHub has ' + fake.issues.get(1).labels.join() + '; the last requests: ' + fake.log.slice(-15).map((r) => r.t % 100000 + ' ' + r.method + ' ' + r.path + ' ' + r.status).join(', '));
+    });
+  }
 });
 
 test('R5.l: a token that runs out in the middle loses no answer', async (b, fake) => {
@@ -3182,6 +3193,25 @@ async function visit(b, fake, site) {
   await ready(page);
   return page;
 }
+
+test('R5.n: a card whose text comes after the page has saved is saved too: it opens with no network', async (b, fake) => {
+  const site = await hosted();
+  try {
+    let go;
+    const late = new Promise((r) => { go = r; });
+    fake.delayFn = (r) => (/\/issues\/[12]$/.test(r.path) ? late : 0);
+    const page = await visit(b, fake, site);
+    await until(() => kept(page), 5000, 'the page is kept');
+    await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'the page has saved');
+    eq((await savedState(page)).opened.length, 0, 'no text is there yet');
+    go();
+    await until(async () => (await savedState(page)).opened.length === 2, 5000, 'the texts are saved');
+    await site.down();
+    await page.reload();
+    await ready(page);
+    await page.waitForSelector('#sw-body .ticket');
+  } finally { await site.down().catch(() => {}); }
+});
 
 test('R5.n: a page that was open once opens with no network, with its cards; with the network it is always the newest one', async (b, fake) => {
   const site = await hosted();

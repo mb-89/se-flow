@@ -2075,7 +2075,7 @@ function startCockpit() {
         const o = opened.get(k);
         if (!o || o.issue.updated_at !== i.updated_at) {
           const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { etag: o && o.etag, media: 'application/vnd.github.full+json' });
-          if (r.status !== 304) opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
+          if (r.status !== 304) { opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo }); saveSoon(); }
         }
         if (needsComments(i)) await commentTask(i, false);
         if (k === swTop) drawSwipe();
