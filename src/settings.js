@@ -4,6 +4,7 @@
 // variable is only an override (the runner's FLOW_<NAME>). Shared: runs in node and in the browser.
 const def = require('./definition.js');
 const yaml = require('./yaml.js');
+const { TESTS } = require('./test-files.js');
 
 // The runner's own values (SPEC R7), from SE's card-runner.yml, card_runner.py and card_batch.py. The project's
 // section sets them like flow.json's settings; the runner reads a repository variable FLOW_<NAME> over it.
@@ -18,7 +19,7 @@ const RUNNER = [
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
-  { id: 'visible', value: '', does: 'What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.' },
+  { id: 'visible', value: '', does: `What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. Tests count as not seen unless a path here names them: ${TESTS.join(' ')}. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.` },
   { id: 'after_merge', value: '', does: 'Workflows the tool starts on the base after each merge, separated by spaces, like pages.yml: a push by the tool starts none by itself. Empty: none.' },
   { id: 'day_budget_usd', value: 50, does: 'The most the runs may cost in any 24 hours, in US dollars, before the round starts no more: sessions take the cards then, until the oldest cost is a day old. A run it starts gets at most what is left. A run by hand is not held back. 0: no ceiling.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },

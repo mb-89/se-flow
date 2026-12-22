@@ -11,6 +11,7 @@ const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
 const versions = require('./template/versions.js');
 const def = require('./definition.js');
+const { TESTS } = require('./test-files.js');
 
 // How often the tool sends an output back by itself before the person is asked.
 const TRIES = 2;
@@ -32,9 +33,9 @@ const glob = (p) => new RegExp(`^${p.replace(/\/$/, '/**').split(/(\*\*\/|\*\*|\
 
 // What the person may see of a change: a sentence for each file, [] where nothing. `files`: [{ file, text: its changed lines,
 // whole: the file before and after }]. `setting` (visible): the paths a person sees, separated by spaces; one with ! before
-// it names what nobody sees; the last that fits counts. Every other file is judged by its text; in doubt it is seen.
+// it names what nobody sees; the last that fits counts. A test is not seen. Every other file is judged by its text; in doubt it is seen.
 function visible(files, setting) {
-  const rules = String(setting || '').split(/\s+/).filter(Boolean).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
+  const rules = TESTS.map((p) => `!${p}`).concat(String(setting || '').split(/\s+/)).filter(Boolean).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
   return files.flatMap(({ file, text, whole }) => {
     const rule = rules.filter((r) => r.re.test(file)).pop();
     if (rule) return rule.seen ? [file] : [];
@@ -170,4 +171,4 @@ function again(card) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { again, TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
