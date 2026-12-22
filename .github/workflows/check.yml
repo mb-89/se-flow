@@ -8,19 +8,52 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
+  # The page's browser tests need Playwright's Chromium. It is installed for CI only, outside the repository: se-flow itself
+  # has no dependencies.
+  page:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT: 1.49.1 # as in release.yml
+      NODE_PATH: ${{ github.workspace }}/../pw/node_modules
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock --prefix ../pw "playwright@$PLAYWRIGHT"
+      - name: Take the browser from the cache
+        id: browser
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT }}
+      - name: Download the browser
+        if: steps.browser.outputs.cache-hit != 'true'
+        run: '"$NODE_PATH/.bin/playwright" install --only-shell chromium'
+      # Kept before the tests run, so a red run keeps it too.
+      - name: Keep the browser
+        if: steps.browser.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT }}
+      - name: Install system packages, only where the browser does not start without them
+        run: |
+          starts() { node -e "require('playwright').chromium.launch().then(async (b) => { await b.newPage(); await b.close(); })"; }
+          starts || { "$NODE_PATH/.bin/playwright" install-deps chromium && starts; }
+      - run: node build.js && node run-tests.js test/page/run.cjs
+        env:
+          # Without Playwright the page tests fail here instead of skipping.
+          FLOW_PAGE_TESTS: required
+  # Every other test: without Playwright, npm test skips those of the page.
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      # The page's browser tests (test/page/run.cjs) need Playwright's Chromium. It is installed for CI only, outside
-      # the repository: se-flow itself has no dependencies.
-      - name: Install Playwright for the page tests
-        run: |
-          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
       # CUE vets the contract's answers (contract/flow.cue). It is a tool of the check only: se-flow has no dependencies.
       - name: Install CUE for the contract
         run: |
@@ -28,9 +61,6 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: npm test
         env:
-          NODE_PATH: ${{ runner.temp }}/pw/node_modules
-          # Without Playwright the page tests fail here instead of skipping.
-          FLOW_PAGE_TESTS: required
           FLOW_CUE: required
       # The contract (PLAN.md "Contracts between repositories"): its examples against the build, each answer vetted.
       - name: The contract's examples
@@ -40,3 +70,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node contract/consumers.js --cue required
+  # The one name a rule of the branch asks for: green only when both are. A job that is left out would count as green, so this
+  # one always runs.
+  check:
+    needs: [page, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$PAGE $TESTS" = "success success"
+        env:
+          PAGE: ${{ needs.page.result }}
+          TESTS: ${{ needs.tests.result }}

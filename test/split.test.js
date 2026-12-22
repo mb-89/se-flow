@@ -370,6 +370,16 @@ test('R7.h: the check of this repository reads only', () => {
   assert.match(text, /^permissions:\n {2}contents: read$/m);
 });
 
+test('R8.a: the check runs every test in two jobs, and the job a rule asks for is green only when both are', () => {
+  const at = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
+  const [, page, rest, both] = at('check.yml').split(/^ {2}(?:page|tests|check):$/m);
+  assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
+  assert.match(rest, /run: npm test$/m);
+  assert.match(both, /needs: \[page, tests\]\n {4}if: always\(\)/);
+  assert.match(both, /"\$PAGE \$TESTS" = "success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result/);
+  assert.strictEqual(/PLAYWRIGHT: (\S+)/.exec(page)[1], /playwright@(\S+)/.exec(at('release.yml'))[1], 'one version of Playwright');
+});
+
 // ---------- what one card, or one word of the agent, may not do ----------
 
 // Pushes files to main of the world.
