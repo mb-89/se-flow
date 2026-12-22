@@ -313,7 +313,7 @@ async function one(ctx, n) {
       // A title may hold words that would close another issue.
       for (const way of [...ctx.ways.ways]) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them.
-        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip) });
+        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip), yes, issue: `${ctx.repo}#${n}` });
         try {
           done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
           break;

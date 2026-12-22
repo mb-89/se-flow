@@ -2,8 +2,11 @@
 // that brings a card's work into the base, only where a person notices the change. The sentence is the card's Outcome. Shared.
 'use strict';
 const B = require('./body.js');
+const { isStep } = require('./template/checks.js');
 
 const KEY = 'Release-Note';
+// A name of a step that stands in one line of a message.
+const STEP = /^[A-Za-z0-9][\w.-]*$/;
 
 // The Outcome of a card in one line: its first sentence, whole, without the full stop; '' where it has none.
 function outcome(body) {
@@ -17,10 +20,15 @@ function outcome(body) {
   return (m ? m[0] : text).replace(/\.$/, '');
 }
 
-// The last paragraph of a merge's message: the note, and the authors of the branch, with no empty line between them, or Git reads neither.
-function trailers({ body, id, seen, authors = [] }) {
+// The last paragraph of a merge's message: the note, the bless, and the authors of the branch, with no empty line between them, or Git reads neither.
+// `yes`: the answer that let it in, with its comment, and `issue`: owner/name#n. Only a person's yes writes who blessed it and when, so that
+// another tool reads it from Git (R5.v). A step names itself too.
+function trailers({ body, id, seen, authors = [], yes = null, issue = '' }) {
   const said = seen && outcome(body);
-  return [...(said ? [`${KEY}: ${said} (${id})`] : []), ...new Set(authors.map((a) => `Co-authored-by: ${a}`))].join('\n');
+  const step = String(B.front(body).fields.step || '');
+  const who = yes && yes.by !== 'tool' && !yes.integrator && yes.c && (yes.c.user || {}).login;
+  const blessed = who ? [`SE-Issue: ${issue}`, `SE-Blessed: ${who} ${yes.c.created_at}`, ...(isStep(body) && STEP.test(step) ? [`SE-Step: ${step}`] : [])] : [];
+  return [...(said ? [`${KEY}: ${said} (${id})`] : []), ...blessed, ...new Set(authors.map((a) => `Co-authored-by: ${a}`))].join('\n');
 }
 
 module.exports = { KEY, outcome, trailers };

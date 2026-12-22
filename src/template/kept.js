@@ -80,7 +80,7 @@ function record(bodies) {
   const points = bodies.slice(0, -1).reduce((all, b) => all.concat(gone(pointsOf(b), all)), last);
   if (!points.length) return '';
   const out = [HEAD];
-  for (const ch of TEMPLATE.chapters) {
+  for (const ch of C.workItem(bodies[bodies.length - 1] || '').template.chapters) {
     const lists = (ch.points || []).map((l) => [l, points.filter((p) => p.chapter === ch.name && p.shape === l.shape)]).filter(([, rows]) => rows.length);
     if (lists.length) out.push(`## ${ch.name}`);
     for (const [l, rows] of lists) {

@@ -74,11 +74,14 @@ function problems(issue, comments, trace) {
 // A body whose front matter says `template: work-item` is a work item: four chapters of rows, and the Bottom line
 // chapter the page generates. The template is src/template/work-item.js (card A3): it exists once.
 const TEMPLATE = require('./work-item.js');
+// A step (src/template/step.js) has chapters of the same rows, so everything here reads it too, by its own template.
+const STEP = require('./step.js');
 // A work item says `template: work-item`. A body with the chapter `## Overview` is one too: the card runner takes a
 // card as in the template by that chapter alone, so the two never differ. The check then asks for the line.
 const templateOf = (fields) => String(fields.template || '').split('@')[0];
+const isStep = (body) => templateOf(B.front(body).fields) === STEP.name;
 function isWorkItem(body) {
-  return templateOf(B.front(body).fields) === TEMPLATE.name || !!B.chapter(body, TEMPLATE.chapters[0].name);
+  return isStep(body) || templateOf(B.front(body).fields) === TEMPLATE.name || !!B.chapter(body, TEMPLATE.chapters[0].name);
 }
 const norm = (s) => String(s || '').trim().toLowerCase();
 // The shape of a table by its header: one the template names, or the point table of template version 1 (PS2.11; it
@@ -100,7 +103,8 @@ function workItem(body) {
   // A session's GitHub tools add their footer at the end of what they write; it is no part of the last chapter.
   const text = B.withoutFooter(body);
   const lines = B.lines(text);
-  const w = { front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [], loose: [] };
+  const T = isStep(text) ? STEP : TEMPLATE;
+  const w = { template: T, front: B.front(text).fields, chapters: {}, order: [], extra: [], tables: [], loose: [] };
   let ch = null, sub = null, seq = 0;
   for (let k = 0; k < lines.length; k++) {
     const { text: line, inert, level, name, row } = lines[k];
@@ -108,8 +112,8 @@ function workItem(body) {
     if (!row && !level && pointList(ch, sub) && /[\p{L}\p{N}?]/u.test(line.replace(/<[^>]*>/g, '')) && !/^[\s*_-]*(none\b[^?]*$|bottom line:)/i.test(line)) w.loose.push({ chapter: ch.name, list: sub, text: line.trim() });
     if (inert) { if (ch) ch.last = ''; continue; }
     if (level === 2) {
-      const def = TEMPLATE.chapters.find((c) => B.same(c.name, name));
-      if (!def) { if (!TEMPLATE.other.some((o) => B.same(o, name))) w.extra.push(name); ch = null; continue; }
+      const def = T.chapters.find((c) => B.same(c.name, name));
+      if (!def) { if (!T.other.some((o) => B.same(o, name))) w.extra.push(name); ch = null; continue; }
       ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [] };
       w.chapters[def.name] = ch;
       w.order.push(def.name);
@@ -178,7 +182,7 @@ const ISSUE = /^(#\d+|[\w.-]+\/[\w.-]+#\d+)$/;
 // (PS2.11) until PS2.12. A missing version is the latest (TR1).
 const isLegacy = (front) => {
   const v = String((front || {}).template_version == null ? '' : front.template_version).trim();
-  return !!TEMPLATE.legacy && v !== '' && Number(v) < Number(TEMPLATE.version);
+  return !!TEMPLATE.legacy && templateOf(front || {}) !== STEP.name && v !== '' && Number(v) < Number(TEMPLATE.version);
 };
 const ADDED_IN_2 = ['D7'];
 // The two lists of a row answered partly (20 Dec): what is met and what is missing, or null where the evidence does
@@ -257,6 +261,7 @@ function traceProblems(body, trace) {
 // The problems of a work item body in a state: each names its chapter, row or field.
 function workItemProblems(body, st) {
   const w = workItem(body);
+  const TEMPLATE = w.template;
   const out = [];
   const kind = w.front.kind;
   const legacy = isLegacy(w.front);
@@ -320,7 +325,7 @@ function workItemProblems(body, st) {
         if (!legacy) out.push(...whyNotProblems(p, w));
         if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this card');
       } else {
-        if (!TEMPLATE.legacy.criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
+        if (!(TEMPLATE.legacy || { criticality: [] }).criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
         if (!p.disp) out.push('point ' + p.id + ' has no disposition: an issue such as #12, or none');
         else if (!DISPOSITION.test(p.disp)) out.push('point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or none');
       }
@@ -385,7 +390,7 @@ const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
   const all = [];
-  for (const def of TEMPLATE.chapters) {
+  for (const def of w.template.chapters) {
     const ch = w.chapters[def.name];
     if (!ch || def.review !== review) continue;
     for (const x of [...ch.rows, ...ch.points]) all.push(Object.assign({}, x, { colour: colourOf(x) }));
@@ -397,7 +402,7 @@ function bottomLine(w, review) {
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
   const g = n ? share('g') : 100, y = share('y');
-  const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
+  const bottoms = w.template.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
   // Where the result differs from what the person blessed.
@@ -405,7 +410,7 @@ function bottomLine(w, review) {
   // A question that an issue took waits for nobody here, and text outside the table of a point list is no line: a review
   // names both.
   const taken = lines.filter((l) => l.needs === 'decision' && !isQuestion(l));
-  const loose = w.loose.filter((l) => TEMPLATE.chapters.find((c) => c.name === l.chapter).review === review);
+  const loose = w.loose.filter((l) => w.template.chapters.find((c) => c.name === l.chapter).review === review);
   return { lines, questions, choices, deviations, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
@@ -419,5 +424,5 @@ function lineAnswers(comments) {
   return out;
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
+  judge, problems, isWorkItem, isStep, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
   byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWhere };

@@ -136,6 +136,18 @@
   "transitions": [
     {
       "from": "new",
+      "to": "wait-output",
+      "act": "create",
+      "by": [
+        "person",
+        "agent"
+      ],
+      "guard": "a step with its result",
+      "git": "the branch work/<id> holds the result; open the pull request",
+      "new": true
+    },
+    {
+      "from": "new",
       "to": "ready",
       "act": "create",
       "by": [

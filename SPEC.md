@@ -66,6 +66,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   iteration is one milestone. (UC2)
 - d. An agent attaches a find to an open card that it fits (`new --attach`): one comment, which the next worker of the card and the
   person read. A card that no worker starts again takes none. (UC1)
+- e. A step of the process is a small card (`new step`): it names its step, and its one chapter is the result. The work is on the branch
+  `work/<id>` before the card is there, so there is no design to bless: the card waits for the bless of its output at once, with its pull request.
+  A send back, a yes with changes and the merge are those of every output. No rule lets a step in without the person. (UC1, UC4, UC5)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
@@ -258,6 +261,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - u. A release is written from Git (22 Dec). Where the build of a card changes something a person sees (`visible`, as in o), the message of its merge
   ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`, for a merge commit and a squash alike. Another build has none. It stands in the last
   paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
+
+- v. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and `SE-Blessed: <login> <time>`, beside the
+  note of a release; for a step also `SE-Step: <step>`. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes
+  them. (UC4, UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
