@@ -89,7 +89,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   `## Versions`: the date, what changed, and who made it, which push fills in. Nothing asks an agent for its model, and
   the tool writes none into a card's text. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from main, with the blessed text as
-  its first commit; pushing the build opens the pull request. (UC4)
+  its first commit; pushing the build opens the pull request. A cloud session may not write a branch through GitHub's
+  API, so there the claim makes it with `git push`. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
   question with no options is refused. A choice the worker made in place of a question is a row of its own (`Choices`),

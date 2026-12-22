@@ -5,6 +5,7 @@
 const { execFileSync } = require('child_process');
 const door = require('./door.js');
 const { need } = require('./token.js');
+const { inCloudSession, pushDoor } = require('./push-door.js');
 
 // The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
 // FLOW_PROJECT, else the current folder).
@@ -24,6 +25,9 @@ function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   return { owner, name, full: r };
 }
 
+// Whether the project's checkout is one of this repository.
+const ofCheckout = (full, env) => { try { return repoOf(null, { FLOW_PROJECT: env.FLOW_PROJECT }).full.toLowerCase() === full.toLowerCase(); } catch (e) { return false; } };
+
 function client(opts = {}) {
   const env = opts.env || process.env;
   const repo = repoOf(opts.repo, env);
@@ -31,10 +35,8 @@ function client(opts = {}) {
     root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,
     token: () => opts.token || need(env),
   });
-  return {
-    repo,
-    request: async (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body),
-  };
+  const request = async (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);
+  return { repo, request: inCloudSession(env) ? pushDoor(request, env.FLOW_PROJECT || '.', () => ofCheckout(repo.full, env)) : request };
 }
 
 module.exports = { client, repoOf };
