@@ -505,7 +505,9 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
-      await retryLabels();
+      // A label step that still fails stops no read: the page says so after it.
+      const late = await retryLabels().then(() => null, (e) => e);
+      if (late && rateLimited(late)) throw late;
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -528,7 +530,7 @@ function startCockpit() {
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
-      setLive();
+      if (late) handleError(late); else setLive();
     } catch (e) { handleError(e); }
     finally { running = false; }
     schedule();
@@ -2145,7 +2147,7 @@ function startCockpit() {
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
     log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
   });
-  window.addEventListener('beforeunload', (e) => { if (groupsView.writing()) e.preventDefault(); });
+  window.addEventListener('beforeunload', (e) => { if (groupsView.writing() || writer.pending.length) e.preventDefault(); });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {

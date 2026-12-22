@@ -2891,6 +2891,23 @@ test('R5.g: a write that fails puts the card back with the reason and the note',
   await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'the second try');
 });
 
+test('R5.g: in a group\'s bless, a card whose labels GitHub refuses holds back no other card, and the page goes on reading', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  let refuse = true;
+  fake.failFn = (r) => (refuse && r.method === 'POST' && /issues\/2\/labels$/.test(r.path) ? { status: 403, body: { message: 'Issue is locked' } } : null);
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(() => [1, 3].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 5000, 'the others are blessed');
+  await until(async () => (await page.textContent(gc(2) + ' .msg')).includes('the label change failed'), 5000, 'the one says so');
+  fake.add({ number: 9, title: 'TPL9.1 New', labels: WAITS, body: gBody(CALM, 'TPL9') });
+  await until(async () => (await page.$$eval('#g-pick option', (o) => o.map((x) => x.textContent))).some((x) => x.startsWith('TPL9')), 5000, 'a new card shows');
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await page.waitForTimeout(400);
+  eq(fake.issues.get(2).comments.length, 1, 'the same answer again is one record');
+  refuse = false;
+  await until(() => !fake.issues.get(2).labels.includes('se:wait-input'), 5000, 'it follows');
+});
+
 test('R5.h: the keyboard answers a whole group, and typing a note answers nothing', async (b, fake) => {
   seedGroups(fake);
   const { page } = await inGroups(b, fake);

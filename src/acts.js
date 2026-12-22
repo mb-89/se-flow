@@ -85,11 +85,12 @@ const enc = encodeURIComponent;
 // A value of a step's body that an earlier step answers.
 class From { constructor(ref) { this.ref = ref; } }
 const from = (ref) => new From(ref);
+const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
   const out = [];
   const a = add.filter(Boolean);
   if (a.length) out.push({ method: 'POST', path: `issues/${n}/labels`, body: { labels: a } });
-  for (const r of remove.filter(Boolean)) out.push({ method: 'DELETE', path: `issues/${n}/labels/${enc(r)}`, ok404: true });
+  for (const r of remove.filter(Boolean)) out.push(unlabel(n, r));
   return out;
 }
 // The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
@@ -331,4 +332,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
