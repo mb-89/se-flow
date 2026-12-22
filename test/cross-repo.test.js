@@ -138,5 +138,5 @@ test('R6.a: the loop runner keeps integrators_per_repo integrators for each repo
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {
   const t = roles.text(roles.how('runner', values));
   assert.match(t, /pull --as runner --card <n>, at the claim, right before the agent starts/);
-  assert.match(t, /the integrator starts it for one card of the repository it runs in/);
+  assert.match(t, /the integrator, or the look for work, starts it for one card of the repository it runs in/);
 });

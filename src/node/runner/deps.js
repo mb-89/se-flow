@@ -8,7 +8,6 @@
 //      src/engine.js             held(card): whether somebody claimed it (SPEC R3.f)
 //      src/owner.js              ownerOf(comments): who
 //      src/node/project.js       load() -> { values }: the project's settings (R9.c)
-//      src/roles.js              how(role, values), text(how): the role's steps
 //      flow.json `github`        the claim and suspect labels, the trusted authors
 //   A3 src/node/act.js           run(number, act, opts, { request, repo }): the acts pull (the claim) and push
 //      src/acts.js               cardOf, steps, perform: the release of a claim (lease ends)
