@@ -139,6 +139,7 @@ test('R8.f: a server that starts again knows the role of its session; another se
 });
 
 test('R3.e, R6.g: with 226 designs and 29 outputs that wait, waiting and round answer quickly and in short', () => {
+  const { issue } = require('./fixtures/acts/github.js');
   const p = project({ hub: { issues: [...Array.from({ length: 226 }, (_, i) => issue(i + 1, ['se:wait-input'])), ...Array.from({ length: 29 }, (_, i) => issue(i + 301, ['se:wait-output']))], comments: {} } });
   for (const [role, tool] of [['dispatcher', 'waiting'], ['integrator', 'round']]) {
     const t = Date.now();

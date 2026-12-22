@@ -61,6 +61,20 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length);
 });
 
+test('R5.o: setup says how the merge goes in, and names it where no way fits', async () => {
+  const at = async (repo, rules) => {
+    const p = project();
+    const gh = { labels: async () => [], variables: async () => [], secrets: async () => [], hasBranch: async () => true, defaultBranch: async () => 'main', api: async (m, path) => (/rules\/branches\/main/.test(path) ? rules : /^repos\/o\/r$/.test(path) ? repo : []) };
+    const s = step(await require('../src/node/runner/setup.js').walk({ root: p.root, repo: 'o/r', gh }), 'merge');
+    return `${s.status}: ${s.says.join('\n')}`;
+  };
+  const squash = { allow_merge_commit: false, allow_squash_merge: true, allow_rebase_merge: false };
+  assert.match(await at({}, []), /^unknown: [\s\S]*It merges by merge\./);
+  assert.match(await at(squash, []), /It merges by squash, for the repository allows only squash\./);
+  assert.match(await at({}, [{ type: 'pull_request', parameters: { allowed_merge_methods: ['rebase'] } }]), /It merges by rebase, for a rule of main allows only rebase\./);
+  assert.match(await at({ ...squash, allow_squash_merge: false, allow_merge_commit: true }, [{ type: 'required_linear_history' }]), /^todo: [\s\S]*No way of merging is left to the tool, for the repository allows only merge; a rule of main asks for a linear history: .*remedy: /);
+});
+
 test('R9.f: a GitHub that does not answer costs no file of the project', async () => {
   const p = project();
   const gh = { labels: async () => { throw new Error('API rate limit exceeded'); }, variables: async () => [], secrets: async () => [] };
