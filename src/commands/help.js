@@ -1,17 +1,42 @@
 // `help`: the commands, drawn from flow.json (SPEC R1.d). A command flow.json names that is not built yet says so.
+// `help <card>` (SPEC R8.a): which filter, guard or key keeps the card from being pulled now. A filter or a guard needs the
+// card and its blockers; the place of a card that nothing holds, and the depth, need the whole plan (pull.needsWhole).
 const def = require('../definition.js');
+const args = require('../node/cli-args.js');
+
+function list() {
+  const { version, build } = require('../version.js');
+  const built = new Set(require('./index.js').map((c) => c.name));
+  const lines = [`se-flow ${version}, build ${build}: node flow.html <command>`, ''];
+  for (const c of def.commands) {
+    const name = c.cmd.split(' ')[0];
+    lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);
+  }
+  console.log(lines.join('\n'));
+  return 0;
+}
 
 module.exports = {
   name: 'help',
-  run() {
-    const { version, build } = require('../version.js');
-    const built = new Set(require('./index.js').map((c) => c.name));
-    const lines = [`se-flow ${version}, build ${build}: node flow.html <command>`, ''];
-    for (const c of def.commands) {
-      const name = c.cmd.split(' ')[0];
-      lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);
+  tool: { input: { card: args.CARD }, needs: ['card'], args: (i) => [i.card] },
+  async run(argv = []) {
+    const o = args.parse(argv, ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'deeper'], ['json', 'deeper']);
+    if (!o._.length) return list();
+    const source = require('../node/cards-source.js');
+    const pull = require('../pull.js');
+    const n = args.number(o._[0]);
+    const { values } = require('../node/project.js').load(o.dir);
+    const one = await source.cardFor(o, n);
+    const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
+    const why = ({ plan }) => pull.why(n, { role: o.as || 'agent', queue: o.queue, plan, settings: values, deeper });
+    let src = one;
+    let r = why(one);
+    if (pull.needsWhole(r.held)) {
+      src = await one.whole();
+      r = why(src);
     }
-    console.log(lines.join('\n'));
+    if (o.json) console.log(JSON.stringify(Object.assign(r, source.gaps(src)), null, 2));
+    else console.log([r.held ? `${one.plan.short(r.ref)} is held back by ${r.held.by} ${r.held.id}: ${r.why}` : r.why, ...source.incomplete(src)].join('\n'));
     return 0;
   },
 };

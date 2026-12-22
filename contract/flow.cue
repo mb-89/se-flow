@@ -230,8 +230,8 @@ package flow
 	partial?: true
 }
 
-// `why <card> --json`
-#Why: {
+// `help <card> --json`
+#Help: {
 	number: int
 	ref:    #Ref
 	pulled: bool

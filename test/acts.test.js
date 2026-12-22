@@ -191,6 +191,14 @@ test('R4.b: a hand-in keeps the blockers of its card, however it writes them: a 
   assert.match(gaps('["#46", "#47", "#50"]')[0], /blocked_by/);
 });
 
+test('R4.a: the template and the guide say before the work what the check asks: a row for one kind only, and the form of an ID', () => {
+  assert.match(template.skeleton('work-item'), /\| D6 \|.*only for kind page, any other kind leaves this row out/);
+  const guide = require('../src/template/worker.js');
+  assert.match(guide, /D6 for page\. Any other card leaves the row out/);
+  assert.match(guide, /CH1 under Choices, OP1 under Open points, DV1 under Deviations/);
+  assert.match(guide, /Always with the card for a rework/);
+});
+
 test('R2.a: template gives the template before any writing, every row of it', () => {
   const s = template.skeleton('work-item');
   for (const ch of template.get('work-item').chapters) {

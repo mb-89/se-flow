@@ -9,7 +9,7 @@ const github = require('../node/github.js');
 const { pool, POOL } = github;
 const merge = require('../merge.js');
 
-const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
+const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
 // wait-output), by the template of its kind (card A3). A review delivers nothing.
@@ -71,13 +71,34 @@ function entry(x) {
   return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
+// One card to read, whoever holds it: its text, the trusted comments, and what its worker delivers. It takes no claim.
+async function one(o) {
+  const n = args.number(o.card);
+  const act = require('../node/act.js');
+  const { request, repo } = require('../node/github-write.js').client({ repo: o.repo || (typeof n === 'string' ? n.split('#')[0] : undefined) });
+  const number = typeof n === 'string' ? Number(n.split('#')[1]) : n;
+  const card = require('../acts.js').cardOf(await request('GET', `issues/${number}`));
+  const comments = await act.comments(request, number);
+  const owner = engine.held(card) ? require('../owner.js').ownerOf(comments) : '';
+  const phase = { ready: 'design', 'input-blessed': 'build', 'sent-back': engine.reworkPhase({ ...card, answer: require('../answers.js').newest(comments) }) }[card.state] || card.state;
+  const out = { repo: repo.full, card: brief(card), owner, yours: !!owner && owner === act.ownerHere(), chapters: chapters(card, phase), ...act.read(card, comments) };
+  if (o.json) console.log(JSON.stringify(out, null, 2));
+  else console.log([`#${number} ${card.title}: ${card.state || 'in no one state'}${owner ? `, held by ${owner}` : ''}`, ...(out.chapters ? [`Deliver: ${out.chapters.join(', ')}`] : []), '', out.text, ...out.comments.map((c) => `\n--- ${c.by}, ${c.at}\n${c.text}`)].join('\n'));
+  return 0;
+}
+
 module.exports = {
   name: 'pull',
-  tool: { input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' } }, args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : [])] },
+  chapters,
+  tool: {
+    input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' }, card: { ...args.CARD, description: 'The number of one card, yours or any other: its text, its comments and the chapters to deliver.' } },
+    args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : []), ...(i.card ? [`--card=${i.card}`] : [])],
+  },
   settle,
   async run(argv) {
-    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift']);
+    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift', 'now']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
+    if (o.card) return one(o);
     const started = Date.now();
     const { values } = project.load(o.dir);
     const src = await source.cardsFor(o);
@@ -119,7 +140,7 @@ module.exports = {
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
-      console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
+      console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html help <card> names what holds one back.`);
       if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
       for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
       return 0;

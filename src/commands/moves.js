@@ -36,6 +36,7 @@ module.exports = {
     for (const m of list) {
       console.log(`  ${m.act}: -> ${m.to}, by ${m.by.join(', ')}${m.guard ? `; guard "${m.guard}" ${m.holds ? 'holds' : 'does not hold: ' + m.why}` : ''}${m.git ? `; Git: ${m.git}` : ''}`);
     }
+    if (list.some((m) => m.act === 'pull')) console.log(`  What keeps it from being pulled: node flow.html help ${plan.short(c.ref)}`);
     for (const l of source.incomplete(src)) console.log(l);
     return 0;
   },

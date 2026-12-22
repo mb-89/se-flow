@@ -55,7 +55,7 @@ person makes these moves; the comment the page writes is the record.
 **5. The loop.** A blessed design goes back to step 3 as a build, on the branch `work/<id>`; a pushed build opens a
 pull request, and after the person blesses the output the workflow `flow-merge` merges it once the check is green on the
 merge. A card sent back goes
-back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html why <card>`
+back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html help <card>`
 says what keeps a card from being pulled now.
 
 **What starts by itself.** Nothing, until you ask the dispatcher for the bell: one scheduled task that writes to it once an

@@ -1459,9 +1459,9 @@
       "json": true
     },
     {
-      "cmd": "why <card>",
+      "cmd": "help <card>",
       "who": "everyone",
-      "says": "Which filter or key keeps the card from being pulled now.",
+      "says": "Which filter or key keeps the card from being pulled now. Without a card: every command.",
       "json": true
     },
     {
@@ -1551,7 +1551,7 @@
       "template",
       "check",
       "moves",
-      "why",
+      "help",
       "push",
       "release",
       "new",

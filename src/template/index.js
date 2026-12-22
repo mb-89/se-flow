@@ -51,7 +51,7 @@ function skeleton(kind) {
   for (const ch of t.chapters) {
     out.push(`## ${ch.name}`, '');
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');
-    const ev = (q) => `<${q.kinds ? 'only for ' + q.kinds.join(', ') + ': ' : ''}${q.evidence}>`;
+    const ev = (q) => `<${q.kinds ? `only for kind ${q.kinds.join(', ')}, any other kind leaves this row out: ` : ''}${q.evidence}>`;
     const rows = ch.questions.map((q) => (ch.shape === 'checklist' ? [q.id, q.question, '', '', ev(q)] : [q.id, q.question, '', ev(q)]));
     out.push(...table(t.heads[ch.shape], rows), '');
     for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');

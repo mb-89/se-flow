@@ -35,7 +35,7 @@ test('R3.g: a command that asks GitHub starts one program, gh, and an answer of 
   const ask = (args, more = {}) => { const r = p.flow([...args, '--json'], { ...env, ...more }); assert.strictEqual(r.status, 0, r.stderr); const j = JSON.parse(r.stdout); return [gh.starts(), args[0] === 'pull' ? j.read.requests === 0 : j.age !== undefined]; };
   const pull = ['pull', '--as', 'agent'];
   assert.deepStrictEqual(ask(pull), [1, false]);
-  assert.deepStrictEqual([ask(pull), ask(['why', '1']), ask(['moves', '1', '--as', 'runner'])], [[0, true], [0, true], [0, true]]);
+  assert.deepStrictEqual([ask(pull), ask(['help', '1']), ask(['moves', '1', '--as', 'runner'])], [[0, true], [0, true], [0, true]]);
   gh.gives('b');
   assert.deepStrictEqual([ask(pull), ask(pull)], [[1, false], [0, true]], 'another account');
   gh.gives('b');
@@ -49,7 +49,7 @@ test('R8.d, R6.g: the MCP server and a round start one program, gh, once, whatev
   const p = project();
   const gh = signedIn('a');
   const call = (id, name, args) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
-  const roles = { integrator: [['round', {}], ['settings', {}], ['round', {}]], agent: [['pull', {}], ['why', { card: '1' }], ['claim', { card: '1' }], ['moves', { card: '1' }]] };
+  const roles = { integrator: [['round', {}], ['settings', {}], ['round', {}]], agent: [['pull', {}], ['help', { card: '1' }], ['claim', { card: '1' }], ['moves', { card: '1' }]] };
   for (const [role, calls] of Object.entries(roles)) {
     const input = [['how', { role }], ...calls].map(([name, args], k) => call(k, name, args)).join('\n');
     const r = child.spawnSync(process.execPath, ['.flow/flow.html', 'mcp'], { cwd: p.root, encoding: 'utf8', input: `${input}\n`, env: { ...p.env, ...gh.env } });

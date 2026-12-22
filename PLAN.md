@@ -12,7 +12,7 @@ Draft of 21 Dec 2026.
 |---|---|---|---|
 | `tools/cockpit/cockpit.html` (the page, its cache, its swipe mode) | 3761 | `src/page/` | A1 |
 | the cockpit's item checks, `tools/cockpit/check.cjs` | 77 | `src/template/` (shared by page and node), `check` | A1 |
-| `tools/card_runner.py`: `candidates`, leases, watchdog, sent-back limits | part of 1405 | `src/engine.js`, `src/pull.js`, `pull`, `moves`, `why` | A2 |
+| `tools/card_runner.py`: `candidates`, leases, watchdog, sent-back limits | part of 1405 | `src/engine.js`, `src/pull.js`, `pull`, `moves`, `help` | A2 |
 | reading issues, comments and dependencies | | `src/card.js`, `src/node/github.js` | A2 |
 | `se/process/templates/work-item/` (the template, the worker's text) | 312 | `src/template/`, `template` | A3 |
 | `tools/card_write.py`, `tools/card_gate.py` (the one write path, the gate) | 211 | `new`, `push`, the gate workflow | A3 |
@@ -31,7 +31,7 @@ Four agents work at once, each on its own files. The skeleton (`build.js`, `src/
 | Card | Owns | Waits for |
 |---|---|---|
 | A1 The page | `src/page/**`, `src/template/checks.js`, `src/vendor/**`, command `check` | none. Its first pull request is `src/template/checks.js` alone, so A3 can build on it |
-| A2 The engine and pull | `flow.json` (the state labels), `src/card.js`, `src/engine.js`, `src/pull.js`, `src/plan.js`, `src/roles.js`, `src/node/github.js`, commands `pull`, `moves`, `why`, `how`, `settings` | none |
+| A2 The engine and pull | `flow.json` (the state labels), `src/card.js`, `src/engine.js`, `src/pull.js`, `src/plan.js`, `src/roles.js`, `src/node/github.js`, commands `pull`, `moves`, `help`, `how`, `settings` | none |
 | A3 Put in, push back, act | `src/template/**` but `checks.js`, `src/node/act.js`, `src/node/github-write.js`, `workflows/gate.yml`, commands `template`, `new`, `push`, `bless`, `send-back`, `park`, `urgent` | A1's checks for `new` and `push` |
 | A4 The runner | `src/node/runner/**`, `workflows/runner.yml`, `workflows/sweep.yml`, commands `run`, `sweep`, `setup` | A2's `pull` and A3's claim for the end-to-end test; until then, against their interfaces |
 
