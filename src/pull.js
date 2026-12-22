@@ -202,15 +202,17 @@ function context(opts) {
 }
 
 // Every card of the plan: the ones in the queue in order, and the ones held back with why. `only`: the numbers of the
-// cards in question, for a worker that was started for them. `review`: what the person's queue allows, and why it holds
-// designs back, where it does.
+// home repository's cards in question, for a worker that was started for them. `review`: what the person's queue
+// allows, and why it holds designs back, where it does.
 function order(opts) {
   const ctx = context(opts);
   ctx.limits = limits(ctx);
   const queue = [];
   const out = [];
+  // By ref: a card of another repository may have the same number.
+  const only = ctx.only && new Set(ctx.only.map(ctx.plan.key));
   for (const c of ctx.plan.cards.values()) {
-    if (ctx.only && !ctx.only.includes(c.number)) continue;
+    if (only && !only.has(keyOf(c, ctx))) continue;
     const m = moveOf(c, ctx);
     const h = m.held || held(c, ctx);
     if (h) out.push({ card: c, held: h });

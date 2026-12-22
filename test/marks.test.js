@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const engine = require('../src/engine.js');
 const pull = require('../src/pull.js');
 const deps = require('../src/node/runner/deps.js');
@@ -12,7 +13,8 @@ const runner = require('../src/node/runner/run.js');
 const watch = require('../src/node/runner/watch.js');
 const { propose } = require('../src/node/runner/propose.js');
 const { sweep } = require('../src/node/runner/sweep.js');
-const { mk, world } = require('./helpers.js');
+const { fromIssue } = require('../src/card.js');
+const { mk, issue, world } = require('./helpers.js');
 
 const blessed = { comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] };
 const many = (n, labels, from) => Array.from({ length: n }, (_, i) => mk(from + i, labels));
@@ -121,6 +123,20 @@ test('R6.d: a sweep that resumes goes on with the answer it has, however many ca
   assert.deepStrictEqual([after.claims, after.rows], [[1], [[1, 'waiting']]]);
 });
 
+test('R6.d: a run and a sweep say why they leave a card: by the rule that holds it, and by its own repository', async () => {
+  // A run started by hand takes a card marked with-person: what holds it back here is the mark of the queue.
+  const r = await run(waiting(11).concat(mk(3, ['se:with-person'])), 3);
+  assert.strictEqual(r.end, 'claim_lost');
+  assert.match(r.text, /no more new designs start/);
+  const at = (repo, n, labels, blockedBy) => fromIssue(issue(n, labels), { repo, blockedBy });
+  const cards = [at('o/r', 5, ['se:parked'], ['x/y#5']), at('x/y', 5, []), at('o/r', 6, [], ['x/y#6']), at('x/y', 6, [])];
+  const other = await run(cards, 5);
+  assert.deepStrictEqual([other.end, /the person keeps it back/.test(other.text)], ['claim_lost', true], 'not x/y#5 in its place');
+  const s = await swept(cards, [5, 6, 77]);
+  assert.deepStrictEqual([s.claims, s.rows], [[6], [[5, 'not taken'], [77, 'not taken'], [6, 'waiting']]]);
+  assert.match(s.report, /#77 .*it is no open card of this repository/);
+});
+
 test('R6.b: while fewer than review_floor cards wait, a design may run one step further than depth', () => {
   const work = [mk(1, ['se:design']), mk(2, [], { blockedBy: [1] }), mk(3, [], { blockedBy: [2] }), mk(4, [], { blockedBy: [3] })];
   const at = (n, more) => numbers(pull.order({ role: 'agent', ...world(many(n, ['se:wait-input'], 100).concat(work), { depth: 1 }), ...more }).order);
@@ -133,4 +149,17 @@ test('R6.d: start --lift gives the workflow the input lift, and leaves it out wi
   const gh = { dispatch: async (f, ref, inputs) => { sent.push(inputs); }, runs: async () => [] };
   for (const lift of [true, false]) await watch.start(gh, { card: 7, ask: 'abcd', ref: 'main', lift, within: 0 });
   assert.deepStrictEqual(sent, [{ card: '7', ask: 'abcd', lift: 'true' }, { card: '7', ask: 'abcd' }]);
+});
+
+test('R6.d: the runner\'s job in flow.html holds a design of SE\'s recorded plan back, and takes it with the input lift', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-lift-'));
+  const file = path.join(dir, 'event.json');
+  for (const [lift, status, says] of [['false', 1, /^Not taken: #2447 .*no more new designs start: 125 card/m], ['true', 0, /^Dry run: a real run would claim #2447 /m]]) {
+    fs.writeFileSync(file, JSON.stringify({ inputs: { card: '2447', lift } }));
+    const env = { ...process.env, GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'mb-89/SE', FLOW_PROJECT: dir, FLOW_FIXTURE: path.join(__dirname, 'fixtures', 'se-recorded.json.gz') };
+    for (const k of Object.keys(env)) if (/^(GH_TOKEN|GITHUB_TOKEN|GITHUB_STEP_SUMMARY|GITHUB_OUTPUT|VARS|ANTHROPIC_.*)$/.test(k)) delete env[k];
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'runner', '--step', 'claim'], { encoding: 'utf8', cwd: dir, env });
+    assert.strictEqual(r.status, status, r.stdout + r.stderr);
+    assert.match(r.stdout, says);
+  }
 });
