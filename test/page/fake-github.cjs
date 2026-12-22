@@ -123,7 +123,7 @@ function createFake(opts = {}) {
       labels: iss.labels.map((name, i) => ({ id: i + 1, name })),
       body: iss.body,
       html_url: 'https://github.com/' + iss.repo + '/issues/' + iss.number,
-      updated_at: iss.updated_at, user: { login: 'se-bot' },
+      updated_at: iss.updated_at, user: { login: 'se-bot' }, author_association: iss.author_association || 'OWNER',
       assignee: iss.assignee ? { login: iss.assignee } : null,
       assignees: iss.assignee ? [{ login: iss.assignee }] : [],
       comments: iss.comments.length,

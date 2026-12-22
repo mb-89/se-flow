@@ -193,14 +193,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
-- s. The list is one table with one level of headers, by the state of the card: what waits for the person, what is being
-  worked on, the buffer, what is blocked, and the problems. They fold, and one with no card to show is not there. A folded
-  row shows the title, the shares of green, yellow and red, the group, the buttons, and "parked" on a parked card. The
-  opened row shows every other attribute, and the card. The group is an attribute of the card: `group` in its front
-  matter as it stands, else its ID up to the first dot. The list sorts by each column and filters by group. With no sort
-  it keeps the order of m, the parked cards last. The device remembers the folds, the sort and the filter. A filter only
-  hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap beside the open filter only closes
-  it. Park and a sort leave the page where it is. One comment box is open at a time. (UC5)
+- s. The list is one table with one level of headers, from the start by the state of the card: what waits for the
+  person, what is being worked on, the buffer, what is blocked, and the problems. They fold, and one with no card to
+  show is not there. A folded row shows the rank, the title, the shares of green, yellow and red, the group, the
+  buttons, and "parked" on a parked card. The opened row shows every other attribute, and the card. The group is an
+  attribute of the card: `group` in its front matter as it stands, else its ID up to the first dot. Rank 1 is the most
+  important: what waits for the person in the order of m, what a worker can start in the order of R3.c, then what is
+  being worked on, what is blocked and the problems; the parked cards last. The list starts by rank, and sorts by each
+  column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
+  nothing, filters by the values of each field and by words, and picks the columns. The device remembers all of it,
+  and the folds. A filter only hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap
+  beside the open menu only closes it. Park, a sort and a new grouping leave the page where it is. One comment box is
+  open at a time. (UC5)
 - t. A tap goes only to the card the finger aimed at. An answering button takes a tap only when it stood under that point, for
   that card, for half a second before the finger came down. It does not matter what moved it: a poll, a message, a sort, an
   answer or the person's own scroll. The same holds for the folds beside the buttons, in the list, its opened rows and MVP.

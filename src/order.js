@@ -86,4 +86,15 @@ const ofCard = (c, plan) => {
   return facts(c, plan.places.indexOf(c.repo || plan.home), { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt });
 };
 
-module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, groupOf, natural, planOf, byPlan };
+// ---------- The rank (SPEC R5.s) ----------
+
+// Which open cards go before which, by where they stand: 1 is the most important. What waits for the person comes in the
+// order above; what a worker can start, in the order in which workers get it (src/pull.js).
+const RANKED = ['waiting', 'buffer', 'working', 'blocked', 'problem'];
+// groups: { <name in RANKED>: its cards, in their order }. All cards in the order of their rank, the parked ones last.
+function ranked(groups, parked) {
+  const all = RANKED.flatMap((g) => groups[g] || []);
+  return all.filter((x) => !parked(x)).concat(all.filter(parked));
+}
+
+module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, groupOf, natural, planOf, byPlan, ranked };

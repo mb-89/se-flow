@@ -776,14 +776,14 @@ test('T29 design inputs and design outputs stand under one header; the opened ro
   eq(await page.$eval('[data-item="7"] details.fold[data-section="Design input"] > summary', (x) => x.textContent), 'Design input (blessed before)', 'blessed input folded below');
 });
 
-test('T30 blessed items wait in plan order, the first is next', async (b, fake) => {
+test('T30 the buffer stands in the order in which workers get it, the first is next', async (b, fake) => {
   for (const [n, t] of [[1, 'AB1.1 One'], [2, 'AB1.2 Two'], [3, 'AB1.3 Three']]) fake.add({ number: n, title: t, labels: ['se:package', 'se:iter-2', 'se:build'] });
   for (const [n, t] of [[4, 'CD2.10 Later'], [5, 'CD2.2 First'], [6, 'AB9.1 Earliest group']]) fake.add({ number: n, title: t, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
   fake.add({ number: 7, title: 'AA1 Ready', labels: ['se:package', 'se:iter-2'] });
   const { page } = await open(b, fake, { poll: 150 });
   await ready(page);
-  eq(JSON.stringify(await items(page, 'buffer')), '[6,5,4,7]', 'blessed in plan order, then what is ready');
-  eq(await attr(page, 6, 'State'), 'blessed · next', 'first is next');
+  eq(JSON.stringify(await items(page, 'buffer')), '[4,5,6,7]', 'as `pull` gives them');
+  eq(await attr(page, 4, 'State'), 'blessed · next', 'first is next');
   eq(await attr(page, 5, 'State'), 'blessed', 'only the first');
   eq((await page.textContent('[data-queue="buffer"] > summary .name')).trim(), 'Buffer', 'no building n of m (DEC-U69)');
   // The setting "Workers" did nothing: the limit of the runs is max_workers of the project's settings.
@@ -1086,7 +1086,8 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   go();
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
   await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks in colour');
-  const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
+  const lists = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues')), reqs = lists.filter((r) => r.query.labels !== 'se:milestone');
+  assert(lists.length <= 4 && lists.every((r) => r.status === 304), 'the milestones too have not changed');
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
   assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two asks for changes with If-None-Match, both 304');
   // A changed issue: one since read; its comments are asked with their ETag.
@@ -1240,7 +1241,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   eq(await page.textContent('#where .conn[data-repo="acme/proj"] .why'), 'Not read yet.', 'the list of repositories: GitHub answers, and nothing is read');
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
   // No header before its first card, and no "nothing": the list only says that the page reads.
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer Reading…', 'the list before the first page');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Reading…', 'the list before the first page');
   // Page 1 (25 items) is drawn while page 2 is still on its way.
   release('first page');
   await until(async () => (await count(page, 'buffer')) > 0, 5000, 'first page drawn');
@@ -3985,7 +3986,7 @@ test('R5.k: the token of an earlier cockpit is found, also after a stored list w
   await page.click('#menu [data-action="forget"]');
   await page.waitForSelector('#help[open]');
   await page.click('#help [data-action="close"]');
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer Not read yet', 'no header of what is gone, and no word that nothing waits');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Not read yet', 'no header of what is gone, and no word that nothing waits');
   await page.reload();
   await page.waitForSelector('#first[open]', { timeout: 5000 });
   // The same for Remove of the last one.
@@ -4095,12 +4096,24 @@ function seedTable(fake) {
 }
 const inTable = async (b, fake, o) => { seedTable(fake); const r = await open(b, fake, Object.assign({ poll: 60000 }, o)); await ready(r.page); await until(async () => (await r.page.textContent('[data-item="2"] .flow')).trim(), 5000, 'the shares'); return r; };
 const listed = async (page, q = 'waiting') => JSON.stringify(await items(page, q));
-const groupsOf = (page) => page.$$eval('.list-values button', (bs) => bs.map((x) => [...x.children].map((c) => c.textContent).join(' ')));
+// The options menu (SPEC R5.s): one of its panels; the values of one field in the panel Filter; a pill of Group / Sort or Properties.
+const menuOpen = async (page, name) => {
+  if (!(await page.isVisible('.list-menu'))) await page.click('.list-options');
+  const tab = page.locator('.list-menu > .pills > .pill', { hasText: name });
+  if (await tab.getAttribute('aria-expanded') !== 'true') await tab.click();
+};
+const menuShut = async (page) => { if (await page.isVisible('.list-menu')) await page.click('.list-options'); };
+const valuesOf = async (page, field) => { await menuOpen(page, 'Filter'); if (!(await page.isVisible('.filter-values'))) await page.click('[data-field="' + field + '"]'); return page.$$eval('.filter-values button', (bs) => bs.filter((x) => x.checkVisibility()).map((x) => [...x.children].map((c) => c.textContent).join(' '))); };
+const pickIn = async (page, field, v) => { await valuesOf(page, field); await page.click('.filter-values:popover-open [data-value="' + v + '"]'); await page.keyboard.press('Escape'); };
+const pill = async (page, panel, id) => { await menuOpen(page, panel); await page.click('.list-menu [data-pill="' + id + '"]'); };
+const headers = (page) => page.$$eval('.queue > summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+const rows = (page) => page.$$eval('#queues .item:not([hidden])', (l) => l.map((x) => Number(x.dataset.item)).join());
+const ranks = (page) => page.$$eval('#queues .item', (l) => l.map((x) => [Number(x.querySelector('[data-col="rank"]').textContent), x.dataset.item]).sort((x, y) => x[0] - y[0]));
 
 test('R5.s: "the list becomes tables with collapsible headers": one line of column heads, and each header folds its rows', async (b, fake) => {
   const { page } = await inTable(b, fake);
   eq((await page.$$('#queues .list-head')).length, 1, 'one line of heads');
-  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer', 'the columns');
+  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷', 'the columns');
   eq(JSON.stringify(await page.$$eval('#queues details:not(.item)', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.querySelector('.name').textContent))), '["Waiting for you","Being worked on","Buffer","Blocked"]', 'one level of headers, by state; one with no card is not there');
   eq(await page.isVisible('#queues > .unread'), false, 'all is read');
   for (const [head, n] of [['[data-queue="working"]', 6], ['[data-queue="waiting"]', 2]]) {
@@ -4111,7 +4124,7 @@ test('R5.s: "the list becomes tables with collapsible headers": one line of colu
   }
   // The cells of a row stand under their heads.
   const left = (sel) => page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left));
-  for (const [col, cell] of [['shares', '.flow'], ['group', '.group'], ['last', '.row-acts']]) eq(await left('[data-item="2"] ' + cell), await left('.list-col[data-col="' + col + '"]'), col);
+  for (const [col, cell] of [['title', '.title'], ['shares', '.flow'], ['group', '.group'], ['last', '.row-acts']]) eq(await left('[data-item="2"] ' + cell), await left('.list-col[data-col="' + col + '"]'), col);
 });
 
 test('R5.s: "one of the columns is going to be groups", "groups are attributes of the tickets": from the front matter, else from the ID', async (b, fake) => {
@@ -4125,58 +4138,163 @@ test('R5.s: a written group stands whole, dots and all; "tf" and "TF" are one gr
   g(1, 'v1.9 release'); g(2, 'tf'); g(3, 'v1.2 release'); g(4, 'TF');
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  await page.click('.list-filter');
-  eq(JSON.stringify(await groupsOf(page)), '["tf 2","v1.2 release 1","v1.9 release 1"]', 'the groups');
-  await page.click('.list-values [data-value="tf"]');
+  eq(JSON.stringify(await valuesOf(page, 'group')), '["tf 2","v1.2 release 1","v1.9 release 1"]', 'the groups');
+  await pickIn(page, 'group', 'tf');
   eq(await listed(page), '[2,4]', 'both spellings');
-  await page.click('.list-values [data-value="tf"]');
-  await page.click('.list-filter');
+  await pickIn(page, 'group', 'tf');
+  await menuShut(page);
   await page.click('[data-sort="group"]');
   eq(await listed(page), '[2,4,3,1]', 'and side by side when sorted');
 });
 
-test('R5.s: "we can sort by groups": each column sorts: a tap goes up, the next down, the third takes the list\'s own order again', async (b, fake) => {
+test('R5.s: "we can sort in it by a column": a tap on a head goes up, the next one down; equal ones keep the rank', async (b, fake) => {
   fake.add({ number: 9, title: 'AB1 All green', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: CALM });
   const { page } = await inTable(b, fake);
-  const own = await listed(page);
-  const tap = async (key) => { await page.click('[data-sort="' + key + '"]'); return listed(page); };
+  const tap = async (key, o) => { await page.click('[data-sort="' + key + '"]', o); return listed(page); };
   const groups = () => page.$$eval('[data-queue="waiting"] .item .group', (l) => l.map((x) => x.textContent).join());
+  const own = await listed(page);
   await tap('group');
   eq(await groups(), 'AB1,ER1,Forms,TPL2,TPL2,', 'up: each group together, whatever the state; no group comes last');
   eq(await page.getAttribute('[data-sort="group"]', 'aria-label'), 'Group, sorted ascending', 'said to a reader of the screen');
   await tap('group');
   eq(await groups(), 'TPL2,TPL2,Forms,ER1,AB1,', 'down; no group still last');
-  eq(await tap('group'), own, 'the own order');
+  await tap('group');
+  eq(await groups(), 'AB1,ER1,Forms,TPL2,TPL2,', 'and up again');
   eq(await tap('title'), '[9,2,4,1,5,3]', 'the titles up, TPL2 before TPL10');
   eq(await tap('title'), '[3,5,1,4,2,9]', 'the titles down');
-  eq(await tap('title'), own, 'the own order');
-  eq((await tap('shares')).slice(0, 5), '[2,9,', 'the green up; a card without shares comes last');
-  eq((await tap('shares')).slice(0, 5), '[9,2,', 'the green down');
-  eq(await tap('shares'), own, 'the own order');
+  eq(await tap('rank'), own, 'by rank again');
+  eq(await tap('rank'), JSON.stringify(JSON.parse(own).reverse()), 'the least important first');
+  await tap('group');
+  eq(await tap('title', { modifiers: ['Shift'] }), '[9,2,3,1,5,4]', 'with Shift, a second column');
+  eq(await tap('title', { modifiers: ['Shift'] }), '[9,2,3,5,1,4]', 'and down: the groups stay up');
 });
 
-test('R5.s: "or filter by groups": the funnel lists the groups with their counts; the picked ones stay, in every header', async (b, fake) => {
+test('R5.s: "for the percentages we would sort for green, and then invert"', async (b, fake) => {
+  const w = (n, body) => fake.add({ number: n, title: 'AA' + n + ' Card', labels: ['se:package', 'se:iter-2', body === CALM ? 'se:wait-input' : 'se:wait-output'], body });
+  w(1, CALM); w(2, WI_BODY); w(3, CALM); w(4, WI_BODY);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await page.$$eval('.flow', (l) => l.filter((x) => x.textContent.trim()).length)) === 4, 5000, 'the shares');
+  await page.click('[data-sort="shares"]');
+  eq(await listed(page), '[2,4,1,3]', 'the least green first, equal ones by rank');
+  await page.click('[data-sort="shares"]');
+  eq(await listed(page), '[1,3,2,4]', 'the most green first, equal ones by rank');
+});
+
+test('R5.s: the rank: first what waits, in the order of MVP; what workers can start, in their order; in work; blocked; parked last', async (b, fake) => {
+  const mk = (n, state, more) => fake.add(Object.assign({ number: n, title: 'AA' + n + ' Card', labels: ['se:package', 'se:iter-2'].concat(state || []), body: INPUT_BODY }, more));
+  mk(1, 'se:wait-input'); mk(2, 'se:wait-input'); mk(3, 'se:wait-input', { labels: ['se:package', 'se:iter-2', 'se:wait-input', 'se:parked'] });
+  mk(4); mk(5); mk(6, 'se:build', { assignee: 'worker-a' }); mk(7, [], { blockedBy: [2] });
+  mk(8);
+  fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [8] });
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  const want = JSON.stringify([2, 1, 8, 4, 5, 6, 7, 3].map((n, x) => [x + 1, String(n)]));
+  await until(async () => JSON.stringify(await ranks(page)) === want, 5000, 'the ranks').catch(async () => eq(JSON.stringify(await ranks(page)), want, 'the ranks: 8 is on the way to the milestone'));
+  eq(await attr(page, 8, 'State'), 'ready · next', 'the first one a worker gets says so');
+  eq(await page.$('[data-item="20"]'), null, 'the milestone is no row');
+  await page.click('#tabs [data-tab="mvp"]');
+  await until(async () => (await swDeck(page)) === '2,1,3', 5000, 'the same order in MVP');
+  // An answer gives the other cards their new rank.
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('[data-item="2"] > summary button[data-act="bless"]');
+  await until(async () => (await page.textContent('[data-item="1"] [data-col="rank"]')) === '1', 5000, 'the next one is the first');
+});
+
+test('R5.s: "we group by something": by group, step, repository or nothing, each header with its count, the rows by rank', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 1, title: 'OB1 Other', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await inTable(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/obs' } });
+  await pill(page, 'Group / Sort', 'group-group');
+  eq(JSON.stringify(await headers(page)), '["Group: ER1 4","Group: Forms 1","Group: OB1 1","Group: TPL2 2","Group: none 1"]', 'by group');
+  const by = await page.$eval('[data-queue="group:er1"]', (d) => [...d.querySelectorAll('.item [data-col="rank"]')].map((x) => Number(x.textContent)));
+  eq(by.join(), [...by].sort((x, y) => x - y).join(), 'by rank inside');
+  await pill(page, 'Group / Sort', 'group-turn-group');
+  eq((await headers(page))[0], 'Group: TPL2 2', 'turned');
+  await pill(page, 'Group / Sort', 'group-step');
+  eq((await headers(page)).join(), 'Step: design input 7,Step: design output 2', 'by step');
+  await pill(page, 'Group / Sort', 'group-repo');
+  eq((await headers(page)).join(), 'Repository: acme/obs 1,Repository: acme/proj 8', 'by repository');
+  await pill(page, 'Group / Sort', 'group-off-repo');
+  eq((await headers(page)).join(), '', 'no header');
+  eq((await page.$$eval('#queues .item:not([hidden]) [data-col="rank"]', (l) => l.map((x) => x.textContent))).join(), '1,2,3,4,5,6,7,8,9', 'one list by rank');
+  await pill(page, 'Group / Sort', 'group-status');
+  eq((await headers(page))[0], 'Waiting for you 6', 'as before');
+});
+
+test('R5.s: a row waits for an answer under whatever header: its buttons work, and the focus goes to the next one', async (b, fake) => {
+  const { page, errors } = await inTable(b, fake);
+  await pill(page, 'Group / Sort', 'group-group');
+  await menuShut(page);
+  await openItem(page, 2);
+  eq(await page.$('[data-item="2"] .panel .ticket') !== null, true, 'the ticket to answer');
+  await page.click('[data-item="1"] > summary button[data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'written');
+  await until(async () => !(await page.$('[data-item="1"] .row-acts button')), 5000, 'its buttons go');
+  eq(await page.$eval('[data-item="1"]', (d) => d.closest('[data-queue]').dataset.queue), 'group:tpl2', 'it stays in its group');
+  eq(await page.evaluate(() => (document.activeElement.closest('.item') || { dataset: {} }).dataset.inQueue), 'waiting', 'the focus is on a card that waits');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.s: "the filters that are in a small menu": the values of each field with their counts; one of each field must fit', async (b, fake) => {
   const { page } = await inTable(b, fake);
   const own = await listed(page);
-  await page.click('.list-filter');
-  eq(JSON.stringify(await groupsOf(page)), '["ER1 4","Forms 1","TPL2 2"]', 'the groups');
-  await page.click('.list-values [data-value="TPL2"]');
+  eq(JSON.stringify(await valuesOf(page, 'group')), '["ER1 4","Forms 1","TPL2 2"]', 'the groups');
+  eq((await page.$$eval('[data-field]', (l) => l.map((x) => x.textContent))).join(), 'Group3,Status4,Step2', 'a field with one value or none is not offered');
+  await pickIn(page, 'group', 'TPL2');
   eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,5]', 'only the group');
-  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[][][]', 'in every header');
-  eq((await page.$$eval('.queue > summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.innerText.replace(/\s+/g, ' ').trim()))).join(), 'Waiting for you 2', 'a header with no card to show is not there, and the count is of what shows');
-  await page.click('.list-values [data-value="ER1"]');
-  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[6][7][8]', 'a second group joins');
+  eq((await headers(page)).join(), 'Waiting for you 2', 'a header with no card to show is not there, and the count is of what shows');
+  await pickIn(page, 'group', 'ER1');
+  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[6][7][8]', 'a second value of the field joins');
+  await pickIn(page, 'status', 'Buffer');
+  eq(await rows(page), '7', 'another field narrows');
+  await pickIn(page, 'status', 'Buffer');
+  await page.fill('.list-find', 'below tpl2');
+  eq(await rows(page), '5', 'the words narrow too');
   await page.keyboard.press('Escape');
+  eq(await page.isVisible('.list-menu'), false, 'Escape closes the menu');
   await page.click('.list-clear');
   eq(await listed(page), own, 'all again');
   eq(await page.isVisible('.list-clear'), false, 'nothing left to clear');
 });
 
+test('R5.s: the menu shows and hides the columns; the title stays', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const cols = () => page.$$eval('.list-col', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.dataset.col).join());
+  await pill(page, 'Properties', 'issue');
+  eq(await cols(), 'rank,title,shares,group,issue,last', 'a further column');
+  eq(await page.textContent('[data-item="2"] [data-col="issue"]'), '#2', 'its cell');
+  await pill(page, 'Properties', 'rank');
+  await pill(page, 'Properties', 'group');
+  eq(await cols(), 'title,shares,issue,last', 'two less');
+  eq(await page.isDisabled('[data-pill="title"]'), true, 'the title stays');
+  await page.reload();
+  await ready(page);
+  eq(await cols(), 'title,shares,issue,last', 'kept on the device');
+});
+
+test('R5.s: a poll that brings another card keeps the open list of values, the focus in it and the row that is typed in', async (b, fake) => {
+  const { page } = await inTable(b, fake, { poll: 150 });
+  await valuesOf(page, 'group');
+  await page.focus('.filter-values:popover-open [data-value="Forms"]');
+  fake.add({ number: 30, title: 'ZZ1.1 New one', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY.replace('id: CP9', 'id: ZZ1.1') });
+  await until(async () => (await page.textContent('[data-field="group"] small')) === '4', 5000, 'the new group');
+  eq(await page.evaluate(() => document.activeElement.dataset.value), 'Forms', 'the focus');
+  eq(await page.isVisible('.filter-values'), true, 'the open list');
+  await page.keyboard.press('Escape');
+  await menuShut(page);
+  await comment(page, 5, 'Half a sen');
+  const same = await page.evaluateHandle(() => document.activeElement);
+  for (const n of [1, 5]) fake.change(n, (i) => { i.labels = [...i.labels, 'se:urgent']; });
+  await until(async () => (await page.textContent('[data-item="5"] [data-col="rank"]')) === '2', 5000, 'its new rank');
+  eq((await listed(page)).slice(0, 5), '[1,5,', 'and its new place');
+  eq(await page.evaluate((x) => document.activeElement === x && x.value, same), 'Half a sen', 'the focus and the text');
+});
+
 test('R5.s: "when we don\'t expand it, we only show the buttons and the percentages and the group"', async (b, fake) => {
   const { page } = await inTable(b, fake);
   const text = (n) => page.$eval('[data-item="' + n + '"]', (d) => d.innerText.replace(/\s+/g, ' ').trim());
-  eq(await text(2), 'ER1.4 Error IDs 0% 50% 50% ER1 Bless Send back Park Comment', 'a card that waits');
-  eq(await text(6), 'ER1.6 In work ER1', 'a card in work');
+  eq(await text(2), '1 ER1.4 Error IDs 0% 50% 50% ER1 Bless Send back Park Comment', 'a card that waits');
+  eq(await text(6), '7 ER1.6 In work ER1', 'a card in work');
 });
 
 test('R5.s: "we would show all the attributes when we expand it"', async (b, fake) => {
@@ -4199,12 +4317,12 @@ test('R5.s: a poll draws the attributes of an opened row again, and takes the fo
   eq(await page.evaluate(() => document.activeElement.className), 'num', 'the focus stays on the link of the other row');
 });
 
-// The filter hides a row and never drops it. pick: one group on or off, by the open menu.
-const pick = async (page, v) => { await page.click('.list-filter'); await page.click('.list-values [data-value="' + v + '"]'); await page.click('.list-filter'); };
+// The filter hides a row and never drops it. pick: one group on or off, by the menu.
+const pick = async (page, v) => { await pickIn(page, 'group', v); await menuShut(page); };
 
 test('R5.s: MVP shows its card, whatever the filter of the list', async (b, fake) => {
   seedTable(fake);
-  const { page } = await open(b, fake, { poll: 60000, view: 'mvp', storage: { 'se-flow.list': JSON.stringify({ filter: ['Forms'] }) } });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp', storage: { 'se-flow.list': JSON.stringify({ picked: { group: ['Forms'] } }) } });
   await ready(page);
   eq(await page.$eval('#sw-card', (x) => x.dataset.card), '2', 'a card that the kept filter hides');
   await until(async () => (await page.innerText('#sw-body')).includes('Bottom line'), 5000, 'its text');
@@ -4244,16 +4362,16 @@ test('R5.s: a filter keeps what the person typed, also when the write fails mean
   eq(await text(), 'My typed words.', 'after a refusal');
 });
 
-test('R5.s: the first tap beside the open filter only closes it; the next one counts', async (b, fake) => {
+test('R5.s: the first tap beside the open menu only closes it; the next one counts', async (b, fake) => {
   const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
   const bless = '[data-item="5"] > summary button[data-act="bless"]';
   await openItem(page, 5);
   await page.tap('[data-item="5"] .fold-btn');
   const beside = async (sel) => {
-    await page.tap('.list-filter');
-    eq(await page.isVisible('.list-values'), true, 'open');
+    await page.tap('.list-options');
+    eq(await page.isVisible('.list-menu'), true, 'open');
     await page.tap(sel);
-    eq(await page.isVisible('.list-values'), false, 'closed by the tap on ' + sel);
+    eq(await page.isVisible('.list-menu'), false, 'closed by the tap on ' + sel);
   };
   await beside(bless);
   await beside('[data-item="5"] .fold-btn');
@@ -4263,22 +4381,27 @@ test('R5.s: the first tap beside the open filter only closes it; the next one co
   await page.tap(bless);
   await until(() => fake.issues.get(5).labels.includes('se:input-blessed'), 5000, 'the next tap counts');
   // By the keyboard: the focus that leaves the menu closes it.
-  await page.click('.list-filter');
-  await page.focus('.list-values button');
+  await page.click('.list-options');
+  await page.focus('.list-menu .pill');
   await page.focus('[data-sort="title"]');
-  eq(await page.isVisible('.list-values'), false, 'closed when the focus leaves');
+  eq(await page.isVisible('.list-menu'), false, 'closed when the focus leaves');
 });
 
-test('R5.s: the open filter stays under its button: no pick moves the table, and it follows the page', async (b, fake) => {
+test('R5.s: no pick moves the open menu; it stays under its button and follows the page', async (b, fake) => {
   for (let n = 11; n <= 40; n++) fake.add({ number: n, title: 'ER1.' + n + ' More' });
   const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
-  const at = () => page.evaluate(() => { const t = document.querySelector('.list-filter').getBoundingClientRect(); return [t.top, document.querySelector('.list-values').getBoundingClientRect().top - t.bottom].map(Math.round).join(); });
-  await page.tap('.list-filter');
-  const before = await at();
+  const at = () => page.evaluate(() => { const t = document.querySelector('.list-options').getBoundingClientRect(); return [t.top, document.querySelector('.list-menu').getBoundingClientRect().top - t.bottom].map(Math.round).join(); });
+  await page.tap('.list-options');
+  let before = await at();
   eq(before.split(',')[1], '4', 'under its button');
-  await page.tap('.list-values [data-value="ER1"]');
-  eq(await page.isVisible('.list-clear'), true, 'the sign of the filter shows');
-  eq(await at(), before, 'and nothing moved');
+  await pickIn(page, 'group', 'ER1');
+  eq(await at(), before, 'no pick moves anything');
+  eq(await page.isVisible('.list-options .funnel'), true, 'the button says that a filter is on');
+  await menuShut(page);
+  await until(() => page.isVisible('.list-clear'), 3000, 'the sign of the filter shows');
+  await page.tap('.list-options');
+  before = await at();
+  eq(before.split(',')[1], '4', 'under its button again');
   await page.evaluate(() => window.scrollTo(0, 400));
   await until(async () => { const [top, gap] = (await at()).split(','); return top !== before.split(',')[0] && gap === '4'; }, 3000, 'under its button after a scroll');
 });
@@ -4294,13 +4417,15 @@ test('R5.s: one comment box at a time; the other one keeps its text', async (b, 
 
 test('R5.s: from 390 to 900 px and above, a title has room, and no cell covers another', async (b, fake) => {
   const { page } = await inTable(b, fake);
-  for (const width of [390, 480, 600, 601, 700, 768, 900, 901, 1280]) {
+  // Three shares of two digits are the widest ones.
+  await page.$eval('[data-item="2"] .shares', (x) => { for (const [n, k] of [...x.children].entries()) k.textContent = [57, 29, 14][n] + '%'; });
+  for (const width of [360, 390, 480, 600, 601, 700, 768, 900, 901, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const [title, over, side] = await page.$eval('[data-item="2"]', (d) => {
       const box = (s) => d.querySelector(s).getBoundingClientRect();
-      return [box('.title').width, box('.title').right > box('.flow').left + 1 || box('.shares').right > box('.group').left, document.documentElement.scrollWidth > window.innerWidth];
+      return [Math.round(box('.title').width), box('.title').right > box('.flow').left + 1 || box('.shares').right > box('.group').left, document.documentElement.scrollWidth > window.innerWidth];
     });
-    eq(JSON.stringify([title >= 160, over, side]), '[true,false,false]', width + ' px: the title has ' + title);
+    eq(JSON.stringify([title >= (width < 390 ? 105 : 135), over, side]), '[true,false,false]', width + ' px: the title has ' + title);
   }
 });
 
@@ -4333,10 +4458,9 @@ test('R5.s: the device keeps the folds, the sort and the filter; a poll changes 
   await page.click('[data-queue="buffer"] > summary');
   await page.click('[data-queue="blocked"] > summary');
   await page.click('[data-sort="group"]');
-  await page.click('.list-filter');
-  await page.click('.list-values [data-value="ER1"]');
-  await page.click('.list-values [data-value="Forms"]');
-  await page.keyboard.press('Escape');
+  await pickIn(page, 'group', 'ER1');
+  await pickIn(page, 'group', 'Forms');
+  await menuShut(page);
   const now = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('#queues > details.queue')].map((d) => [d.dataset.queue, d.open, [...d.querySelectorAll('[data-item]:not([hidden])')].map((x) => x.dataset.item).join()]).concat(document.querySelector('[data-sort="group"]').dataset.dir)));
   const before = await now();
   eq(before, '[["waiting",true,"2,3"],["working",true,"6"],["buffer",false,"7"],["blocked",true,"8"],["problem",false,""],"asc"]', 'what was picked');
@@ -4353,346 +4477,28 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
   const { page, errors } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true });
   await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
   await phoneCheck(page, 'the list');
-  const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 40).slice(0, 5));
-  eq(JSON.stringify(await small()), '[]', 'at least 40 px high');
-  const [w, h, gap] = await page.evaluate(() => { const f = document.querySelector('.list-filter').getBoundingClientRect(); return [f.width, f.height, f.left - document.querySelector('[data-sort="group"]').getBoundingClientRect().right]; });
-  assert(w >= 44 && h >= 44 && gap >= 0, 'the funnel is a full target of its own beside the sort: ' + [w, h, gap]);
-  await page.tap('.list-filter');
-  await phoneCheck(page, 'the groups');
-  eq(JSON.stringify(await small()), '[]', 'the groups too');
-  await page.tap('.list-values [data-value="GR7"]');
-  await page.tap('.list-filter');
+  const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 44).slice(0, 5));
+  eq(JSON.stringify(await small()), '[]', 'at least 44 px high');
+  const [w, h, gap] = await page.evaluate(() => { const f = document.querySelector('.list-options').getBoundingClientRect(); return [f.width, f.height, f.left - document.querySelector('[data-sort="group"]').getBoundingClientRect().right]; });
+  assert(w >= 44 && h >= 44 && gap >= 0, 'the options are a full target of its own beside the sort: ' + [w, h, gap]);
+  for (const panel of ['Properties', 'Group / Sort', 'Filter']) {
+    await menuOpen(page, panel);
+    await phoneCheck(page, panel);
+    eq(JSON.stringify(await small()), '[]', panel + ' too');
+  }
+  await valuesOf(page, 'group');
+  eq(JSON.stringify(await small()), '[]', 'the values too');
+  await pick(page, 'GR7');
   eq((await items(page, 'waiting')).sort((x, y) => x - y).join(), '7,47,87,127,167,207,247', 'the filter');
+  // Every column at once, on the two phones: under the title, and still nothing sideways.
+  for (const c of ['status', 'step', 'repo', 'held', 'issue', 'time', 'buffer', 'depends', 'changed']) await pill(page, 'Properties', c);
+  await menuShut(page);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await phoneCheck(page, 'all columns at ' + width);
+    assert((await page.innerText('[data-item="7"] .more')).includes('#7'), 'the further columns: ' + await page.innerText('[data-item="7"] .more'));
+  }
   eq(JSON.stringify(errors), '[]', 'no page errors');
-});
-
-// ---------- A tap goes to the card the finger aimed at (SPEC R5.t) ----------
-// What a tap may answer is told by the page's own points, not by its rule: `aims` holds, for each tap, the button that stood
-// under the finger 300 ms before it came down; `lines` the answers to single lines that changed.
-const watchTaps = (page) => page.evaluate(() => {
-  const name = (t) => {
-    const x = t && t.closest('main [data-act]');
-    if (!x) return '';
-    const ln = x.closest('[data-line]'), act = x.dataset.act;
-    return [x.closest('#swipe') ? document.querySelector('#sw-card').dataset.card : x.closest('.item').dataset.item, ln ? ln.dataset.line : /park/.test(act) ? act : 'answer'].join(' ');
-  };
-  const w = window.taps = { at: null, seen: [], aims: [], lines: [], under: () => name(document.elementFromPoint(...w.at)) };
-  setInterval(() => { if (w.at) w.seen.push([performance.now(), w.under()]); }, 10);
-  window.addEventListener('pointerdown', (e) => { w.aims.push((w.seen.filter(([t]) => t <= e.timeStamp - 300).pop() || [0, ''])[1]); }, true);
-  new MutationObserver((l) => { for (const m of l) if (name(m.target)) w.lines.push(name(m.target)); }).observe(document.querySelector('main'), { subtree: true, attributeFilter: ['aria-pressed'] });
-});
-// What a list of requests answered: the card, and whether by an answer or by its park label.
-const wrote = (log) => log.filter((r) => /\/issues\/\d+\/(comments|labels)/.test(r.path) && r.method !== 'GET').map((r) => {
-  const n = /issues\/(\d+)/.exec(r.path)[1], one = log.filter((x) => x.path.includes('/issues/' + n + '/') && x.method !== 'GET');
-  return n + ' ' + (one.some((x) => x.path.endsWith('/comments')) ? 'answer' : r.method === 'POST' ? 'park' : 'unpark');
-});
-// Taps at one place of the page, while polls, banners, sorts and answers move it. Gives the answers that went where the
-// finger did not aim, and the taps on a page that stood which did nothing.
-async function randomTaps(b, place, viewport, still, seed) {
-  const fake = createFake({ owner: 'acme', repo: 'proj' });
-  await fake.start();
-  try {
-    let next = 1, x = seed;
-    const rnd = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor(x / 65536) % n; };
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const add = () => { fake.add(Object.assign(card(next, place === 'lines' ? ASKS : CALM), { title: 'TPL' + rnd(90) + '.' + next })); next += 1; };
-    while (next <= 24) add();
-    const phone = viewport === PHONE;
-    const { page } = await open(b, fake, { poll: 150, still, viewport, touch: phone, view: place === 'mvp' ? 'mvp' : 'queues' });
-    await ready(page);
-    await watchTaps(page);
-    // A browser on an iPhone does not hold the place when a row above goes.
-    if (phone) await page.addStyleTag({ content: 'html { overflow-anchor: none; }' });
-    const wrong = [], lost = [];
-    const rowOf = (n) => '[data-item="' + n + '"]';
-    for (let k = 0; k < 10; k++) {
-      await page.evaluate(() => { document.querySelector('#banner').textContent = ''; window.scrollTo(0, 0); });
-      const event = (place === 'mvp' ? ['again', 'banner', 'again'] : place === 'lines' ? ['poll', 'sort', 'poll'] : ['again', 'poll', 'banner', 'sort'])[k % (place === 'list' ? 4 : 3)];
-      let sel;
-      if (place === 'mvp') { await page.waitForSelector('#sw-body .ticket'); sel = '#sw-acts [data-act="' + ['bless', 'park'][rnd(2)] + '"]'; }
-      else {
-        const n = (await items(page, 'waiting'))[2 + rnd(5)];
-        if (place === 'lines') {
-          await page.$$eval('[data-queue="waiting"] .item', (l) => l.slice(0, 8).forEach((d) => { d.open = true; }));
-          await page.waitForSelector(rowOf(n) + ' .ln [data-act]');
-          sel = rowOf(n) + ' .ln[data-line="OP1"] [data-act="' + ['bless', 'send-back'][rnd(2)] + '"]';
-        } else sel = rowOf(n) + ' > summary [data-act$="' + ['bless', 'park'][rnd(2)] + '"]';
-      }
-      await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
-      const from = fake.log.length;
-      await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); Object.assign(window.taps, { at: [r.left + r.width / 2, r.top + r.height / 2], seen: [], aims: [], lines: [] }); });
-      await wait(750);
-      const [px, py] = await page.evaluate(() => window.taps.at);
-      const tap = () => (phone ? page.touchscreen.tap(px, py) : page.mouse.click(px, py));
-      const under = await page.evaluate(() => window.taps.under());
-      const until2 = async () => { for (let i = 0; i < 20 && (await page.evaluate(() => window.taps.under())) === under; i++) await wait(20); };
-      if (event === 'again') await tap();
-      if (event === 'banner') { fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null); await tap(); await until2(); }
-      if (event === 'sort') await page.$eval('[data-sort="title"]', (e) => e.click());
-      if (event === 'poll') { for (const m of (await items(page, 'waiting')).slice(0, 1 + rnd(2))) fake.change(m, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; }); await until2(); }
-      await wait(rnd(180));
-      await tap();
-      // A folded row is read before its answer goes out: until then the outbox is empty.
-      if (event === 'again' || event === 'banner') await until(() => wrote(fake.log.slice(from)).includes(under), 3000).catch(() => {});
-      await wait(250);
-      await until(async () => !(JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.outbox')) || '[]')).length, 5000, 'all is written');
-      fake.failFn = null;
-      const { aims, lines } = await page.evaluate(() => window.taps);
-      const did = place === 'lines' ? lines : wrote(fake.log.slice(from));
-      if ((event === 'again' || event === 'banner') && !did.includes(under)) lost.push([event, under, 'did', ...did].join(' '));
-      for (const d of new Set(did)) if (!aims.includes(d)) wrong.push([event, d, 'aimed at', ...aims].join(' '));
-      const p0 = await polls(page);
-      add(); add();
-      await until(async () => (await polls(page)) >= p0 + 3, 5000, 'the new cards are read');
-    }
-    return { wrong, lost };
-  } finally { await fake.stop(); }
-}
-const DESKTOP = { width: 1280, height: 900 };
-for (const [place, name] of [['list', 'the rows of the list'], ['lines', 'the single lines of an opened row'], ['mvp', 'MVP']]) {
-  test('R5.t: whatever moves the page, a tap answers the card that stood under the finger, or none: ' + name, async (b) => {
-    const [phone, desk, off] = await Promise.all([randomTaps(b, place, PHONE, 500, 7), randomTaps(b, place, DESKTOP, 500, 8), randomTaps(b, place, PHONE, 0, 7)]);
-    eq(JSON.stringify(phone.wrong), '[]', 'on a phone');
-    eq(JSON.stringify(desk.wrong), '[]', 'on a desktop');
-    eq(JSON.stringify([phone.lost, desk.lost]), '[[],[]]', 'the first tap, on a page that stands, counts');
-    assert(off.wrong.length > 0, 'without the rule the same taps go wrong');
-  });
-}
-
-test('R5.t: in MVP, a line of the next card that comes under the finger takes no answer', async (b, fake) => {
-  for (const n of [1, 2]) fake.add(card(n, ASKS));
-  const { page } = await open(b, fake, { poll: 60000, still: 500, view: 'mvp' });
-  await ready(page);
-  await page.waitForSelector('#sw-body .ln[data-line="OP1"]');
-  // The card is sent back by its key; the next one has its line at the same place.
-  await page.evaluate(() => { document.querySelector('#sw-text').value = 'Why?'; });
-  const line = '#sw-body .ln[data-line="OP1"] > summary [data-act="bless"]';
-  const tap = (first) => page.evaluate(async ([sel, go]) => {
-    const no = document.querySelector('#sw-card').dataset.card;
-    if (go) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); for (let k = 0; k < 500 && (document.querySelector('#sw-card').dataset.card === no || !document.querySelector(sel)); k++) await new Promise((r) => setTimeout(r, 0)); }
-    const r = document.querySelector(sel).getBoundingClientRect();
-    document.elementFromPoint(r.left + 9, r.top + 9).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 9, clientY: r.top + 9 }));
-    return document.querySelector(sel).getAttribute('aria-pressed');
-  }, [line, first]);
-  eq(await tap(true), 'false', 'at once: nothing');
-  await page.waitForTimeout(700);
-  eq(await tap(false), 'true', 'when it stands: the answer');
-});
-
-test('R5.t: a second tap on the close button of a dialog answers no card that stood under it', async (b, fake) => {
-  const { page } = await inTable(b, fake, { still: 500, viewport: { width: 1280, height: 900 } });
-  await page.click('#menu > summary');
-  await page.click('#menu [data-action="help"]');
-  const [x, y] = await page.evaluate(() => {
-    const mid = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    const [to, from] = [mid('[data-item="3"] [data-act="park"]'), mid('#help [data-action="close"]')];
-    document.querySelector('#help').style.transform = 'translate(' + (to[0] - from[0]) + 'px, ' + (to[1] - from[1]) + 'px)';
-    return to;
-  });
-  await page.waitForTimeout(700);
-  await page.mouse.dblclick(x, y);
-  await page.waitForTimeout(700);
-  eq(await page.isVisible('#help') + JSON.stringify(await parkedIn(page)), 'false[]', 'the dialog is closed, and nothing is parked');
-  await page.mouse.click(x, y);
-  await until(async () => (await parkedIn(page)).join() === '3', 3000, 'a tap that means it counts');
-});
-
-test('R5.t: the keyboard answers at once, also on a row that has just moved', async (b, fake) => {
-  const { page } = await inTable(b, fake, { still: 500 });
-  await page.focus(act(3, 'park'));
-  await page.evaluate(() => document.querySelector('[data-sort="title"]').click());
-  await page.keyboard.press('Enter');
-  await until(async () => (await parkedIn(page)).join() === '3', 400, 'the key counts');
-});
-
-test('R5.t: a row or a header that comes under the finger does not fold', async (b, fake) => {
-  const { page } = await inTable(b, fake, { still: 500 });
-  await page.waitForTimeout(700);
-  const [opened, stood, header] = await page.evaluate(() => {
-    const top = (x) => Math.round(x.getBoundingClientRect().top), rows = [...document.querySelectorAll('[data-queue="waiting"] .item')], was = new Map(rows.map((d) => [d, top(d)]));
-    const tap = (x) => { const r = x.getBoundingClientRect(); x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 5, clientY: r.top + 5 })); };
-    const names = (l) => l.map((d) => d.dataset.item).join();
-    document.querySelector('[data-sort="title"]').click();
-    const stood = rows.filter((d) => top(d) === was.get(d));
-    // From the last one up: a row that opens moves only those below it.
-    for (const d of [...rows].sort((x, y) => top(y) - top(x))) tap(d.querySelector('.title'));
-    const header = document.querySelector('[data-queue="working"]');
-    tap(header.querySelector('.name'));
-    return [names(rows.filter((d) => d.open)), names(stood), header.open];
-  });
-  assert(stood && stood.split(',').length < 5, 'some rows moved: ' + stood);
-  eq(opened, stood, 'only a row that stood opens');
-  eq(header, true, 'a header that moved stays as it is');
-});
-
-// ---------- The place on the page, and what the rows keep ----------
-const manyCards = async (b, fake, viewport) => {
-  for (let n = 1; n <= 60; n++) fake.add(Object.assign(card(n, n % 3 ? CALM : ASKS), { title: 'TPL' + (n * 37 % 61) + '.1 Card' }));
-  const { page } = await open(b, fake, { poll: 60000, viewport, touch: viewport === PHONE });
-  await ready(page);
-  await until(() => page.$$eval('.item .flow', (l) => l.every((x) => x.textContent)), 5000, 'the shares');
-  return page;
-};
-const scrolled = async (page, y, go) => {
-  await page.evaluate((to) => window.scrollTo(0, to), y);
-  await page.waitForTimeout(100);
-  eq(await page.evaluate(() => Math.round(window.scrollY)), y, 'the place before');
-  await page.evaluate(go);
-  await page.waitForTimeout(400);
-  return page.evaluate(() => Math.round(window.scrollY));
-};
-for (const [name, viewport] of [['a phone', PHONE], ['a desktop', DESKTOP]]) {
-  test('R5.s: Park and a sort leave the page where it is, on ' + name, async (b, fake) => {
-    const page = await manyCards(b, fake, viewport);
-    eq(await scrolled(page, 300, () => [...document.querySelectorAll('.item [data-act="park"]')].find((x) => x.getBoundingClientRect().top > 200).click()), 300, 'after Park');
-    for (const key of ['shares', 'shares', 'title', 'group']) eq(await scrolled(page, 900, 'document.querySelector(\'[data-sort="' + key + '"]\').click()'), 900, 'after a sort by ' + key);
-  });
-}
-
-test('R5.s: after an answer the next row that shows takes the place of the answered one, and the focus', async (b, fake) => {
-  const page = await manyCards(b, fake, DESKTOP);
-  const rows = () => page.$$eval('[data-queue="waiting"] .item:not([hidden])', (l) => l.map((x) => x.dataset.item));
-  const all = await rows(), l = all.slice(all.findIndex((n, k) => k > 19 && n % 3) - 20);
-  await openItem(page, l[20]);
-  await page.$eval('[data-item="' + l[20] + '"]', (x) => window.scrollBy(0, x.getBoundingClientRect().bottom - 300));
-  const top = await page.$eval('[data-item="' + l[20] + '"]', (x) => x.getBoundingClientRect().top);
-  assert(top < 0, 'the head of the opened row is out of sight: ' + top);
-  await page.$eval('[data-item="' + l[20] + '"] .ln .fold-btn', (x) => x.focus({ preventScroll: true }));
-  await page.evaluate((n) => document.querySelector('[data-item="' + n + '"] > summary [data-act="bless"]').click(), l[20]);
-  await until(async () => !(await rows()).includes(l[20]), 5000, 'answered');
-  const at = await page.$eval('[data-item="' + l[21] + '"]', (x) => Math.round(x.getBoundingClientRect().top));
-  eq(at, 0, 'the next row is at the top');
-  eq(await page.evaluate(() => document.activeElement.closest('.item').dataset.item), l[21], 'with the focus');
-});
-
-test('R5.s: after an answer the focus goes to a row the filter shows', async (b, fake) => {
-  const { page } = await inTable(b, fake);
-  await page.click('.list-filter');
-  await page.click('.list-values [data-value="ER1"]');
-  await page.click('.list-values [data-value="Forms"]');
-  await page.keyboard.press('Escape');
-  const l = await items(page, 'waiting');
-  const all = await page.$$eval('[data-queue="waiting"] .item', (x) => x.map((d) => Number(d.dataset.item)));
-  assert(all[all.indexOf(l[0]) + 1] !== l[1] || all.length > l.length, 'hidden rows are among them: ' + all);
-  await page.focus(act(l[0], 'send-back'));
-  await page.$eval('[data-item="' + l[0] + '"] .answer-text', (x) => { x.value = 'Why?'; });
-  await page.keyboard.press('Enter');
-  await until(async () => !(await items(page, 'waiting')).includes(l[0]), 5000, 'answered');
-  eq(await page.evaluate(() => { const d = document.activeElement.closest('.item'); return d ? d.dataset.item + d.hidden : document.activeElement.tagName; }), l[1] + 'false', 'on the next one that shows');
-});
-
-test('R5.s: a picked group whose last card has gone stays in the menu, to take it back', async (b, fake) => {
-  const { page } = await inTable(b, fake, { poll: 150 });
-  await page.click('.list-filter');
-  await page.click('.list-values [data-value="Forms"]');
-  fake.change(3, (i) => { i.state = 'closed'; });
-  await until(async () => (await groupsOf(page)).includes('Forms 0'), 5000, 'with 0');
-  await page.click('.list-values [data-value="Forms"]');
-  eq((await items(page, 'waiting')).sort().join(), '1,2,4,5', 'every row again');
-});
-
-test('R5.l: a comment typed in a row survives a reload, and its box stands as it was', async (b, fake) => {
-  const { page } = await inTable(b, fake);
-  await comment(page, 1, 'For the first.');
-  await comment(page, 3, 'For the third.');
-  for (let k = 0; k < 2; k++) {
-    await page.reload();
-    await ready(page);
-    eq(await page.inputValue('[data-item="1"] .answer-text') + await page.inputValue('[data-item="3"] .answer-text'), 'For the first.For the third.', 'both texts');
-    eq(await page.$$eval('.item', (l) => l.filter((x) => !x.querySelector('.bubble').hidden).map((x) => x.dataset.item).join()), '3', 'the open box');
-  }
-  eq(await page.getAttribute(act(3, 'comment'), 'aria-expanded'), 'true', 'its button says so');
-  await page.click(act(1, 'bless'));
-  await until(() => fake.issues.get(1).comments.length, 5000, 'written');
-  assert(fake.issues.get(1).comments[0].body.includes('For the first.'), 'with the comment');
-  await page.reload();
-  await ready(page);
-  await until(() => page.evaluate(() => !(localStorage.getItem('se-flow.typed') || '').includes('For the first')), 3000, 'what was sent is not kept');
-});
-
-test('R5.l: a refused answer on a card that is not in sight names its card: Bless and Park, behind a filter and in MVP', async (b, fake) => {
-  const { page } = await inTable(b, fake);
-  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null);
-  const says = (what) => until(async () => (await page.textContent('#banner')) === what, 5000, what);
-  const hide = async (n, a) => {
-    const go = fake.hold();
-    await page.click(act(n, a));
-    await page.click('.list-filter');
-    await page.click('.list-values [data-value="Forms"]');
-    go();
-  };
-  await hide(1, 'bless');
-  await says('TPL2 Second: Not written: nope.');
-  await page.click('.list-values [data-value="Forms"]');
-  await page.keyboard.press('Escape');
-  await hide(5, 'park');
-  await says('TPL2.1 Below the second: Not written: nope.');
-  await page.click('.list-values [data-value="Forms"]');
-  await page.keyboard.press('Escape');
-  await page.click('#tabs [data-tab="mvp"]');
-  await page.waitForSelector('#sw-body .ticket');
-  const n = await swCard(page);
-  await page.click('#sw-acts [data-act="park"]');
-  await says(fake.issues.get(n).title + ': Not written: nope.');
-  assert((await swCard(page)) !== n, 'the next card stays');
-  eq(await page.textContent('#sw-msg'), '', 'and says nothing of the other one');
-});
-
-test('R5.s: the sort arrow and the funnel do not touch', async (b, fake) => {
-  const { page } = await inTable(b, fake);
-  await page.click('[data-sort="group"]');
-  for (const width of [320, 360, 390, 412, 480, 600, 601, 768, 900, 901, 1280]) {
-    await page.setViewportSize({ width, height: 800 });
-    const gap = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('[data-sort="group"] .dir')); return document.querySelector('.list-filter').getBoundingClientRect().left - r.getBoundingClientRect().right; });
-    assert(gap > 0, width + ' px: ' + gap);
-  }
-});
-
-test('R5.s: an opened row of the buffer shows its ticket once, and a poll takes no focus from it', async (b, fake) => {
-  fake.add({ number: 1, title: 'BB1 Ready', body: INPUT_BODY });
-  fake.add({ number: 2, title: 'BB2 Back', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: INPUT_BODY + '\n[A link](https://example.com/)\n', comments: [{ body: answer('input', 'send-back', INPUT_BODY) + '\n\nWhy?' }] });
-  const { page } = await open(b, fake, { poll: 150 });
-  await ready(page);
-  const go = fake.hold();
-  await page.click('[data-item="2"] .fold-btn');
-  for (let k = 0; k < 3; k++) await page.evaluate(() => document.querySelector('[data-sort="group"]').click());
-  go();
-  await page.waitForSelector('[data-item="2"] .panel .ticket');
-  await page.waitForTimeout(400);
-  eq(await page.$$eval('[data-item="2"] .panel > *', (l) => l.map((x) => x.className).join()), 'your-answer,ticket', 'the answer and the ticket, once');
-  await page.focus('[data-item="2"] .panel summary');
-  fake.change(1, (i) => { i.title = 'BB1 New'; });
-  await until(async () => (await page.textContent('[data-item="1"] .title')) === 'BB1 New', 5000, 'a poll with a change');
-  eq(await page.evaluate(() => !!document.activeElement.closest('.panel')), true, 'the focus stays');
-  fake.change(2, (i) => { i.body = i.body.replace('one thing', 'two things'); });
-  await until(async () => (await page.textContent('[data-item="2"] .panel')).includes('two things'), 5000, 'a change of its own text shows');
-  eq((await page.$$('[data-item="2"] .ticket')).length, 1, 'once');
-});
-
-test('R5.s: a blessed card under Blocked says how many open blockers it has', async (b, fake) => {
-  fake.add({ number: 1, title: 'BB1' });
-  fake.add({ number: 2, title: 'BB2' });
-  const blessed = (n, blockedBy) => fake.add({ number: n, title: 'BB' + n, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, blockedBy, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
-  blessed(3, [1, 2]);
-  blessed(4, [1]);
-  const { page } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  eq(await attr(page, 3, 'State'), 'blessed · 2 open blockers', 'two');
-  eq(await attr(page, 4, 'State'), 'blessed · 1 open blocker', 'one');
-});
-
-test('R5.s: two taps on Bless while the card is still read are one answer, and nothing false is said', async (b, fake) => {
-  const { page } = await inTable(b, fake);
-  const go = fake.hold();
-  await page.click(act(1, 'bless'));
-  await page.click(act(1, 'bless'));
-  await page.click(act(1, 'park'));
-  go();
-  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed');
-  await page.waitForTimeout(500);
-  eq(await page.isVisible('#lost'), false, 'no "changed somewhere else"');
-  eq(await page.textContent('#banner'), '', 'no banner');
-  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.includes('se:parked'), '1 false', 'one record');
 });
 
 // ---------- Nothing scrolls to the side (SPEC R5.d) ----------
@@ -4818,6 +4624,16 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
     await page.waitForSelector('#panel-' + n + '[data-loaded="1"]', { timeout: 5000 });
   }
   await look(page, 'List with open issues');
+  // The same table with every column, grouped, filtered and sorted, and each panel of its menu.
+  for (const key of ['step', 'repo', 'held', 'issue', 'time', 'buffer', 'depends', 'changed', 'status']) await pill(page, 'Properties', key);
+  await pill(page, 'Group / Sort', 'group-repo');
+  await menuOpen(page, 'Filter');
+  await page.fill('.list-find', 'CP');
+  await menuShut(page);
+  await page.click('[data-sort="group"]');
+  await look(page, 'List with every column');
+  for (const name of ['Filter', 'Group / Sort', 'Properties']) { await menuOpen(page, name); await look(page, 'the options of the list, ' + name); }
+  await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
   await look(page, 'Plan');
   await page.click('#where > summary');
@@ -4886,6 +4702,363 @@ test('R5.e: a table of a card that fits stays as it was, also with a path in it,
   }));
   assert(names.length > 3, 'the metadata is read');
   eq(names.filter(Boolean).join('; '), '', 'names that break at 600 px');
+});
+
+// ---------- A tap goes to the card the finger aimed at (SPEC R5.t) ----------
+// What a tap may answer is told by the page's own points, not by its rule: `aims` holds, for each tap, the button that stood
+// under the finger 300 ms before it came down; `lines` the answers to single lines that changed.
+const watchTaps = (page) => page.evaluate(() => {
+  const name = (t) => {
+    const x = t && t.closest('main [data-act]');
+    if (!x) return '';
+    const ln = x.closest('[data-line]'), act = x.dataset.act;
+    return [x.closest('#swipe') ? document.querySelector('#sw-card').dataset.card : x.closest('.item').dataset.item, ln ? ln.dataset.line : /park/.test(act) ? act : 'answer'].join(' ');
+  };
+  const w = window.taps = { at: null, seen: [], aims: [], lines: [], under: () => name(document.elementFromPoint(...w.at)) };
+  setInterval(() => { if (w.at) w.seen.push([performance.now(), w.under()]); }, 10);
+  window.addEventListener('pointerdown', (e) => { w.aims.push((w.seen.filter(([t]) => t <= e.timeStamp - 300).pop() || [0, ''])[1]); }, true);
+  new MutationObserver((l) => { for (const m of l) if (name(m.target)) w.lines.push(name(m.target)); }).observe(document.querySelector('main'), { subtree: true, attributeFilter: ['aria-pressed'] });
+});
+// What a list of requests answered: the card, and whether by an answer or by its park label.
+const wrote = (log) => log.filter((r) => /\/issues\/\d+\/(comments|labels)/.test(r.path) && r.method !== 'GET').map((r) => {
+  const n = /issues\/(\d+)/.exec(r.path)[1], one = log.filter((x) => x.path.includes('/issues/' + n + '/') && x.method !== 'GET');
+  return n + ' ' + (one.some((x) => x.path.endsWith('/comments')) ? 'answer' : r.method === 'POST' ? 'park' : 'unpark');
+});
+// Taps at one place of the page, while polls, banners, sorts, groupings, filters and answers move it. Gives the answers that went where the
+// finger did not aim, and the taps on a page that stood which did nothing.
+async function randomTaps(b, place, viewport, still, seed) {
+  const fake = createFake({ owner: 'acme', repo: 'proj' });
+  await fake.start();
+  try {
+    let next = 1, x = seed;
+    const rnd = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor(x / 65536) % n; };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const add = () => { fake.add(Object.assign(card(next, (place === 'lines' ? ASKS : CALM).replace('id: ER1.4', 'id: G' + rnd(4) + '.1')), { title: 'TPL' + rnd(90) + '.' + next })); next += 1; };
+    while (next <= 24) add();
+    const phone = viewport === PHONE;
+    const { page } = await open(b, fake, { poll: 150, still, viewport, touch: phone, view: place === 'mvp' ? 'mvp' : 'queues' });
+    await ready(page);
+    await watchTaps(page);
+    // A browser on an iPhone does not hold the place when a row above goes.
+    if (phone) await page.addStyleTag({ content: 'html { overflow-anchor: none; }' });
+    const wrong = [], lost = [];
+    const waiting = () => page.$$eval('.item[data-in-queue="waiting"]:not([hidden])', (l) => l.map((x) => x.dataset.item));
+    const EVENTS = { list: ['again', 'poll', 'banner', 'sort', 'group', 'filter'], lines: ['poll', 'sort', 'group'], mvp: ['again', 'banner', 'again'] }[place];
+    const words = (w) => page.$eval('.list-find', (x, v) => { x.value = v; x.dispatchEvent(new Event('input')); }, w);
+    const rowOf = (n) => '[data-item="' + n + '"]';
+    for (let k = 0; k < 12; k++) {
+      await page.evaluate(() => { document.querySelector('#banner').textContent = ''; window.scrollTo(0, 0); });
+      if (place === 'list') await words('');
+      const event = EVENTS[k % EVENTS.length];
+      let sel;
+      if (place === 'mvp') { await page.waitForSelector('#sw-body .ticket'); sel = '#sw-acts [data-act="' + ['bless', 'park'][rnd(2)] + '"]'; }
+      else {
+        const n = (await waiting())[2 + rnd(5)];
+        if (place === 'lines') {
+          await page.$$eval('.item[data-in-queue="waiting"]', (l) => l.slice(0, 8).forEach((d) => { d.open = true; }));
+          await page.waitForSelector(rowOf(n) + ' .ln [data-act]', { state: 'attached' });
+          // A tap of an earlier round may have folded its chapter.
+          await page.$eval(rowOf(n) + ' .bottom-line', (d) => { d.open = true; });
+          sel = rowOf(n) + ' .ln[data-line="OP1"] [data-act="' + ['bless', 'send-back'][rnd(2)] + '"]';
+        } else sel = rowOf(n) + ' > summary [data-act$="' + ['bless', 'park'][rnd(2)] + '"]';
+      }
+      await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
+      const from = fake.log.length;
+      await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); Object.assign(window.taps, { at: [r.left + r.width / 2, r.top + r.height / 2], seen: [], aims: [], lines: [] }); });
+      await wait(750);
+      const [px, py] = await page.evaluate(() => window.taps.at);
+      const tap = () => (phone ? page.touchscreen.tap(px, py) : page.mouse.click(px, py));
+      const under = await page.evaluate(() => window.taps.under());
+      const until2 = async () => { for (let i = 0; i < 20 && (await page.evaluate(() => window.taps.under())) === under; i++) await wait(20); };
+      if (event === 'again') await tap();
+      if (event === 'banner') { fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null); await tap(); await until2(); }
+      if (event === 'sort') await page.$eval('[data-sort="title"]', (e) => e.click());
+      if (event === 'group') await page.$eval('[data-pill="group-group"]', (e) => e.click());
+      if (event === 'filter') await words(String(rnd(5) + 1));
+      if (event === 'poll') { for (const m of (await waiting()).slice(0, 1 + rnd(2))) fake.change(Number(m), (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; }); await until2(); }
+      await wait(rnd(180));
+      await tap();
+      // A folded row is read before its answer goes out: until then the outbox is empty.
+      if (event === 'again' || event === 'banner') await until(() => wrote(fake.log.slice(from)).includes(under), 3000).catch(() => {});
+      await wait(250);
+      await until(async () => !(JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.outbox')) || '[]')).length, 5000, 'all is written');
+      fake.failFn = null;
+      const { aims, lines } = await page.evaluate(() => window.taps);
+      const did = place === 'lines' ? lines : wrote(fake.log.slice(from));
+      if ((event === 'again' || event === 'banner') && !did.includes(under)) lost.push([event, under, 'did', ...did].join(' '));
+      for (const d of new Set(did)) if (!aims.includes(d)) wrong.push([event, d, 'aimed at', ...aims].join(' '));
+      const p0 = await polls(page);
+      add(); add();
+      await until(async () => (await polls(page)) >= p0 + 3, 5000, 'the new cards are read');
+    }
+    return { wrong, lost };
+  } finally { await fake.stop(); }
+}
+const DESKTOP = { width: 1280, height: 900 };
+for (const [place, name] of [['list', 'the rows of the list'], ['lines', 'the single lines of an opened row'], ['mvp', 'MVP']]) {
+  test('R5.t: whatever moves the page, a tap answers the card that stood under the finger, or none: ' + name, async (b) => {
+    const [phone, desk, off] = await Promise.all([randomTaps(b, place, PHONE, 500, 7), randomTaps(b, place, DESKTOP, 500, 8), randomTaps(b, place, PHONE, 0, 7)]);
+    eq(JSON.stringify(phone.wrong), '[]', 'on a phone');
+    eq(JSON.stringify(desk.wrong), '[]', 'on a desktop');
+    eq(JSON.stringify([phone.lost, desk.lost]), '[[],[]]', 'the first tap, on a page that stands, counts');
+    assert(off.wrong.length > 0, 'without the rule the same taps go wrong');
+  });
+}
+
+test('R5.t: in MVP, a line of the next card that comes under the finger takes no answer', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, ASKS));
+  const { page } = await open(b, fake, { poll: 60000, still: 500, view: 'mvp' });
+  await ready(page);
+  await page.waitForSelector('#sw-body .ln[data-line="OP1"]');
+  // The card is sent back by its key; the next one has its line at the same place.
+  await page.evaluate(() => { document.querySelector('#sw-text').value = 'Why?'; });
+  const line = '#sw-body .ln[data-line="OP1"] > summary [data-act="bless"]';
+  const tap = (first) => page.evaluate(async ([sel, go]) => {
+    const no = document.querySelector('#sw-card').dataset.card;
+    if (go) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); for (let k = 0; k < 500 && (document.querySelector('#sw-card').dataset.card === no || !document.querySelector(sel)); k++) await new Promise((r) => setTimeout(r, 0)); }
+    const r = document.querySelector(sel).getBoundingClientRect();
+    document.elementFromPoint(r.left + 9, r.top + 9).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 9, clientY: r.top + 9 }));
+    return document.querySelector(sel).getAttribute('aria-pressed');
+  }, [line, first]);
+  eq(await tap(true), 'false', 'at once: nothing');
+  await page.waitForTimeout(700);
+  eq(await tap(false), 'true', 'when it stands: the answer');
+});
+
+test('R5.t: a second tap on the close button of a dialog answers no card that stood under it', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500, viewport: { width: 1280, height: 900 } });
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="help"]');
+  const [x, y] = await page.evaluate(() => {
+    const mid = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const [to, from] = [mid('[data-item="3"] [data-act="park"]'), mid('#help [data-action="close"]')];
+    document.querySelector('#help').style.transform = 'translate(' + (to[0] - from[0]) + 'px, ' + (to[1] - from[1]) + 'px)';
+    return to;
+  });
+  await page.waitForTimeout(700);
+  await page.mouse.dblclick(x, y);
+  await page.waitForTimeout(700);
+  eq(await page.isVisible('#help') + JSON.stringify(await parkedIn(page)), 'false[]', 'the dialog is closed, and nothing is parked');
+  await page.mouse.click(x, y);
+  await until(async () => (await parkedIn(page)).join() === '3', 3000, 'a tap that means it counts');
+});
+
+test('R5.t: the keyboard answers at once, also on a row that has just moved', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500 });
+  await page.focus(act(3, 'park'));
+  await page.evaluate(() => document.querySelector('[data-sort="title"]').click());
+  await page.keyboard.press('Enter');
+  await until(async () => (await parkedIn(page)).join() === '3', 400, 'the key counts');
+});
+
+test('R5.t: a row or a header that comes under the finger does not fold', async (b, fake) => {
+  const { page } = await inTable(b, fake, { still: 500 });
+  await page.waitForTimeout(700);
+  const [opened, stood, header] = await page.evaluate(() => {
+    const top = (x) => Math.round(x.getBoundingClientRect().top), rows = [...document.querySelectorAll('[data-queue="waiting"] .item')], was = new Map(rows.map((d) => [d, top(d)]));
+    const tap = (x) => { const r = x.getBoundingClientRect(); x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + 5, clientY: r.top + 5 })); };
+    const names = (l) => l.map((d) => d.dataset.item).join();
+    document.querySelector('[data-sort="title"]').click();
+    const stood = rows.filter((d) => top(d) === was.get(d));
+    // From the last one up: a row that opens moves only those below it.
+    for (const d of [...rows].sort((x, y) => top(y) - top(x))) tap(d.querySelector('.title'));
+    const header = document.querySelector('[data-queue="working"]');
+    tap(header.querySelector('.name'));
+    return [names(rows.filter((d) => d.open)), names(stood), header.open];
+  });
+  assert(stood && stood.split(',').length < 5, 'some rows moved: ' + stood);
+  eq(opened, stood, 'only a row that stood opens');
+  eq(header, true, 'a header that moved stays as it is');
+});
+
+// ---------- The place on the page, and what the rows keep ----------
+const manyCards = async (b, fake, viewport) => {
+  for (let n = 1; n <= 60; n++) fake.add(Object.assign(card(n, n % 3 ? CALM : ASKS), { title: 'TPL' + (n * 37 % 61) + '.1 Card' }));
+  const { page } = await open(b, fake, { poll: 60000, viewport, touch: viewport === PHONE });
+  await ready(page);
+  await until(() => page.$$eval('.item .flow', (l) => l.every((x) => x.textContent)), 5000, 'the shares');
+  return page;
+};
+const scrolled = async (page, y, go) => {
+  await page.evaluate((to) => window.scrollTo(0, to), y);
+  await page.waitForTimeout(100);
+  eq(await page.evaluate(() => Math.round(window.scrollY)), y, 'the place before');
+  await page.evaluate(go);
+  await page.waitForTimeout(400);
+  return page.evaluate(() => Math.round(window.scrollY));
+};
+for (const [name, viewport] of [['a phone', PHONE], ['a desktop', DESKTOP]]) {
+  test('R5.s: Park, a sort and a new grouping leave the page where it is, on ' + name, async (b, fake) => {
+    const page = await manyCards(b, fake, viewport);
+    eq(await scrolled(page, 300, () => [...document.querySelectorAll('.item [data-act="park"]')].find((x) => x.getBoundingClientRect().top > 200).click()), 300, 'after Park');
+    for (const key of ['shares', 'shares', 'title', 'group']) eq(await scrolled(page, 900, 'document.querySelector(\'[data-sort="' + key + '"]\').click()'), 900, 'after a sort by ' + key);
+    for (const by of ['group', 'step']) eq(await scrolled(page, 900, 'document.querySelector(\'[data-pill="group-' + by + '"]\').click()'), 900, 'after a grouping by ' + by);
+  });
+}
+
+test('R5.s: after an answer the next row that shows takes the place of the answered one, and the focus', async (b, fake) => {
+  const page = await manyCards(b, fake, DESKTOP);
+  const rows = () => page.$$eval('[data-queue="waiting"] .item:not([hidden])', (l) => l.map((x) => x.dataset.item));
+  const all = await rows(), l = all.slice(all.findIndex((n, k) => k > 19 && n % 3) - 20);
+  await openItem(page, l[20]);
+  await page.$eval('[data-item="' + l[20] + '"]', (x) => window.scrollBy(0, x.getBoundingClientRect().bottom - 300));
+  const top = await page.$eval('[data-item="' + l[20] + '"]', (x) => x.getBoundingClientRect().top);
+  assert(top < 0, 'the head of the opened row is out of sight: ' + top);
+  await page.$eval('[data-item="' + l[20] + '"] .ln .fold-btn', (x) => x.focus({ preventScroll: true }));
+  await page.evaluate((n) => document.querySelector('[data-item="' + n + '"] > summary [data-act="bless"]').click(), l[20]);
+  await until(async () => !(await rows()).includes(l[20]), 5000, 'answered');
+  const at = await page.$eval('[data-item="' + l[21] + '"]', (x) => Math.round(x.getBoundingClientRect().top));
+  eq(at, 0, 'the next row is at the top');
+  eq(await page.evaluate(() => document.activeElement.closest('.item').dataset.item), l[21], 'with the focus');
+});
+
+test('R5.s: after an answer the focus goes to a row the filter shows', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await pick(page, 'ER1');
+  await pick(page, 'Forms');
+  const l = await items(page, 'waiting');
+  const all = await page.$$eval('[data-queue="waiting"] .item', (x) => x.map((d) => Number(d.dataset.item)));
+  assert(all[all.indexOf(l[0]) + 1] !== l[1] || all.length > l.length, 'hidden rows are among them: ' + all);
+  await page.focus(act(l[0], 'send-back'));
+  await page.$eval('[data-item="' + l[0] + '"] .answer-text', (x) => { x.value = 'Why?'; });
+  await page.keyboard.press('Enter');
+  await until(async () => !(await items(page, 'waiting')).includes(l[0]), 5000, 'answered');
+  eq(await page.evaluate(() => { const d = document.activeElement.closest('.item'); return d ? d.dataset.item + d.hidden : document.activeElement.tagName; }), l[1] + 'false', 'on the next one that shows');
+});
+
+test('R5.s: a picked group whose last card has gone stays in the menu, to take it back', async (b, fake) => {
+  const { page } = await inTable(b, fake, { poll: 150 });
+  await pick(page, 'Forms');
+  fake.change(3, (i) => { i.state = 'closed'; });
+  await until(async () => (await valuesOf(page, 'group')).includes('Forms 0'), 5000, 'with 0');
+  await page.keyboard.press('Escape');
+  await pick(page, 'Forms');
+  eq((await items(page, 'waiting')).sort().join(), '1,2,4,5', 'every row again');
+});
+
+test('R5.l: a comment typed in a row survives a reload, and its box stands as it was', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await comment(page, 1, 'For the first.');
+  await comment(page, 3, 'For the third.');
+  for (let k = 0; k < 2; k++) {
+    await page.reload();
+    await ready(page);
+    eq(await page.inputValue('[data-item="1"] .answer-text') + await page.inputValue('[data-item="3"] .answer-text'), 'For the first.For the third.', 'both texts');
+    eq(await page.$$eval('.item', (l) => l.filter((x) => !x.querySelector('.bubble').hidden).map((x) => x.dataset.item).join()), '3', 'the open box');
+  }
+  eq(await page.getAttribute(act(3, 'comment'), 'aria-expanded'), 'true', 'its button says so');
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).comments.length, 5000, 'written');
+  assert(fake.issues.get(1).comments[0].body.includes('For the first.'), 'with the comment');
+  await page.reload();
+  await ready(page);
+  await until(() => page.evaluate(() => !(localStorage.getItem('se-flow.typed') || '').includes('For the first')), 3000, 'what was sent is not kept');
+});
+
+test('R5.l: a refused answer on a card that is not in sight names its card: Bless and Park, behind a filter and in MVP', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null);
+  const says = (what) => until(async () => (await page.textContent('#banner')) === what, 5000, what);
+  const hide = async (n, a) => {
+    const go = fake.hold();
+    await page.click(act(n, a));
+    await pick(page, 'Forms');
+    go();
+  };
+  await hide(1, 'bless');
+  await says('TPL2 Second: Not written: nope.');
+  await pick(page, 'Forms');
+  await hide(5, 'park');
+  await says('TPL2.1 Below the second: Not written: nope.');
+  await page.click('#tabs [data-tab="mvp"]');
+  await page.waitForSelector('#sw-body .ticket');
+  const n = await swCard(page);
+  await page.click('#sw-acts [data-act="park"]');
+  await says(fake.issues.get(n).title + ': Not written: nope.');
+  assert((await swCard(page)) !== n, 'the next card stays');
+  eq(await page.textContent('#sw-msg'), '', 'and says nothing of the other one');
+});
+
+test('R5.s: no sort arrow touches what stands beside its head', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  for (const key of ['title', 'shares', 'group']) {
+    await page.click('[data-sort="' + key + '"]');
+    for (const width of [360, 390, 412, 480, 600, 601, 768, 900, 901, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(50);
+      const near = await page.evaluate((k) => {
+        const range = document.createRange(), arrow = document.querySelector('[data-sort="' + k + '"] .dir');
+        range.selectNodeContents(arrow);
+        const a = range.getBoundingClientRect(), y = (a.top + a.bottom) / 2;
+        return [...document.querySelectorAll('.list-head [data-sort], .list-head .list-options .sign')].filter((x) => !x.contains(arrow) && x.checkVisibility()).map((x) => x.getBoundingClientRect()).filter((r) => r.top < y && r.bottom > y && r.left < a.right + 3 && r.right > a.left).length;
+      }, key);
+      eq(near, 0, 'heads the arrow of ' + key + ' lies on, at ' + width + ' px');
+    }
+  }
+});
+
+test('R5.s: an opened row of the buffer shows its ticket once, and a poll takes no focus from it', async (b, fake) => {
+  fake.add({ number: 1, title: 'BB1 Ready', body: INPUT_BODY });
+  fake.add({ number: 2, title: 'BB2 Back', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: INPUT_BODY + '\n[A link](https://example.com/)\n', comments: [{ body: answer('input', 'send-back', INPUT_BODY) + '\n\nWhy?' }] });
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  const go = fake.hold();
+  await page.click('[data-item="2"] .fold-btn');
+  for (let k = 0; k < 3; k++) await page.evaluate(() => document.querySelector('[data-sort="group"]').click());
+  go();
+  await page.waitForSelector('[data-item="2"] .panel .ticket');
+  await page.waitForTimeout(400);
+  eq(await page.$$eval('[data-item="2"] .panel > *', (l) => l.map((x) => x.className).join()), 'your-answer,ticket', 'the answer and the ticket, once');
+  await page.focus('[data-item="2"] .panel summary');
+  fake.change(1, (i) => { i.title = 'BB1 New'; });
+  await until(async () => (await page.textContent('[data-item="1"] .title')) === 'BB1 New', 5000, 'a poll with a change');
+  eq(await page.evaluate(() => !!document.activeElement.closest('.panel')), true, 'the focus stays');
+  fake.change(2, (i) => { i.body = i.body.replace('one thing', 'two things'); });
+  await until(async () => (await page.textContent('[data-item="2"] .panel')).includes('two things'), 5000, 'a change of its own text shows');
+  eq((await page.$$('[data-item="2"] .ticket')).length, 1, 'once');
+});
+
+test('R5.s: a blessed card under Blocked says how many open blockers it has', async (b, fake) => {
+  fake.add({ number: 1, title: 'BB1' });
+  fake.add({ number: 2, title: 'BB2' });
+  const blessed = (n, blockedBy) => fake.add({ number: n, title: 'BB' + n, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, blockedBy, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
+  blessed(3, [1, 2]);
+  blessed(4, [1]);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  eq(await attr(page, 3, 'State'), 'blessed · 2 open blockers', 'two');
+  eq(await attr(page, 4, 'State'), 'blessed · 1 open blocker', 'one');
+});
+
+test('R5.s: two taps on Bless while the card is still read are one answer, and nothing false is said', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const go = fake.hold();
+  await page.click(act(1, 'bless'));
+  await page.click(act(1, 'bless'));
+  await page.click(act(1, 'park'));
+  go();
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed');
+  await page.waitForTimeout(500);
+  eq(await page.isVisible('#lost'), false, 'no "changed somewhere else"');
+  eq(await page.textContent('#banner'), '', 'no banner');
+  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.includes('se:parked'), '1 false', 'one record');
+});
+
+test('R5.s, R5.i: the rank that goes by a milestone comes from the saved copy too, with no network; a quiet poll asks for no milestone', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add({ number: n, title: 'AA' + n, body: INPUT_BODY });
+  fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [3] });
+  const { page, ctx } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  const order = async () => (await ranks(page)).map((x) => x[1]).join();
+  await until(async () => (await order()) === '3,1,2', 5000, 'the one a milestone waits for comes first');
+  await until(async () => ((await savedState(page)).miles || []).length, 5000, 'saved');
+  const from = fake.log.length, p0 = await polls(page);
+  await until(async () => (await polls(page)) >= p0 + 4, 5000, 'four polls');
+  eq(fake.log.slice(from).filter((r) => r.query.labels === 'se:milestone' || /\/20(\/|$)/.test(r.path)).length, 0, 'nothing asked');
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.waitForSelector('[data-item="3"]');
+  eq(await order(), '3,1,2', 'the same with no network');
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
