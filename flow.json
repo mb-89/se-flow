@@ -1143,6 +1143,13 @@
       "new": true
     },
     {
+      "cmd": "close <card>",
+      "who": "integrator",
+      "says": "Closes a card that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "watch",
       "who": "integrator",
       "says": "The state of a run of the runner, by its id or its ask: queued, starting, started, or how it ended (claim-lost, api-closed, sign-in-refused, budget-out, released, stopped, no-sign-in, done).",
@@ -1276,6 +1283,7 @@
     "integrator": [
       "how",
       "round",
+      "close",
       "watch",
       "settings"
     ],

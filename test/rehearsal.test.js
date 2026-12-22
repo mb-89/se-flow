@@ -170,7 +170,7 @@ test('R5.o: a red check sends the card back twice; then it waits for the person 
 });
 
 const add = (w, branch, file) => {
-  const tree = sh(['ls-tree', `refs/heads/${branch}`], w.git);
+  const tree = sh(['ls-tree', `refs/heads/${branch}`], w.git).split('\n').filter((l) => !l.endsWith(`\t${file}`)).join('\n');
   const blob = sh(['rev-parse', 'main:README.md'], w.git);
   const t = require('node:child_process').spawnSync('git', ['mktree'], { cwd: w.git, input: `${tree}\n100644 blob ${blob}\t${file}\n`, encoding: 'utf8' }).stdout.trim();
   const c = sh(['commit-tree', t, '-p', `refs/heads/${branch}`, '-m', `somebody adds ${file}`], w.git);
@@ -201,7 +201,7 @@ test('R5.o: a blessed output with no branch is no question to the person: it kee
     const before = w.issues[1].notes.length;
     await w.look();
     assert.deepStrictEqual([w.at(1), w.issues[1].notes.length], ['se:output-blessed', before], w.words(1));
-    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: there is no branch work\/ER1\.1 to merge; for the integrator: close/);
+    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: not proven, look by hand: there is no branch work\/ER1\.1, and no commit names the card/);
   } finally { await w.close(); }
 });
 
@@ -244,43 +244,91 @@ test('R5.o: with no way of merging left, each output waits for the person with t
   } finally { await w.close(); }
 });
 
-test('R5.o: an output whose work the base holds already is never built again: by git, by its merged pull request, or by the words of a commit; only one with neither goes back', async () => {
-  const w = await built({ settings: 'merge: "off"\n' }, [1, 2, 3, 4].map((n) => cardOf(n)));
+// A stand-in where outputs wait, and hands that put work into main as people do.
+async function held(n, more = {}) {
+  const w = await built({ settings: 'merge: "off"\n' }, Array.from({ length: n }, (_, i) => cardOf(i + 1)));
+  const git = (...a) => sh(a, w.git);
+  w.tips = Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, w.tip(`work/ER1.${i + 1}`)]));
+  const onto = (tree, words, ...parents) => { const c = git('commit-tree', tree, ...[w.tip('main'), ...parents].flatMap((p) => ['-p', p]), '-m', words); git('update-ref', 'refs/heads/main', c); return c; };
+  w.squash = (i, words, tip = w.tips[i]) => onto(git('merge-tree', '--write-tree', w.tip('main'), tip).split('\n')[0], words);
+  w.back = (commit, words) => onto(git('rev-parse', `${commit}^1^{tree}`), words);
+  w.empty = (words) => onto(git('rev-parse', 'main^{tree}'), words);
+  w.gone = (i) => git('update-ref', '-d', `refs/heads/work/ER1.${i}`);
+  w.mergedAs = (i, sha, head = w.tips[i]) => { w.mergedPulls[w.pulls.indexOf(`work/ER1.${i}`)] = { head, at: '2026-12-20T10:00:00Z', sha }; };
+  w.judged = async () => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', 'FLOW_MERGE=on node "$FLOW" run --job merge'), { world: w, runId: 'held', beside: true })).jobs.merge.log;
+  return w;
+}
+const where = (w, n, paths) => { w.issues[n].body = w.issues[n].body.replace(/^where: .*$/m, `where: [${paths}]`); };
+
+test('R5.o: an output whose work the base holds already is never built again: by git, by its merged pull request, by later changes over it; only one with nothing for it goes back', async () => {
+  const w = await held(4);
   try {
-    const tips = [1, 2, 3, 4].map((n) => w.tip(`work/ER1.${n}`));
-    const squash = (n, words) => { const main = w.tip('main'); const tree = sh(['merge-tree', '--write-tree', main, tips[n - 1]], w.git).split('\n')[0]; sh(['update-ref', 'refs/heads/main', sh(['commit-tree', tree, '-p', main, '-m', words], w.git)], w.git); };
-    // 1: squashed by hand, the branch stays. 2: the same through its pull request, the branch is gone. 3: only a commit names it, the branch is gone.
-    squash(1, 'One');
-    squash(2, 'Two');
-    w.mergedPulls[w.pulls.indexOf('work/ER1.2')] = { head: tips[1], at: '2026-12-20T10:00:00Z' };
-    squash(3, 'Three (#3)');
-    for (const n of [2, 3, 4]) sh(['update-ref', '-d', `refs/heads/work/ER1.${n}`], w.git);
-    const text = TEXT['flow-merge.yml'];
-    const look = async () => { const r = await runFlow(text.replace('run --job merge', 'FLOW_MERGE=on node "$FLOW" run --job merge').replace('node "$FLOW" FLOW_MERGE', 'FLOW_MERGE'), { world: w, runId: 'held', beside: true }); return r.jobs.merge.log; };
-    const log = await look();
+    // 1: squashed by hand. 2: through its pull request, the branch is gone. 3: in a bigger package, and changed since. 4: nowhere.
+    w.squash(1, 'One');
+    w.mergedAs(2, w.squash(2, 'Two'));
+    w.squash(3, 'A package');
+    add(w, 'main', 'ER1.3.txt');
+    for (const n of [2, 4]) w.gone(n);
+    const log = await w.judged();
     assert.match(log, /#1: the base holds its work already: each change of its branch \(\w{7}\) is in it/);
     assert.match(log, /#2: the base holds its work already: its pull request #3\d was merged on 2026-12-20/);
-    assert.match(log, /#3: the base holds its work already: commits of it name the card: '?.*Three/);
+    assert.match(log, /#3: the base holds its work already: each file of its branch stood in it as the branch left it \(\w{7}\)/);
     assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT], 'the yes is still the person\'s');
     assert.match(w.words(4), /\*\*Sent back by the tool\*\*[\s\S]*it has no branch/);
-    // With the yes, what is proven closes; the words of a commit alone close nothing.
     for (const n of [1, 2, 3]) await w.answer(n, 'bless');
-    const then = await look();
-    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', 'se:output-blessed'], then);
-    assert.match(then, /#3: there is no branch work\/ER1\.3 to merge; for the integrator: commits of it name the card/);
+    await w.judged();
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', 'closed']);
+  } finally { await w.close(); }
+});
+
+test('R5.o: words alone prove nothing: a commit that names the card counts only where it changes the card\'s files, and no yes closes on it by itself', async () => {
+  const w = await held(3);
+  try {
+    // 1: a design commit names it. 2: a commit names it and changes what it is about. 3: the same, and it was taken out again.
+    for (const n of [1, 2, 3]) where(w, n, `ER1.${n}.txt`);
+    w.empty('ER1.1: the blessed design (#1)');
+    w.squash(2, 'Two parts (#2)');
+    w.back(w.squash(3, 'Three (#3)'), 'Back');
+    for (const n of [1, 2, 3]) w.gone(n);
+    const log = await w.judged();
+    assert.match(log, /#1: not proven, look by hand: only words speak for it: "ER1\.1: the blessed design/);
+    assert.match(log, /#2: the base holds its work already: commit \w{7} names the card and changes ER1\.2\.txt/);
+    assert.match(log, /#3: not proven, look by hand/);
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT], 'nothing is built again, nothing closes');
+    for (const n of [1, 2]) await w.answer(n, 'bless');
+    assert.match(await w.judged(), /#1: not proven[\s\S]*|#2: the base holds/);
+    assert.deepStrictEqual([1, 2].map((n) => w.at(n)), ['se:output-blessed', 'se:output-blessed']);
+  } finally { await w.close(); }
+});
+
+test('R5.o: held means now: work that was merged and taken out again closes no card, whichever way it came in', async () => {
+  const w = await held(3);
+  try {
+    // 1: a merge commit. 2: a squash through the pull request. 3: a squash that only the files tell.
+    const one = sh(['commit-tree', sh(['merge-tree', '--write-tree', w.tip('main'), w.tips[1]], w.git), '-p', w.tip('main'), '-p', w.tips[1], '-m', 'One'], w.git);
+    sh(['update-ref', 'refs/heads/main', one], w.git);
+    w.back(one, 'Out');
+    const two = w.squash(2, 'Two');
+    w.mergedAs(2, two);
+    w.back(two, 'Out');
+    w.back(w.squash(3, 'Three'), 'Out');
+    for (const n of [1, 2, 3]) await w.answer(n, 'bless');
+    const log = await w.judged();
+    for (const n of [1, 2]) assert.match(log, new RegExp(`#${n}: not proven, look by hand: .*it was taken out again: ER1\\.${n}\\.txt is as it was before`), log);
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['se:output-blessed', 'se:output-blessed', 'se:output-blessed']);
   } finally { await w.close(); }
 });
 
 test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it', async () => {
-  const w = await built({ settings: 'runner_check_jobs: check\n' });
+  const w = await built({ settings: 'runner_check_jobs: ["real (ubuntu-latest, 22)", check]\n' });
   try {
-    w.jobs = (r) => [{ id: r.id, name: 'check', conclusion: 'success', steps: [] }, { id: r.id, name: 'windows', conclusion: 'failure', steps: [{ name: 'Tests', conclusion: 'failure' }] }];
+    w.jobs = (r) => [{ id: r.id, name: 'real (ubuntu-latest, 22)', conclusion: 'success', steps: [] }, { id: r.id, name: 'check', conclusion: 'success', steps: [] }, { id: r.id, name: 'windows', conclusion: 'failure', steps: [{ name: 'Tests', conclusion: 'failure' }] }];
     w.check = () => 'failure';
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), 'closed', w.words(1));
     assert.match(w.words(1), /The check was green .*Red, and not required \(runner_check_jobs\): windows: Tests\./);
-    assert.deepStrictEqual([...new Set(w.statuses.map((s) => s.context))], ['check']);
+    assert.deepStrictEqual([...new Set(w.statuses.map((s) => s.context))].sort(), ['check', 'real (ubuntu-latest, 22)']);
   } finally { await w.close(); }
 });
 

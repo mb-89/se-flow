@@ -48,7 +48,7 @@ test('R8.d: the tools come from the one command table; each says what it does an
     for (const n of t.inputSchema.required) assert.ok(t.inputSchema.properties[n], `${t.name}.${n}`);
     for (const x of Object.values(t.inputSchema.properties)) assert.ok(x.description, t.name);
   }
-  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['claim', 'new', 'push', 'release', 'round']);
+  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['claim', 'close', 'new', 'push', 'release', 'round']);
 });
 
 test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as the person', () => {
@@ -88,7 +88,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card', () => {
   assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'new', 'settings']);
-  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'watch', 'settings']);
+  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'close', 'watch', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });
 
@@ -148,6 +148,39 @@ test('R3.e, R6.g: with 226 designs and 29 outputs that wait, waiting and round a
     assert.ok(text.length < 4000, `${tool}: ${text.length} letters`);
     assert.ok(Date.now() - t < 15000, `${tool}: ${Date.now() - t} ms`);
   }
+});
+
+test('R5.o: the integrator closes a card that has its yes with a proof: a commit of the base and files of it that are the card\'s; anything less closes nothing', async () => {
+  const { issue, body } = require('./fixtures/acts/github.js');
+  const https = require('../src/node/https.js');
+  const bless = require('../src/template/bless.js');
+  const close = require('../src/commands/close.js');
+  const yes = { id: 1, body: bless.record({ tab: 'output', act: 'bless', body }), user: { login: 'person' }, author_association: 'OWNER', created_at: '2026-12-21T08:00:00Z' };
+  const kept = { fetch: https.fetch, log: console.log, token: process.env.GH_TOKEN };
+  const run = async (o = {}, files = 'se/internal/log/a.go') => {
+    const wrote = [];
+    https.fetch = async (url, init) => {
+      const p = url.replace(/^.*\/repos\/o\/r\//, '');
+      if (init.method !== 'GET') { wrote.push([init.method, p, JSON.parse(init.body)]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' }; }
+      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
+      return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(a) };
+    };
+    process.env.GH_TOKEN = 't';
+    console.log = () => {};
+    try { await close.run(['7', '--commit', 'abc1234', '--files', files, '--repo', 'o/r', '--json']); } finally {
+      https.fetch = kept.fetch; console.log = kept.log;
+      if (kept.token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = kept.token;
+    }
+    return wrote;
+  };
+  const wrote = await run();
+  assert.deepStrictEqual(wrote.map((w) => w.slice(0, 2)), [['POST', 'issues/7/comments'], ['PATCH', 'issues/7']]);
+  assert.match(wrote[0][2].body, /The proof: commit abc1234 changes `se\/internal\/log\/a\.go`\. The person's yes to the output stands\./);
+  await assert.rejects(run({ yes: null }), /#7 has no yes that stands.*remedy: /);
+  await assert.rejects(run({ state: 'se:wait-output' }), /has no yes that stands/);
+  await assert.rejects(run({ way: 'diverged' }), /abc1234 is no commit of main.*remedy: /);
+  await assert.rejects(run({}, 'b.go'), /does not change b\.go.*remedy: /);
+  await assert.rejects(run({}, 'README.md'), /none of the files is in the card's where/);
 });
 
 test('R2.d: the tool new attaches a find to an open card, or writes a card', () => {

@@ -31,11 +31,14 @@ const TEXT = /(["'`])(?:(?!\1)[^\\]|\\.)*?\p{L}{2,}[,.;:]? +(?:%\w|\p{L}{2,})(?:
 const LONG = (whole) => /"""|'''/.test(whole) || whole.split('\n').some((l) => (l.match(/`/g) || []).length % 2);
 const glob = (p) => new RegExp(`^${p.replace(/\/$/, '/**').split(/(\*\*\/|\*\*|\*)/).map((x) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' }[x] || x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
 
+// What runs with the rights of the tool is seen always: its own file, and the workflows.
+const GUARDED = ['.flow/', '.github/workflows/'];
+
 // What the person may see of a change: a sentence for each file, [] where nothing. `files`: [{ file, text: its changed lines,
 // whole: the file before and after }]. `setting` (visible): the paths a person sees, separated by spaces; one with ! before
 // it names what nobody sees; the last that fits counts. A test is never seen, whatever a path says. Every other file is judged by its text; in doubt it is seen.
 function visible(files, setting) {
-  const rules = String(setting || '').split(/\s+/).filter(Boolean).concat(TESTS.map((p) => `!${p}`)).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
+  const rules = String(setting || '').split(/\s+/).filter(Boolean).concat(TESTS.map((p) => `!${p}`), GUARDED).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
   return files.flatMap(({ file, text, whole }) => {
     const rule = rules.filter((r) => r.re.test(file)).pop();
     if (rule) return rule.seen ? [file] : [];
@@ -65,6 +68,7 @@ const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.que
 // Why an output waits where nobody gave the difference.
 // How the look says of an output that nobody builds it again; the round gathers these cards by it.
 const HELD = 'the base holds its work already';
+const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
@@ -175,4 +179,4 @@ function again(card) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { HELD, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

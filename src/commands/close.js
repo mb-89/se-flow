@@ -1,0 +1,50 @@
+// `close <card>`: closes a card whose work the base holds already (SPEC R5.o), where the merge cannot prove it by itself. The proof is a
+// must: a commit of the base, and the files of it that are the card's work. It gives no yes: the person's yes to the output comes
+// first, and their word stays what it is.
+const act = require('../node/act.js');
+const acts = require('../acts.js');
+const answers = require('../answers.js');
+const bless = require('../template/bless.js');
+const checks = require('../template/checks.js');
+const project = require('../node/project.js');
+const { client } = require('../node/github-write.js');
+const { CARD } = require('../node/cli-args.js');
+
+const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
+
+module.exports = {
+  name: 'close',
+  tool: {
+    writes: 'a comment with the proof, and the closing of the card',
+    input: {
+      card: CARD,
+      commit: { type: 'string', description: 'The commit of the base that brought the work in.', sample: '<commit>' },
+      files: { type: 'string', description: 'The files of that commit that are the work of the card, separated by spaces.', sample: '<files>' },
+    },
+    needs: ['card', 'commit', 'files'],
+    args: (i) => [i.card, '--commit', i.commit, '--files', i.files],
+  },
+  async run(args) {
+    const a = act.parse(args, { commit: 'sha', files: 'paths', repo: 'owner/name', 'dry-run': true, json: true });
+    const n = act.numberOf(a._[0]);
+    const files = String(a.files || '').split(/\s+/).filter(Boolean);
+    if (!/^[0-9a-f]{7,40}$/.test(a.commit || '') || !files.length) throw refuse('the proof is missing', 'a commit of the base and the files of it that are the work', `node flow.html close ${n} --commit <sha> --files "<path> <path>"`);
+    const { request } = client({ repo: a.repo });
+    const base = project.load().values.runner_base;
+    const card = acts.cardOf(await request('GET', `issues/${n}`));
+    const yes = answers.newest(await act.comments(request, n));
+    if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || yes.act !== 'bless' || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
+    const commit = await request('GET', `commits/${a.commit}`);
+    const way = await request('GET', `compare/${commit.sha}...${encodeURIComponent(base)}`);
+    if (!['ahead', 'identical'].includes(way.status)) throw refuse(`${a.commit} is no commit of ${base}`, `one that ${base} holds`, 'name the commit that brought the work in');
+    const its = (commit.files || []).map((f) => f.filename);
+    const not = files.filter((f) => !its.includes(f));
+    if (not.length) throw refuse(`${a.commit} does not change ${not.join(', ')}`, `files of ${its.slice(0, 10).join(', ') || 'it, and it changes none'}`, 'name files that it changes');
+    const where = checks.listOf(checks.workItem(card.body).front.where || []).map(String);
+    if (where.length && !files.some((f) => checks.inWhere(f, where))) throw refuse(`none of the files is in the card's where (${where.join(', ')})`, 'at least one that is', 'look whether it is the work of another card');
+    const by = act.ownerHere() || 'hand';
+    const text = `Closed by ${by}: its work is in \`${base}\` already. The proof: commit ${commit.sha.slice(0, 7)} changes ${files.map((f) => `\`${f}\``).join(', ')}. The person's yes to the output stands.`;
+    const out = await act.run(n, 'merge', { text, dry: a['dry-run'] }, { repoName: a.repo });
+    return act.report(out, a.json, 'Closed');
+  },
+};

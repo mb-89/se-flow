@@ -1,6 +1,6 @@
 // The tool file in a project (SPEC R9.d): the sessions of a project, the integrator and its workers, run flow.html from
 // the project's checkout at PATH, so no start of a session downloads it. `setup --write` puts it there; `setup` says
-// when it is older than the file that runs. The jobs of the workflows take se-flow's dev file (workflows.js).
+// when it is older than the file that runs. The jobs of the workflows take the same file, from the default branch (workflows.js).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -61,13 +61,13 @@ async function isOld({ api, save }, repo, ref, root) {
   } catch (e) { return false; }
 }
 
-// What a job says where its tool is not the one that the sessions of the project run, or ''. It names both builds.
+// What a job of an older workflow file, which downloads its tool, says where that is not the one that the sessions of the project run, or ''. It names both builds.
 function differ(root, running) {
   const [jobs, sessions] = [read(running), read(path.join(root, FILE))];
   if (!about(jobs) || !about(sessions) || jobs === sessions) return '';
   const of = (text) => { const a = about(text); return a.build ? `build ${a.build}` : `version ${a.version}, with no build named`; };
   const is = { newer: 'a newer', older: 'an older', other: 'another' }[compare(about(jobs), about(sessions))];
-  return `The jobs of the workflows run ${is} flow.html (${of(jobs)}) than the sessions, which run ${FILE} of the project (${of(sessions)}); remedy: node flow.html setup --write with the file of the jobs, or let the repository variable FLOW_HTML_URL name the file of the sessions.`;
+  return `The jobs of the workflows run ${is} flow.html (${of(jobs)}) than the sessions, which run ${FILE} of the project (${of(sessions)}); remedy: node flow.html setup --write, and commit the workflows it writes: they take the project's own file.`;
 }
 
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).

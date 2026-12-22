@@ -111,7 +111,7 @@ test('R9.d: a job says that it runs another tool than the sessions of the projec
   const says = (jobs, sessions) => { const p = project(jobs, sessions); return toolfile.differ(p.root, p.file); };
   assert.strictEqual(says(page('0.1.0', D1), page('0.1.0', D1)), '');
   assert.strictEqual(says(page('0.1.0', D1), null), '', 'setup names a project without the file');
-  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*FLOW_HTML_URL/);
+  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*setup --write, and commit the workflows/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D2)), /run an older/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D1, 'x')), /run another/);
 });

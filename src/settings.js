@@ -14,7 +14,7 @@ const RUNNER = [
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. The workflows of a pull request that a workflow's token opens wait for a person's approval, so the runner starts it on the branch." },
-  { id: 'runner_check_jobs', value: '', does: 'The jobs of runner_check that must be green, by their names, separated by commas. Another job that is red holds up no merge, and the comment of the merge names it. Empty: the whole run must be green.' },
+  { id: 'runner_check_jobs', value: '', does: 'The jobs of runner_check that must be green, by their names: a list, like [check, "real (ubuntu-latest, 22)"], or a text with commas between them. Another job that is red holds up no merge, and the comment of the merge names it. Empty: the whole run must be green.' },
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
@@ -50,6 +50,8 @@ function defaults() {
   return out;
 }
 
+// The settings of text that may be a list of texts.
+const LISTS = ['runner_check_jobs'];
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -75,6 +77,7 @@ function check(id, value, dflt) {
   if (typeof dflt === 'number' && (typeof value !== 'number' || value < 0)) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a number like the default ${dflt}; remedy: write a number`);
   }
+  if (LISTS.includes(id) && Array.isArray(value) && value.every((x) => typeof x === 'string')) return value;
   if (typeof dflt === 'string' && typeof value !== 'string') {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected text like the default "${dflt}"; remedy: write text`);
   }

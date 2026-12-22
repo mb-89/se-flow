@@ -420,4 +420,4 @@ function lineAnswers(comments) {
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf };
+  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWhere };

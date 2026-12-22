@@ -1,5 +1,5 @@
 // The one entry of the workflows `setup` writes (the person, 21 Dec: an update of se-flow needs no change in the
-// repositories). Each workflow file only takes se-flow's dev file and hands its event to `node flow.html run --job
+// repositories). Each workflow file only takes the project's flow.html and hands its event to `node flow.html run --job
 // <name>`; every rule, step and setting lives here. What a workflow file must fix up front (its triggers, inputs,
 // permissions, the secrets it passes) lists all the tool wants now; the repository variables come in as one JSON
 // value (VARS), so a new setting needs no new line.

@@ -189,13 +189,6 @@ test('R6.g: what the person should hear comes once', async () => {
   assert.strictEqual((await hub([]).go()).idle, true);
 });
 
-test('R6.g, R5.o: the person hears how many outputs go back to a worker', async () => {
-  const h = hub([[1, ['se:wait-output']], [2, ['se:wait-output']]], { settings: { merge: 'on' } });
-  assert.match(h.issues.get(1).body, /\| partly \| \| Met:/, 'a check of the card is not green');
-  const r = await h.go();
-  assert.ok(r.tell.some((l) => /^Up to 2 output\(s\).*at most 3 \(max_workers\) at once/.test(l)), JSON.stringify(r.tell));
-});
-
 test('R6.g: a card that a worker gave back is named with the reason, and starts again only when the integrator says so', async () => {
   const back = (why) => ({ id: 5, body: `Released: ${why} (session:session_a). The card is back in its queue.`, user: { login: 'me' }, author_association: 'OWNER', created_at: ago(5) });
   const h = hub([[1, HARD, { comments: [back('the push asks for what a session may not write')] }], [2, HARD, { comments: [back('its owner has ended')] }]]);
@@ -301,10 +294,25 @@ test('R5.o, R6.g: a first round on a repository with hundreds of cards that wait
   h.gh.annotations = async () => lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n') }; });
   const r = await h.go();
   const held = r.tell.find((t) => /holds already/.test(t));
-  assert.match(held, /^24 output\(s\) whose work main holds already, so nobody builds them again: #301 \(its pull request #401 was merged on 2026-12-20\), .*#324 \(.*The person's yes closes the card/);
+  assert.match(held, /^24 output\(s\) whose work main holds already, so nobody builds them again: #301 \(its pull request #401 was merged on 2026-12-20\), .*#324 \(.*The person's yes closes a card/);
   assert.ok(r.tell.some((t) => /^#325, #326, #327, #328, #329: flow-merge left it: waits for the person: a person may see what it changes: docs\/325\.md/.test(t)), r.tell.join('\n'));
   assert.deepStrictEqual(r.start, []);
   assert.ok(JSON.stringify(r).length < 4000, `${JSON.stringify(r).length} letters`);
+});
+
+test('R5.o, R6.g: what is not proven stands apart from what is; a yes that waits for long keeps its reason; nothing is said that nobody knows', async () => {
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
+  const h = hub([[1, ['se:output-blessed'], { min: 600 }], [2, ['se:wait-output']], [3, ['se:output-blessed'], { min: 600 }]], { merges, settings: { merge: 'on' } });
+  const { notes } = require('../src/node/runner/merge.js');
+  const { HELD, UNPROVEN } = require('../src/merge.js');
+  const lines = notes([{ card: 1, why: `${UNPROVEN}: only words speak for it` }, { card: 2, why: `${UNPROVEN}: only words speak for it` }, { card: 3, why: `${HELD}: commit abc1234 names the card and changes a.js` }], '');
+  h.gh.annotations = async () => lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n') }; });
+  // Within the hour, so no look starts anew.
+  h.gh.api = ((api) => async (m, p) => (/compare/.test(p) ? { files: [] } : api(m, p)))(h.gh.api);
+  const t = (await h.go()).tell;
+  assert.ok(t.some((x) => /^2 output\(s\) not proven, look by hand: #1 \(only words speak for it\), #2 \(/.test(x) && !/nobody builds/.test(x)), t.join('\n'));
+  assert.ok(t.some((x) => /^1 output\(s\) whose work main holds already.*#3 \(commit abc1234 .*the integrator closes with that proof/.test(x)), t.join('\n'));
+  assert.ok(!t.some((x) => /last run of the workflow|Up to/.test(x)), t.join('\n'));
 });
 
 test('R6.g: a call that was cut comes again with the same words: no run and no merge starts twice, no worker is named twice, and what nobody heard is said again', async () => {

@@ -18,6 +18,8 @@ const { fromIssue, unmarked } = require('../../card.js');
 const { again } = require('../door.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
+const checks = require('../../template/checks.js');
+const held = require('./held.js');
 const { FILE } = require('../../manifest.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 const { ways, refusesWay } = require('./ways.js');
@@ -74,19 +76,7 @@ function repository(ctx) {
     },
     push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
     tree: (commit) => at(commit) && run(['rev-parse', `${commit}^{tree}`]),
-    // Why `base` holds the work of `commit`, or ''. After a squash its commits are not in the history: then the proof is that
-    // merging it changes nothing. A commit on the base's own line, or one that changes nothing, is no work.
-    has: (base, commit) => {
-      if (!at(commit) || !base) return '';
-      const yes = (args) => { try { run(args); return true; } catch (e) { if (e.fault) throw e; return false; } };
-      if (yes(['merge-base', '--is-ancestor', commit, base])) return run(['rev-list', '--first-parent', base]).split('\n').includes(at(commit)) ? '' : `its commit ${short(commit)} is in it`;
-      if (yes(['diff', '--quiet', run(['merge-base', base, commit]), commit])) return '';
-      let tree;
-      try { tree = run(['merge-tree', '--write-tree', '--no-messages', base, commit]); } catch (e) { if (e.fault) throw e; return ''; }
-      return tree === run(['rev-parse', `${base}^{tree}`]) ? `each change of its branch (${short(commit)}) is in it` : '';
-    },
-    // The newest commits of `base` whose words name the card: `#n`, or its id.
-    naming: (base, n, id) => run(['log', '-3', '-E', ...[`(^|[^0-9A-Za-z/])#${n}([^0-9]|$)`, ...(id ? [`(^|[^0-9A-Za-z.])${id.replace(/[.]/g, '[.]')}([^0-9A-Za-z.]|[.]?$)`] : [])].map((x) => `--grep=${x}`), '--format=%h %s', base]).split('\n').filter(Boolean),
+    run,
     // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
     onlyBase: (tip, head, base) => {
       let c = tip;
@@ -121,6 +111,8 @@ function repository(ctx) {
 // Runs the check on a branch, and waits for it: { green, url, passed, failed }: the jobs that were green, and those that were
 // not. `green` null: GitHub gave no verdict on this commit. Where the setting runner_check_jobs names jobs, they alone decide,
 // and `spare` names the red ones that nobody requires.
+// The jobs that decide: a list, or a text with commas; a comma in brackets belongs to the name of a job of a matrix.
+const namesOf = (x) => (Array.isArray(x) ? x : String(x || '').split(/,(?![^()]*\))/)).map((y) => String(y).trim()).filter(Boolean);
 async function check(ctx, branch, commit) {
   const { gh, settings } = ctx;
   const answer = await gh.dispatch(settings.runner_check, branch, {});
@@ -135,7 +127,7 @@ async function check(ctx, branch, commit) {
     if (r && r.status === 'completed') {
       const other = r.head_sha && r.head_sha !== commit;
       const jobs = await gh.jobs(r.id);
-      const must = String(settings.runner_check_jobs || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const must = namesOf(settings.runner_check_jobs);
       const missing = must.filter((x) => !jobs.some((j) => j.name === x));
       const ends = must.length ? jobs.filter((j) => must.includes(j.name)).map((j) => j.conclusion) : [r.conclusion];
       const green = other || missing.length ? null : ends.every((x) => x === 'success') ? true : ends.includes('failure') ? false : null;
@@ -164,23 +156,33 @@ async function events(ctx, n) {
   }
 }
 
-// Why the base holds the work of a card already, or '': then nobody builds it again. `sure`: git or a merged pull request proves
-// it; else only the words of commits say so, and a person or the integrator has to look.
+// What says that the base holds the work of a card already, or null: { why, held, sure, out }. `held`: nobody builds it again. `sure`: git or its merged
+// pull request proves it, so the yes of the person closes the card; else the integrator closes it with the proof (`close`).
+// Without `held` something speaks for it and nothing proves it: a person looks. `out`: it was in, and was taken out again.
 async function inBase(ctx, card, branch, commit) {
+  const { run } = ctx.git;
   const base = ctx.git.tip(ctx.settings.runner_base);
-  const got = ctx.git.has(base, commit);
-  if (got) return { why: got, sure: true };
+  const word = (x, sure) => x && { why: plainer(x.held || x.look), held: !!x.held, sure: !!x.held && sure, out: !!x.out };
+  const got = held.branch(run, base, commit);
+  if (got) return word(got, true);
   // The base may have moved on since a squash, or the branch is gone: then its merged pull request says it.
   const pulls = (await ctx.gh.api('GET', `repos/${ctx.repo}/pulls?state=closed&per_page=20&base=${encodeURIComponent(ctx.settings.runner_base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [];
   const merged = pulls.filter((x) => x.merged_at);
   const same = merged.find((x) => commit && String((x.head || {}).sha || '').startsWith(commit));
   const gone = !ctx.git.tip(branch);
-  const pull = same || (gone && merged[0]);
-  if (pull) return { why: `its pull request #${pull.number} was merged on ${String(pull.merged_at).slice(0, 10)}${same ? '' : commit ? ', at another commit than the hand-in names' : ''}`, sure: !!same || !commit };
+  const how = (x) => `its pull request #${x.number} was merged on ${String(x.merged_at).slice(0, 10)}`;
+  if (same) return word(held.landed(run, base, same.merge_commit_sha, same.number, how(same)), true);
   const id = acts.idOf(card);
-  const said = gone ? ctx.git.naming(base, card.number, /[a-z]/i.test(id) ? id : '') : [];
-  return said.length ? { why: `commits of it name the card: ${said.map((x) => `"${plain(x).slice(0, 70)}"`).join(', ')}`, sure: false } : null;
+  const said = held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where: whereOf(card) });
+  // While the branch is there it may simply be new work, and the words be about something else.
+  if (!gone) return said && said.held ? { ...word(said), held: false, sure: false } : null;
+  if (said && said.held) return word(said, false);
+  if (merged[0]) return { why: `${how(merged[0])}, at another commit than the hand-in names`, held: false, sure: false };
+  return word(said, false);
 }
+// A sentence of git's words: no mark and no line of its own.
+const plainer = (x) => x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ').slice(0, 300);
+const whereOf = (card) => checks.listOf(checks.workItem(card.body).front.where || []).map(String);
 
 // One card: true where something has changed on it.
 async function one(ctx, n) {
@@ -196,9 +198,11 @@ async function one(ctx, n) {
     const tip = repo.tip(branch);
     const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
     const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
-    const held = await inBase(ctx, card, branch, tip || head);
-    const got = merge.judge(card, { files, visible: settings.visible, branch: !!tip, marked, held: held && held.why });
+    const there = await inBase(ctx, card, branch, tip || head);
+    const got = merge.judge(card, { files, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '' });
     if (got.to === 'held') { say(`#${n}: ${merge.HELD}: ${got.why}`); return false; }
+    // Nothing proves it, and something speaks for it: that is no reason to build it again.
+    if (there && (!tip || (files && !files.length) || ['back', 'ask'].includes(got.to))) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
     const o = { unmark: marked === 'tool' };
     if (got.to === 'wait') { ctx.quiet(`#${n}: waits for the person: ${files ? got.why : got.why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
     if (got.to === 'back') {
@@ -244,10 +248,11 @@ async function one(ctx, n) {
   const same = start && head && repo.onlyBase(start, head, repo.tip(base));
   const known = start ? (same ? start : '') : head;
   const there = known || !start ? await inBase(ctx, card, branch, known) : null;
+  if (there && there.out) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
   if (there && there.sure && yes.act !== 'bless-with-changes') return close(`Its work is in \`${base}\` already: ${there.why}.`);
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
   // round's list of what stands still (src/stands.js).
-  if (!start) { say(`#${n}: there is no branch ${branch} to merge; for the integrator: ${there ? `${there.why}; ` : ''}close the card if its work is in ${base}, else send it back.`); return false; }
+  if (!start) { say(`#${n}: ${there && there.held ? merge.HELD : merge.UNPROVEN}: ${there ? there.why : `there is no branch ${branch}, and no commit names the card`}`); return false; }
   if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
   if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
   if (yes.act === 'bless-with-changes') {
@@ -276,6 +281,7 @@ async function one(ctx, n) {
     if (!from) throw new Error(`the repository has no branch ${base}; expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
     if (!repo.holds(tip, from)) {
       const m = repo.merge(tip, from, `Merge ${base} into ${branch}`);
+      if (m.conflicts && there) { say(`#${n}: ${merge.UNPROVEN}: it conflicts with ${base}, and ${there.why}`); return false; }
       if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`);
       if (!ctx.dryRun) {
         try { await repo.push(m.commit, branch); } catch (e) { if (e.fault) throw e; return byHand(e); }

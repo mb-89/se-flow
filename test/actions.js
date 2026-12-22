@@ -76,7 +76,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     sh(['add', '-A'], seed);
     sh(['commit', '-q', '--allow-empty', '-m', message], seed);
   };
-  commit({ 'README.md': 'the project\n', ...files }, 'base');
+  // The tool of the jobs is the one of the project.
+  commit({ 'README.md': 'the project\n', '.flow/flow.html': fs.readFileSync(FLOW_HTML, 'utf8'), ...files }, 'base');
   for (const [name, own] of Object.entries(branches)) { sh(['checkout', '-q', '-b', name, 'main'], seed); commit(own, `the start of ${name}`); }
   sh(['push', '-q', git, '--all'], seed);
   const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], mergedPulls: {}, allows: {}, shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };
@@ -134,7 +135,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
     if (/^rules\//.test(p)) return [200, world.branchRules || []];
-    const pull = (i) => ({ number: 31 + i, head: { ref: world.pulls[i], sha: (world.mergedPulls[i] || {}).head || quiet('rev-parse', '-q', '--verify', `refs/heads/${world.pulls[i]}`) }, merged_at: (world.mergedPulls[i] || {}).at || null, html_url: `https://github.com/o/r/pull/${31 + i}` });
+    const pull = (i) => ({ number: 31 + i, head: { ref: world.pulls[i], sha: (world.mergedPulls[i] || {}).head || quiet('rev-parse', '-q', '--verify', `refs/heads/${world.pulls[i]}`) }, merged_at: (world.mergedPulls[i] || {}).at || null, merge_commit_sha: (world.mergedPulls[i] || {}).sha || null, html_url: `https://github.com/o/r/pull/${31 + i}` });
     // As GitHub does: one open pull request for a branch.
     if (method === 'POST' && p === 'pulls' && world.pulls.some((h, i) => h === body.head && !world.mergedPulls[i])) return [422, { message: `A pull request already exists for o:${body.head}.` }];
     if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
@@ -158,7 +159,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       const tree = quiet('merge-tree', '--write-tree', main, tip).split('\n')[0];
       const sha = sh(['commit-tree', tree, '-p', main, ...(body.merge_method === 'merge' ? ['-p', tip] : []), '-m', `${body.commit_title}\n\n${body.commit_message}`], git);
       sh(['update-ref', 'refs/heads/main', sha], git);
-      world.mergedPulls[into[1] - 31] = { head: tip, at: now() };
+      world.mergedPulls[into[1] - 31] = { head: tip, at: now(), sha };
       if (world.loses) { world.loses = false; return [502, { message: 'Bad Gateway' }]; }
       return [200, { sha, merged: true }];
     }

@@ -91,6 +91,7 @@ test('R5.o: nobody sees a test: a file that is one by its usual name is not seen
   for (const f of ['src/a.js', 'src/latest/a.js', 'src/contest.js', 'src/test_a.js', 'docs/test.md']) assert.strictEqual(seen(f), true, f);
   for (const all of ['README.md test/', '**', 'src/']) assert.strictEqual(seen('src/a/testdata/x.md', all) || seen('test/names.test.js', all), false, all);
   assert.strictEqual(seen('src/a.md', 'src/'), true);
+  for (const f of ['.flow/flow.html', '.github/workflows/a.test.yml']) assert.strictEqual(seen(f, '!**'), true, `${f} runs with the rights of the tool`);
   // The setting's text and the spec say the same list.
   for (const [name, said] of [['the setting', require('../src/settings.js').RUNNER.find((s) => s.id === 'visible').does], ['SPEC.md', require('fs').readFileSync(require('path').join(__dirname, '..', 'SPEC.md'), 'utf8')]]) for (const p of merge.TESTS) assert.ok(said.includes(p), `${name} names ${p}`);
 });

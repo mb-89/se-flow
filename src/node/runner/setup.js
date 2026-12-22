@@ -11,6 +11,7 @@ const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
 const { ways } = require('./ways.js');
+const { FILE } = require('../../manifest.js');
 const sessions = require('../sessions.js');
 const yaml = require('../../yaml.js');
 
@@ -91,7 +92,7 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update. The repository variable FLOW_HTML_URL names another address, to try a version here: that file runs with the rights of the workflows, so take it out after the trial.`);
+  file.says.push(`Each job of the workflows takes ${FILE} of the default branch when it starts, the same file that the sessions run: a new version comes in as one commit, and the workflows need no update. A pull request that changes it changes no job before it is merged.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {

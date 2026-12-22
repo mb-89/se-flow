@@ -28,7 +28,7 @@ const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
-const { judge, HELD } = require('../merge.js');
+const { HELD, UNPROVEN } = require('../merge.js');
 const blockers = require('../blockers.js');
 const { idOf } = require('../acts.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
@@ -300,8 +300,6 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // What the tool asked the person about an output, and whether it needs a second yes, stand in its comments.
   if (src.api) await github.pool(cards.filter((c) => c.state === 'wait-output' && !c.marks.parked), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
 
-  // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
-  const reworks = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && !String(st.left.cards[c.number] || '').startsWith(HELD) && judge(c, { marked: 'tool' }).to === 'back').length : 0;
   // The blockers that a text names and GitHub has no link to. Only a card that may start is worth a question about an issue
   // that no list holds. A text that names no issue is said for all cards in one line.
   const ids = new Map(cards.map((c) => [idOf(c), c.ref]));
@@ -315,24 +313,25 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const named = (map, most = MANY) => { const all = [...map].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`); return all.slice(0, most).join(', ') + (all.length > most ? ` and ${all.length - most} more` : ''); };
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
   const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes(why))) ? '' : why; };
-  const [stay, still] = [[], []];
+  const [stay, unproven, still] = [[], [], []];
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state))) {
-    const t = stands(c, settings, now());
-    const why = t ? '' : leftBy(c);
-    if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
+    // The reason of the last look says more than the time that has passed.
+    const why = leftBy(c);
+    const t = why && c.state === 'done' ? '' : stands(c, settings, now());
+    if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
   const words = [
     st.left.tools || '',
 unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${named(unlinked)}; remedy: ${blockers.LINK}.` : '',
     loose.size ? `${loose.size} card(s) hold a text in blocked_by that names no issue, and it holds up nothing: ${named(loose)}.` : '',
-    reworks ? `Up to ${reworks} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),
     unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
     shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
-    stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. Look whether that is right. The person's yes closes the card; a send-back has it built again.` : '',
+stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
+    unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
     ...gathered(still),
   ].filter(Boolean);
   const tell = words.filter((t) => !st.told.includes(t));
