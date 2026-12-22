@@ -32,7 +32,7 @@ const steps = {
     started: () => `the agent file .claude/agents/dispatcher.md starts you, in Auto mode. ${noShell}`,
     talk: () => `${tool('new')} puts a card in, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page`,
     bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
-    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now and those a worker holds. None: end your turn`,
+    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: end your turn`,
     wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one`,
     sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
   },

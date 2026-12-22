@@ -61,6 +61,9 @@ function markedBy(card, events) {
 const asks = (l) => l.kind === 'point' && !['deviations', 'choices'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
 const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
 
+// Why an output waits where nobody gave the difference.
+const UNSEEN = 'only the merge looks at what it changes';
+
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person, each check of it is green, and nothing a person sees has changed
 //   back    a check that is not green, or no branch: a worker gets it back, once
@@ -85,11 +88,22 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
   if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
-  if (!files) return wait('only the merge looks at what it changes');
+  if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
   const seen = visible(files, setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
   return { to: 'accept', why: '', notes: lines.map(word) };
+}
+
+// The open cards that the merge looks at: those with the yes, and those that wait and may need none.
+const comes = (card) => card.open && (card.state === 'done' || (card.state === 'wait-output' && !card.marks.parked));
+// Whether a look of the merge may move the card with no word of the person: then a round has work with it, though no worker
+// has. What it changes only the merge can see, so an output that hangs on that alone counts.
+function moves(card, settings) {
+  if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
+  if (card.state === 'done') return true;
+  const j = judge(card, { visible: settings.visible, marked: 'tool' });
+  return j.to === 'back' || j.why === UNSEEN;
 }
 
 // ---------- the commit ----------
@@ -141,4 +155,4 @@ function waitsFor(comments) {
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-module.exports = { TRIES, WAITS, visible, markedBy, judge, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { TRIES, WAITS, visible, markedBy, judge, comes, moves, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

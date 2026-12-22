@@ -127,7 +127,8 @@ package flow
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
-	// For the person's queue: the cards an agent may take now and those a worker holds, for each repository.
+	// For the person's queue: the cards an agent may take now, those a worker holds, and the outputs whose merge a round
+	// starts, for each repository.
 	work?: {[string]: int}
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.

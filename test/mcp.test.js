@@ -137,3 +137,10 @@ test('R8.f: a server that starts again knows the role of its session; another se
   assert.deepStrictEqual(own(['--role', 'agent']), [...def.tools.agent].sort());
   assert.deepStrictEqual(own([]), [...def.tools.integrator].sort(), 'and it changes nothing for the session');
 });
+
+test('R6.e: waiting names a repository where only a merge is to do, so that the dispatcher wakes its integrator', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const work = (labels) => { const { by } = talk(project({ hub: { issues: [issue(3, labels)], comments: {} } }), [as('dispatcher'), call(1, 'waiting', {})]); return JSON.parse(said(by[1])).work; };
+  assert.deepStrictEqual(work(['se:output-blessed']), { 'o/r': 1 });
+  assert.deepStrictEqual(work(['se:wait-input']), {});
+});

@@ -150,3 +150,16 @@ test('R3.b, R5.o: a blessed output that is not merged frees no build; a design m
   assert.deepStrictEqual([p.openDeps(2), p.depth(3)], [['o/r#1'], 0]);
   assert.strictEqual(p.done(1), false);
 });
+
+test('R6.e: an output that the merge may move with no word of the person is work for a round; one that waits for them is none', () => {
+  const S = { merge: 'on', visible: 'README.md !a*' };
+  const it = (label, body, comments, o = {}) => card.fromIssue({ ...issue(7, [label, ...(o.labels || [])]), body }, { repo: 'o/r', comments, blockedBy: o.blockedBy });
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), S), true, 'it has its yes');
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), { ...S, merge: 'off' }), false);
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null, { blockedBy: [3] }), S), false, 'its merge waits for another one');
+  assert.strictEqual(merge.moves(it('se:wait-output', BODY, []), S), true, 'a check is not green: it goes back');
+  assert.strictEqual(merge.moves(it('se:wait-output', BODY, [], { labels: ['se:parked'] }), S), false);
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), S), true, 'only what it changes decides');
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), { ...S, visible: '' }), false, 'every output waits for the person');
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, []), S), false);
+});

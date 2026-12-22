@@ -6,6 +6,8 @@ const project = require('../node/project.js');
 const pull = require('../pull.js');
 const engine = require('../engine.js');
 const github = require('../node/github.js');
+const { pool, POOL } = github;
+const merge = require('../merge.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
 
@@ -36,6 +38,17 @@ async function settle(opts, readComments) {
 
 function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
+}
+
+// The outputs that a look of the merge may move with no word of the person (src/merge.js `moves`): a round has work with them.
+// The comments say so for one that waits; where they cannot be read, it waits for the person.
+async function merges(plan, settings, readComments) {
+  const own = [...plan.cards.values()].filter((c) => c.kind === 'card' && merge.comes(c));
+  const got = await pool(settings.merge === 'on' ? own : [], POOL, async (c) => {
+    if (c.state !== 'done') try { await readComments(c); } catch (e) { return false; }
+    return merge.moves(c, settings);
+  });
+  return own.filter((c, i) => got[i]);
 }
 
 // What a review asks the person first: the open questions with their options, then the choices the worker made in place
@@ -83,11 +96,14 @@ module.exports = {
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    // Where an agent has work: the cards it may take now and those a worker holds (the dispatcher's look).
+    // Where an agent has work: the cards it may take now, those a worker holds, and the outputs whose merge a round starts (the
+    // dispatcher's look).
     if (o.as === 'person') {
       answer.work = {};
       const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
-      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
+      const coming = await merges(plan, project.effective(o.dir).values, (c) => github.comments(repo, api, c));
+      if (src.save) src.save();
+      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open, ...coming]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
     }
     // The age is in `read`.
     Object.assign(answer, source.gaps({ ...src, copied: false }));

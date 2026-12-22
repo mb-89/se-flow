@@ -199,7 +199,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
   `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
-  the dispatcher to look. At a look `waiting` names where an agent has work; the dispatcher wakes the
+  the dispatcher to look. At a look `waiting` names where an agent has work, an output that a round can merge too; the dispatcher wakes the
   integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
   and the reports of its workers start its rounds. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the

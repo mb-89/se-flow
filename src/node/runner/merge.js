@@ -38,11 +38,11 @@ const REWORK = def.states.find((s) => s.id === 'sent-back').labels[0];
 const labels = (i) => (i.labels || []).map((l) => l.name || l);
 const isDone = (i) => labels(i).some((l) => DONE.includes(l));
 
-// The open cards that may have a merge coming: those with the yes, and those that wait and may need none.
+// The open cards that may have a merge coming (src/merge.js `comes`).
 async function candidates(gh, repo) {
   const lists = await Promise.all([...DONE, ...WAITS].map((l) => gh.api('GET', `repos/${repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${l}`)}&per_page=100`)));
   const by = new Map(lists.flat().filter((i) => i && !i.pull_request).map((i) => [i.number, i]));
-  return [...by.values()].filter((i) => isDone(i) || (WAITS.some((l) => labels(i).includes(l)) && !labels(i).includes(def.marks.parked.label)));
+  return [...by.values()].filter((i) => merge.comes(fromIssue(i, { repo })));
 }
 
 // ---------- git ----------
