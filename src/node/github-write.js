@@ -4,6 +4,7 @@
 'use strict';
 const { execFileSync } = require('child_process');
 const door = require('./door.js');
+const cache = require('./cache.js');
 
 function tokenOf(env) {
   if (env.GH_TOKEN) return env.GH_TOKEN;
@@ -45,7 +46,16 @@ function client(opts = {}) {
       return token;
     },
   });
-  return { repo, request: (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body) };
+  return {
+    repo,
+    async request(method, path, body) {
+      try {
+        return await api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);
+      } finally {
+        if (method !== 'GET') cache.stale(repo.full, env);
+      }
+    },
+  };
 }
 
 module.exports = { client, repoOf, tokenOf };

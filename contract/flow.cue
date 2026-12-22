@@ -122,7 +122,8 @@ package flow
 	// For the person's queue: the cards an agent may take now and those a worker holds, for each repository.
 	work?: {[string]: int}
 	order?: [...#Entry]
-	read?: {requests: int, notModified: int, seconds: number}
+	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
+	read?: {requests: int, notModified: int, age: int, seconds: number}
 	unread?: [...#Ref]
 	partial?: true
 }
@@ -130,6 +131,14 @@ package flow
 // The person's queue: the cards that wait, those a worker has now, how many designs the high mark (review_ceiling) holds
 // back, and why; no text where it holds none.
 #Review: {waiting: int, underWay: int, held: int, why: string}
+
+// The file <owner>__<name>.waiting.json, in lower case, beside the saved copy (src/node/cache.js): the cards that wait for the
+// person, as `waiting` counts them, at the time `read`. A program that shows their number reads it, and asks nobody.
+#Waiting: {
+	repo: =~"^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+	read: =~"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"
+	waiting: [...{card: #Ref, state: "wait-input" | "wait-output"}]
+}
 
 // `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
 #Propose: {
