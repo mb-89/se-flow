@@ -95,7 +95,7 @@ const PROMPTS_OF = {
 // What Auto mode may refuse a role, although it is its work, and what the role does then (SPEC R6.f). README.md says which
 // of them an allow rule covers.
 // What a careful agent would else ask at each step (SPEC R6.e). It speaks to the agent only: a refusal still stops the call.
-const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card. When they say stop, or name less, that holds.';
+const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card. When they say stop, or name less, that holds. After each finished step, and before each push, read your waiting messages: one may tell you to stop.';
 const REFUSED = 'A call may be refused, by a rule or by the check of Auto mode. Then say in one plain sentence what was refused and what stays undone, once, and go on with the rest. Do not try the same act another way, and do not ask another session to do it.';
 const STOPS = {
   dispatcher: [
