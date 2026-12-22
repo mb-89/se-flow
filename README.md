@@ -65,8 +65,9 @@ task, and nothing looks for work. Three things on an event, in the project's wor
 
 | What starts it | What it does | How to switch it off |
 |---|---|---|
-| A change of a card (`flow-gate`) | Checks the card, and undoes a write that breaks its template | Disable the workflow `flow-gate` in the Actions tab; this stops the next row too |
-| Your yes to an output, or a card that comes free (`flow-gate` asks `flow-next`) | Ends the claims of ended runs, and starts `flow-merge`: it merges the outputs that have their yes, or that the rule accepts, and sends one with a check that is not green back once | `merge: "off"` in the project's section; for all of it, disable `flow-next` |
+| A change of a card (`flow-gate`) | Checks the card, and undoes a write that breaks its template | Disable the workflow `flow-gate` in the Actions tab; this stops the next two rows too |
+| Your yes to an output (`flow-gate` starts `flow-merge`) | Merges it, and the outputs that the rule accepts without a yes (only where the project sets `visible`), once the check is green; an output with a check that is not green goes back once | `merge: "off"` in the project's section |
+| A card that comes free (`flow-gate` asks `flow-next`) | Ends the claims of ended runs, and starts `flow-merge` where an output waits for it | Disable `flow-next` |
 | The end of a run that somebody started | Asks `flow-next` for the same look | Disable `flow-next` |
 
 **With no integrator.** With `runs_per_hour` above 0 the person only answers cards, and the workflows do the rest: `flow-next`
