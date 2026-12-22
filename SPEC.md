@@ -269,8 +269,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and a run or a sweep that was started for one does not take it. Below the mark, only as many designs start as it
   leaves places for. The answer says why and what to do instead. Builds of blessed inputs, cards the person sent back
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
-- e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. A plain session does as well: told to work on the project or its issues, it
-  becomes the dispatcher by itself, by what the tool's server says to every session (R8.d); for a small direct question it stays what it is. The person may name several
+- e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. A plain session does as well: told to work on the project or its issues, or only to go on
+  ("let's continue", "what's next"), it goes by the flow before any other tool's next step and becomes the dispatcher by itself, by what the tool's server says to every session (R8.d); for a small direct question it stays what it is. The person may name several
   projects: `waiting` looks into each, and one that the session may not read gets its integrator all the same. Their sentence that they want to work is the go, as is a
   later "look" or "go on": the look comes at once, and where there is work the integrator starts with no question before it, unless they said to start nothing. No agent asks for
   a go-ahead for a step of its `how`; it asks only for the person's acts and answers. It stays free for them: it works no card

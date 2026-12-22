@@ -72,7 +72,7 @@ const as = (role) => call('role', 'how', { role });
 test('R6.e, R8.d: what the server says to every session makes a plain one the dispatcher when a person wants to work, in few words', () => {
   const { by } = talk(project(), [HELLO, call(1, 'round', {})]);
   const says = by.hello.result.instructions;
-  for (const re of [/Does a person talk to you, and gave you no other role\? .*want to work on this project or on its issues, you are the dispatcher: call how with role dispatcher and follow it, and work no issue yourself/, /That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it/, /small direct question or task you stay a normal session/, /Did an agent start you\? Call how with the role of your prompt/, /are no tools: ask the person/]) assert.match(says, re);
+  for (const re of [/Does a person talk to you, and gave you no other role\? .*want to work on this project or its issues, or with nothing under way say only to go on \("let's continue", "what's next", "let's work on yourself"\), you are the dispatcher\./, /The flow comes before the next step of any other tool: first call how with role dispatcher, follow it, and work no issue yourself/, /That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it/, /small direct question or task you stay a normal session/, /Did an agent start you\? Call how with the role of your prompt/, /are no tools: ask the person/]) assert.match(says, re);
   assert.ok(says.length < 1050, `${says.length} letters in every session`);
   assert.match(said(by[1]), /a session that a person talks to is the dispatcher/);
 });
