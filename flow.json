@@ -644,7 +644,7 @@
     },
     {
       "id": "max_workers",
-      "value": 3,
+      "value": 10,
       "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner beside them.",
       "new": true
     },
