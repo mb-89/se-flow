@@ -129,7 +129,7 @@ test('R6.g: a card that a worker gave back is named with the reason, and starts 
   const r = await h.go();
   assert.deepStrictEqual(r.released, [{ card: 1, why: 'the push asks for what a session may not write' }]);
   assert.deepStrictEqual(r.start.map((x) => x.card), [2], 'a session that only ended is no fault of the card');
-  assert.ok(r.tell.some((l) => /A worker gave #1 back: the push asks/.test(l)));
+  assert.ok(r.tell.some((l) => /#1 starts no more by itself: the push asks/.test(l)));
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1, 2]);
 });
 
@@ -232,4 +232,26 @@ test('R7.d: a token that may not read what the runs say ends no round: sessions 
   assert.deepStrictEqual((await first.go()).start.map((x) => x.card), [1]);
   const down = hub([[1, []]], { settings: { batch: 'off' }, api: null, runs: [dry(41, 90)], mute: Object.assign(new Error('no answer'), { passing: true }) });
   assert.deepStrictEqual((await down.go()).start.map((x) => x.card), [1]);
+});
+
+test('R6.g: what the call names is kept before the first question to GitHub, so a rate limit loses no session and no word', async () => {
+  const back = { id: 5, body: 'Released: the push asks for too much (session:session_a). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(5) };
+  const h = hub([[1, HARD], [2, HARD, { comments: [back] }]]);
+  assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [1]);
+  const limit = async () => { throw Object.assign(new Error('rate limit'), { passing: true }); };
+  await assert.rejects(h.go({ started: '1=session_a', again: '2', deps: { claimOf: limit, watchdog: limit, read: limit } }), /rate limit/);
+  assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [2], 'no second worker on card 1, and card 2 may start');
+});
+
+test('R6.g: two sessions that end on a card with no claim are enough: the card is named, until somebody says that the cause is gone', async () => {
+  const h = hub([[1, HARD]]);
+  await h.go();
+  assert.deepStrictEqual((await h.go({ ended: '1=session_a' })).start.map((x) => x.card), [1], 'one may be an accident');
+  assert.deepStrictEqual((await h.go({ ended: '1=session_a' })).start.map((x) => x.card), [1], 'the same one counts once');
+  const r = await h.go({ started: '1=session_b', ended: '1=session_b' });
+  assert.deepStrictEqual([r.start, r.released.map((x) => x.card)], [[], [1]]);
+  assert.match(r.tell.join('\n'), /#1 starts no more by itself: 2 sessions started on it and ended with no claim \(session_a, session_b\)/);
+  assert.deepStrictEqual((await h.go()).start, [], 'it stays so');
+  assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1]);
+  assert.deepStrictEqual((await h.go({ ended: '1=session_c' })).start.map((x) => x.card), [1], 'the count is new');
 });
