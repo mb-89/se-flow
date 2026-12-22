@@ -127,7 +127,7 @@ test('R3.h: a card with a broken form is in no queue and is named apart; one tha
   assert.match(agent.broken[0].why, /its form is broken: has no estimate_min .*; remedy: /);
   const person = pull.order({ role: 'person', ...w });
   assert.deepStrictEqual([person.order.map((x) => x.card.number), person.broken.map((x) => x.card), pull.waitingIn(w.plan).length], [[5], ['#4'], 1]);
-  assert.strictEqual(pull.apart(person.broken, w.plan), '1 card(s) are in no queue, for their form is broken: #4. node flow.html why <card> says what is wrong.');
+  assert.strictEqual(pull.apart(person.broken, w.plan), '1 card(s) are in no queue, for their form is broken: #4. node flow.html help <card> says what is wrong.');
   assert.strictEqual(pull.why(1, { role: 'agent', ...w }).held.id, 'good_form');
 });
 

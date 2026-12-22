@@ -46,7 +46,7 @@ const steps = {
     claimed: () => `${tool('claim')}; a worker that loses its claim ends; one that is asked for a second look at designs claims nothing and does what its prompt says, with ${tool('look')}`,
     not_claimed: () => `${session('send_message')} to the integrator's session`,
     sign: () => `${session('send_message')} to the integrator's session: its start check waits for it`,
-    work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with your file and the card names everything the push would refuse; the answer of ${tool('claim')} has the text of the card and its comments, which keep the choices of an earlier hand-in: read them there, and ask GitHub for neither`,
+    work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with your file and the card names everything the push would refuse; the answer of ${tool('claim')} has the text of the card, its comments, which keep the choices of an earlier hand-in, and the chapters to deliver; ${tool('pull')} with a card gives the same of any card later: ask GitHub for neither`,
     hand_in: () => `${tool('push')} with the file of the whole text: it checks it, and opens a build's pull request; a stop says why on the card and gives your claim up: ${tool('release')} with why`,
     report: () => `${session('send_message')} to the integrator's session`,
   },
@@ -152,7 +152,7 @@ function how(role, values, repo = '<owner>/<name>') {
   // The older name of a role gives the role's steps.
   if (OLD[role]) return Object.assign(how(OLD[role], values, repo), { role, means: def.roles[role] });
   if (!def.roles[role]) {
-    throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: ${flow} how <role>`);
+    throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: ${flow} how ${role === 'worker' ? 'agent, which is the name for a worker' : '<role>'}`);
   }
   const fill = (t) => t.split('<owner>/<name>').join(repo);
   const procedures = proceduresOf(role).map((name) => ({ name, steps: walk(name, values, role).map(fill) }));
@@ -190,7 +190,7 @@ function text(h) {
   for (const p of h.prompts || []) out.push('', `${p.title}:`, '', ...p.text.split('\n').map((l) => '    ' + l));
   if (h.refused.length) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
   if ((h.commands || []).length) out.push('', 'The tools of these steps, as the commands people type:', ...h.commands.map((s) => '  ' + s));
-  else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} why <card>, ${flow} settings.`);
+  else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} help <card>, ${flow} settings.`);
   return out.join('\n');
 }
 

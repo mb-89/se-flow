@@ -119,12 +119,12 @@ test('R3.g: an answer from the copy says how old it is', async () => {
 test('R3.g: a card that the copy holds from an earlier read, and that has left the plan, is asked', async () => {
   const w = begin();
   const n = ready(w.h)[60].number;
-  await w.run(['why', String(n), '--json']); // reads the card alone
+  await w.run(['help', String(n), '--json']); // reads the card alone
   await w.run(COMMANDS.waiting);
   w.h.edit(n, { state: 'closed' });
   w.later();
   await w.run(COMMANDS.waiting);
-  const got = await w.h.cost(() => w.run(['why', String(n), '--json']));
+  const got = await w.h.cost(() => w.run(['help', String(n), '--json']));
   assert.ok(got.counted > 0, 'the closed card is read from GitHub');
 });
 
@@ -324,7 +324,7 @@ test('R3.g: why and moves say the same from the copy as from GitHub, for each ro
   w.h.label(c, 'none', 'se:wait-input');
   const copies = process.env.FLOW_CACHE;
   await w.run(COMMANDS.waiting);
-  for (const name of ['why', 'moves']) {
+  for (const name of ['help', 'moves']) {
     for (const as of ['agent', 'runner', 'person']) {
       for (const x of [a, b, c, 'o/far#7']) {
         const ask = [name, String(x), '--as', as, '--json'];
@@ -335,7 +335,7 @@ test('R3.g: why and moves say the same from the copy as from GitHub, for each ro
         const { age, ...got } = await w.run(ask);
         assert.strictEqual(typeof age, 'number', 'it is the answer of the copy');
         assert.deepStrictEqual(got, real, ask.join(' '));
-        if (x === a && as === 'runner' && name === 'why') assert.strictEqual(got.held.id, 'box_may_take');
+        if (x === a && as === 'runner' && name === 'help') assert.strictEqual(got.held.id, 'box_may_take');
       }
     }
   }
@@ -344,7 +344,7 @@ test('R3.g: why and moves say the same from the copy as from GitHub, for each ro
 test('R3.g: each JSON answer from the copy says its age, as the contract has it, and an answer of GitHub does not', async () => {
   const w = begin();
   const n = String(ready(w.h)[0].number);
-  const asks = { '#Propose': ['propose', '--json'], '#Why': ['why', n, '--json'], '#Moves': ['moves', n, '--json'], '#Pull': ['pull', '--as', 'agent', '--json'], '#Pull ': ['waiting', '--json'] };
+  const asks = { '#Propose': ['propose', '--json'], '#Help': ['help', n, '--json'], '#Moves': ['moves', n, '--json'], '#Pull': ['pull', '--as', 'agent', '--json'], '#Pull ': ['waiting', '--json'] };
   const ages = (r) => [r.age, r.read && r.read.age].filter((x) => x !== undefined);
   assert.deepStrictEqual(ages(await w.run(asks['#Propose'])), []);
   const { cueBinary, vet } = require('../contract/run.js');

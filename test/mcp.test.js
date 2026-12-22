@@ -99,12 +99,12 @@ test('R8.d: a tool names the repository it works on', () => {
 
 test('R8.d: a call runs the command and gives its answer; a refusal is an error with its remedy; the calls go one after the other', () => {
   const p = project();
-  const { by, lines } = talk(p, [as('agent'), call(1, 'pull', {}), call(2, 'moves', { card: 'x' }), call(3, 'why', {}), call(5, 'how', { role: 'agent' }), call(7, 'check', { file: 'card.md', card: '9' }), call(8, 'moves', { card: 8 })]);
+  const { by, lines } = talk(p, [as('agent'), call(1, 'pull', {}), call(2, 'moves', { card: 'x' }), call(3, 'help', {}), call(5, 'how', { role: 'agent' }), call(7, 'check', { file: 'card.md', card: '9' }), call(8, 'moves', { card: 8 })]);
   assert.deepStrictEqual(lines.map((l) => l.id), [undefined, 'role', 1, 2, 3, 5, 7, 8]);
   assert.strictEqual(JSON.parse(said(by[1])).repo, 'o/r');
   assert.deepStrictEqual([by[2].result.isError, by[3].result.isError, by[1].result.isError], [true, true, false]);
   assert.match(said(by[2]), /"x" is no card number.*remedy: /);
-  assert.match(said(by[3]), /why.*"card".*remedy: /);
+  assert.match(said(by[3]), /help.*"card".*remedy: /);
   assert.match(said(by[5]), /^agent: /);
   assert.ok(Array.isArray(JSON.parse(said(by[7])).problems));
   assert.strictEqual(JSON.parse(said(by[8])).state, 'wait-input', 'a number does as well as its text');
@@ -183,10 +183,34 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
   await assert.rejects(run({}, 'README.md'), /none of the files is in the card's where/);
 });
 
+test('R8.b, R8.d: every tool names a card "card", and a role "worker" is told its name', () => {
+  for (const t of tools.list()) assert.ok(!Object.keys(t.inputSchema.properties).some((k) => ['n', 'number', 'issue', 'id'].includes(k)), t.name);
+  const { by } = talk(project(), [call(1, 'how', { role: 'worker' }), as('agent'), call(2, 'claim', { n: '1' }), call(3, 'pull', { issue: '1' })]);
+  assert.match(said(by[1]), /"role" is "worker"; expected "agent", which is the name for a worker; remedy: /);
+  for (const n of [2, 3]) assert.match(said(by[n]), /expected "card": every tool names a card so; remedy: /);
+});
+
+test('R6.e: a ring looks at GitHub anew: waiting sees an issue that came in after the last read', () => {
+  const p = project({ hub: { issues: [], comments: {} } });
+  const { issue } = require('./fixtures/acts/github.js');
+  const fs = require('node:fs');
+  const more = { FLOW_CACHE: p.beside };
+  const work = () => JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', {})], more).by[1])).work;
+  assert.deepStrictEqual(work(), {});
+  fs.writeFileSync(p.env.FAKE_HUB, JSON.stringify({ issues: [issue(1, [])], comments: {} }));
+  assert.deepStrictEqual(work(), { 'o/r': 1 }, 'a moment later, within the time in which a copy answers');
+});
+
 test('R3.f: a claim gives the text of the card and its comments, so a worker asks GitHub for neither', () => {
   const a = JSON.parse(said(talk(project(), [as('agent'), call(1, 'claim', { card: '1' })]).by[1]));
   assert.match(a.text, /^---\nid: ER1\.4/);
-  assert.ok(Array.isArray(a.comments));
+  assert.deepStrictEqual([Array.isArray(a.comments), a.chapters], [true, ['Overview', 'Design']]);
+  // Its own card later, and any other one: pull with the card.
+  const { by } = talk(project(), [as('agent'), call(1, 'pull', { card: '9' }), call(2, 'pull', { card: 8 })]);
+  const [mine, other] = [1, 2].map((n) => JSON.parse(said(by[n])));
+  assert.deepStrictEqual([mine.owner, mine.yours, mine.comments.length, mine.chapters], ['session:session_me', true, 1, ['Overview', 'Design']]);
+  assert.match(mine.text, /^---\nid: ER1\.4/);
+  assert.deepStrictEqual([other.card.state, other.yours], ['wait-input', false]);
 });
 
 test('R2.d: the tool new attaches a find to an open card, or writes a card', () => {

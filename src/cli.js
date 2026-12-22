@@ -14,7 +14,7 @@ async function main(argv) {
   const [name = 'help', ...rest] = argv;
   const cmd = commands.find((c) => c.name === name);
   if (!cmd) {
-    console.error(`flow: unknown command "${name}"; remedy: node flow.html help`);
+    console.error(`flow: unknown command "${name}"; expected one of flow.json; remedy: node flow.html help lists them, and node flow.html help <card> says what keeps a card from being pulled`);
     return 2;
   }
   try {

@@ -9,7 +9,7 @@ const def = require('../definition.js');
 
 module.exports = {
   name: 'how',
-  tool: { text: true, input: { role: { type: 'string', enum: ['dispatcher', 'integrator', 'agent'], description: 'Your role; a worker is agent.', sample: '<role>' } }, needs: ['role'], args: (i) => [i.role] },
+  tool: { text: true, input: { role: { type: 'string', enum: ['dispatcher', 'integrator', 'agent'], description: 'Your role; a worker is agent.', instead: { worker: 'agent' }, sample: '<role>' } }, needs: ['role'], args: (i) => [i.role] },
   run(argv) {
     const o = args.parse(argv, ['dir', 'json', 'repo'], ['json']);
     const role = o._[0];

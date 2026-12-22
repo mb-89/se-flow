@@ -7,7 +7,7 @@
 //                      `tools`), or of all
 //   whose(command)     the roles that have it
 //   call(name, input)  runs one: { text, refused }
-//   lines(names)       each tool as the command a person types: "mcp__flow__why: node flow.html why <n> --json"
+//   lines(names)       each tool as the command a person types: "mcp__flow__help: node flow.html help <n> --json"
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -30,7 +30,7 @@ function list({ role, commands = table(), repo } = {}) {
     return {
       name: short(c), command: c.name,
       description: `${entry.says} ${reads ? 'It writes nothing.' : `Writes: ${c.tool.writes}.`}${repo ? ` Repository: ${repo}.` : ''}`,
-      inputSchema: { type: 'object', properties: Object.fromEntries(Object.entries(c.tool.input).map(([k, { sample, ...schema }]) => [k, schema])), required: c.tool.needs || [], additionalProperties: false },
+      inputSchema: { type: 'object', properties: Object.fromEntries(Object.entries(c.tool.input).map(([k, { sample, instead, ...schema }]) => [k, schema])), required: c.tool.needs || [], additionalProperties: false },
       annotations: { title: `se-flow: ${c.name}`, readOnlyHint: reads, destructiveHint: false, openWorldHint: true },
     };
   });
@@ -53,10 +53,11 @@ function checked(c, input) {
   const refuse = (cause, expected) => { throw new Error(`${c.name}: ${cause}; expected ${expected}; remedy: call it again with that`); };
   for (const [k, v] of Object.entries(input || {})) {
     const s = known[k];
+    if (!s && known.card && /^(n|number|issue|id)$/.test(k)) refuse(`it takes no "${k}"`, '"card": every tool names a card so');
     if (!s) refuse(`it takes no "${k}"`, Object.keys(known).map((x) => `"${x}"`).join(', ') || 'no input');
     const value = s.type === 'string' && typeof v === 'number' ? String(v) : v;
     if (typeof value !== s.type) refuse(`"${k}" is ${JSON.stringify(v)}`, `a ${s.type}`);
-    if (s.enum && !s.enum.includes(value)) refuse(`"${k}" is "${value}"`, `one of ${s.enum.join(', ')}`);
+    if (s.enum && !s.enum.includes(value)) refuse(`"${k}" is "${value}"`, (s.instead || {})[value] ? `"${s.instead[value]}", which is the name for a ${value}` : `one of ${s.enum.join(', ')}`);
     out[k] = s.format === 'path' ? inside(value) : value;
   }
   for (const k of needs) if (out[k] === undefined) refuse(`"${k}" is missing`, `"${k}": ${known[k].description}`);

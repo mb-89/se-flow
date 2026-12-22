@@ -99,7 +99,7 @@ test('R8.a: moves and why of one card read the card and what it waits on, and an
 test('R8.c: pull, propose, why and moves name in their plain answer what they could not read', () => {
   const at = (...args) => run([...args, '--fixture', recorded], { cwd: __dirname });
   const line = /Not complete: could not read mb-89\/se-sandbox#34; each counts as an open issue\. Remedy: /;
-  for (const args of [['pull', '--as', 'agent'], ['pull', '--as', 'person', '--all'], ['propose'], ['why', String(waiting), '--queue', 'review', '--as', 'person']]) {
+  for (const args of [['pull', '--as', 'agent'], ['pull', '--as', 'person', '--all'], ['propose'], ['help', String(waiting), '--queue', 'review', '--as', 'person']]) {
     const r = at(...args);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, line, args.join(' '));

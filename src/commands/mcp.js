@@ -34,6 +34,8 @@ function refused(tools, at, t, input) {
   if (t.command === 'how' && input && roles().includes(input.role)) {
     return !at.role || at.role === input.role ? '' : `this server serves the ${at.role}, and a session has one role; expected how with role ${at.role}; remedy: work as the ${at.role}, or start a session of its own for the ${input.role}`;
   }
+  // The tool itself refuses a role that is none, and says which one is meant.
+  if (t.command === 'how' && !at.role) return '';
   if (!at.role) return `the server has no role yet; expected how first; remedy: call how with your role, one of ${roles().join(', ')}`;
   const of = tools.whose(t.command);
   return of.includes(at.role) ? '' : `${t.name} is no tool of the ${at.role}; expected one of ${tools.list({ role: at.role }).map((x) => x.name).join(', ')}; it is for the ${of.join(' and the ')}; remedy: go on with your own steps (how)`;

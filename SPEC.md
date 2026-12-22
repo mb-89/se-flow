@@ -37,7 +37,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC5 | Review | person | See what waits, one card at a time or all in one list, most valuable first; bless, send back or park; the tool merges a blessed output |
 | UC6 | Run the loop | dispatcher, integrator | Dispatcher: stay free for the person, keep one living integrator for each repository with work. Integrator: keep the workers busy; keep something waiting for the person |
 | UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
-| UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
+| UC8 | Ask the tool | everyone | `how <role>`, `moves`, `help <card>`, `settings`, `flow` |
 | UC9 | Set up | person | `setup`: the repository's labels and workflow, the Claude sign-in for the runner, the project's settings |
 
 ## 3. Requirements
@@ -69,7 +69,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
-  and nobody acts as the person by asking (`pull --as person` is its older spelling). (UC3, UC5)
+  and nobody acts as the person by asking (`pull --as person` is its older spelling). `pull --card <n>` gives one card to read, and a claim gives the same:
+  the text, the trusted comments and the chapters to deliver, so a worker asks GitHub for neither. (UC3, UC5)
 - b. A worker gets only a card in a state it may pull from, with no claim on it, no open blocker, within the design
   depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person and not marked as
   work that cannot run in an API session (`design_api`, `implementation_api`). A bless of a design that says
@@ -239,7 +240,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
   `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
-  the dispatcher to look. At a look `waiting` names where an agent has work, an output that a round can merge too; the dispatcher wakes the
+  the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work, an output that a round can merge too; the dispatcher wakes the
   integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
   and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
   on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
@@ -320,9 +321,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   run that used up the rest of the day is no failure of the card. A run that died reports no cost. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
-- a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the
-  filter or tier that keeps a card from being pulled; `settings` every value and where it comes from. `moves` and `why`
-  read the card and the blockers it waits on; `why` reads the plan only for the place of a card that nothing holds. (UC8)
+- a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `help <card>` the
+  filter or tier that keeps a card from being pulled; `settings` every value and where it comes from. `moves` and `help`
+  read the card and the blockers it waits on; `help` reads the plan only for the place of a card that nothing holds. (UC8)
 - b. Every answer that refuses names what to do instead. (UC8)
 - c. The tool says when it could not read something it needs. A card of another repository: in the plain answer and in
   `--json`. GitHub's rate limit: in the refusal, with the time it ends. No settings file: a command says so on standard

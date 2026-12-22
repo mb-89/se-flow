@@ -88,6 +88,9 @@ function io(opts) {
   return github.client({ repo: opts.repoName, env: opts.env });
 }
 
+// A card as its worker reads it. A comment of somebody the repository does not trust is no word for a worker.
+const read = (card, notes) => ({ text: card.body, comments: notes.filter(trusted).map((c) => ({ by: (c.user || {}).login || '', at: c.created_at, text: c.body })) });
+
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
   const { request, repo } = io(how);
@@ -112,7 +115,7 @@ async function run(number, act, opts, how = {}) {
   }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   // What a worker reads first, so that it asks GitHub for nothing again.
-  if (opts.give) Object.assign(out, { text: card.body, comments: notes.filter(trusted).map((c) => ({ by: (c.user || {}).login || '', at: c.created_at, text: c.body })) });
+  if (opts.give) Object.assign(out, { chapters: opts.give(card, plan.to), ...read(card, notes) });
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
   if (results.new) out.number = results.new.number;
@@ -173,4 +176,4 @@ async function gate(event, how = {}) {
   return problems;
 }
 
-module.exports = { parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };
+module.exports = { read, parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };

@@ -4,11 +4,13 @@
 const args = require('../node/cli-args.js');
 const pull = require('./pull.js');
 
+// `--now` asks GitHub anew, whatever the saved copy holds: the look of a ring must see an issue that came in a moment ago. What has not changed costs no
+// request (cards-source.js). The dispatcher's tool always does.
 module.exports = {
   name: 'waiting',
-  tool: { input: { all: { type: 'boolean', description: 'Every card that waits, in order; without it the first one and their number.' } }, args: (i) => (i.all ? ['--all'] : []) },
+  tool: { input: { all: { type: 'boolean', description: 'Every card that waits, in order; without it the first one and their number.' } }, args: (i) => ['--now', ...(i.all ? ['--all'] : [])] },
   run(argv) {
-    args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'all'], ['json', 'all']);
+    args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'all', 'now'], ['json', 'all', 'now']);
     return pull.run(['--as', 'person', ...argv]);
   },
 };

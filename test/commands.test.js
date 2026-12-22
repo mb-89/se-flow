@@ -52,10 +52,15 @@ test('R8.a: moves names the open moves, who may make each, and whether the guard
 });
 
 test('R8.a: why names the filter or the key that holds a card back', () => {
-  assert.strictEqual(json('why', '215', '--as', 'runner', '--fixture', fixture).held.id, 'within_depth');
-  assert.strictEqual(json('why', '208', '--as', 'runner', '--fixture', fixture).held.id, 'box_may_take');
-  assert.strictEqual(json('why', '210', '--as', 'runner', '--fixture', fixture).held.id, 'bless fits body');
-  assert.strictEqual(json('why', '201', '--as', 'runner', '--fixture', fixture).key, 'score');
+  // The older word: no command, and the refusal names the one that says it.
+  const gone = flow('why', '215');
+  assert.strictEqual(gone.status, 2);
+  assert.match(gone.stderr, /unknown command "why".*remedy: .*help <card> says what keeps a card from being pulled/);
+  assert.match(flow('help').stdout, /help <card> +Which filter or key/);
+  assert.strictEqual(json('help', '215', '--as', 'runner', '--fixture', fixture).held.id, 'within_depth');
+  assert.strictEqual(json('help', '208', '--as', 'runner', '--fixture', fixture).held.id, 'box_may_take');
+  assert.strictEqual(json('help', '210', '--as', 'runner', '--fixture', fixture).held.id, 'bless fits body');
+  assert.strictEqual(json('help', '201', '--as', 'runner', '--fixture', fixture).key, 'score');
 });
 
 test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.json, with the settings in them', () => {

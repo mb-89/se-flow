@@ -230,7 +230,7 @@ function context(opts) {
 }
 
 // One line that names the broken cards apart, or ''.
-const apart = (list, plan) => (list.length ? `${list.length} card(s) are in no queue, for their form is broken: ${list.slice(0, 10).map((x) => plan.short(x.card)).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}. node flow.html why <card> says what is wrong.` : '');
+const apart = (list, plan) => (list.length ? `${list.length} card(s) are in no queue, for their form is broken: ${list.slice(0, 10).map((x) => plan.short(x.card)).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}. node flow.html help <card> says what is wrong.` : '');
 
 // Every card of the plan: the ones in the queue in order, and the ones held back with why. `only`: the numbers of the
 // home repository's cards in question, for a worker that was started for them. `review`: what the person's queue

@@ -11,7 +11,7 @@ test('R8.e: a command with no --repo works on the project\'s repository, from it
   assert.strictEqual(repo('pull', '--as', 'agent'), 'o/r');
   assert.strictEqual(repo('propose'), 'o/r');
   assert.strictEqual(repo('waiting'), 'o/r');
-  for (const args of [['why', '1'], ['moves', '1'], ['watch', '--run', '1234567'], ['start', '1'], ['run', '--stage', 'watchdog'], ['end-dead-claims'], ['round']]) {
+  for (const args of [['help', '1'], ['moves', '1'], ['watch', '--run', '1234567'], ['start', '1'], ['run', '--stage', 'watchdog'], ['end-dead-claims'], ['round']]) {
     const r = p.flow(args);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
   }
