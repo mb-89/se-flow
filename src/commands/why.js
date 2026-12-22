@@ -1,5 +1,5 @@
 // `why <card>` (SPEC R8.a): which filter, guard or key keeps the card from being pulled now. A filter or a guard needs the
-// card and its blockers; only the place of a card that nothing holds needs the whole plan.
+// card and its blockers; the place of a card that nothing holds, and the depth, need the whole plan (pull.needsWhole).
 const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
@@ -16,7 +16,7 @@ module.exports = {
     const why = ({ plan }) => pull.why(n, { role: o.as || 'agent', queue: o.queue, plan, settings: values, deeper });
     let src = one;
     let r = why(one);
-    if (!r.held) {
+    if (pull.needsWhole(r.held)) {
       src = await one.whole();
       r = why(src);
     }

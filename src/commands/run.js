@@ -37,6 +37,7 @@ function options(args) {
       step: { type: 'string', default: '' },
       card: { type: 'string', default: '' },
       'dry-run': { type: 'boolean', default: false },
+      lift: { type: 'boolean', default: false },
       fixture: { type: 'string' },
       repo: { type: 'string', default: process.env.GITHUB_REPOSITORY || '' },
       tree: { type: 'string' },
@@ -70,7 +71,7 @@ function context(v) {
   if (batchKey) settings.batch_key = batchKey;
   const lines = [];
   const ctx = {
-    dryRun: v['dry-run'], repo: v.repo, settings,
+    dryRun: v['dry-run'], lift: v.lift, repo: v.repo, settings,
     deps, wanted: v.card ? Number(v.card) : undefined, tree: v.tree, work: path.resolve(v.work || path.join(require('os').tmpdir(), 'flow-runner')),
     runUrl: v['run-url'], ref: v.ref, flowFile: path.resolve(process.argv[1] || 'flow.html'),
     token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
@@ -101,6 +102,9 @@ function print(ctx, v, code) {
   if (summary && ctx.lines.length) fs.appendFileSync(summary, `**Runner${ctx.dryRun ? ' (dry run)' : ''}:**\n\n${ctx.lines.map((l) => `- ${l}`).join('\n')}\n\n`);
   return code;
 }
+
+// A yes/no input of a workflow comes as a boolean or as its text.
+const ticked = (x) => x === true || x === 'true';
 
 const JOBS = ['runner', 'sweep', 'events', 'next'];
 
@@ -138,7 +142,7 @@ async function runnerPart(v, inputs, signed) {
   Object.assign(v, {
     card, tree, work: path.join(tree, '.flow-runner'),
     'batch-key': signed.way === 'none' ? 'no' : 'yes',
-    'dry-run': signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true',
+    'dry-run': signed.way === 'none' || ticked(inputs.dry_run), lift: ticked(inputs.lift),
   });
   const ctx = context(v);
   ctx.path = [];
@@ -186,11 +190,11 @@ async function sweepJob(v, inputs, signed) {
   const deps = real();
   const token = env.GH_TOKEN || '';
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
-  const dryRun = signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true';
+  const dryRun = signed.way === 'none' || ticked(inputs.dry_run);
   // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
   const next = async (cards) => gh && gh.dispatch(WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
   const r = await sweeps.sweepOn({
-    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun,
+    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun, lift: ticked(inputs.lift),
   }, next);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);

@@ -126,7 +126,7 @@ async function next(ctx) {
     await lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, say);
     if (!ctx.signedIn) { say('No sign-in for the Claude API, so nothing starts by itself (node flow.html setup).'); return made; }
     if (!settings.runs_per_hour) { say('runs_per_hour is 0: nothing starts by itself.'); return made; }
-    const { proposal } = await settled(await ctx.read(), settings, now(), (c) => heldBack(c, free.runs, now()));
+    const { proposal } = await settled(await ctx.read(), settings, { now: now(), left: (c) => heldBack(c, free.runs, now()) });
     const { starts, left } = pick(proposal, free);
     left.forEach((l) => say(l));
     if (!starts.length) { say('Nothing to start: no card waits that the runner may start by itself.'); return made; }

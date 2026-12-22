@@ -10,11 +10,11 @@ const { settled } = require('../node/runner/propose.js');
 module.exports = {
   name: 'propose',
   async run(argv) {
-    const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json'], ['json']);
+    const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'lift'], ['json', 'lift']);
     // Every setting, with a repository variable FLOW_<NAME> over the project's section, as the runner reads them.
     const settings = runnerSettings.load(process.env, project.load(o.dir).values);
     const src = await source.cardsFor(o);
-    const { proposal: r, failed } = await settled(src, settings);
+    const { proposal: r, failed } = await settled(src, settings, { lift: !!o.lift });
     Object.assign(r, source.gaps({ ...src, unread: src.unread.concat(failed) }));
     if (src.save) src.save();
     if (o.json) {
@@ -25,6 +25,7 @@ module.exports = {
     lines.push(...r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
+    if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
     for (const l of source.incomplete(src)) console.log(l);
     if (failed.length) console.log(`Not complete: could not read the comments of ${failed.join(', ')}, so a run may have stopped there. Remedy: run it again later.`);
     return 0;

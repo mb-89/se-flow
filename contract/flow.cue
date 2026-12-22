@@ -113,6 +113,7 @@ package flow
 	waiting: int
 	// How many cards each filter, guard or state holds back.
 	held: {[string]: int}
+	review: #Review
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
@@ -122,11 +123,16 @@ package flow
 	partial?: true
 }
 
+// The person's queue: the cards that wait, those a worker has now, how many designs the high mark (review_ceiling) holds
+// back, and why; no text where it holds none.
+#Review: {waiting: int, underWay: int, held: int, why: string}
+
 // `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
 #Propose: {
 	repo: string
 	// Whether the Claude API takes work now (src/api.js): from the runner's comments on the cards.
 	api: {open: bool, since: string | null, why: string}
+	review: #Review
 	cards: [...{
 		number: int
 		ref:    #Ref
@@ -140,7 +146,7 @@ package flow
 	}]
 	start: {
 		sessions: [...{card: int, ref: #Ref, model: string, why: string}]
-		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
+		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$", lift?: "true"}} | null
 		either: [...#Dispatch]
 		probe: #Dispatch | null
 	}
@@ -148,7 +154,7 @@ package flow
 	partial?: true
 }
 
-#Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}
+#Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$", lift?: "true"}}}
 
 // `watch --json` and `start <card> --json`: the state of a run of the runner (the start check, PLAN.md step 4).
 #Watch: {

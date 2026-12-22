@@ -3,17 +3,29 @@ const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const engine = require('../engine.js');
+const pull = require('../pull.js');
+
+// The moves of one card. The card and its blockers answer each guard but one: whether a design may start hangs on how
+// many cards wait for the person (SPEC R6.b, R6.d). Where that decides, the whole plan answers.
+async function look(one, role, settings) {
+  const at = ({ card, plan, linked }) => engine.moves(card, role, { plan, planLinked: linked, settings, role: role || 'agent' });
+  const list = at(one);
+  const design = list.some((m) => m.act === 'pull' && m.to === 'design');
+  if (!design || !pull.needsWhole(pull.held(one.card, { plan: one.plan, settings, role: role || 'agent', queue: 'work' }))) return { src: one, list };
+  const src = await one.whole();
+  return { src, list: at({ card: src.plan.card(one.card.ref), plan: src.plan, linked: one.linked }) };
+}
 
 module.exports = {
   name: 'moves',
+  look,
   async run(argv) {
     const o = args.parse(argv, ['as', 'repo', 'fixture', 'dir', 'json'], ['json']);
     const n = args.number(o._[0]);
     const { values } = project.load(o.dir);
-    const src = await source.cardFor(o, n);
-    const { plan, card: c, linked } = src;
-    const role = o.as || null;
-    const list = engine.moves(c, role, { plan, planLinked: linked, settings: values, role: role || 'agent' });
+    const one = await source.cardFor(o, n);
+    const { plan, card: c } = one;
+    const { src, list } = await look(one, o.as || null, values);
     if (o.json) {
       console.log(JSON.stringify({ number: c.number, title: c.title, state: c.state, marks: c.marks, moves: list, ...source.gaps(src) }, null, 2));
       return 0;

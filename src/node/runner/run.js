@@ -117,7 +117,7 @@ const steps = {
   started: (ctx) => (ctx.cards || ctx.fixture ? undefined : lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say)),
   async may_take(ctx) {
     const cards = ctx.cards || (await ctx.deps.readCards(ctx.repo, { fixture: ctx.fixture }));
-    const got = await ctx.deps.pull(cards, { settings: ctx.settings, card: ctx.wanted, byItself: ctx.byItself });
+    const got = await ctx.deps.pull(cards, { settings: ctx.settings, card: ctx.wanted, byItself: ctx.byItself, lift: ctx.lift });
     ctx.entry = (got.entries || []).find((e) => e.card.number === ctx.wanted) || null;
     ctx.why = got.why;
     return ctx.entry ? 'yes' : 'no';

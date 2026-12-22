@@ -87,7 +87,7 @@ test('R4.c: guards that need a writer\'s check refuse without it, and use it whe
 
 test('R1.b: the pick rule holds only when the pull filters let the card through', () => {
   const blocked = mk(2, [], { blockedBy: [1] });
-  const { plan, settings } = world([mk(1, ['se:design']), blocked], { depth: 0 });
+  const { plan, settings } = world([mk(1, ['se:design']), blocked], { depth: 0, review_floor: 0 });
   assert.throws(() => engine.act(blocked, 'pull', 'agent', { plan, settings, role: 'agent' }), /beyond the depth 0/);
 });
 

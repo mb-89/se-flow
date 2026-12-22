@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const github = require('../src/node/github.js');
 const engine = require('../src/engine.js');
 const pull = require('../src/pull.js');
+const { look } = require('../src/commands/moves.js');
 const settings = require('../src/settings.js').defaults();
 const project = require('../src/node/project.js');
 
@@ -78,18 +79,21 @@ test('R8.a: moves and why of one card read the card and what it waits on, and an
   const { plan, cards } = await github.read(fixture.repo, all.api);
   assert.strictEqual(all.n, 176);
   const cost = [];
+  let wholes = 0;
   for (const c of cards.filter((x) => x.repo === plan.home)) {
     const t = counted();
     const one = await github.readCard(fixture.repo, t.api, c.number);
     cost.push(t.n);
-    assert.deepStrictEqual(
-      engine.moves(one.card, 'agent', { plan: one.plan, planLinked: one.linked, settings, role: 'agent' }),
+    const { list } = await look(Object.assign(one, { whole: async () => { wholes += 1; return { plan }; } }), 'agent', settings);
+    assert.deepStrictEqual(list,
       engine.moves(c, 'agent', { plan, settings, role: 'agent' }), `moves ${c.ref}`);
     const why = (p) => pull.why(c.number, { role: 'agent', plan: p, settings });
-    assert.deepStrictEqual(why(one.plan).held, why(plan).held, `why ${c.ref}`);
+    const { held } = why(one.plan);
+    if (!pull.needsWhole(held)) assert.deepStrictEqual(held, why(plan).held, `why ${c.ref}`);
   }
   cost.sort((a, b) => a - b);
   assert.deepStrictEqual([cost.length, cost[142], cost[256], cost[284]], [285, 3, 8, 93], 'the median, nine of ten, the most');
+  assert.strictEqual(wholes, 144, 'the designs that only the queue or the depth may hold');
 });
 
 test('R8.c: pull, propose, why and moves name in their plain answer what they could not read', () => {

@@ -22,9 +22,9 @@ test('R3.b: what is not startable is left (SE: a card waiting, blocked build, pa
 test('R3.b: a build waits for its blockers; a design runs ahead within the depth', () => {
   const cards = [mk(1, ['se:design']), mk(2, ['se:input-blessed'], { blockedBy: [1], comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] }),
     mk(3, [], { blockedBy: [1] }), mk(4, [], { blockedBy: [3] }), mk(5, [], { blockedBy: [4] }), mk(6, [], { blockedBy: [5] })];
-  assert.deepStrictEqual(order(cards, 'agent').sort(), [3, 4, 5]);
-  assert.deepStrictEqual(order(cards, 'agent', { section: { depth: 1 } }), [3]);
-  assert.deepStrictEqual(order(cards, 'agent', { section: { depth: 1 }, deeper: 1 }).sort(), [3, 4]);
+  assert.deepStrictEqual(order(cards, 'agent', { section: { review_floor: 0 } }).sort(), [3, 4, 5]);
+  assert.deepStrictEqual(order(cards, 'agent', { section: { depth: 1, review_floor: 0 } }), [3]);
+  assert.deepStrictEqual(order(cards, 'agent', { section: { depth: 1, review_floor: 0 }, deeper: 1 }).sort(), [3, 4]);
   assert.deepStrictEqual(order(cards, 'agent', { section: { depth: 1 }, deeper: 5 }).sort(), [3, 4, 5], 'two steps further at most');
   const w = pull.why(2, Object.assign({ role: 'agent' }, world(cards)));
   assert.strictEqual(w.held.id, 'no_blocker');

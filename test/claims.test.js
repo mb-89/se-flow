@@ -142,7 +142,7 @@ test('R7.b, R9.c: the claim goes by the settings of the run, a repository variab
   gh.issues.get(1).author_association = 'OWNER';
   const d = gh.doors(run(1));
   const take = async (env) => (await d.pull(gh.read().map((c) => ({ ...c, blockedBy: ['o/r#2'], state: 'ready' })), { card: 1, settings: require('../src/node/runner/settings.js').load(env) })).entries.length;
-  assert.deepStrictEqual([await take({}), await take({ FLOW_DEPTH: '0' })], [1, 0]);
+  assert.deepStrictEqual([await take({}), await take({ FLOW_DEPTH: '0', FLOW_REVIEW_FLOOR: '0' })], [1, 0]);
 });
 
 test('R3.f: a claim that ends puts the card back where it was claimed from, and repairs a change of state cut short', async () => {
