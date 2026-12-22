@@ -128,7 +128,7 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
 
 test('R6.e: the dispatcher looks at each repository where an agent has work, and how says so', () => {
   const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
-  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now and those a worker holds/);
+  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge/);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

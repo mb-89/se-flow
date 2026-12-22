@@ -53,7 +53,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
-    /mcp__flow__round with started and ended, each as <card>=<session id>/,
+    /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/,
     /Set no wake, make no scheduled task and never end yourself: the person closes you/);
   assert.doesNotMatch(t, /send_later|create_trigger|integrator_check_min/, 'it sets no wake');
 });

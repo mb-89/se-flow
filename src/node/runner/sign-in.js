@@ -27,17 +27,21 @@ function write(root, yes, now = new Date()) {
   fs.writeFileSync(path.join(root, FILE), `${JSON.stringify({ sign_in: yes, at: now.toISOString() }, null, 2)}\n`);
 }
 
-// { ok: true | false | null, why, seen }. `runs`: the runs GitHub lists of the runner and the sweep; `wrote`: what `read` gave;
+// { ok: true | false | null, why, seen }. It never throws: a question about the sign-in ends no round. With `ok` null and a
+// `why`, this token may not read what the runs say, so a dry run would tell it nothing either. `runs`: the runs GitHub lists of the runner and the sweep; `wrote`: what `read` gave;
 // `seen`: what the runs said at the round before, by id, so each is read once.
 async function known({ gh, runs, wrote = null, seen = {} }) {
-  const names = await gh.signedIn();
+  const names = await gh.signedIn().catch(() => null);
   if (names !== null) return { ok: names, why: names ? '' : 'it has no sign-in (node flow.html setup)', seen };
   const now = {};
   const ended = runs.filter((r) => r.status === 'completed' && (!wrote || at(r.created_at) > at(wrote.at))).sort((a, b) => at(b.created_at) - at(a.created_at));
+  let deaf = '';
   for (const r of ended.slice(0, LAST)) {
-    now[r.id] = r.id in seen ? seen[r.id] : (await look(gh, r)).signedIn;
+    if (r.id in seen) now[r.id] = seen[r.id];
+    else try { now[r.id] = (await look(gh, r)).signedIn; } catch (e) { deaf = e.message; continue; }
     if (now[r.id] !== null) return { ok: now[r.id], why: now[r.id] ? '' : because(r.id), seen: now };
   }
+  if (!wrote && deaf) return { ok: null, why: `nobody knows whether it has a sign-in, for this token may not read what the runs say (${deaf.split('\n')[0].slice(0, 200)}); remedy: node flow.html setup --write --sign-in yes, or no`, seen: now };
   return { ok: wrote ? wrote.sign_in : null, why: wrote && !wrote.sign_in ? `setup wrote into ${FILE} that it has no sign-in; remedy: give it one, then node flow.html setup --write --sign-in yes` : '', seen: now };
 }
 const because = (run) => `run ${run}: ${NONE}; remedy: give the project a sign-in (node flow.html setup), then start flow-runner once with dry_run ticked`;

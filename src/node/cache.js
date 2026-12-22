@@ -33,12 +33,15 @@ function timeOf(file) {
   try { return Math.round(fs.statSync(file).mtimeMs); } catch (e) { return 0; }
 }
 
+// The folder of a file here, for this user alone.
+const makeFolder = (file) => fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+
 // Writes the file whole with the time `at`, under a name of its own first: two commands may write at once. A newer one of
 // another command stays. Only this user reads it: it holds the texts of private cards.
 function write(file, text, at) {
   const there = timeOf(file);
   if (there > at && there <= Date.now()) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  makeFolder(file);
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });
   fs.utimesSync(tmp, new Date(at), new Date(at));
@@ -69,7 +72,7 @@ function open(repo, env) {
   if (file) {
     // The folder is there before the first question goes out, so a write during the first read finds its place (`stale`).
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      makeFolder(file);
       dropOlder(file);
     } catch (e) { /* no copy */ }
     written = timeOf(lastWrite(env));
@@ -137,9 +140,26 @@ function stale(env) {
       fs.utimesSync(tmp, now, now);
       fs.renameSync(tmp, file);
     } catch (x) {
-      try { for (const f of fs.readdirSync(folder(env))) if (/(?<!\.waiting)\.json$/.test(f)) fs.rmSync(path.join(folder(env), f), { force: true }); } catch (y) { /* no copy */ }
+      try { for (const f of fs.readdirSync(folder(env))) if (/__.*(?<!\.waiting)\.json$/.test(f)) fs.rmSync(path.join(folder(env), f), { force: true }); } catch (y) { /* no copy */ }
     }
   }
+}
+
+// How many questions of GitHub's hour are used, as the last answers said: { used, reset } (reset in ms), or null when that hour
+// is over. All that work with the sign-in of one person count together: their page and each session. The file is written
+// again after some more, so that a read of many cards does not write it each time.
+const STEP = 25;
+const usageFile = (env) => { const dir = folder(env); return dir && path.join(dir, 'usage.json'); };
+function usage(env) {
+  try { const u = JSON.parse(fs.readFileSync(usageFile(env), 'utf8')); return u.reset > Date.now() && u.used >= 0 ? u : null; } catch (e) { return null; }
+}
+let last = { used: 0, reset: 0 };
+function count(used, resetS, env) {
+  const now = { used: Number(used), reset: Number(resetS) * 1000 };
+  if (!(now.used > 0 && now.reset > 0) || !usageFile(env)) return;
+  if (now.reset === last.reset && Math.abs(now.used - last.used) < STEP) return;
+  last = now;
+  try { const tmp = `${usageFile(env)}.${process.pid}.tmp`; makeFolder(tmp); fs.writeFileSync(tmp, JSON.stringify(now)); fs.renameSync(tmp, usageFile(env)); } catch (e) { /* nobody spares then */ }
 }
 
 // The cards that wait for the person, for other programs: [{ card: ref, state }], as they were at the time `at`.
@@ -148,4 +168,4 @@ function waiting(repo, at, cards, env) {
   try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards }), at); } catch (e) { /* the readers see the time of the last one */ }
 }
 
-module.exports = { open, folder, fileOf, stale, waiting };
+module.exports = { open, folder, fileOf, stale, waiting, usage, count };

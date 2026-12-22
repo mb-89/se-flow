@@ -89,3 +89,11 @@ test('R4.b: a workflow, a terminal and a checkout of another repository keep to 
   w('remote', 'set-url', 'origin', 'https://github.com/o/other.git');
   await assert.rejects(ask(SESSION), /403/);
 });
+
+test('R4.b: the commit of the checkout\'s branch is read from the project\'s own checkout only', () => {
+  const { localTip } = require('../src/node/github-write.js');
+  const { work, w } = world();
+  w('branch', 'work/X1');
+  assert.strictEqual(localTip('o/r', 'work/X1', { FLOW_PROJECT: work }), w('rev-parse', 'work/X1'));
+  assert.deepStrictEqual([localTip('o/r', 'work/X2', { FLOW_PROJECT: work }), localTip('o/other', 'work/X1', { FLOW_PROJECT: work })], ['', '']);
+});

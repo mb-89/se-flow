@@ -95,7 +95,8 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
-	// A review: the questions to the person, then the choices the worker made in place of one.
+	// A review: where the result differs from what the person blessed, the questions to them, then the choices the worker made in place of one.
+	deviations?: [...{id: string, deviation: string, why: string}]
 	questions?: [...{id: string, question: string, options: string, proposal: string}]
 	choices?: [...{id: string, choice: string, instead: string, why: string}]
 	// The questions an issue took, and the text outside the table of a point list, one sentence each.
@@ -127,12 +128,15 @@ package flow
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
-	// For the person's queue: the cards an agent may take now and those a worker holds, for each repository.
+	// For the person's queue: the cards an agent may take now, those a worker holds, and the outputs whose merge a round
+	// starts, for each repository.
 	work?: {[string]: int}
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -174,6 +178,8 @@ package flow
 	}
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -217,6 +223,8 @@ package flow
 	}]
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -233,6 +241,8 @@ package flow
 	key?: string
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 

@@ -150,3 +150,31 @@ test('R3.b, R5.o: a blessed output that is not merged frees no build; a design m
   assert.deepStrictEqual([p.openDeps(2), p.depth(3)], [['o/r#1'], 0]);
   assert.strictEqual(p.done(1), false);
 });
+
+test('R6.e: an output that the merge may move with no word of the person is work for a round; one that waits for them is none', () => {
+  const S = { merge: 'on', visible: 'README.md !a*' };
+  const it = (label, body, comments, o = {}) => card.fromIssue({ ...issue(7, [label, ...(o.labels || [])]), body }, { repo: 'o/r', comments, blockedBy: o.blockedBy });
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), S), true, 'it has its yes');
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null), { ...S, merge: 'off' }), false);
+  assert.strictEqual(merge.moves(it('se:output-blessed', BODY, null, { blockedBy: [3] }), S), false, 'its merge waits for another one');
+  assert.strictEqual(merge.moves(it('se:wait-output', BODY, []), S), false, 'a check is not green: the round of its hand-in sends it back');
+  assert.strictEqual(merge.moves(it('se:wait-output', BODY, [], { labels: ['se:parked'] }), S), false);
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), S), true, 'only what it changes decides');
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), { ...S, visible: '' }), false, 'every output waits for the person');
+  assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, []), S), false);
+});
+
+test('R5.p: an output that went back after its yes asks for a second one, with why, and what is different since', () => {
+  const DEV = BODY.replace(/^## Overview$/m, '## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-20 | Build | a | Built. |\n| v2 | 2026-12-22 | Rework | b | The new base is merged in. |\n\n## Overview');
+  const back = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: DEV, text: 'The merge into `main` did not go: it conflicts with main.\n\nmore' }) });
+  const { stands } = require('../src/stands.js');
+  const say = (state, comments) => stands(c(state, DEV, comments), require('../src/settings.js').defaults());
+  const once = [yes('output', DEV, 1), back(2)];
+  assert.match(say('se:wait-output', once), /^Bless it again: your yes ended when it went back to a worker \(The merge into `main` did not go: it conflicts with main\.\) What the worker did since: The new base is merged in\. Where it differs from what you blessed: DV1: .*split into two errors.* Why: /);
+  assert.strictEqual(say('se:sent-back', once), '', 'the worker has it');
+  assert.strictEqual(say('se:wait-output', [yes('output', DEV, 1)]), '');
+  assert.strictEqual(say('se:wait-output', [back(1)]), '', 'no yes was there');
+  assert.strictEqual(say('se:wait-output', [...once, yes('output', DEV, 3)]), '');
+  const both = say('se:wait-output', [...once, { ...BOT, ...at(3), body: `${merge.WAITS}Send it back.` }]);
+  assert.strictEqual(both, 'Send it back.', 'what the tool asked last comes first');
+});

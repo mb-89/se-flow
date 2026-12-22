@@ -296,6 +296,7 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     const w = begin();
     await w.run(COMMANDS.waiting);
     fs.writeFileSync(w.file('last-write'), '');
+    fs.writeFileSync(w.file('usage.json'), '{}');
     fs.utimesSync(w.file('last-write'), new Date(0), new Date(0));
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true, 'the copy is fresh');
     // As the kernel answers for a file that is not ours, and for a folder that is not.
@@ -303,14 +304,20 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     await write(w.h.repo, ready(w.h)[0].number);
     t.mock.restoreAll();
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false, locked.join());
+    assert.ok(fs.existsSync(w.file('usage.json')), 'the count of the hour is no copy');
   }
 });
 
 test('R3.g: the copy that an older version left under the name in GitHub\'s case goes, and the folder is of this user alone', async () => {
   const w = begin();
   fs.rmSync(process.env.FLOW_CACHE, { recursive: true });
+  const mode = () => (process.platform === 'win32' ? 0o700 : fs.statSync(process.env.FLOW_CACHE).mode & 0o777);
   await w.run(COMMANDS.waiting);
-  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(process.env.FLOW_CACHE).mode & 0o777, 0o700);
+  assert.strictEqual(mode(), 0o700);
+  fs.rmSync(process.env.FLOW_CACHE, { recursive: true });
+  require('../src/node/cache.js').count(100, Date.now() / 1000 + 1800);
+  assert.strictEqual(mode(), 0o700, 'also where the count of the hour is the first file');
+  await w.run(COMMANDS.waiting);
   fs.writeFileSync(w.file('mb-89__SE.json'), '{}');
   fs.writeFileSync(w.file('mb-89__Other.json'), '{}');
   await w.run(COMMANDS.waiting);
@@ -429,4 +436,37 @@ test('R3.g: the copy keeps what each command used today or yesterday, and drops 
   assert.deepStrictEqual(use('a'), ['a', 'b']);
   t.mock.timers.setTime(Date.UTC(2030, 0, 3, 12));
   assert.deepStrictEqual(use('a'), ['a']);
+});
+
+test('R3.g: once 4,000 questions of the hour are used, a session reads the copy and says so; what acts, and a person, still ask', async () => {
+  const w = begin();
+  process.env.CLAUDE_CODE_REMOTE_SESSION_ID = 'cse_a';
+  delete process.env.GITHUB_ACTIONS;
+  const hour = (used, minutes = 20) => Object.assign(w.h, { used, reset: Math.round(Date.now() / 1000) + minutes * 60 });
+  const asked = async (f) => { const c = await w.h.cost(f); return c.counted + c.free; };
+  hour(3900);
+  await w.run(COMMANDS.waiting);
+  w.later();
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'below the mark it asks what changed');
+  hour(4100);
+  w.later();
+  await w.run(COMMANDS.waiting);
+  w.later();
+  let answer;
+  assert.strictEqual(await asked(async () => { answer = await w.run(COMMANDS.waiting); }), 0);
+  assert.match(answer.spared, /^4100 questions to GitHub are used in this hour, for the person's page and all sessions together: .*brought up to date after \d\d:\d\d UTC\.$/);
+  assert.ok(answer.read.age >= 300, String(answer.read.age));
+  assert.match(await w.run(['pull', '--as', 'agent']), /4100 questions to GitHub are used/);
+  assert.ok(await asked(() => source.cardsFor({ repo: w.h.repo, now: true })) > 0, 'a round, a claim, a run');
+  w.later();
+  const mine = process.env.CLAUDE_CODE_REMOTE_SESSION_ID;
+  for (const k of ['CLAUDE_CODE_REMOTE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']) delete process.env[k];
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'the person\'s own terminal');
+  process.env.CLAUDE_CODE_REMOTE_SESSION_ID = mine;
+  await write(w.h.repo, ready(w.h)[0].number);
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'what this machine wrote itself, it reads');
+  // The hour is over: the count of the last one says nothing.
+  fs.writeFileSync(w.file('usage.json'), JSON.stringify({ used: 4900, reset: Date.now() - 1000 }));
+  w.later();
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0);
 });

@@ -10,7 +10,8 @@
 'use strict';
 const fs = require('fs');
 const def = require('../definition.js');
-const { trusted } = require('../answers.js');
+const answers = require('../answers.js');
+const { trusted } = answers;
 const acts = require('../acts.js');
 const template = require('../template/index.js');
 const kept = require('../template/kept.js');
@@ -105,7 +106,7 @@ async function run(number, act, opts, how = {}) {
     // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
     const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';
     if (text && !notes.some((c) => String(c.body || '').includes(text))) {
-      await request('POST', `issues/${number}/comments`, { body: text }).catch((x) => { e.message += `\nIts points are not kept on the card (${x.message}): keep them in the next push`; });
+      await request('POST', `issues/${number}/comments`, { body: answers.marked(text) }).catch((x) => { e.message += `\nIts points are not kept on the card (${x.message}): keep them in the next push`; });
     }
     throw e;
   }

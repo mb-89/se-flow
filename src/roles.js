@@ -32,7 +32,7 @@ const steps = {
     started: () => `the agent file .claude/agents/dispatcher.md starts you, in Auto mode. ${noShell}`,
     talk: () => `${tool('new')} puts a card in, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page`,
     bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
-    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now and those a worker holds. None: end your turn`,
+    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: end your turn`,
     wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one`,
     sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
   },
@@ -53,7 +53,7 @@ const steps = {
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
     look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
     tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
-    again: () => `${tool('round')} with started and ended, each as <card>=<session id>. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
+    again: () => `${tool('round')} with what "then" names: started and ended, each as <card>=<session id>, and wait. With wait the call itself waits until the merge has ended: look at nothing meanwhile. Where it goes on in the background, end your turn; its answer wakes you. Until then no other round starts. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
     sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {
@@ -132,6 +132,9 @@ function proceduresOf(role) {
   return out;
 }
 
+// A text with the project's own base branch, where it speaks of one: a repository need have no branch main.
+const withBase = (text, values) => text.replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
+
 // A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
 function how(role, values, repo = '<owner>/<name>') {
   // The older name of a role gives the role's steps.
@@ -148,7 +151,7 @@ function how(role, values, repo = '<owner>/<name>') {
   for (const t of def.transitions) {
     if (!t.by.includes(role)) continue;
     const from = [].concat(t.from).join(' or ');
-    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${t.git}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
+    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${withBase(t.git, values)}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
     if (!seen.has(line)) { seen.add(line); moves.push(line); }
   }
   // Where flow.json names the role in a step or a Git note (the integrator has no procedure of its own).
@@ -158,7 +161,7 @@ function how(role, values, repo = '<owner>/<name>') {
     if (name === role) continue;
     for (const n of p.nodes) if (word.test(n.label)) named.push(`${name}: ${n.label}`);
   }
-  for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${t.git}`);
+  for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${withBase(t.git, values)}`);
   const marks = Object.entries(def.marks).filter(([, m]) => m.by.includes(role)).map(([id, m]) => `${id} (${m.label}): ${m.means}`);
   const prompts = (PROMPTS_OF[role] || []).map(([title, id]) => ({ title, text: PROMPTS[id](repo) }));
   const refused = (STOPS[role] || []).map(([what, then]) => `${what}: ${then}`);
@@ -179,4 +182,4 @@ function text(h) {
   return out.join('\n');
 }
 
-module.exports = { steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker };
+module.exports = { withBase, steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker };

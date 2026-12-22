@@ -15,14 +15,15 @@ const { trusted } = require('./answers.js');
 // parked ones too, as the review queue counts them. `underWay`: the cards a worker has, which will wait too. `starting`:
 // the cards that start before the one in question (order). The person's own pull, and --lift, leave the high mark out.
 const openCards = (plan) => [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-const waitingIn = (plan) => openCards(plan).filter((c) => forPerson.has(c.state) && !broken(c, plan));
-// Why the form of a card is broken, or ''. The trace is the home project's, so it says nothing of another repository's card.
+const waitingIn = (plan) => openCards(plan).filter((c) => forPerson.has(c.state) && !broken(c));
+// Why the form of a card is broken, or ''. The trace is left out: whoever writes a card is checked against it, and one that is
+// written stays in its queue when the trace moves on.
 // Every look at the queue asks for every card, so the answer stands while the card has the same text and state.
 const judged = new WeakMap();
-function broken(c, plan) {
+function broken(c) {
   const was = judged.get(c);
   if (was && was.body === c.body && was.state === c.state) return was.why;
-  const why = template.problems(c, !c.repo || c.repo === plan.home ? undefined : null).join('; ');
+  const why = template.problems(c).join('; ');
   judged.set(c, { body: c.body, state: c.state, why });
   return why;
 }
@@ -74,7 +75,7 @@ const filters = {
   },
   // The page leaves such a card out too. A worker still takes one that was sent back: it repairs the form.
   good_form: (c, ctx, move) => {
-    const why = move.rework ? '' : broken(c, ctx.plan);
+    const why = move.rework ? '' : broken(c);
     return why ? `its form is broken: ${why}; remedy: whoever wrote it repairs the text (node flow.html check <file>)` : null;
   },
   review_ceiling: (c, ctx, move) => {

@@ -62,14 +62,14 @@ function sentBacksOf(comments) {
 
 // When a run stopped on the card and nothing a person did came after (SE's stopped, with the person's rule of 21 Dec):
 // the time of the newest trusted comment that starts with a stop word of flow.json, or null. A later comment by a
-// trusted writer who is no bot (the person), or a later answer (a bless or send-back, the integrator's too), lifts
+// trusted writer that is not the tool's (the person's), or a later answer (a bless or send-back, the integrator's too), lifts
 // the stop. A later label change by a person lifts it too; the reader checks those (src/node/github.js).
 function stopOf(comments) {
   const list = comments || [];
   let at = -1;
   list.forEach((c, i) => { if (trusted(c) && gh.stopped.some((w) => (c.body || '').startsWith(w))) at = i; });
   if (at < 0) return null;
-  const lifted = list.slice(at + 1).some((c) => trusted(c) && (!gh.bots.includes((c.user || {}).login) || ANSWERS.newest([c])));
+  const lifted = list.slice(at + 1).some((c) => trusted(c) && (!ANSWERS.ofTool(c) || ANSWERS.newest([c])));
   return lifted ? null : list[at].created_at || 'unknown';
 }
 const stoppedOf = (comments) => stopOf(comments) != null;

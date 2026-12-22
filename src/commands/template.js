@@ -1,6 +1,8 @@
 // `template <kind>`: the template to fill, before any writing (SPEC R2.a). --json gives the template as data;
 // --worker gives the worker's text.
 const template = require('../template/index.js');
+const project = require('../node/project.js');
+const { withBase } = require('../roles.js');
 
 module.exports = {
   name: 'template',
@@ -13,7 +15,7 @@ module.exports = {
   run(args) {
     const a = require('../node/act.js').parse(args, { json: true, worker: true });
     if (a.worker) {
-      console.log(require('../template/worker.js'));
+      console.log(withBase(require('../template/worker.js'), project.effective(a.dir).values));
       return 0;
     }
     const kind = a._[0];

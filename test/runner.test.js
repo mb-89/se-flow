@@ -807,7 +807,7 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'sessions', 'work-model', 'labels', 'sign-in', 'pull-requests', 'merge', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'base', 'tool', 'workflows', 'old-workflows', 'check', 'sessions', 'work-model', 'labels', 'sign-in', 'pull-requests', 'merge', 'dry-run']);
 });
 
 test('R9.d: setup checks the sign-in and names the missing labels', async () => {
@@ -887,7 +887,7 @@ test('R3.f: a release puts the card back in its queue, with the mark with-person
   const w = gh.writes();
   assert.deepStrictEqual(w[0].body, { labels: [L('input-blessed'), L('with-person'), 'se:model-opus'] });
   assert.deepStrictEqual(w.slice(1, 4).map((c) => decodeURIComponent(c.path)), [`issues/7/labels/${L('build')}`, `issues/7/labels/${GH.claim}`, `issues/7/labels/${GH.suspect}`]);
-  assert.strictEqual(w[4].body.body, 'Stopped by the runner: x.');
+  assert.match(w[4].body.body, /^Stopped by the runner: x\.\n\n<!-- flow:tool -->$/);
 });
 
 test('R3.a: without card A2\'s modules the door refuses with the remedy', async () => {

@@ -28,6 +28,8 @@ function door(repo, token, { fetchImpl, wait } = {}) {
         return api('POST', url, { ref, inputs });
       }
     },
+    defaultBranch: async () => ((await api('GET', r)) || {}).default_branch || '',
+    hasBranch: async (name) => { try { return !!(await api('GET', `${r}/branches/${encodeURIComponent(name)}`)); } catch (e) { if (e.status === 404) return false; throw e; } },
     issue: (n) => api('GET', `${r}/issues/${n}`),
     comments: async (n) => {
       const out = [];

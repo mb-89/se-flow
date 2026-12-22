@@ -5,6 +5,7 @@
 const def = require('../../definition.js');
 const { WORDS, closes } = require('../../api.js');
 const { trusted } = require('../../card.js');
+const { ofTool } = require('../../answers.js');
 const { isClaim, ownerOf, runOf } = require('../../owner.js');
 const { cardsOf } = require('./watch.js');
 
@@ -23,7 +24,7 @@ const at = (x) => Date.parse(x.created_at || '') || 0;
 // The comments of a card since it last moved on: since its last hand-in, or the last word or label of a person.
 function since(card) {
   const list = (card.comments || []).filter(trusted);
-  const i = list.findLastIndex((c) => String(c.body || '').startsWith('Handed in') || !def.github.bots.includes((c.user || {}).login));
+  const i = list.findLastIndex((c) => String(c.body || '').startsWith('Handed in') || !ofTool(c));
   const moved = Math.max(i < 0 ? 0 : at(list[i]), Date.parse(card.labelledAt || '') || 0);
   return { moved, after: list.slice(i + 1).filter((c) => at(c) >= moved) };
 }

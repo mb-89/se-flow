@@ -16,9 +16,14 @@ const github = require('./github.js');
 const cache = require('./cache.js');
 const tokens = require('./token.js');
 const { repoOf } = require('./github-write.js');
+const { ownerHere } = require('./act.js');
 const { waitingIn } = require('../pull.js');
 
 const FRESH_S = 60;
+// GitHub counts 5,000 questions an hour for all that work with the sign-in of one person, and their page stops there. When so
+// many are used, a session leaves the rest to the person: a read that only brings the copy up to date waits for the next
+// hour. What acts (`now`), a copy that lacks what this machine wrote itself, and a person's own terminal still ask.
+const SHARE = 4000;
 // Where the copy keeps who read it: { who: the sign of the token, gh: the sign-in of gh that gave it (token.js) }.
 const BY = 'token';
 
@@ -39,7 +44,9 @@ function open(opts) {
   const gh = tokens.inEnv() ? null : tokens.signIn();
   let token = inTime && gh && gh === by.gh ? null : tokens.need();
   const who = token ? tokens.signOf(token) : by.who;
-  copy.fresh = inTime && by.who === who;
+  const u = !opts.now && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? cache.usage() : null;
+  copy.spared = !inTime && u && u.used >= SHARE ? u : null;
+  copy.fresh = (inTime && by.who === who) || !!copy.spared;
   if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh });
   const api = github.restApi(() => { token = token || tokens.need(); return token; }, { cache: copy, who, now: opts.now });
   return { repo, api, stats: api.stats, copy, save: () => copy.save() };
@@ -51,7 +58,7 @@ async function cardsFor(opts, src = open(opts)) {
   const out = await github.read(src.repo, src.api);
   if (copy) copy.save(at);
   if (copy && !copy.fresh) cache.waiting(src.repo, at, waitingIn(out.plan).map((c) => ({ card: c.ref, state: c.state })));
-  return Object.assign(out, { stats: src.stats, save: src.save, age: Math.round((Date.now() - at) / 1000), copied: !!copy && copy.fresh });
+  return Object.assign(out, { stats: src.stats, save: src.save, age: Math.round((Date.now() - at) / 1000), copied: !!copy && copy.fresh, spared: copy && copy.spared ? spare(copy.spared) : '' });
 }
 
 // The read of one card saves no copy: the time of the copy says when all cards were read.
@@ -73,10 +80,12 @@ async function cardFor(opts, x) {
   return Object.assign(await github.readCard(src.repo, src.api, x, { role: opts.as }), { whole: () => cardsFor(opts, src) });
 }
 
-const gaps = ({ partial, unread = [], copied, age }) => ({ ...(copied ? { age } : {}), ...(unread.length ? { unread } : {}), ...(partial ? { partial } : {}) });
+const spare = (u) => `${u.used} questions to GitHub are used in this hour, for the person's page and all sessions together: the rest is theirs, so this is the saved copy; it is brought up to date after ${new Date(u.reset).toISOString().slice(11, 16)} UTC.`;
 
-function incomplete({ partial, unread = [], copied, age }) {
-  const out = [];
+const gaps = ({ partial, unread = [], copied, age, spared }) => ({ ...(spared ? { spared } : {}), ...(copied ? { age } : {}), ...(unread.length ? { unread } : {}), ...(partial ? { partial } : {}) });
+
+function incomplete({ partial, unread = [], copied, age, spared }) {
+  const out = spared ? [spared] : [];
   if (copied) out.push(`From the saved copy: GitHub was asked ${age} s ago.`);
   if (partial) out.push(`Not complete: the plan reaches more than ${github.FOREIGN} issues of other repositories, and the rest are not read, so the order may be wrong. Remedy: cut links between the repositories.`);
   if (unread.length) out.push(`Not complete: could not read ${unread.join(', ')}; each counts as an open issue. Remedy: use a token that reads ${unread.length > 1 ? 'them' : 'it'}; new rights of this token count from the next full hour.`);

@@ -2,6 +2,7 @@
 // request(method, path, body) answers the parsed JSON; a failed call throws an error of the door (door.js). `path` is below repos/<owner>/<name>/, or absolute when it starts with "/".
 // The token is token.js's. GITHUB_API_URL names another API root.
 'use strict';
+const { execFileSync } = require('child_process');
 const door = require('./door.js');
 const { repoAt } = require('./origin.js');
 const { need } = require('./token.js');
@@ -40,4 +41,10 @@ function client(opts = {}) {
   return { repo, request: inCloudSession(env) ? pushDoor(request, env.FLOW_PROJECT || '.', () => ofCheckout(repo.full, env)) : request };
 }
 
-module.exports = { client, repoOf };
+// The commit of a branch in the project's checkout; '' where there is none, or the checkout is of another repository.
+function localTip(full, branch, env = process.env) {
+  if (!ofCheckout(full, env)) return '';
+  try { return execFileSync('git', ['-C', env.FLOW_PROJECT || '.', 'rev-parse', '-q', '--verify', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; }
+}
+
+module.exports = { client, repoOf, localTip };
