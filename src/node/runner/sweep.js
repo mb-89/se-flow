@@ -42,8 +42,10 @@ ${worker}
 ${template.skeleton('work-item')}`;
 
 function parse(text) {
-  const card = /<card>\n?([\s\S]*?)\n?<\/card>/.exec(text || '');
-  const report = /<report>([\s\S]*?)<\/report>/.exec(text || '');
+  // The card may name the tags itself: its end is the one before the report, or the last one.
+  const all = String(text || '');
+  const card = /<card>\n?([\s\S]*?)\n?<\/card>\s*(?=<report>|$)/.exec(all) || /<card>\n?([\s\S]*)\n?<\/card>/.exec(all);
+  const report = /<report>([\s\S]*)<\/report>/.exec(card ? all.slice(card.index + card[0].length) : all);
   return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? unmarked(report[1].trim()) : '' };
 }
 

@@ -531,6 +531,15 @@ test('R7.d: a card that somebody closed while its batch ran ends no sweep: the o
   assert.strictEqual(gh.labels(2), 'se:wait-input');
 });
 
+test('R7.d: a card whose text names the tags of the answer is read whole, and its report is the one after it', () => {
+  const { parse } = require('../src/node/runner/sweep.js');
+  const body = 'It writes `<card>` and `</card>`, then `<report>` and `</report>`.\n\nThe end.\n';
+  assert.deepStrictEqual(parse(`<card>\n${body}</card>\n<report>The report.</report>`), { body, report: 'The report.' });
+  assert.deepStrictEqual(parse(`<card>\n${body}</card>`), { body, report: '' });
+  assert.deepStrictEqual(parse(`<card>\n${body}</card>\n<report>It has \`</card>\` too.</report>`), { body, report: 'It has `</card>` too.' });
+  assert.deepStrictEqual(parse('<card>\ncut'), { body: null, report: '' });
+});
+
 test('R7.d: a submit whose answer was lost is looked for before it is sent again; a poll that is lost is asked again', async () => {
   let t = 0;
   const door = (c) => batch.batchDoor(c, { model: 'm', pollS: 60, waitMin: 330, sleep: async (s) => { t += s * 1000; }, clock: () => t });
