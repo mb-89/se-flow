@@ -19,7 +19,7 @@ function repoName(text) {
   return m && REPO_RE.test(m[1]) ? m[1] : '';
 }
 
-// p: { $, el, repos(), status(repo) -> { state, why, fix: { text, href } or { text, run } }, label(repo), remove(repo), add() }
+// p: { $, el, repos(), status(repo) -> { state, why, fix: { text, href } or { text, run } }, label(repo), remove(repo), add(), opened() }
 function repoList(p) {
   const { $, el } = p;
   const box = $('#where'), rows = $('#where .conns'), head = box.querySelector('summary');
@@ -49,7 +49,7 @@ function repoList(p) {
   }
   const say = (text) => { $('#where .said').textContent = text; };
   $('#where [data-act="add"]').addEventListener('click', () => { box.open = false; p.add(); });
-  box.addEventListener('toggle', () => { if (!box.open) say(''); });
+  box.addEventListener('toggle', () => { if (box.open) p.opened(); else say(''); });
   document.addEventListener('click', (ev) => { if (box.open && !ev.composedPath().includes(box)) box.open = false; });
   return { draw };
 }

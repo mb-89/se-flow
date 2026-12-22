@@ -20,6 +20,7 @@ const engine = require('../src/node/runner/batch.js');
 const sweeper = require('../src/node/runner/sweep.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
+const parts = require('../src/parts.js');
 const { ownerHere } = require('../src/node/act.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
@@ -823,7 +824,7 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
     secrets: async () => [],
   };
   const withLabels = { states: [{ id: 'ready', labels: [] }, { id: 'design', labels: ['flow:design'] }], marks: { parked: { label: 'flow:parked' } }, github: { claim: 'flow:runner' } };
-  assert.deepStrictEqual(setup.labelsOf(withLabels).map((l) => l.name), ['flow:design', 'flow:parked', 'flow:runner']);
+  assert.deepStrictEqual(parts.labelsOf(withLabels).map((l) => l.name), ['flow:design', 'flow:parked', 'flow:runner']);
   const steps = await setup.walk({ root: project, repo: 'o/r', gh });
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');

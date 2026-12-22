@@ -401,6 +401,20 @@ header .version[data-newer] { color: var(--accent); text-decoration: underline; 
 .where-body .said { margin: 10px 0; color: var(--muted); }
 .where-body .said:empty { display: none; }
 .conns + .said:empty + button { margin-top: 12px; }
+#a-steps { list-style: none; margin: 0; padding: 0; }
+#a-steps details { border-top: 1px solid var(--line); }
+#a-steps summary { cursor: pointer; min-height: 44px; display: flex; gap: 8px; align-items: center; font-weight: 600; list-style: none; }
+#a-steps summary::-webkit-details-marker { display: none; }
+#a-steps .sign { width: 1.2em; text-align: center; color: var(--muted); }
+#a-steps .word { margin-left: auto; font-weight: 400; color: var(--muted); }
+#a-steps [data-done="true"] .sign { color: var(--ok); }
+#a-steps [data-done="false"] .sign { color: var(--warn); }
+#a-steps details > div { padding: 0 0 12px; overflow-wrap: anywhere; }
+#a-steps p { margin: 0 0 8px; }
+#a-steps a { display: inline-block; padding: 8px 16px 8px 0; color: var(--accent); }
+#a-steps pre { white-space: pre-wrap; max-height: 12em; overflow-y: auto; margin: 4px 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 14px; }
+#a-steps button, #adding .row button { min-height: 40px; }
+#a-steps input { margin: 4px 0 8px; }
 #menu { position: relative; }
 #menu > summary { list-style: none; cursor: pointer; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
 #menu > summary::-webkit-details-marker { display: none; }
@@ -1008,7 +1022,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
        their items in one set of queues. Each item names its repository; the Plan tab has one group per repository.</p>
     <ul>
-      <li>The list is at the top of the page: <b>+</b> adds a repository, <b>Remove</b> takes one off. It stays on this
+      <li>The list is at the top of the page: <b>+</b> adds a repository, and shows what the flow needs there, step by step, with a link for each;
+          <b>Remove</b> takes one off. It stays on this
           device.</li>
       <li>A link can add some: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
           never leaves the browser. The link does not bring back one that you removed; <b>+</b> does.</li>
@@ -1073,7 +1088,10 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <label for="a-repo">Repository</label>
   <input id="a-repo" data-dictate="off" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/name">
   <p class="err" id="a-err" role="alert"></p>
-  <div class="row"><button type="button" data-action="close">Close</button><button type="button" id="a-add">Add</button></div>
+  <div class="row"><button type="button" id="a-add">Add</button></div>
+  <p id="a-said" role="status"></p>
+  <ol id="a-steps" hidden></ol>
+  <div class="row"><button type="button" id="a-again">Look again</button><button type="button" data-action="close">Close</button></div>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settings-title">

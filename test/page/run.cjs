@@ -3764,9 +3764,80 @@ test('R5.q: remove takes a repository off the list and keeps its token; the link
   await until(async () => JSON.stringify((await items(page, 'waiting')).sort()) === '[1,2]', 3000, 'it is back, with its token');
   await page.fill('#a-repo', 'ACME/obs');
   await page.click('#a-add');
-  assert((await page.textContent('#a-err')).includes('acme/obs is on the list'), 'once only');
+  await until(async () => (await page.inputValue('#a-repo')) === 'acme/obs', 3000, 'the name as the list has it');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj\nacme/obs', 'the list');
   eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+const step = (id) => '#a-steps [data-step="' + id + '"]';
+const signs = (page) => page.$$eval('#a-steps [data-step]', (ds) => ds.map((d) => d.dataset.step + ' ' + d.dataset.done).join(', '));
+async function addOne(page, name) {
+  await page.click('#where > summary');
+  await page.click('#where [data-act="add"]');
+  await page.fill('#a-repo', name);
+  await page.click('#a-add');
+  await page.waitForSelector(step('name'));
+}
+
+test('R5.r: the plus names each step for the repository just typed, looks where it can, and makes the labels itself', async (b, fake) => {
+  twoFine(fake);
+  fake.repos.set('acme/new', new Map());
+  fake.lacks['acme/new'] = { files: true, labels: ['se:design', 'se:parked'], rules: true };
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await addOne(page, 'acme/new');
+  eq(await signs(page), 'name true, token null, files false, labels false, actions null, secret null, rule false', 'the signs');
+  eq(await page.getAttribute(step('files'), 'open') != null, true, 'the first step that is left stands open');
+  assert((await page.textContent(step('files') + ' pre')).includes('setup --write --repo acme/new'), 'the text for the agent');
+  eq(await page.getAttribute(step('secret') + ' a', 'href'), 'https://github.com/acme/new/settings/secrets/actions/new', 'the direct link');
+  // Yellow, with the reason, and the way back to these steps.
+  await page.click(step('labels') + ' summary');
+  await page.click('#a-steps [data-act="labels"]');
+  await until(async () => (await signs(page)).includes('labels true'), 5000, 'the labels are made');
+  assert((await signs(page)).includes('token true'), 'a write that worked proves the token: ' + await signs(page));
+  eq(JSON.stringify(writes(fake).map((r) => r.path)), '["/repos/acme/new/labels","/repos/acme/new/labels"]', 'one write for each missing label, and no other');
+  // The agent's pull request is in: look again.
+  await page.click('#adding [data-action="close"]');
+  await until(async () => (await page.getAttribute('#where .conn[data-repo="acme/new"]', 'data-state')) === 'warn', 5000, 'yellow');
+  await page.click('#where > summary');
+  assert((await page.textContent('#where .conn[data-repo="acme/new"]')).includes('Its setup lacks 5 of 5 workflows, the file .flow/flow.html.'), await page.textContent('#where .conn[data-repo="acme/new"]'));
+  await page.click('#where .conn[data-repo="acme/new"] [data-act="fix"]');
+  await page.waitForSelector(step('files'));
+  fake.lacks['acme/new'] = {};
+  fake.add({ repo: 'acme/new', number: 1, title: 'NN1 Ready' });
+  await page.click('#a-again');
+  await until(async () => (await signs(page)).includes('files true'), 5000, 'the files are seen');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.r: a private repository that no token reaches: a new token pasted there opens it, and is kept', async (b, fake) => {
+  twoRepos(fake);
+  fake.lacks['acme/obs'] = { hidden: true };
+  const { page } = await open(b, fake, { storage: Object.assign(twoStore(['tok-a']), { 'se-flow.repos': 'acme/proj' }), poll: 60000 });
+  await ready(page);
+  await addOne(page, 'acme/obs');
+  assert((await signs(page)).startsWith('name false, token false, files null'), await signs(page));
+  await page.click(step('name') + ' summary');
+  await page.click(step('token') + ' summary');
+  const url = new URL(await page.getAttribute(step('token') + ' a:nth-of-type(2)', 'href'));
+  eq(url.searchParams.get('target_name') + ' ' + url.searchParams.get('issues') + ' ' + url.searchParams.get('contents'), 'acme write read', 'the page for a new token is filled in');
+  await page.fill('#a-steps input', 'tok-b');
+  await page.click('#a-steps [data-act="token"]');
+  await until(async () => (await signs(page)).startsWith('name true, token true, files true, labels true'), 5000, 'it reaches it: ' + await signs(page));
+  assert((await page.textContent(step('token'))).includes('…ok-b'), 'which token, by its end');
+  assert(!(await page.content()).includes('tok-b'), 'never in full');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '["tok-a","tok-b"]', 'kept beside the other one');
+  await until(async () => JSON.stringify((await items(page, 'waiting')).sort()) === '[1,2]', 5000, 'its cards show');
+});
+
+test('R5.r: the steps on a phone: no sideways scroll, big buttons', async (b, fake) => {
+  twoFine(fake);
+  const { page } = await open(b, fake, { poll: 60000, viewport: { width: 320, height: 700 }, touch: true });
+  await ready(page);
+  await addOne(page, 'acme/obs');
+  for (const d of await page.$$('#a-steps summary')) if (!(await d.evaluate((x) => x.parentElement.open))) await d.click();
+  eq(await page.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('#adding').scrollWidth <= document.querySelector('#adding').clientWidth].join()), '320,true', 'no sideways scroll');
+  for (const q of await page.$$('#a-steps button, #a-steps summary, #adding .row button')) { const x = await q.boundingBox(); assert(x.height >= 40, await q.textContent() + ' ' + JSON.stringify(x)); }
 });
 
 test('R5.q: a token that may read and not write turns the light red', async (b, fake) => {

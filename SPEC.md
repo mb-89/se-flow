@@ -161,6 +161,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
   and something is missing or stands still. No light is a colour alone. Remove keeps the token, so adding the repository
   again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
+- r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
+  files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link and a
+  sign: done, to do, or not visible to the page. GitHub's page for a new token opens filled in, with "Issues: Read and
+  write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
+  page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
+  GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.

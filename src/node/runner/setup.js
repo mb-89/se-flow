@@ -4,7 +4,7 @@
 // checks each step and writes nothing without saying what: without `write` it only says what it would write.
 const fs = require('fs');
 const path = require('path');
-const def = require('../../definition.js');
+const parts = require('../../parts.js');
 const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
@@ -41,21 +41,6 @@ const SESSION_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/
 
 // The agent files that start the integrator and a worker; each only starts its role's `how` (SE #2955).
 const AGENTS = { integrator: 'how integrator', worker: 'how agent' };
-
-// The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
-// claim and suspect labels of its github section.
-function labelsOf(d = def) {
-  const out = new Map();
-  const add = (name, description) => { if (name && !out.has(name)) out.set(name, { name, description }); };
-  for (const s of d.states || []) for (const l of s.labels || []) add(l, `state: ${s.label || s.id}`);
-  for (const [id, m] of Object.entries(d.marks || {})) add(m.label, `mark: ${id}`);
-  const g = d.github || {};
-  add(g.card, 'a card of the flow');
-  add(g.milestone, 'a milestone of the flow');
-  add(g.claim, 'claimed by the runner');
-  add(g.suspect, 'of an earlier version: it asks nothing now');
-  return [...out.values()];
-}
 
 // The values the workflows are written with: the defaults and the project's section (no repository variable: those
 // count while a job runs).
@@ -150,7 +135,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
   Object.assign(step('check', 'The check of a pull request'), checkStep(root, values.runner_check));
 
   const labels = step('labels', 'The labels');
-  const wanted = labelsOf();
+  const wanted = parts.labelsOf();
   if (!wanted.length) labels.says.push('flow.json names no labels yet (card A2 adds them); nothing to make.');
   else if (!gh) { labels.status = 'unknown'; labels.says.push(`Without a token setup cannot read the labels. Remedy: set GH_TOKEN and pass --repo; it makes ${wanted.length} labels.`); }
   else {
@@ -158,7 +143,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     const missing = wanted.filter((l) => !have.has(l.name));
     if (!missing.length) labels.says.push(`All ${wanted.length} labels are there.`);
     for (const l of missing) {
-      if (write) { await gh.addLabel(l.name, l.color || 'ededed', l.description || ''); labels.status = 'wrote'; labels.says.push(`${l.name}: made.`); }
+      if (write) { await gh.addLabel(l.name, l.color || parts.LABEL_COLOR, l.description || ''); labels.status = 'wrote'; labels.says.push(`${l.name}: made.`); }
       else { labels.status = 'todo'; labels.says.push(`${l.name}: missing; setup --write makes it.`); }
     }
   }
@@ -169,18 +154,18 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     try { names = new Set([...(await gh.variables()), ...(await gh.secrets())].map((x) => x.name)); } catch (e) { names = null; }
   }
   const how = [
-    'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.',
+    parts.CREDITS,
     'Either way works; the first one set is used:',
     '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the event workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
     '  The agent\'s job can ask GitHub for the identity of this repository. Another service that trusts it (a cloud, a package registry) must ask for more than the repository\'s name: the workflow or the environment too.',
-    '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) signs in either way.',
+    `- A key: the repository secret ${parts.SECRET}. The batch sweep (half the price) signs in either way.`,
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];
   if (names === null) { signIn.status = 'unknown'; signIn.says.push('Setup cannot read the repository variables and secrets (a token with admin rights reads them); check them by hand.', ...how); }
   else {
     const identity = names.has('ANTHROPIC_FEDERATION_RULE_ID') && names.has('ANTHROPIC_ORGANIZATION_ID');
-    const key = names.has('ANTHROPIC_API_KEY');
-    if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && 'the key ANTHROPIC_API_KEY'].filter(Boolean).join(' and ')}.`);
+    const key = names.has(parts.SECRET);
+    if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && `the key ${parts.SECRET}`].filter(Boolean).join(' and ')}.`);
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
@@ -214,13 +199,13 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
-  prs.says.push('In the repository, open Settings, Actions, General. Under "Workflow permissions", tick "Allow GitHub Actions to create and approve pull requests". Without it a build is handed in without its pull request.');
+  prs.says.push(parts.PULLS);
 
   const merges = step('merge', 'The merge of blessed outputs');
   if (values.merge !== 'on') merges.says.push('The setting merge is off: somebody merges each blessed output by hand.');
   else {
     merges.status = 'unknown';
-    merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. A rule of ${values.runner_base} (Settings, Rules) may ask for a pull request, for the jobs of that workflow as required checks, and for branches that are up to date: the tool meets these three, and needs no place in the list of who may pass the rule by. It cannot meet a required approval, or a check of another workflow: then each blessed card waits for you, and says so.`);
+    merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. ${parts.rule(values.runner_base)}`);
     if (!values.visible) merges.says.push('The setting visible is empty, so every output waits for your yes. Name in it the paths a person sees, and the tool accepts an output that went to plan and changes none of them.');
     if (!values.after_merge) merges.says.push('A push by the tool starts no workflow. Where one runs on each push to the base (Pages, a deploy), give it workflow_dispatch and name it in the setting after_merge.');
   }
@@ -237,4 +222,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_ALLOW, SESSION_ENV, AGENTS };
+module.exports = { walk, text, files, OLD_WORKFLOWS, SESSION_ALLOW, SESSION_ENV, AGENTS };

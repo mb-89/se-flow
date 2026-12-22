@@ -15,6 +15,8 @@ const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
+const SETUP = require('./repo-setup.js');
+const { LABEL_COLOR } = require('../parts.js');
 const { stands } = require('../stands.js');
 const CARD = require('../card.js');
 const VERSION = require('../version.js');
@@ -22,7 +24,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -187,7 +189,7 @@ function startCockpit() {
   // (401, 403) is dropped for that repository, and the others are tried. GitHub answers 404 for a private repository
   // a token cannot see, so while searching, a 404 tries the next token too. No token fits: the last refusal, with
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
-  // (/contents/) needs a permission the cockpit's token need not have: it is read with the repository's token (or
+  // (/contents/, or with `once`) needs a permission the cockpit's token need not have: it is read with the repository's token (or
   // the first one) alone, and its refusal never changes which token serves the repository.
   const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
@@ -198,7 +200,7 @@ function startCockpit() {
     const repo = m ? decodeURIComponent(m[1]) : null;
     const map = tokenMap();
     const known = repo && list.includes(map[repo]) ? map[repo] : null;
-    if (repo && /^\/repos\/[^/]+\/[^/]+\/contents\//.test(path)) return ghWith(path, o, known || list[0] || null);
+    if (repo && (o.once || /^\/repos\/[^/]+\/[^/]+\/contents\//.test(path))) return ghWith(path, o, known || list[0] || null);
     if (known) {
       try { return await ghWith(path, o, known); } catch (e) {
         if (!(e.status === 401 || e.status === 403) || rateLimited(e)) throw e;
@@ -559,7 +561,7 @@ function startCockpit() {
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
-      if (late) handleError(late); else setLive();
+      if (late) handleError(late); else { setLive(); lookAround(); }
       outbox.pump();
     } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
@@ -824,24 +826,43 @@ function startCockpit() {
   function connected() { if (statusEl.dataset.conn === 'idle') setConn('live'); }
   // The light of a repository (SPEC R5.q), one sentence why, and what repairs it. Red: the page cannot read or write it.
   // Yellow: it works, and something is missing or stands still. Grey: not asked yet. The page has no other light (CP1.6).
-  const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
   function repoStatus(repo) {
     const st = rs(repo), page = statusEl.dataset.conn, trace = traces.get(repo) || {};
-    const yours = { text: 'Your tokens on GitHub', href: TOKENS_URL };
+    const yours = { text: 'Your tokens on GitHub', href: SETUP.TOKENS_URL };
     if (page === 'offline') return { state: 'error', why: 'GitHub does not answer. The page tries again by itself.' };
     if (st.error) return { state: 'error', why: st.error[0].toUpperCase() + st.error.split(' Remedy:')[0].slice(1), fix: yours };
     if (st.noWrite) return { state: 'error', why: 'The token may read it, not write. It needs "Issues: Read and write".', fix: yours };
     if (page === 'error') return { state: 'error', why: refused.size ? 'GitHub refused the token.' : 'GitHub answered with an error.', fix: refused.size ? yours : { text: 'What each message means', run: () => showHelp('', 'problems') } };
     if (page === 'paused') return { state: 'warn', why: 'GitHub asked the page to wait. It goes on by itself.' };
     if (st.conn !== 'ok') return { state: 'checking', why: 'The page asks GitHub.' };
+    const lacks = setupOf(repo).missing || [];
+    if (lacks.length) return { state: 'warn', why: 'Its setup lacks ' + lacks.join(', ') + '.', fix: { text: 'Finish the setup', run: () => showAdd(repo) } };
     if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no card of the flow. Is this the right repository?' };
     if (trace.why) return { state: 'warn', why: 'Its cards are not checked against the trace. ' + trace.why };
     if (stillIn.get(repo)) return { state: 'warn', why: standStill(stillIn.get(repo)) + '.', fix: { text: 'Show them', run: showNeeds } };
     return { state: 'ok', why: 'All in place.' };
   }
-  const where = repoList({ $, el, repos, status: repoStatus, remove: removeRepo, add: () => showAdd(),
+  const where = repoList({ $, el, repos, status: repoStatus, remove: removeRepo, add: () => showAdd(), opened: () => lookAround(true),
     label: (repo) => { const it = currentIter(repo); return repo + (it != null ? ' · iteration ' + it : ' · all iterations'); } });
   function drawWhere() { where.draw(); }
+  // What the page saw of the setup of each repository (src/page/repo-setup.js), kept on the device: it looks once a day,
+  // and again when the person opens the list and something is missing.
+  const setupOf = (repo) => loadJson(KEY.setup, {})[repo] || {};
+  const setSetup = (repo, more) => store(KEY.setup, JSON.stringify(Object.assign(loadJson(KEY.setup, {}), { [repo]: Object.assign(setupOf(repo), more) })));
+  async function lookAt(repo) {
+    rs(repo).looked = Date.now();
+    const f = await SETUP.look(async (path) => (await gh(repoPath(repo) + path, { once: !!path })).data);
+    setSetup(repo, { at: Date.now(), missing: SETUP.missing(f) });
+    drawWhere();
+    return f;
+  }
+  function lookAround(opened) {
+    for (const repo of repos()) {
+      const st = rs(repo), had = setupOf(repo), age = Date.now() - (had.at || 0);
+      if (!st.read || st.error || Date.now() - (st.looked || 0) < 60000 || age < (opened && had.missing && had.missing.length ? 60000 : 86400000)) continue;
+      lookAt(repo).catch(() => {}); // no network, or a wait: the next look tells
+    }
+  }
   // Off the list, with its cards; its token stays.
   function removeRepo(repo) {
     setRepos(repos().filter((r) => r !== repo));
@@ -2234,6 +2255,8 @@ function startCockpit() {
     elsewhere: (e) => { const ov = overrides.get(e.k); if (ov) ov.done = true; },
     changed: () => { if (banner.dataset.kind === 'offline') setBanner(offlineText(), 'offline'); renderSoon(); },
   });
+  // What a write told of the token; the steps of the setup say it.
+  function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
   async function sendAnswer(e) {
     const p = planOf(e), k = e.k;
     if (Date.now() < pausedUntil) return { wait: true };
@@ -2266,11 +2289,11 @@ function startCockpit() {
       // GitHub's own clock: a record from this time on is this answer's.
       // An undo in another tab, at the last moment, wins.
       if (!e.tried && !outbox.note(e, { tried: now.updated_at })) { overrides.delete(k); return { undone: true }; }
-      delete rs(e.repo).noWrite;
       await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: !NO_RECORD.includes(e.act), recorded });
+      mayWrite(e.repo, true);
       return done();
     } catch (x) {
-      if (x.status === 403 && !rateLimited(x)) rs(e.repo).noWrite = true;
+      if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
       handleError(x);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
       // The outbox alone holds it then; with any other refusal of a label, the writer alone does (write.js).
@@ -2411,27 +2434,85 @@ function startCockpit() {
     if (!list.length || bad.length) { $('#help-err').textContent = 'Give each repository as owner/name, one per line' + (bad.length ? ' (not: ' + bad.join(', ') + ')' : '') + '.'; return; }
     if (!tok && !tokens().length) { $('#help-err').textContent = 'Paste the token.'; return; }
     setRepos(list);
-    // Pasted tokens join the list, each once; they never say which repository they are for.
-    if (tok) setTokens(tokens().concat(tok.split(/\s+/).filter((t) => t && !tokens().includes(t))));
+    addTokens(tok);
     help.close();
     await start();
   });
-  // One more repository: the page reads it at once, and leaves the others as they are.
-  function showAdd() {
-    $('#a-repo').value = ''; $('#a-err').textContent = '';
+  // Pasted tokens join the list, each once; they never say which repository they are for.
+  function addTokens(text) { const more = text.split(/\s+/).filter((t) => t && !tokens().includes(t)); if (more.length) setTokens(tokens().concat(more)); }
+  // One more repository: the page reads it at once, leaves the others as they are, and shows what the flow needs there.
+  let adding = '';                 // the repository whose steps show
+  function showAdd(repo) {
+    adding = '';
+    $('#a-repo').value = repo || ''; $('#a-err').textContent = ''; $('#a-steps').replaceChildren(); $('#a-steps').hidden = true;
     if (!$('#adding').open) $('#adding').showModal();
+    if (repo) showSteps(repo);
   }
   function addRepo() {
-    const repo = repoName($('#a-repo').value), old = repos().find((r) => sameRepo(r, repo));
-    $('#a-err').textContent = !repo ? 'Give the repository as owner/name, or the address of its page on GitHub.' : old ? old + ' is on the list.' : '';
-    if (!repo || old) return;
-    setRepos(repos().concat(repo));
+    const typed = repoName($('#a-repo').value), old = repos().find((r) => sameRepo(r, typed)), repo = old || typed;
+    $('#a-err').textContent = repo ? '' : 'Give the repository as owner/name, or the address of its page on GitHub.';
+    if (!repo) return;
+    $('#a-repo').value = repo;
+    if (!old) { setRepos(repos().concat(repo)); readNow(repo); }
+    showSteps(repo);
+  }
+  function readNow(repo) {
+    if (!tokens().length) return;
     if (!document.body.dataset.ready) { start(); return; }
+    rs(repo).error = null;
     render();
-    rr = repos().length - 1;       // the next one the poll asks
+    rr = repos().indexOf(repo);    // the next one the poll asks
     schedule(0);
   }
+  async function showSteps(repo) {
+    adding = repo;
+    const said = $('#a-said');
+    said.textContent = 'The page looks at ' + repo + '…';
+    try {
+      const f = await lookAt(repo);
+      if (adding !== repo) return;
+      drawSteps(repo, SETUP.steps(repo, f, { token: tail(tokenMap()[repo] || ''), wrote: setupOf(repo).wrote === true, refused: setupOf(repo).wrote === false }));
+      said.textContent = repo + ' is on your list. What the flow needs there, in order:';
+    } catch (e) { if (adding === repo) said.textContent = repo + ' is on your list. GitHub does not answer now (' + e.message + '); look again later.'; }
+  }
+  const DONE = { true: ['✓', 'done'], false: ['○', 'to do'], null: ['?', 'look yourself'] };
+  function drawSteps(repo, list) {
+    const button = (id, text, f) => { const b = el('button', { type: 'button', 'data-act': id, text }); b.addEventListener('click', () => f(b)); return b; };
+    $('#a-steps').hidden = false;
+    $('#a-steps').replaceChildren(...list.map((x) => {
+      const [sign, word] = DONE[x.done];
+      const body = el('div', {}, ...x.says.map((t) => el('p', { text: t })),
+        ...x.links.map((l) => el('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer', text: l.text })));
+      if (x.copy) body.append(el('pre', { text: x.copy }), button('copy', 'Copy the text', async (b) => {
+        try { await navigator.clipboard.writeText(x.copy); b.textContent = 'Copied'; } catch (e) { getSelection().selectAllChildren(b.previousSibling); b.textContent = 'Marked: copy it now'; }
+      }));
+      if (x.act === 'labels') body.append(button('labels', 'Make the labels', async (b) => { b.disabled = true; await makeLabels(repo); }));
+      if (x.act === 'token') {
+        const t = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_...', 'aria-label': 'A new token', 'data-token-for': repo });
+        body.append(t, button('token', 'Keep the token', () => { if (!t.value.trim()) return; addTokens(t.value); setSetup(repo, { wrote: undefined }); rs(repo).noWrite = false; readNow(repo); showSteps(repo); }));
+      }
+      const d = el('details', { 'data-step': x.id, 'data-done': String(x.done) }, el('summary', {}, el('span', { class: 'sign', role: 'img', 'aria-label': word, text: sign }), ' ' + x.title, el('span', { class: 'word', text: word })), body);
+      return el('li', {}, d);
+    }));
+    // The first step that is left stands open.
+    const next = $('#a-steps details[data-done="false"]') || $('#a-steps details[data-done="null"]');
+    if (next) next.open = true;
+  }
+  async function makeLabels(repo) {
+    try {
+      const f = await lookAt(repo);
+      for (const l of f.labels || []) {
+        try { await gh(repoPath(repo) + '/labels', { method: 'POST', body: { name: l.name, color: LABEL_COLOR, description: l.description } }); } catch (e) { if (e.status !== 422) throw e; } // it is there by now
+      }
+      mayWrite(repo, true);
+    } catch (e) {
+      if (e.status === 403 && !rateLimited(e)) mayWrite(repo, false);
+      else { $('#a-err').textContent = 'The labels are not all made: ' + e.message + '. Try again.'; return; }
+    }
+    await showSteps(repo);
+  }
   $('#a-add').addEventListener('click', addRepo);
+  $('#a-again').addEventListener('click', () => { if (adding) showSteps(adding); });
   $('#a-repo').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addRepo(); } });
   // A token that has run out: a new one takes its place, and the page goes on with what it holds.
   $('#r-save').addEventListener('click', async () => {
@@ -2591,6 +2672,7 @@ function startCockpit() {
         render();
         await revalidate();
         setLive();
+        lookAround();
         outbox.pump();
         schedule();
         return;
@@ -2600,6 +2682,7 @@ function startCockpit() {
       render();
       saveSoon();
       setLive();
+      lookAround();
       outbox.pump();
     } catch (e) {
       // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".

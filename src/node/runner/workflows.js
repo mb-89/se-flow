@@ -11,16 +11,8 @@ const { FILES, COMMITS } = require('./result.js');
 const { IDENTITY } = require('./event.js');
 
 // se-flow's dev file (PLAN.md "Hosting"), and where a job keeps it: outside the project's checkout.
-const DEV_URL = 'https://mb-89.github.io/se-flow/dev/';
+const { DEV_URL, WORKFLOWS } = require('../../parts.js');
 const FLOW = '.flow-tool/flow.html';
-
-const WORKFLOWS = {
-  runner: { file: 'flow-runner.yml', name: 'flow-runner' },
-  sweep: { file: 'flow-sweep.yml', name: 'flow-sweep' },
-  gate: { file: 'flow-gate.yml', name: 'flow-gate' },
-  next: { file: 'flow-next.yml', name: 'flow-next' },
-  merge: { file: 'flow-merge.yml', name: 'flow-merge' },
-};
 
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
 const RETIRED = ['flow-doorbell.yml'];
