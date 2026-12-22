@@ -55,10 +55,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R2 Putting work in.** The tool shall check work before it exists:
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
-  with every missing field at once. (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
+  with every missing field at once. Nothing of the front matter is dropped in silence: `new` links the card to each
+  issue that `blocked_by` names, here or in another repository, and refuses a name that is no issue, a key that does
+  nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. (UC1)
+- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. One case needs no plan: an agent
+  writes a card for what it found, and marks it trivial by the template's rule (`design_trivial` and `implementation_trivial`),
+  with the reason in row O3. That card is ready at once. The tool refuses the mark where it can see that it does not hold. The person
+  still blesses its design, and its output where they see the change. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
+- d. An agent attaches a find to an open card that it fits (`new --attach`): one comment, which the next worker of the card and the
+  person read. A card that no worker starts again takes none. (UC1)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
@@ -75,7 +82,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   keys `flow.json` names. The first key in which two cards differ decides. Parked cards come after every unparked one.
   Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards with no open blocker, those
   that open most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the
-  plan order. The links are those that GitHub keeps, never the text of a card. (UC5)
+  plan order. The links are those that GitHub keeps, never the text of a card. Where a text names an open blocker that
+  has no link, `round` and `check --issue` say so. Only a ref, or the id of an open card, counts as a name; any other text is
+  said in one line. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the
@@ -162,16 +171,30 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. One
   rule accepts it without: the person blessed its design, each check of it is green, and nothing a person sees has changed.
   The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
-  sees; a text in the code that changed is seen too, and in doubt a file is seen. The record says "Accepted by the rule:
+  sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is never seen, whatever
+  a path of the setting says: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
+  `**/test_*.py`. The record says "Accepted by the rule:
   nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. An
   output waits for the person where they see the change, where an open point asks them for a decision, where they set the
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
   second time it waits for them, with the reason. At most `max_workers` cards wait for a rework at once, the one that most
-  others wait for first; `round` names how many there are.
+  others wait for first.
+  A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
+  or the tool on the base, or a repository variable `FLOW_<NAME>`; and each
+  hour while an output with its yes waits.
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
-  the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base
+  the commit, and lets GitHub merge that commit alone. Where the setting `runner_check_jobs` names jobs, they alone decide; another
+  red one holds up nothing, and the comment of the merge names it. The tool merges in a way that the repository and the rules of the base allow:
+  a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
+  proof that the base holds the work is another: merging the branch once more changes nothing, each file of the branch stood in the base as
+  the branch left it, or GitHub says that its pull request was merged at that commit. Held means now: work that was taken out again is not held.
+  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, and then the yes of the person
+  closes nothing by itself; the integrator closes the card with that proof (`close`: a commit of the base and its files, after the yes). What nothing proves
+  is named apart, "not proven, look by hand", and goes back to no worker by itself.
+  An output whose work the base holds already is never built again: it waits for the yes of the person, and `round` names all of
+  them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
@@ -233,7 +256,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
   the dispatcher to look. At a look `waiting` names where an agent has work, an output that a round can merge too; the dispatcher wakes the
   integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
-  and the reports of its workers start its rounds. (UC6)
+  and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
+  on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
+  tells the dispatcher, which starts a new one in its place. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
@@ -245,10 +270,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
   gone: said once, it holds until a worker claims the card. A card on which two sessions ended with no claim is named the same
-  way, and starts no third one until then. What a call names is kept before the first question to GitHub. The integrator tells the next `round` which sessions it started and which have ended.
+  way, and starts no third one until then.
+  It names the sessions that the integrator started and whose claim has ended, each once, and the integrator archives them. A new integrator names the workers of the one it replaces to its first round, by their titles, so
+  theirs are archived too.
+  It says why the last look of `flow-merge` left a card waiting, and where the jobs run another tool than the sessions: the run
+  leaves both as annotations of its job, which the round reads once for each look. What a call names is kept before the first question to GitHub. The integrator tells the next `round` which sessions it started and which have ended.
   Nothing wakes the integrator when a merge ends. So each answer says in `then` what comes next: one more round, with `wait`
-  where a merge is on its way, or the end of the turn. A round with `wait` returns once that merge has ended, and does the
-  next steps; it waits at most 10 minutes, and `then` asks for it again. It works no card: one that was sent
+  where a merge is on its way, or the end of the turn. A cloud session cuts a call after 60 s, so each call answers before: a round
+  with `wait` waits half a minute, and says that the merge has ended, and does the next steps, or that it still runs, and asks for the next
+  call. A call that was cut may come again with the same words: no run starts twice, no worker is named twice, and what nobody heard is said again. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 
@@ -333,10 +363,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - d. `setup` walks the person through GitHub (labels, the workflow) and the Claude sign-in for the runner, and
   checks each step. (UC9)
 - e. A session downloads no tool. `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
-  integrator and the workers run it there. `setup` says when the project's file is older than the one that runs: by its
+  integrator and the workers run it there. The jobs of the workflows run the same file, from the default branch: a pull request that
+  changes it changes no job before it is merged, and such a change always waits for the person. `setup` says when the project's file is older than the one that runs: by its
   version, then by the commit it was built from. It never puts an older file over a newer one. (UC6, UC9)
 - f. `setup --write` writes what the three agents of a project need: the server in `.mcp.json`, one agent file for each, and in
-  `.claude/settings.json` an allow rule for each tool of the flow and each session tool their steps name, and a deny rule for
+  `.claude/settings.json` an allow rule for each tool of the flow and each session tool their steps name (none for the end of a session), and a deny rule for
   each command that is the person's act. It allows no program with a wildcard. It merges: what it did not write stays, but for
   the wildcard rules it once asked for and Auto mode drops. A file it cannot read or did not write it leaves, and says so. (UC9)
 - g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of its own,

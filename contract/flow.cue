@@ -14,6 +14,8 @@ package flow
 #Manifest: {
 	name:    string
 	version: =~"^[0-9]+\\.[0-9]+\\.[0-9]+$"
+	// Which build of the version it is: a hash over what the file is made of.
+	build?: =~"^[0-9a-f]{10}$"
 	// The version of the loader contract.
 	loader: 1
 	serve: {

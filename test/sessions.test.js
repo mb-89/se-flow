@@ -54,11 +54,25 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`));
   // Each tool the three roles' texts name is allowed, and each session tool that is allowed is named there.
   const named = new Set(Object.keys(roles.STOPS).flatMap((r) => roles.text(roles.how(r, require('../src/settings.js').defaults())).match(/mcp__[\w-]+__[a-z_]+/g)));
-  for (const n of named) assert.ok(allow.includes(n), n);
+  for (const n of named) assert.strictEqual(allow.includes(n), !/archive/.test(n), n);
   for (const r of allow.filter((x) => /remote/.test(x))) assert.ok(named.has(r), `${r} is used`);
   assert.ok(!allow.some((r) => /delete|archive|update_trigger|fire/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);
   assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length);
+});
+
+test('R5.o: setup says how the merge goes in, and names it where no way fits', async () => {
+  const at = async (repo, rules) => {
+    const p = project();
+    const gh = { labels: async () => [], variables: async () => [], secrets: async () => [], hasBranch: async () => true, defaultBranch: async () => 'main', api: async (m, path) => (/rules\/branches\/main/.test(path) ? rules : /^repos\/o\/r$/.test(path) ? repo : []) };
+    const s = step(await require('../src/node/runner/setup.js').walk({ root: p.root, repo: 'o/r', gh }), 'merge');
+    return `${s.status}: ${s.says.join('\n')}`;
+  };
+  const squash = { allow_merge_commit: false, allow_squash_merge: true, allow_rebase_merge: false };
+  assert.match(await at({}, []), /^unknown: [\s\S]*It merges by merge\./);
+  assert.match(await at(squash, []), /It merges by squash, for the repository allows only squash\./);
+  assert.match(await at({}, [{ type: 'pull_request', parameters: { allowed_merge_methods: ['rebase'] } }]), /It merges by rebase, for a rule of main allows only rebase\./);
+  assert.match(await at({ ...squash, allow_squash_merge: false, allow_merge_commit: true }, [{ type: 'required_linear_history' }]), /^todo: [\s\S]*No way of merging is left to the tool, for the repository allows only merge; a rule of main asks for a linear history: .*remedy: /);
 });
 
 test('R9.f: a GitHub that does not answer costs no file of the project', async () => {
@@ -83,6 +97,21 @@ test('R9.f: setup merges: what the project has stays; only the wildcard rules th
   assert.deepStrictEqual(now.permissions.allow.slice(0, 4), ['Bash(ls:*)', 'Bash(git:*)', 'Bash(gh api:*)', 'mcp__claude-code-remote__send_message']);
   assert.strictEqual(now.permissions.allow.filter((r) => /send_message/.test(r)).length, 1);
   assert.deepStrictEqual([json(p, '.mcp.json').mcpServers.other, json(p, '.mcp.json').more], [{ command: 'x' }, 1]);
+});
+
+test('R9.f: setup takes out what it once wrote and no agent needs: rules, the environment with the path of a container; what is the project\'s own stays', () => {
+  const old = ['list_events', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
+  const settings = { env: { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' }, permissions: { allow: [...old, 'mcp__flow__gone', 'mcp__mine__x', 'mcp__claude-code-remote__archive_session'] } };
+  const at = (env) => { const p = project({ files: { '.claude/settings.json': JSON.stringify({ ...settings, env }) } }); setup(p, '--write'); return p; };
+  const p = at(settings.env);
+  const now = json(p, '.claude/settings.json');
+  assert.strictEqual(now.env, undefined);
+  assert.doesNotMatch(p.read('.claude/settings.json'), /\/root|\/tmp|\/home/);
+  assert.deepStrictEqual(now.permissions.allow.slice(0, 2), ['mcp__mine__x', 'mcp__claude-code-remote__archive_session'], 'a rule the project set itself');
+  assert.ok(!now.permissions.allow.some((r) => old.includes(r) || r === 'mcp__flow__gone'));
+  assert.deepStrictEqual(json(at({ A: '1', NODE_EXTRA_CA_CERTS: '/my/ca' }), '.claude/settings.json').env, { A: '1', NODE_EXTRA_CA_CERTS: '/my/ca' });
+  assert.strictEqual(json(p, '.mcp.json').mcpServers.flow.timeout, 600000);
+  assert.strictEqual(step(setup(p), 'sessions').status, 'ok', 'a second look finds nothing to do');
 });
 
 test('R9.f: setup leaves what it cannot read or did not write, and says so', () => {

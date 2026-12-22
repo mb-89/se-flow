@@ -2207,6 +2207,7 @@ test('T72c the page says when the trace could not be read, and why; a project th
   await until(async () => (await said('acme/broken')).includes('not checked against the trace. broken.json could not be read'), 5000, 'broken JSON');
   await until(async () => (await said('acme/odd')).includes('names the setting "dept"'), 5000, 'broken settings');
   await until(async () => (await said('acme/shut')).includes('lacks a right of the token to read its files'), 5000, 'a refused read');
+  // Each repository is read by itself, so each has its own moment.
   assert(!(await said('acme/none')).includes('trace'), 'no trace is named');
   eq((await page.textContent('#repo-errors')).trim(), '', 'no red line over the cards: the list of repositories says it');
   eq(fake.requests((r) => r.path.includes('trace65')).length, 0, 'no path of its own');

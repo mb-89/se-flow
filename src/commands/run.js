@@ -239,7 +239,12 @@ async function mergeJob(v) {
   ctx.path = [];
   const { request } = require('../node/github-write.js').client({ repo: v.repo });
   const say = (t) => { ctx.say(t); console.error(t); };
-  const { failed } = await require('../node/runner/merge.js').look({ repo: v.repo, tree: path.resolve(process.env.FLOW_PROJECT || '.'), token: ctx.token, gh: ctx.gh, settings: ctx.settings, request, dryRun: ctx.dryRun, say, quiet: say });
+  const merge = require('../node/runner/merge.js');
+  const tree = path.resolve(process.env.FLOW_PROJECT || '.');
+  const tools = require('../node/toolfile.js').differ(tree, ctx.flowFile);
+  if (tools) say(tools);
+  const { failed, left } = await merge.look({ repo: v.repo, tree, token: ctx.token, gh: ctx.gh, settings: ctx.settings, request, dryRun: ctx.dryRun, say, quiet: say });
+  if (process.env.GITHUB_ACTIONS === 'true' && !ctx.dryRun) for (const l of merge.notes(left, tools)) console.log(l);
   return print(ctx, v, failed ? 1 : 0);
 }
 

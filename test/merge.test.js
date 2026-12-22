@@ -84,6 +84,18 @@ test('R5.o: what a person sees: a path the project names, a text in the code, an
   assert.deepStrictEqual(seen(diff('se/a.go', '+import "a/b"\n+key := "id"')), [], 'a name is no text');
 });
 
+test('R5.o: nobody sees a test: a file that is one by its usual name is not seen, also where a path of the setting covers it', () => {
+  const text = (file) => diff(file, '+const x = `never seen\n+before`; say("the file is gone")');
+  const seen = (file, setting = 'README.md') => merge.visible([text(file)], setting).length > 0;
+  for (const f of ['test/names.test.js', 'test/command.test.js', 'test/data.json', 'a/tests/x.txt', 'a/__tests__/x.js', 'testdata/x.yaml', 'src/a.spec.ts', 'se/a_test.go', 'tools/test_a.py']) assert.strictEqual(seen(f), false, f);
+  for (const f of ['src/a.js', 'src/latest/a.js', 'src/contest.js', 'src/test_a.js', 'docs/test.md']) assert.strictEqual(seen(f), true, f);
+  for (const all of ['README.md test/', '**', 'src/']) assert.strictEqual(seen('src/a/testdata/x.md', all) || seen('test/names.test.js', all), false, all);
+  assert.strictEqual(seen('src/a.md', 'src/'), true);
+  for (const f of ['.flow/flow.html', '.github/workflows/a.test.yml']) assert.strictEqual(seen(f, '!**'), true, `${f} runs with the rights of the tool`);
+  // The setting's text and the spec say the same list.
+  for (const [name, said] of [['the setting', require('../src/settings.js').RUNNER.find((s) => s.id === 'visible').does], ['SPEC.md', require('fs').readFileSync(require('path').join(__dirname, '..', 'SPEC.md'), 'utf8')]]) for (const p of merge.TESTS) assert.ok(said.includes(p), `${name} names ${p}`);
+});
+
 const SHA = 'a'.repeat(40);
 const head = (sha, n) => ({ ...BOT, ...at(n), body: `Handed in (wait-output).${merge.headMark(sha)}` });
 test('R5.o: the blessed commit is the one the newest hand-in before the bless names', () => {

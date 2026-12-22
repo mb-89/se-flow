@@ -21,7 +21,7 @@ function answer(method, url, body) {
   if (!p) return { default_branch: 'main' };
   if (one && one[2]) return /^comments/.test(one[2]) ? (hub.comments || {})[one[1]] || [] : [];
   if (one) return hub.issues.find((i) => i.number === Number(one[1])) || null;
-  if (p === 'issues') return hub.issues.filter((i) => i.labels.some((l) => l.name === url.searchParams.get('labels')));
+  if (p === 'issues') return hub.issues.filter((i) => i.labels.some((l) => l.name === url.searchParams.get('labels'))).slice((Number(url.searchParams.get('page') || 1) - 1) * 100, Number(url.searchParams.get('page') || 1) * 100);
   const run = /^actions\/runs\/(\d+)(\/jobs)?$/.exec(p);
   if (run && run[2]) return { jobs: [{ id: 1, name: 'run', status: 'completed', conclusion: 'success', steps: [] }] };
   if (run) return (hub.runs || {})[run[1]] || null;

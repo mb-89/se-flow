@@ -11,6 +11,7 @@ const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
 const versions = require('./template/versions.js');
 const def = require('./definition.js');
+const { TESTS } = require('./test-files.js');
 
 // How often the tool sends an output back by itself before the person is asked.
 const TRIES = 2;
@@ -30,11 +31,14 @@ const TEXT = /(["'`])(?:(?!\1)[^\\]|\\.)*?\p{L}{2,}[,.;:]? +(?:%\w|\p{L}{2,})(?:
 const LONG = (whole) => /"""|'''/.test(whole) || whole.split('\n').some((l) => (l.match(/`/g) || []).length % 2);
 const glob = (p) => new RegExp(`^${p.replace(/\/$/, '/**').split(/(\*\*\/|\*\*|\*)/).map((x) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' }[x] || x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
 
+// What runs with the rights of the tool is seen always: its own file, and the workflows.
+const GUARDED = ['.flow/', '.github/workflows/'];
+
 // What the person may see of a change: a sentence for each file, [] where nothing. `files`: [{ file, text: its changed lines,
 // whole: the file before and after }]. `setting` (visible): the paths a person sees, separated by spaces; one with ! before
-// it names what nobody sees; the last that fits counts. Every other file is judged by its text; in doubt it is seen.
+// it names what nobody sees; the last that fits counts. A test is never seen, whatever a path says. Every other file is judged by its text; in doubt it is seen.
 function visible(files, setting) {
-  const rules = String(setting || '').split(/\s+/).filter(Boolean).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
+  const rules = String(setting || '').split(/\s+/).filter(Boolean).concat(TESTS.map((p) => `!${p}`), GUARDED).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
   return files.flatMap(({ file, text, whole }) => {
     const rule = rules.filter((r) => r.re.test(file)).pop();
     if (rule) return rule.seen ? [file] : [];
@@ -62,19 +66,24 @@ const asks = (l) => l.kind === 'point' && !['deviations', 'choices'].includes(l.
 const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
 
 // Why an output waits where nobody gave the difference.
+// How the look says of an output that nobody builds it again; the round gathers these cards by it.
+const HELD = 'the base holds its work already';
+const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person, each check of it is green, and nothing a person sees has changed
 //   back    a check that is not green, or no branch: a worker gets it back, once
 //   ask     the same once more: the person gets it, with why
+//   held    the base holds its work already (`held`: the proof): nobody builds it again
 //   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person' } = {}) {
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '' } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
   if (card.marks.withPerson && marked !== 'tool') return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
+  if (held) return { to: 'held', why: held, notes: [] };
   if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
   const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
@@ -170,4 +179,4 @@ function again(card) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { again, TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

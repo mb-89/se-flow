@@ -121,6 +121,13 @@ test('R4.a: the old label se:accepted and se:output-blessed are one state and as
   }
 });
 
+test('R2.a: check of a new card says what `new` refuses of its front matter', () => {
+  const r = check([put('new.md', BODY.replace(/^blocked_by: .*$/m, 'blocked_by: ["ER1.0"]\nmilestone: "#3"')), '--state', 'backlog']);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /blocked_by: "ER1.0" names no issue/);
+  assert.match(r.stdout, /front matter milestone does nothing/);
+});
+
 test('R4.a: check --issue refuses a number that is none, with the remedy', () => {
   const r = check(['--issue', 'x', '--repo', 'a/b']);
   assert.strictEqual(r.status, 2);

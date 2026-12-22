@@ -85,7 +85,7 @@ nothing until you add `--write`.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
    `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,
    such as URLs and identifiers, are repository variables (`FLOW_<NAME>` for a setting), so a fork or a clone does not
-   carry them; secrets are repository secrets. `FLOW_HTML_URL` names another flow.html for the workflows, to try a version. `node flow.html settings` lists every setting and where its value
+   carry them; secrets are repository secrets. The jobs of the workflows run `.flow/flow.html` of the default branch, as the sessions do. `node flow.html settings` lists every setting and where its value
    comes from.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
@@ -119,6 +119,7 @@ agent does when a call is refused is in its `how`.
 | Call | Who | What Claude Code's pages say |
 |---|---|---|
 | Start a session (create_session) | dispatcher, integrator | The check decides. A session that another session started may have to ask each time |
+| Archive a worker that is done (archive_session) | integrator | The check decides, each time: setup writes no allow rule for it |
 | Send a message, set a wake (send_message, send_later) | all three | The check decides |
 | The flow's own tools (`mcp__flow__...`) | all three | The check decides, by what the tool says it does. The server gives each role only its own tools |
 | Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |

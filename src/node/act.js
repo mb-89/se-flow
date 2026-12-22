@@ -110,7 +110,7 @@ async function run(number, act, opts, how = {}) {
     }
     throw e;
   }
-  const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
+  const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
   if (results.new) out.number = results.new.number;
@@ -121,7 +121,7 @@ async function run(number, act, opts, how = {}) {
 function report(out, json, verb) {
   if (json) console.log(JSON.stringify(out, null, 2));
   else if (out.dry) console.log(`Passes; nothing written (--dry-run). It would write:\n${out.steps.map((s) => '  ' + s).join('\n')}`);
-  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.`);
+  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.`);
   return 0;
 }
 

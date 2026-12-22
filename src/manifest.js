@@ -13,10 +13,12 @@ const FILE = '.flow/flow.html';
 const SERVER = 'flow';
 const toolName = (command) => `mcp__${SERVER}__${command.replace(/-/g, '_')}`;
 
-function make(version, name) {
+// `build`: the hash that tells two builds of one version apart (build.js).
+function make(version, name, build) {
   return {
     name: name || 'se-flow',
     version,
+    ...(build ? { build } : {}),
     loader: LOADER,
     // How a loader runs the file: `node <file> serve`, one JSON request per line in, one answer per line out.
     serve: { run: ['node', '<file>', 'serve'], protocol: 'json-lines', request: { id: 'any', cmd: 'string', args: ['string'], stdin: 'string, optional' }, answer: { id: 'the request\'s', ok: 'boolean', exit: 'number', answer: 'the --json answer', text: 'the text answer', error: 'the refusal' } },

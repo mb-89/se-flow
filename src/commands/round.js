@@ -6,9 +6,11 @@ const rest = require('../node/runner/rest.js');
 const settingsOf = require('../node/runner/settings.js');
 const { ownerHere } = require('../node/act.js');
 const { repoOf } = require('../node/github-write.js');
+const { isOld } = require('../node/toolfile.js');
 const { real } = require('../node/runner/deps.js');
 const signIn = require('../node/runner/sign-in.js');
-const { round, storeOf } = require('../node/round.js');
+const { within } = require('../node/door.js');
+const { round, storeOf, CALL_S } = require('../node/round.js');
 
 const pairs = (what) => ({ type: 'string', description: `${what}, each as <card>=<session id>, separated by spaces.` });
 
@@ -24,12 +26,14 @@ module.exports = {
     const repo = repoOf(o.repo, process.env, o.dir).full;
     const gh = rest.door(repo, need());
     const { root, values } = project.load(o.dir);
-    const r = await round({
+    // A call of a tool that answers too late is heard by nobody. A person at a terminal has time.
+    const timed = process.env.CLAUDECODE ? (work) => within(CALL_S, work) : (work) => work();
+    const r = await timed(async () => round({
       repo, gh, deps: real(), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, wait: !!o.wait, started: o.started, ended: o.ended, again: o.again,
-      ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root),
-    });
+      ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), toolIsOld: (src, base) => isOld(src, repo, base, root),
+    })).catch((e) => { throw e.passing ? Object.assign(new Error(`${e.message}. The round has not ended; call round again with the same words: what it did stands, and nothing starts twice`), { passing: true }) : e; });
     if (o.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
-    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
+    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.archive.map((x) => `Archive ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
     return 0;
   },
 };

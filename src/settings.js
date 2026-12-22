@@ -4,6 +4,7 @@
 // variable is only an override (the runner's FLOW_<NAME>). Shared: runs in node and in the browser.
 const def = require('./definition.js');
 const yaml = require('./yaml.js');
+const { TESTS } = require('./test-files.js');
 
 // The runner's own values (SPEC R7), from SE's card-runner.yml, card_runner.py and card_batch.py. The project's
 // section sets them like flow.json's settings; the runner reads a repository variable FLOW_<NAME> over it.
@@ -13,12 +14,13 @@ const RUNNER = [
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. The workflows of a pull request that a workflow's token opens wait for a person's approval, so the runner starts it on the branch." },
+  { id: 'runner_check_jobs', value: '', does: 'The jobs of runner_check that must be green, by their names: a list, like [check, "real (ubuntu-latest, 22)"], or a text with commas between them. Another job that is red holds up no merge, and the comment of the merge names it. Empty: the whole run must be green.' },
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
-  { id: 'visible', value: '', does: 'What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.' },
+  { id: 'visible', value: '', does: `What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. Tests are never seen, whatever a path here says: ${TESTS.join(' ')}. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.` },
   { id: 'after_merge', value: '', does: 'Workflows the tool starts on the base after each merge, separated by spaces, like pages.yml: a push by the tool starts none by itself. Empty: none.' },
   { id: 'day_budget_usd', value: 50, does: 'The most the runs may cost in any 24 hours, in US dollars, before the round starts no more: sessions take the cards then, until the oldest cost is a day old. A run it starts gets at most what is left. A run by hand is not held back. 0: no ceiling.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
@@ -48,6 +50,8 @@ function defaults() {
   return out;
 }
 
+// The settings of text that may be a list of texts.
+const LISTS = ['runner_check_jobs'];
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -73,6 +77,7 @@ function check(id, value, dflt) {
   if (typeof dflt === 'number' && (typeof value !== 'number' || value < 0)) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a number like the default ${dflt}; remedy: write a number`);
   }
+  if (LISTS.includes(id) && Array.isArray(value) && value.every((x) => typeof x === 'string')) return value;
   if (typeof dflt === 'string' && typeof value !== 'string') {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected text like the default "${dflt}"; remedy: write text`);
   }

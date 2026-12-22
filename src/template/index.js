@@ -83,6 +83,17 @@ function metadataGaps(t, fields) {
     .map((f) => `metadata ${f.key} (${f.label}) is missing in the front matter`);
 }
 
+// The keys every card may have beside its template's: they are read by src/acts.js and src/card.js.
+const OWN = ['template', 'id', 'size'];
+// What a new card's front matter holds and nothing reads: it is refused, for its writer believes that it does something.
+// A card that is there keeps such a line.
+function strays(body) {
+  const { fields, unread } = front(body);
+  const known = [...OWN, ...(get(kindOf(body) || 'work-item').metadata.map((f) => f.key))];
+  return Object.keys(fields).filter((k) => !known.includes(k)).map((k) => `front matter ${k} does nothing; expected one of ${known.join(', ')}; remedy: take it out${k === 'milestone' ? ', and name the milestone with plan' : ''}`)
+    .concat(unread.map((l) => `front matter holds "${l}", which is no "key: value"; remedy: write a list in its line, like blocked_by: ["#12", "#13"]`));
+}
+
 // Every gap of a body in a state (a state id of flow.json), at once. opts: { kind, comments, trace }; without
 // opts.trace, the project's trace (useTrace).
 function gaps(body, state, opts = {}) {
@@ -107,4 +118,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, kindOf, skeleton, gaps, problems, due, useChecks, useTrace, table };
+module.exports = { kinds, get, kindOf, skeleton, gaps, strays, problems, due, useChecks, useTrace, table };

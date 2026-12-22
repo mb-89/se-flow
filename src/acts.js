@@ -35,6 +35,8 @@ const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
+const blockers = require('./blockers.js');
+const trivial = require('./template/trivial.js');
 const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -108,8 +110,12 @@ const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404:
 // How long a claim's label may come after its comment.
 const SETTLE = 120000;
 // The issues a field names, here or in another repository (src/ref.js), as their paths; a text that names none is refused.
-const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => R.ref(x))
-  .map((r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.numberOf(r)}`);
+const pathOf = (r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.numberOf(r)}`;
+const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => pathOf(R.ref(x)));
+
+// What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on, and a mark trivial of an
+// agent that does not hold.
+const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
@@ -119,10 +125,13 @@ const handInGaps = (card, body, to, opts) => named(card, body).concat(template.g
 // runner and the sweep write the Versions row themselves, after handInGaps.
 const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body));
 
-// What a hand-in may not change: the card's id, for it names the card's branch, and its template, for it names the checks.
+// What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
+// blockers, for the links on GitHub are made with the card, and a push makes none.
 function named(card, body) {
   const pairs = [['id', idOf(card), idOf({ ...card, body })], ['template', template.kindOf(card.body), template.kindOf(body)]];
-  return pairs.filter(([, was, now]) => was && now && was !== now).map(([key, was, now]) => `front matter ${key} was "${was}" and is "${now}": a hand-in keeps it; remedy: write "${key}: ${was}"`);
+  const [was, now] = [card.body, body].map((b) => { const x = blockers.named(b, card.repo); return [...x.refs, ...x.ids, ...x.loose].sort().map((r) => (x.refs.includes(r) ? R.short(r, card.repo) : r)).join(', '); });
+  return pairs.filter(([, a, b]) => a && b && a !== b).map(([key, a, b]) => `front matter ${key} was "${a}" and is "${b}": a hand-in keeps it; remedy: write "${key}: ${a}"`)
+    .concat(was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
 }
 
 function mustHaveNoGaps(gaps, state) {
@@ -150,22 +159,26 @@ function unpushed(card, branch, there, o) {
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
 }
 
+// The states from which a worker still starts a phase of the card.
+const TAKES_FINDS = ['backlog', 'ready', 'wait-input', 'input-blessed', 'sent-back'];
+
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = issuesOf(o.plan)[0];
-    const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
-    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
+    // A trivial find of an agent needs no plan of the person.
+    const t = transition(null, 'create', o.role, plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role)), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
-    // A milestone depends on the cards it names; a planned card is one a milestone depends on. What the card names is
-    // read first: a name that leads nowhere writes no card.
-    const blockers = kind === 'milestone' ? issuesOf(B.front(o.body).fields.blocked_by) : [];
-    const steps = [...blockers, ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
+    // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names
+    // is read first: a name that leads nowhere writes no card.
+    const { refs } = blockers.named(o.body);
+    const steps = [...refs.map(pathOf), ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
     steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' });
-    blockers.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
+    refs.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
     if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
-    return { from: 'new', to: t.to, steps };
+    return { from: 'new', to: t.to, steps, behind: refs };
   },
 
   pull(card, o) {
@@ -326,6 +339,13 @@ const ACTS = {
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
   },
+  // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
+  // end, it would be lost.
+  attach(card, o) {
+    if (!String(o.text || '').trim()) throw refuse('the find has no text', 'what is wrong, where, and how it shows', 'write it into the file');
+    if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
+    return { from: card.state, to: null, steps: [comment(card.number, `A find for this card, by the ${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
+  },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels } = require('./engine.js');
@@ -440,4 +460,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, handInGaps, refusals, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

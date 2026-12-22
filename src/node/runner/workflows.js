@@ -1,6 +1,6 @@
 // The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues
 // (card A3's gate), and the merge. They are thin and stable (the person, 21 Dec: an
-// update of se-flow needs no change in the repositories): each takes flow.html from se-flow's dev file and hands its
+// update of se-flow needs no change in the repositories): each takes flow.html from the project and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the
 // permissions and the secrets. The repository variables come in whole, as VARS. No setting changes a file, so these
@@ -10,16 +10,17 @@
 const { FILES, COMMITS } = require('./result.js');
 const { IDENTITY } = require('./event.js');
 
-// se-flow's dev file (PLAN.md "Hosting"), and where a job keeps it: outside the project's checkout.
+// se-flow's dev file (PLAN.md "Hosting"), and where a job keeps its copy of the tool: outside the project's checkout.
 const { DEV_URL, WORKFLOWS } = require('../../parts.js');
 const FLOW = '.flow-tool/flow.html';
+const { FILE: FILE_OF_PROJECT } = require('../../manifest.js');
 
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
 const RETIRED = ['flow-doorbell.yml', 'flow-next.yml'];
 
 const HEAD = (what) => `# ${what}
 # Written by \`node flow.html setup\`, the same for every project. It stays as it is: every rule, step and setting lives
-# in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).`;
+# in .flow/flow.html of the default branch, which the job takes when it starts (node flow.html help; node flow.html settings).`;
 
 // The person's wish for one run: the high mark of their queue holds no design back (SPEC R6.d).
 const LIFT = `      lift:
@@ -29,18 +30,19 @@ const LIFT = `      lift:
         type: boolean
 `;
 
-// The repository variable FLOW_HTML_URL names another file, to try a version in one project: who may set it decides what runs.
+// The tool of the job is the one of the project's default branch, which its sessions run too (src/manifest.js FILE), so no two tools work in
+// one project. Its checkout names that branch, so a pull request that changes the file changes no job before it is merged. The copy is
+// made before anything else runs, and stands outside the checkout.
 const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Take flow.html from se-flow's dev file
-        env:
-          FROM: \${{ vars.FLOW_HTML_URL || '${DEV_URL}' }}
+      - name: Take the project's flow.html
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
+          cp "$FLOW_PROJECT/${FILE_OF_PROJECT}" "$FLOW" || { echo "::error::${FILE_OF_PROJECT} is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }
           node "$FLOW" help > /dev/null
 `;
+const REF = '          ref: ${{ github.event.repository.default_branch }}\n';
 
 // What a step gets, and no more: GitHub's token, where it writes on GitHub; the repository's variables, whole; the
 // sign-in to the Claude API. A process shows its environment to every other one of the job, so no job that runs the
@@ -99,7 +101,7 @@ const CLAIM = `    env:
 const TREE = `      - uses: actions/checkout@v5
         with:
           path: tree
-          fetch-depth: 0
+${REF}          fetch-depth: 0
           persist-credentials: false
 `;
 
@@ -264,7 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
+${REF}          persist-credentials: false
 ${FETCH}      - name: Sweep
         id: sweep
         env:
@@ -307,7 +309,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
+${REF}          persist-credentials: false
 ${FETCH}      - name: The event
         id: event
         env:

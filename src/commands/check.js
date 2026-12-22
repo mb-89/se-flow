@@ -8,7 +8,7 @@
 // issues (each is checked, no comments then); or a Markdown body (its state from --state; none: ready). "-" reads
 // standard input. --comments: its comments as GitHub lists them, the new one included; an answered state needs them.
 // --was: the body before this hand-in; with it, the check names the points the hand-in dropped, as push does.
-// --issue reads the issue and its comments from GitHub (the token as every command finds it). --trace: a trace file, see
+// --issue reads the issue and its comments from GitHub, and names each blocker of its text that GitHub has no link to (the token as every command finds it). --trace: a trace file, see
 // src/template/checks.js; without it, the project's (the setting trace).
 // --card: the file is the new text of that card: everything that push would refuse, from the same function
 // (src/acts.js refusals).
@@ -16,6 +16,9 @@
 'use strict';
 const C = require('../template/checks.js');
 const kept = require('../template/kept.js');
+const R = require('../ref.js');
+const blockers = require('../blockers.js');
+const { isOpen } = require('../node/github.js');
 const { CARD, FILE } = require('../node/cli-args.js');
 
 const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
@@ -46,14 +49,26 @@ function readText(fs, f) {
   return f === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(f, 'utf8');
 }
 
-// The inputs: a list of [issue, comments or null].
+// The blockers that the text of an issue names and GitHub has no link to, as problems.
+async function links(issue, home, request) {
+  const card = { body: issue.body, repo: home.toLowerCase() };
+  const { refs } = blockers.named(card.body, card.repo);
+  if (!C.isOpen(issue)) return [];
+  const linked = refs.length ? (await request('GET', `issues/${issue.number}/dependencies/blocked_by?per_page=100`)).map((i) => R.make(R.repoOfIssue(i) || card.repo, i.number)) : [];
+  const none = await blockers.unlinked(card, linked, (r) => isOpen((m, p) => request(m, `/${p}`), r));
+  return [none.open.length && `its text names ${none.open.join(', ')} as a blocker, and GitHub has no link to it, so the card does not wait for it; remedy: ${blockers.LINK}`,
+    none.loose.length && `its blocked_by holds text that names no issue: ${none.loose.map((x) => `"${x}"`).join(', ')}; expected #n or owner/name#n; remedy: name the issue, or leave it empty`].filter(Boolean);
+}
+
+// The inputs: a list of [issue, comments or null, problems beside its text].
 async function inputs(o) {
   const fs = require('fs');
   if (o.issue != null) {
     if (o.files.length) throw new Error('give a file or --issue, not both; remedy: ' + USAGE);
     if (!/^\d+$/.test(o.issue)) throw new Error('--issue ' + o.issue + ' is no issue number; remedy: --issue 12');
-    const { request } = require('../node/github-write.js').client({ repo: o.repo });
-    return [[await request('GET', `issues/${o.issue}`), await require('../node/act.js').comments(request, o.issue)]];
+    const { request, repo } = require('../node/github-write.js').client({ repo: o.repo });
+    const issue = await request('GET', `issues/${o.issue}`);
+    return [[issue, await require('../node/act.js').comments(request, o.issue), await links(issue, repo.full, request)]];
   }
   if (o.files.length !== 1) throw new Error('give one file; remedy: ' + USAGE);
   const text = readText(fs, o.files[0]);
@@ -107,8 +122,10 @@ module.exports = {
       return 2;
     }
     const one = hand || list.length === 1;
-    const results = hand ? [hand] : list.map(([issue, comments]) => {
-      const out = C.problems(issue, comments, trace).slice();
+    const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
+      const out = C.problems(issue, comments, trace).concat(more);
+      // A new card: what `new` refuses beside.
+      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'));
       if (was) out.push(...kept.gaps(was, issue.body, { comments }));
       const st = C.stateIdsOf(issue)[0];
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');

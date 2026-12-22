@@ -71,6 +71,10 @@ test('R1.a: a build is pulled only when a bless fits its body', () => {
 test('R1.a, R2.b: a new card goes to the backlog without a plan link, else to ready', () => {
   assert.strictEqual(engine.act(null, 'create', 'agent', { planLinked: false }).to, 'backlog');
   assert.strictEqual(engine.act(null, 'create', 'agent', { planLinked: true }).to, 'ready');
+  const body = '---\ntemplate: work-item\ndesign_trivial: true\nimplementation_trivial: true\n---\n# A One\n\n## Overview\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| O3 | Do the run flags follow the criteria? | yes | | trivial: one word. |\n';
+  const fresh = Object.assign(mk(1, [], { body }), { state: 'new' });
+  assert.strictEqual(engine.act(fresh, 'create', 'agent', { planLinked: false }).to, 'ready', 'a trivial find of an agent');
+  assert.strictEqual(engine.act(fresh, 'create', 'person', { planLinked: false }).to, 'backlog');
   assert.throws(() => engine.act(mk(1, ['se:backlog']), 'plan', 'agent'), /not the agent's/);
   assert.strictEqual(engine.act(mk(1, ['se:backlog']), 'plan', 'person').to, 'ready');
 });

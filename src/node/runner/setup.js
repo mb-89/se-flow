@@ -10,6 +10,8 @@ const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
+const { ways } = require('./ways.js');
+const { FILE } = require('../../manifest.js');
 const sessions = require('../sessions.js');
 const yaml = require('../../yaml.js');
 
@@ -90,7 +92,7 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update. The repository variable FLOW_HTML_URL names another address, to try a version here: that file runs with the rights of the workflows, so take it out after the trial.`);
+  file.says.push(`Each job of the workflows takes ${FILE} of the default branch when it starts, the same file that the sessions run: a new version comes in as one commit, and the workflows need no update. A pull request that changes it changes no job before it is merged.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {
@@ -195,6 +197,11 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   else {
     merges.status = 'unknown';
     merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. ${parts.rule(values.runner_base)}`);
+    if (gh) try {
+      const how = await ways(gh, repo, values.runner_base);
+      if (how.ways.length) merges.says.push(`It merges by ${how.ways[0]}${how.why ? `, for ${how.why}` : ''}.`);
+      else { merges.status = 'todo'; merges.says.push(`No way of merging is left to the tool, for ${how.why}: each blessed output waits for you to merge it; remedy: allow squash merging or merge commits (Settings, General, Pull Requests), or take it out of the rule.`); }
+    } catch (e) { merges.says.push(`GitHub did not say which ways of merging the repository allows: ${e.message}.`); }
     if (!values.visible) merges.says.push('The setting visible is empty, so every output waits for your yes. Name in it the paths a person sees, and the tool accepts an output with green checks that changes none of them.');
     if (!values.after_merge) merges.says.push('A push by the tool starts no workflow. Where one runs on each push to the base (Pages, a deploy), give it workflow_dispatch and name it in the setting after_merge.');
   }

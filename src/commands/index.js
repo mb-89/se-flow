@@ -6,6 +6,7 @@ module.exports = [
   require('./waiting.js'),
   require('./claim.js'),
   require('./release.js'),
+  require('./close.js'),
   require('./end-dead-claims.js'),
   require('./moves.js'),
   require('./why.js'),

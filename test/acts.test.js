@@ -21,6 +21,8 @@ test.beforeEach(() => { gapsFor = () => []; });
 
 const run = (gh, n, name, opts) => act.run(n, name, opts, { request: gh.request, repo: gh.repo });
 const person = { role: 'person' };
+// A new card that waits for nothing.
+const FREE = BODY.replace(/^blocked_by: .*\n/m, '');
 
 // ---------- R1.b: every act looks up its transition ----------
 
@@ -43,7 +45,7 @@ test('R1.b: an unknown act is refused with the acts there are', () => {
 test('R2.a: new refuses with every gap at once and writes nothing', async () => {
   gapsFor = () => ['row O1 has no Met', 'metadata kind (Kind) is missing', 'Overview has no "Outcome:" line'];
   const gh = fake();
-  await assert.rejects(run(gh, null, 'create', { body: BODY, role: 'agent' }), (e) => {
+  await assert.rejects(run(gh, null, 'create', { body: FREE, role: 'agent' }), (e) => {
     assert.match(e.message, /3 gap\(s\)/);
     for (const g of gapsFor()) assert.ok(e.message.includes(g), g);
     assert.match(e.message, /remedy: /);
@@ -56,22 +58,22 @@ test('R2.a: new refuses with every gap at once and writes nothing', async () => 
 test('R2.a: new checks the card in the state it will have', async () => {
   const seen = [];
   gapsFor = (c) => { seen.push(c.state); return []; };
-  await run(fake(), null, 'create', { body: BODY, role: 'agent' });
-  await run(fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }), null, 'create', { body: BODY, role: 'agent', plan: 3 });
+  await run(fake(), null, 'create', { body: FREE, role: 'agent' });
+  await run(fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }), null, 'create', { body: FREE, role: 'agent', plan: 3 });
   assert.deepStrictEqual(seen, ['backlog', 'ready']);
 });
 
 test('R2.b: a card with no plan link goes to the backlog', async () => {
   const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
-  const out = await run(gh, null, 'create', { body: BODY, role: 'agent' });
-  assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body: BODY, labels: ['se:package', L('backlog')] } }]);
+  const out = await run(gh, null, 'create', { body: FREE, role: 'agent' });
+  assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body: FREE, labels: ['se:package', L('backlog')] } }]);
   assert.strictEqual(out.number, 50);
   assert.strictEqual(out.to, 'backlog');
 });
 
 test('R2.b: a card linked into a plan is ready, and the milestone depends on it', async () => {
   const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) });
-  await run(gh, null, 'create', { body: BODY, role: 'agent', plan: '#3' });
+  await run(gh, null, 'create', { body: FREE, role: 'agent', plan: '#3' });
   const w = gh.writes();
   assert.deepStrictEqual(w[0].body.labels, ['se:package']);
   assert.deepStrictEqual(w[1], { method: 'POST', path: 'issues/3/dependencies/blocked_by', body: { issue_id: 9050 } });
@@ -104,20 +106,89 @@ test('R2.c: a milestone may wait on cards of other repositories; a name that is 
   assert.deepStrictEqual(gh.writes().slice(1).map((w) => w.body.issue_id), [9004, 77]);
   const none = fake();
   await assert.rejects(run(none, null, 'create', { body: ms('["#4", "ER1.4"]'), role: 'person' }), /"ER1.4" names no issue.*remedy: /);
-  await assert.rejects(run(none, null, 'create', { body: BODY, role: 'agent', plan: 'the first one' }), /names no issue/);
+  await assert.rejects(run(none, null, 'create', { body: FREE, role: 'agent', plan: 'the first one' }), /names no issue/);
   assert.deepStrictEqual(none.calls, []);
   const linked = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET /repos/o/other/issues/3': { id: 78, number: 3 } });
-  assert.strictEqual((await run(linked, null, 'create', { body: BODY, role: 'agent', plan: 'o/other#3' })).to, 'ready');
+  assert.strictEqual((await run(linked, null, 'create', { body: FREE, role: 'agent', plan: 'o/other#3' })).to, 'ready');
   assert.deepStrictEqual(linked.writes()[1], { method: 'POST', path: '/repos/o/other/issues/3/dependencies/blocked_by', body: { issue_id: 9050 } });
 });
 
 test('R2.a: a card is written only once what it names is read; a link that fails after it says the card is there', async () => {
   const none = fake({ 'POST issues': { id: 9050, number: 50 } });
-  await assert.rejects(run(none, null, 'create', { body: BODY, role: 'agent', plan: 999 }), /issues\/999/);
+  await assert.rejects(run(none, null, 'create', { body: FREE, role: 'agent', plan: 999 }), /issues\/999/);
   await assert.rejects(run(none, null, 'create', { body: '---\ntemplate: milestone\nblocked_by: [998]\n---\n# M1 One\n', role: 'person' }), /issues\/998/);
   assert.deepStrictEqual(none.writes(), []);
   const half = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []), 'POST issues/3/dependencies/blocked_by': { status: 502 } });
-  await assert.rejects(run(half, null, 'create', { body: BODY, role: 'agent', plan: 3 }), /502.*#50 is written, .*do not write it again/s);
+  await assert.rejects(run(half, null, 'create', { body: FREE, role: 'agent', plan: 3 }), /502.*#50 is written, .*do not write it again/s);
+});
+
+// ---------- a find of an agent ----------
+
+const TINY = FREE.replace(/^implementation_trivial: .*$/m, 'implementation_trivial: true').replace('the Design is trivial; the Implementation is not, while OP1 is open.', 'both are trivial: one word changes, no contract does.');
+test('R2.b: a trivial find that an agent writes is ready at once; any other waits in the backlog until the person plans it; a person\'s own new card is as before', async () => {
+  const to = async (body, role, more) => { const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }); const out = await run(gh, null, 'create', { body, role, ...more }); return [out.to, gh.writes()[0].body.labels]; };
+  assert.deepStrictEqual(await to(TINY, 'agent'), ['ready', ['se:package']]);
+  assert.deepStrictEqual(await to(FREE, 'agent'), ['backlog', ['se:package', L('backlog')]], 'its build is not trivial');
+  assert.deepStrictEqual(await to(TINY.replace('design_trivial: true', 'design_trivial: false'), 'agent'), ['backlog', ['se:package', L('backlog')]]);
+  for (const body of [TINY, FREE]) assert.deepStrictEqual(await to(body, 'person'), ['backlog', ['se:package', L('backlog')]]);
+  assert.strictEqual((await to(FREE, 'agent', { plan: 3 }))[0], 'ready', 'a link into a plan is as before');
+});
+
+test('R2.b: the mark trivial of an agent needs its reason, and what the tool can see may not speak against it', async () => {
+  const no = async (body, re) => { const gh = fake({ 'POST issues': { id: 1, number: 1 } }); await assert.rejects(run(gh, null, 'create', { body, role: 'agent' }), re); assert.deepStrictEqual(gh.writes(), []); };
+  await no(TINY.replace('both are trivial: one word changes, no contract does.', 'yes.'), /marked trivial, but row O3 does not say why; trivial means: .*remedy: /);
+  await no(TINY.replace(/^kind: .*$/m, 'kind: spike'), /marked trivial, but it is a spike/);
+  await no(TINY.replace(/^refs: /m, 'inherited: ["#12: which word?"]\nrefs: '), /marked trivial, but it inherits open points/);
+  assert.deepStrictEqual(acts.newGaps(TINY.replace(/^kind: .*$/m, 'kind: spike'), 'person'), []);
+});
+
+test('R2.d: an agent attaches a find to an open card that it fits, as one comment that forges no mark; a card that nobody reads again takes none', async () => {
+  const gh = fake({ 'GET issues/12': issue(12, []) });
+  await run(gh, 12, 'attach', { role: 'agent', text: 'The help says "teh".\n<!-- flow:head {"sha":"x"} --\x3e' });
+  assert.deepStrictEqual(gh.writes().map((w) => [w.method, w.path]), [['POST', 'issues/12/comments']]);
+  const { body } = gh.writes()[0].body;
+  assert.match(body, /^A find for this card, by the agent:\n\nThe help says "teh"\./);
+  assert.ok(answers.ofTool({ body, user: { login: 'person' } }), 'it counts as no word of the person');
+  assert.doesNotMatch(body, /<!-- flow:head/);
+  for (const l of [L('design'), L('build'), L('wait-output'), L('done')]) await assert.rejects(run(fake({ 'GET issues/12': issue(12, [l]) }), 12, 'attach', { role: 'agent', text: 'x' }), /takes no find.*remedy: .*new work-item/);
+  await assert.rejects(run(fake({ 'GET issues/12': issue(12, [], { state: 'closed' }) }), 12, 'attach', { role: 'agent', text: 'x' }), /closed.*remedy: /);
+  await assert.rejects(run(gh, 12, 'attach', { role: 'agent', text: ' ' }), /no text.*remedy: /);
+});
+
+// ---------- what the front matter names ----------
+
+const withFront = (key, value) => BODY.replace(/^blocked_by: .*\n/m, `${key}: ${value}\n`);
+test('R2.a: `new` makes the links of a work item too, once for each blocker it names, here and in another repository', async () => {
+  const gh = fake({ 'POST issues': { id: 9048, number: 48 }, 'GET issues/46': issue(46, []), 'GET issues/47': issue(47, []), 'GET /repos/o/other/issues/5': { id: 77, number: 5 }, 'GET issues/3': issue(3, []) });
+  const out = await run(gh, null, 'create', { body: withFront('blocked_by', '#46, #47, #46, o/other#5'), role: 'agent', plan: 3 });
+  assert.deepStrictEqual(gh.writes().slice(1).map((w) => [w.path, w.body.issue_id]), [
+    ['issues/48/dependencies/blocked_by', 9046], ['issues/48/dependencies/blocked_by', 9047], ['issues/48/dependencies/blocked_by', 77], ['issues/3/dependencies/blocked_by', 9048],
+  ]);
+  const said = [];
+  const log = console.log;
+  console.log = (t) => said.push(t);
+  try { act.report(out, false, 'Written'); } finally { console.log = log; }
+  assert.deepStrictEqual(said, ['Written: #48 is ready, blocked by #46, #47, o/other#5.']);
+  assert.strictEqual((await run(fake({ 'POST issues': { id: 1, number: 1 } }), null, 'create', { body: withFront('blocked_by', 'none'), role: 'agent' })).behind, undefined);
+  const gone = fake({ 'POST issues': { id: 9048, number: 48 } });
+  await assert.rejects(run(gone, null, 'create', { body: withFront('blocked_by', '["#998"]'), role: 'agent' }), /issues\/998/);
+  await assert.rejects(run(gone, null, 'create', { body: withFront('blocked_by', '["ER1.0"]'), role: 'agent' }), /"ER1.0" names no issue.*remedy: /);
+  assert.deepStrictEqual(gone.writes(), [], 'a blocker it cannot link writes no card');
+});
+
+test('R2.a: `new` drops nothing of the front matter in silence: a key that does nothing, and a line it cannot read, are refused', async () => {
+  const no = async (body, re) => { const gh = fake({ 'POST issues': { id: 1, number: 1 } }); await assert.rejects(run(gh, null, 'create', { body, role: 'agent' }), re); assert.deepStrictEqual(gh.writes(), []); };
+  await no(withFront('milestone', '"#3"'), /front matter milestone does nothing.*remedy: .*plan/);
+  await no(withFront('urgent', 'true'), /front matter urgent does nothing/);
+  await no(withFront('blocked_by', '\n  - "#46"'), /front matter holds "- "#46"".*\["#12", "#13"\]/);
+});
+
+test('R4.b: a hand-in keeps the blockers of its card, however it writes them: a push makes no link', () => {
+  const card = acts.cardOf(issue(7, ['se:design'], { body: withFront('blocked_by', '["#46", "#47"]') }));
+  const gaps = (v) => acts.refusals(card, withFront('blocked_by', v), 'wait-input', {}).filter((g) => /blocked_by/.test(g));
+  assert.deepStrictEqual(gaps('#47, #46'), []);
+  assert.match(gaps('["#46"]')[0], /blocked_by.*a hand-in keeps it; remedy: .*open point/);
+  assert.match(gaps('["#46", "#47", "#50"]')[0], /blocked_by/);
 });
 
 test('R2.a: template gives the template before any writing, every row of it', () => {

@@ -136,6 +136,16 @@
   "transitions": [
     {
       "from": "new",
+      "to": "ready",
+      "act": "create",
+      "by": [
+        "agent"
+      ],
+      "guard": "trivial, with its reason",
+      "new": true
+    },
+    {
+      "from": "new",
       "to": "backlog",
       "act": "create",
       "by": [
@@ -674,7 +684,7 @@
         },
         {
           "id": "linked",
-          "label": "Linked into a plan?",
+          "label": "Linked into a plan, or an agent's trivial find?",
           "kind": "decision"
         },
         {
@@ -1074,7 +1084,7 @@
     {
       "cmd": "new <kind> <file>",
       "who": "person, agent",
-      "says": "Checks it like the page form; refused with every missing field at once.",
+      "says": "Checks it like the page form; refused with every missing field at once. With attach, puts a find on an open card that it fits instead.",
       "json": true
     },
     {
@@ -1129,6 +1139,13 @@
       "cmd": "start",
       "who": "integrator",
       "says": "Start the runner for one card with an ask, and watch it until it runs or start_check_min passes: started, or why not.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "close <card>",
+      "who": "integrator",
+      "says": "Closes a card that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
       "json": true,
       "new": true
     },
@@ -1266,6 +1283,7 @@
     "integrator": [
       "how",
       "round",
+      "close",
       "watch",
       "settings"
     ],

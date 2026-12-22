@@ -108,7 +108,7 @@ test('R8.b, R8.e: with no remote the refusal names what to do', () => {
 });
 
 // What stands for a value in a printed command, as the project of the tests has it.
-const FILL = { '<n>': '1', '<file>': 'card.md', '<cards>': "'1'", '<run or ask>': '1234567', '<your session id>': 'x', '<kind>': 'work-item', '<role>': 'agent' };
+const FILL = { '<n>': '1', '<file>': 'card.md', '<cards>': "'1'", '<run or ask>': '1234567', '<your session id>': 'x', '<kind>': 'work-item', '<role>': 'agent', '<commit>': 'abc1234', '<files>': "'a b'" };
 test('R8.e: each command that how prints for a session runs as it is printed, in the project', () => {
   const seen = new Set();
   for (const role of ['agent']) {

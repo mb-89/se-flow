@@ -1,6 +1,6 @@
 # The merge of se-flow (SPEC R5.o): each blessed output goes into the base, once the check is green on the merge.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
-# in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
+# in .flow/flow.html of the default branch, which the job takes when it starts (node flow.html help; node flow.html settings).
 # The round of the integrator starts it, or a person.
 name: flow-merge
 
@@ -34,17 +34,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: tree
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Take flow.html from se-flow's dev file
-        env:
-          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
+      - name: Take the project's flow.html
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
+          cp "$FLOW_PROJECT/.flow/flow.html" "$FLOW" || { echo "::error::.flow/flow.html is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }
           node "$FLOW" help > /dev/null
       - name: Merge
         env:

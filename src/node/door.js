@@ -57,6 +57,15 @@ function refused(who, r, text) {
   return Object.assign(e, { status: r.status, passing, opens, location: r.headers && r.headers.get ? r.headers.get('location') : null, ...(JUDGED.includes(r.status) ? {} : { fault: 'platform' }) });
 }
 
+// Until when the calls of this process have their answer, in ms; the caller of a tool hears nothing later (round.js). A wait that goes
+// past it is not begun, and a call gets no more time than is left.
+let until = Infinity;
+async function within(s, work) {
+  until = Date.now() + s * 1000;
+  try { return await work(); } finally { until = Infinity; }
+}
+const leftS = () => Math.max(1, Math.ceil((until - Date.now()) / 1000));
+
 // Runs `call` until it answers, trying a passing fault again. `once`: the call makes something, so it goes again only
 // where nothing was sent, or where the answer says that it was not taken (429, 503, 529).
 async function again(call, { once = false, wait = nap, say = (t) => console.error(t) } = {}) {
@@ -66,7 +75,7 @@ async function again(call, { once = false, wait = nap, say = (t) => console.erro
     } catch (e) {
       const may = !once || e.unsent || e.opens != null || [503, 529].includes(e.status);
       const s = Math.max(BACKOFF_S[i] || 0, e.opens || 0);
-      if (i + 1 >= TRIES || !e.passing || !may || s > patience()) throw e;
+      if (i + 1 >= TRIES || !e.passing || !may || s > patience() || Date.now() + s * 1000 > until) throw e;
       say(`${e.message.split(';')[0]}; again in ${s} s`);
       await wait(s);
     }
@@ -78,7 +87,7 @@ async function ask(who, url, init, fetchImpl) {
   let r;
   let text;
   try {
-    r = await fetchImpl(url, init);
+    r = await fetchImpl(url, until === Infinity ? init : { ...init, limitS: Math.min(init.limitS || Infinity, leftS()) });
     text = await r.text();
   } catch (x) {
     throw lost(who, x);
@@ -163,4 +172,4 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   return api;
 }
 
-module.exports = { send, again, github, GITHUB_VERSION };
+module.exports = { within, send, again, github, GITHUB_VERSION };

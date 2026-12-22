@@ -72,6 +72,50 @@ test('R9.e: setup --write never puts an older file over a newer one, and replace
   assert.strictEqual(toolfile.look({ root: p.root, running: null, dev: '' }).status, 'unknown', 'from the sources there is no file to copy');
 });
 
+test('R6.e: the tool that runs is old where the base holds another one; any other file, and no answer, say nothing', async () => {
+  const p = project(page('0.1.0', D1), page('0.1.0', D1));
+  const at = path.join(p.root, FILE);
+  // A process of its own for each question, as it keeps what it loaded.
+  const ask = (file, list) => {
+    const code = `const t = require(${JSON.stringify(path.join(__dirname, '../src/node/toolfile.js'))}); const asked = [];
+      t.running(${JSON.stringify(p.root)}, ${JSON.stringify(file)}); require('fs').appendFileSync(${JSON.stringify(at)}, ' ');
+      const api = async (m, x) => { asked.push(x); const l = ${list}; if (!l) throw new Error('down'); return l; };
+      t.isOld({ api }, 'o/r', 'a/b', ${JSON.stringify(p.root)}).then((old) => console.log(JSON.stringify([old, asked])));`;
+    const kept = p.now();
+    const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' });
+    fs.writeFileSync(at, kept);
+    return JSON.parse(r.stdout || JSON.stringify(r.stderr));
+  };
+  spawnSync('git', ['init', '-q', p.root]);
+  const sha = spawnSync('git', ['-C', p.root, 'hash-object', FILE], { encoding: 'utf8' }).stdout.trim();
+  const path1 = 'repos/o/r/contents/.flow?ref=a%2Fb';
+  assert.deepStrictEqual(ask(at, `[{ name: 'flow.html', sha: '${sha}' }]`), [false, [path1]], 'the checkout moved on, and the process did not');
+  assert.deepStrictEqual(ask(at, "[{ name: 'flow.html', sha: 'x' }]"), [true, [path1]]);
+  assert.deepStrictEqual(ask(at, '[]'), [false, [path1]]);
+  assert.deepStrictEqual(ask(at, 'null'), [false, [path1]]);
+  assert.deepStrictEqual(ask(p.file, "[{ name: 'flow.html', sha: 'x' }]"), [false, []], 'it is not the file of the project');
+});
+
+test('R9.d: a build names itself, so two builds of one version are told apart, in help, the manifest and the sentence of a job', () => {
+  const { build } = toolfile.about(fs.readFileSync(HTML, 'utf8'));
+  assert.match(build, /^[0-9a-f]{10}$/);
+  const run = (cmd) => spawnSync(process.execPath, [HTML, cmd], { encoding: 'utf8' }).stdout;
+  assert.ok(run('help').startsWith(`se-flow 0.1.0, build ${build}:`), run('help').slice(0, 80));
+  assert.strictEqual(JSON.parse(run('manifest')).build, build);
+  const other = fs.readFileSync(HTML, 'utf8').replace(`"build":"${build}"`, '"build":"0123456789"');
+  const p = project(fs.readFileSync(HTML, 'utf8'), other);
+  assert.ok(toolfile.differ(p.root, p.file).includes(`(build ${build}) than the sessions, which run ${FILE} of the project (build 0123456789)`));
+});
+
+test('R9.d: a job says that it runs another tool than the sessions of the project', () => {
+  const says = (jobs, sessions) => { const p = project(jobs, sessions); return toolfile.differ(p.root, p.file); };
+  assert.strictEqual(says(page('0.1.0', D1), page('0.1.0', D1)), '');
+  assert.strictEqual(says(page('0.1.0', D1), null), '', 'setup names a project without the file');
+  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*setup --write, and commit the workflows/);
+  assert.match(says(page('0.1.0', D1), page('0.1.0', D2)), /run an older/);
+  assert.match(says(page('0.1.0', D1), page('0.1.0', D1, 'x')), /run another/);
+});
+
 test('R9.e: a .gitignore that leaves the file out is named, for then no session gets it', () => {
   const p = project(page('0.1.0', D1), page('0.1.0', D1));
   spawnSync('git', ['init', '-q', p.root]);

@@ -38,6 +38,8 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /mcp__claude-code-remote__create_trigger with that name, cron_expression 0 \* \* \* \*/,
     /"work" in the answer of mcp__flow__waiting/,
     /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
+    /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
+    /mcp__flow__new with attach puts a find on an open card that it fits/,
     /end your turn, so you are free/,
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
   const h = roles.how('dispatcher', values);
@@ -53,6 +55,11 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
+    /archive_session for each entry of "archive", .*only a session that you started yourself or took over with a round, never one that holds a claim, and none that says it has work that is not on GitHub/,
+    /its workers are yours, the sessions titled worker mb-89\/SE#<n> that are not archived\. Name each to the first round in started, as <n>=<session id>/,
+    /A fault you find yourself is no work of yours: tell it too, and the dispatcher attaches it to an open card or writes one/,
+    /archiving a worker \(archive_session\), or the tool is missing: say once/,
+    /Where "then" says that the tool on the base is newer, .*send_message to the dispatcher, and do no more rounds/,
     /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/,
     /Set no wake, make no scheduled task and never end yourself: the person closes you/);
   assert.doesNotMatch(t, /send_later|create_trigger|integrator_check_min/, 'it sets no wake');
@@ -66,7 +73,7 @@ test('R6.g: the dispatcher and the integrator need no shell in any step: each st
     const mine = new Set(def.tools[role].map((c) => `mcp__flow__${c.replace(/-/g, '_')}`));
     for (const s of h.procedures[0].steps) {
       assert.doesNotMatch(s, /\bBash\b|\bgh\b|\bgit\b|\bnode\b|\bcurl\b|\.html|workflow run/i, s);
-      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|send_message|list_triggers|create_trigger)$/.test(n), `${role}: ${n}`);
+      for (const n of s.match(/mcp__[\w-]+/g) || []) assert.ok(mine.has(n.replace(/\*$/, '')) || n === 'mcp__flow__' || /^mcp__claude-code-remote__(list_sessions|get_session|create_session|archive_session|send_message|list_triggers|create_trigger)$/.test(n), `${role}: ${n}`);
     }
   }
 });

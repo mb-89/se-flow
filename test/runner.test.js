@@ -833,7 +833,7 @@ test('R9.a: setup, run and sweep run from flow.html', () => {
   const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'setup', '--root', tmp(), '--repo', 'o/r', '--json'], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.match(out.steps.find((s) => s.id === 'file').says[0], /takes flow\.html from se-flow's dev file/);
+  assert.match(out.steps.find((s) => s.id === 'file').says[0], /takes \.flow\/flow\.html of the default branch/);
   const bad = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--stage', 'nope'], { encoding: 'utf8' });
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stderr, /remedy: pass --stage/);
