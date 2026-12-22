@@ -221,7 +221,7 @@ async function one(ctx, n) {
   const failed = async (what, detail) => {
     if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
-    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}` });
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nThe yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.` });
     return true;
   };
   const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });

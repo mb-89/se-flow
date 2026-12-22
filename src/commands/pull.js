@@ -51,13 +51,14 @@ async function merges(plan, settings, readComments) {
   return own.filter((c, i) => got[i]);
 }
 
-// What a review asks the person first: the open questions with their options, then the choices the worker made in place
+// What a review tells the person first: where the result differs from what they blessed, then the open questions with their options, then the choices the worker made in place
 // of one, then what else the person should know (SPEC R5.j). Nothing for another move, or a card of another template.
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
   const b = C.bottomLine(C.workItem(x.card.body), x.card.state === 'wait-output' ? 'implementation' : 'design');
   return {
+    deviations: b.deviations.map((d) => ({ id: d.id, deviation: d.text, why: d.why })),
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
     choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
     also: [...b.taken.map((l) => `${l.id} is with ${l.disp}: ${l.text}`), ...b.loose.map((l) => `Outside the table of ${l.list}: ${l.text}`)],
@@ -125,8 +126,8 @@ module.exports = {
     }
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
-      const { questions = [], choices = [], also = [] } = asks(x);
-      return [...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+      const { deviations = [], questions = [], choices = [], also = [] } = asks(x);
+      return [...deviations.map((d) => `     ${d.id} differs from what you blessed: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
         ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));

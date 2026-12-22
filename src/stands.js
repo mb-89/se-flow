@@ -13,7 +13,7 @@ const LATE_H = 6;
 function stands(card, settings, now = Date.now()) {
   if (card.kind !== 'card' || !card.open || !card.state) return '';
   const byHand = `Start a session for it in the Claude app, or start the workflow flow-runner by hand with card ${card.number}.`;
-  if (card.state === 'wait-output') return merge.waitsFor(card.comments);
+  if (card.state === 'wait-output') return merge.waitsFor(card.comments) || merge.again(card);
   if (card.state === 'done') {
     const late = settings.merge === 'on' && Date.parse(card.updatedAt) < now - LATE_H * 3600000;
     return settings.merge !== 'on' ? 'It has its yes; merge its pull request (the setting merge is off).' : late ? `It has had its yes for more than ${LATE_H} hours, and is not merged: the last run of the workflow flow-merge says why.` : '';

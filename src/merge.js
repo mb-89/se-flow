@@ -9,6 +9,7 @@
 const answers = require('./answers.js');
 const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
+const versions = require('./template/versions.js');
 const def = require('./definition.js');
 
 // How often the tool sends an output back by itself before the person is asked.
@@ -155,4 +156,18 @@ function waitsFor(comments) {
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-module.exports = { TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+// The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other. It
+// says why, and what is different since: the newest row of its Versions, and each deviation from what was blessed.
+function again(card) {
+  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body)) return '';
+  const said = answers.records(card.comments).filter((r) => !r.bad && r.tab === 'output');
+  const yes = said.findLastIndex((r) => !byTool(r));
+  const back = said.slice(yes + 1).filter((r) => r.act === 'send-back').pop();
+  if (yes < 0 || !saysYes(said[yes]) || !back) return '';
+  const row = versions.newest(versions.parse(card.body));
+  const own = checks.bottomLine(checks.workItem(card.body), 'implementation').deviations.map((l) => `${l.id}: ${l.text} Why: ${l.why}`);
+  return [`Bless it again: your yes ended when it went back to a worker (${back.text.split('\n')[0].slice(0, 200)})`,
+    row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
+}
+
+module.exports = { again, TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

@@ -220,6 +220,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
   });
 
+  // What the tool asked the person about an output, and whether it needs a second yes, stand in its comments.
+  if (src.api) await github.pool(cards.filter((c) => c.state === 'wait-output' && !c.marks.parked), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
+
   // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
   const reworks = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
   const words = [

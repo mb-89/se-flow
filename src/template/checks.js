@@ -400,11 +400,13 @@ function bottomLine(w, review) {
   const bottoms = TEMPLATE.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
+  // Where the result differs from what the person blessed.
+  const deviations = lines.filter((l) => l.shape === 'deviations');
   // A question that an issue took waits for nobody here, and text outside the table of a point list is no line: a review
   // names both.
   const taken = lines.filter((l) => l.needs === 'decision' && !isQuestion(l));
   const loose = w.loose.filter((l) => TEMPLATE.chapters.find((c) => c.name === l.chapter).review === review);
-  return { lines, questions, choices, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
+  return { lines, questions, choices, deviations, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);

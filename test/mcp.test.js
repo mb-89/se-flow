@@ -144,3 +144,17 @@ test('R6.e: waiting names a repository where only a merge is to do, so that the 
   assert.deepStrictEqual(work(['se:output-blessed']), { 'o/r': 1 });
   assert.deepStrictEqual(work(['se:wait-input']), {});
 });
+
+test('R5.j, R5.p: waiting names first where a result differs from what was blessed, and round says that its yes is gone', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const bless = require('../src/template/bless.js');
+  const it = issue(3, ['se:wait-output'], { comments: 2 });
+  const rec = (o, i, login, author_association) => ({ id: i, body: bless.record({ tab: 'output', body: it.body, ...o }), user: { login }, author_association, created_at: `2026-12-22T0${i}:00:00Z` });
+  const comments = { 3: [rec({ act: 'bless' }, 1, 'person', 'OWNER'), rec({ act: 'send-back', by: 'tool', text: 'It conflicts with main.' }, 2, 'github-actions[bot]', 'NONE')] };
+  const p = project({ hub: { issues: [it], comments } });
+  const next = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', {})]).by[1])).next;
+  assert.deepStrictEqual(next.deviations.map((d) => d.id), ['DV1']);
+  assert.match(next.deviations[0].deviation, /split into two errors/);
+  const { tell } = JSON.parse(said(talk(p, [as('integrator'), call(1, 'round', {})]).by[1]));
+  assert.ok(tell.some((l) => /^#3: Bless it again: .*conflicts with main.*DV1: /.test(l)), JSON.stringify(tell));
+});

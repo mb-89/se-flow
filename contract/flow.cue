@@ -95,7 +95,8 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
-	// A review: the questions to the person, then the choices the worker made in place of one.
+	// A review: where the result differs from what the person blessed, the questions to them, then the choices the worker made in place of one.
+	deviations?: [...{id: string, deviation: string, why: string}]
 	questions?: [...{id: string, question: string, options: string, proposal: string}]
 	choices?: [...{id: string, choice: string, instead: string, why: string}]
 	// The questions an issue took, and the text outside the table of a point list, one sentence each.

@@ -131,7 +131,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its impact and
   likelihood, stands by that, the highest first; then what the person decides; then the order of the card. A point
   written beside the table, and the open points of an older card with no table, show there too. `waiting` uses the same
-  order and names each choice the worker made. (UC5)
+  order. It names first each deviation from what the person blessed, which the page keeps behind the count of its grey lines,
+  then the questions, then each choice the worker made. (UC5)
 - k. When GitHub refuses the token, one short dialog asks for a new one, and the
   page goes on with what it holds. A browser with no token takes the one that an earlier cockpit left there, unless the
   person took it away; else one short dialog asks for it, and without it the page shows its saved copy, with a small link
@@ -171,7 +172,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
   output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no
   code of the project. (UC4, UC5, UC7)
-- p. What stands still without a session or the integrator is named by `round`, with one sentence for each card that says what
+- p. An output that went back to a worker after its yes needs a second one: the tool's comment says so, and `round` names the
+  card with why it went back, what the worker did since, and each deviation. What stands still without a session or the integrator is named by `round`, with one sentence for each card that says what
   sets it going again. The page does not show it. (UC6)
 - q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
   green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
