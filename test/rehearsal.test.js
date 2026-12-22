@@ -11,6 +11,8 @@ const { fromIssue } = require('../src/card.js');
 const { issue, body } = require('./fixtures/acts/github.js');
 
 const TEXT = Object.fromEntries(Object.entries(workflows.WORKFLOWS).map(([id, w]) => [w.file, workflows[id]()]));
+// The integrator's round, as a job of its own on the stand-in: what it gives to a session, a run works here.
+const ROUND = TEXT['flow-merge.yml'].replace('run --job merge', 'round --json');
 const PLAIN = body.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
 
 // An output that asks the person: its one open question stays, and its checks are green.
@@ -31,7 +33,7 @@ case "$(git branch --show-current)" in work/*)
 esac`;
 
 async function rehearsal(cards, { shared = [], settings = '', files = {} } = {}) {
-  const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nruns_per_hour: 60\nvisible: "README.md !ER*.txt"\n${settings}`, 'shared.txt': 'base\n', ...files } });
+  const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nvisible: "README.md !ER*.txt"\n${settings}`, 'shared.txt': 'base\n', ...files } });
   world.plumbing = true;
   world.log = [];
   world.lines = [];
@@ -40,22 +42,32 @@ async function rehearsal(cards, { shared = [], settings = '', files = {} } = {})
     const r = await runFlow(TEXT[file], { world, agent: AGENT(shared), runId: id, beside: true, ...o });
     world.log.push(`${file.replace(/flow-|\.yml/g, '')}${o.inputs && o.inputs.card ? ` #${o.inputs.card}` : ''}: ${Object.entries(r.jobs).map(([k, j]) => `${k} ${j.result}`).join(', ')}`);
     world.lines.push(...Object.values(r.jobs).map((j) => j.log));
-    for (let i = 0; i < r.looks; i += 1) world.dispatch('flow-next.yml', 'main');
     return r;
   };
-  // Runs all that waits, until nothing does. Of the looks and of the merges GitHub keeps one; runs of other cards go side by side.
-  world.settle = async (most = 25) => {
-    for (let i = 0; world.queue.length; i += 1) {
-      assert.ok(i < most, `it comes to an end:\n${world.log.join('\n')}`);
+  // Runs what waits, `most` times. Of the merges GitHub keeps one; runs of other cards go side by side.
+  world.work = async (most = 25) => {
+    for (let i = 0; world.queue.length && i < most; i += 1) {
       const now = world.queue.splice(0);
-      const last = (f) => now.filter((x) => x.file === f).slice(-1);
-      const go = [...now.filter((x) => x.file === 'flow-runner.yml'), ...last('flow-next.yml'), ...last('flow-merge.yml')];
+      const go = [...now.filter((x) => x.file === 'flow-runner.yml'), ...now.filter((x) => x.file === 'flow-merge.yml').slice(-1)];
       for (const x of now) if (!go.includes(x)) Object.assign(x.run, { status: 'completed', conclusion: 'cancelled' });
       await Promise.all(go.map(async (x) => {
         x.run.status = 'in_progress';
         const r = await start(x.file, { inputs: x.inputs }, x.run.id);
         Object.assign(x.run, { status: 'completed', conclusion: Object.values(r.jobs).some((j) => j.result === 'failure') ? 'failure' : 'success' });
       }));
+    }
+  };
+  // The integrator goes round after round until one starts nothing.
+  world.settle = async (most = 25) => {
+    for (let i = 0; ; i += 1) {
+      assert.ok(i < most, `it comes to an end:\n${world.log.join('\n')}`);
+      await world.work();
+      const r = await runFlow(ROUND, { world, runId: `8${nth += 1}`, beside: true });
+      const text = r.jobs.merge.log;
+      world.lines.push(text);
+      assert.strictEqual(r.jobs.merge.result, 'success', text);
+      for (const x of JSON.parse(text.slice(text.indexOf('\n{\n') + 1)).start) world.dispatch('flow-runner.yml', 'main', { card: String(x.card), ask: 'session' });
+      if (!world.queue.length) return;
     }
   };
   // The person answers on the page: the page writes the act, and GitHub tells the gate of the label.
@@ -72,7 +84,7 @@ async function rehearsal(cards, { shared = [], settings = '', files = {} } = {})
     const label = acts.labelOf(to);
     await start('flow-gate.yml', { event: { name: 'issues', payload: { action: 'labeled', issue: i, label: { name: label } } } }, `9${nth}`);
   };
-  world.look = async () => { world.dispatch('flow-next.yml', 'main'); await world.settle(); };
+  world.look = world.settle;
   world.at = (n) => { const i = world.issues[n]; return i.state === 'closed' ? 'closed' : names(i).filter((l) => l !== 'se:package').sort().join(' ') || 'ready'; };
   world.all = () => Object.fromEntries(Object.keys(world.issues).map((n) => [n, world.at(n)]));
   world.main = () => sh(['ls-tree', '-r', '--name-only', 'main'], world.git).split('\n').filter((f) => /^(ER|shared)/.test(f));
@@ -145,7 +157,7 @@ test('R5.o: a red check sends the card back twice; then it waits for the person 
     assert.match(w.words(1), /Waits for you: The tool had it reworked 2 times, and it still fails its check\. Send it back[^\n]*\n\n[^\n]*is red: https:[^\n]*\n\n- check: Tests/);
     const runs = w.runs.length;
     await w.look();
-    assert.ok(w.runs.length <= runs + 2, 'only the look itself');
+    assert.ok(w.runs.length <= runs + 2, 'only the round itself');
     assert.deepStrictEqual(w.main(), ['shared.txt']);
     // A bless lets the tool try once more.
     w.check = () => 'success';
@@ -222,10 +234,8 @@ test('R5.o, R5.a: the tool merges nothing the person did not bless, takes a yes 
     // The person sends it back while the check runs.
     w.check = (ref) => { if (ref === 'work/ER1.2' && w.merging()) Object.assign(w.issues[2], { labels: [{ name: 'se:package' }, { name: 'se:sent-back' }] }); return 'success'; };
     await w.answer(2, 'bless');
-    w.queue = w.queue.filter((x) => x.file === 'flow-merge.yml');
-    const first = w.queue.splice(0, 1);
-    w.queue.push(...first);
-    await w.settle(1).catch(() => {});
+    w.dispatch('flow-merge.yml', 'main');
+    await w.work(1);
     assert.deepStrictEqual(w.main(), ['shared.txt']);
     assert.match(w.lines.join('\n'), /#2: it has changed while the check ran; left as it is/);
     // GitHub refuses the merge: a rule of the branch the tool cannot meet.
@@ -238,11 +248,11 @@ test('R5.o, R5.a: the tool merges nothing the person did not bless, takes a yes 
   } finally { await w.close(); }
 });
 
-test('R7.g, R3.f: a day in which nothing runs: a dead claim, a blessed output whose merge was lost and a ready card all go on at the next look', async () => {
+test('R7.g, R3.f: a day in which nothing runs: a dead claim, a blessed output whose merge was lost and a ready card all go on at the next round', async () => {
   const w = await built({}, [cardOf(1), cardOf(2), cardOf(3)]);
   try {
     await w.answer(1, 'bless');
-    // GitHub loses everything that waits; a run died with its claim on the card, and its last job never asked for a look.
+    // GitHub loses everything that waits; a run died with its claim on the card, and nobody noticed.
     w.queue = [];
     w.issues[2].labels = [{ name: 'se:package' }, { name: 'se:build' }, { name: 'se:runner' }];
     w.issues[2].notes.push({ id: 5000, body: 'Claimed by the runner (build).\n\n<!-- flow:claim {"owner":"run:6999/1"} -->', author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });

@@ -83,7 +83,7 @@ module.exports = {
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    // Where an agent has work: the cards it may take now and those a worker holds (the dispatcher's hourly look).
+    // Where an agent has work: the cards it may take now and those a worker holds (the dispatcher's look).
     if (o.as === 'person') {
       answer.work = {};
       const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));

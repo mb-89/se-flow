@@ -16,6 +16,7 @@ const answers = require('../../answers.js');
 const bless = require('../../template/bless.js');
 const { fromIssue, unmarked } = require('../../card.js');
 const { again } = require('../door.js');
+const { WORKFLOWS } = require('./workflows.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 
 const state = (id) => def.states.find((s) => s.id === id);
@@ -309,4 +310,27 @@ async function look(o) {
   }
 }
 
-module.exports = { look, candidates, isDone };
+const HOUR = 3600000;
+const at = (x) => Date.parse(x.created_at || '') || 0;
+// The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
+// card has changed since the last one.
+async function start({ gh, repo, ref, settings, say, dryRun }, now) {
+  if (settings.merge !== 'on') return;
+  const cards = await candidates(gh, repo);
+  if (!cards.length) return;
+  const all = cards.map((i) => `#${i.number}`).join(', ');
+  try {
+    const runs = await gh.runs(WORKFLOWS.merge.file, 5);
+    // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
+    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    const last = Math.max(0, ...runs.map(at));
+    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return; }
+    if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);
+    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+  } catch (e) {
+    if (![403, 404].includes(e.status)) throw e;
+    say(`${all} wait for a merge, and ${WORKFLOWS.merge.name} cannot start (${e.message}); expected ${WORKFLOWS.merge.file} in the project; remedy: node flow.html setup --write`);
+  }
+}
+
+module.exports = { look, start, candidates, isDone };

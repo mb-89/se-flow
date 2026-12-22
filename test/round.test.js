@@ -14,7 +14,7 @@ const ago = (min) => new Date(NOW - min * 60000).toISOString();
 const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
 
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { looks = [], runs = [], settings = {}, noLook = false } = {}) {
+function hub(cards, { runs = [], settings = {}, api = false } = {}) {
   const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
@@ -28,13 +28,14 @@ function hub(cards, { looks = [], runs = [], settings = {}, noLook = false } = {
   const read = async () => { const all = [...issues.values()].map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [] }; };
   const gh = {
     api: async () => [],
-    runs: async (f) => { if (f === 'flow-next.yml') { if (noLook) throw Object.assign(new Error('Not Found'), { status: 404 }); return looks; } return f === 'flow-runner.yml' ? runs : []; },
-    dispatch: async (w) => { if (noLook) throw Object.assign(new Error('Not Found'), { status: 404 }); asked.push(w); },
+    signedIn: async () => api,
+    runs: async (f) => (f === 'flow-runner.yml' ? runs : []),
+    dispatch: async (w, ref, inputs) => { asked.push([w, inputs]); return { workflow_run_id: 7 }; },
   };
   let state = {};
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
-  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', runs_per_hour: 6, ...settings }, now: () => NOW, ...o });
+  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', ...settings }, now: () => NOW, ...o });
   return { go, asked, writes, issues, notes };
 }
 const HARD = ['se:with-person'];
@@ -47,7 +48,7 @@ test('R6.g: what needs a session comes with all that create_session takes, at mo
   assert.deepStrictEqual([a.card, a.title, a.source_url, a.permission_mode, a.model], [1, 'worker o/r#1', 'https://github.com/o/r', 'auto', require('../src/model.js').TIERS.opus]);
   assert.match(a.prompt, /You are the worker agent \(\.claude\/agents\/worker\.md\) for o\/r#1, phase design\. The integrator's session is\nsession_boss: report to it\./);
   assert.match(r.waits, /1 more/);
-  assert.deepStrictEqual(h.asked, [], 'no card for a run, so no look');
+  assert.deepStrictEqual(h.asked, [], 'no card for a run');
 });
 
 test('R6.g: a started session holds its place until it claims; one that does not claim in start_check_min is named', async () => {
@@ -81,21 +82,17 @@ test('R6.g, R3.f: it ends the claims of ended runs, names a silent session, and 
   await assert.rejects(h.go({ started: 'x' }), /"x".*expected .*12=session_.*remedy: /);
 });
 
-test('R6.g, R7.g: runs are the business of flow-next: it is asked once, and keeps the hour and the money', async () => {
-  const cards = [[1, []], [2, []]];
-  const h = hub(cards);
+test('R6.g: a round starts the batch itself, and a card whose run is on its way gets nothing', async () => {
+  const h = hub([[1, []], [2, []]], { api: true });
   const r = await h.go();
-  assert.deepStrictEqual([h.asked, r.start], [['flow-next.yml'], []]);
-  assert.ok(r.did.some((l) => /asked flow-next/i.test(l)));
-  const going = hub(cards, { looks: [{ status: 'in_progress', created_at: ago(1), updated_at: ago(1) }] });
-  await going.go();
-  assert.deepStrictEqual(going.asked, [], 'one is on its way');
-  // A look that ended after the cards last changed left them: a session takes them.
-  const left = hub(cards, { looks: [{ status: 'completed', created_at: ago(100), updated_at: ago(99) }] });
-  assert.deepStrictEqual((await left.go()).start.map((x) => x.card), [1, 2]);
-  const run = hub(cards, { looks: [{ status: 'completed', created_at: ago(100), updated_at: ago(99) }], runs: [{ id: 9, status: 'in_progress', display_title: 'flow-runner #1 by-itself', created_at: ago(99) }] });
-  assert.deepStrictEqual((await run.go()).start.map((x) => x.card), [2], 'a run works card 1');
-  assert.deepStrictEqual((await hub(cards, { noLook: true }).go()).start.map((x) => x.card), [1, 2], 'a project with no flow-next');
+  assert.deepStrictEqual([h.asked, r.start], [[['flow-sweep.yml', { cards: '1 2' }]], []]);
+  assert.ok(r.did.includes('Started one sweep of #1, #2 (run 7).'), r.did.join('\n'));
+  const on = hub([[1, []]], { api: true, runs: [{ id: 9, status: 'in_progress', display_title: 'flow-runner #1 by-round', created_at: ago(99) }] });
+  const one = await on.go();
+  assert.deepStrictEqual([one.start, on.asked, one.idle], [[], [], false]);
+  const lifted = hub([[1, []]], { api: true });
+  await lifted.go({ lift: true });
+  assert.deepStrictEqual(lifted.asked[0][1], { cards: '1', lift: 'true' });
 });
 
 test('R6.g: a card that was sent back too often goes to a worker on the next stronger model, never to the integrator', async () => {
@@ -118,11 +115,4 @@ test('R6.g, R5.o: the person hears how many outputs go back to a worker', async 
   assert.match(h.issues.get(1).body, /\| partly \| \| Met:/, 'a check of the card is not green');
   const r = await h.go();
   assert.ok(r.tell.some((l) => /^Up to 2 output\(s\).*at most 3 \(max_workers\) at once/.test(l)), JSON.stringify(r.tell));
-});
-
-test('R6.g, R7.g: with runs_per_hour 0, the default, each card goes to a session, and no look is asked for but one for a merge', async () => {
-  assert.strictEqual(defaults.runs_per_hour, 0);
-  const h = hub([[1, []], [2, []]], { settings: { runs_per_hour: 0 } });
-  const r = await h.go();
-  assert.deepStrictEqual([r.start.map((x) => x.card), h.asked], [[1, 2], []]);
 });

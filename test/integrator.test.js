@@ -34,7 +34,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   all(t,
     /Started by the person: the one agent they talk to/,
     /The person comes first: answer them, .*Work no card, claim none, merge none/,
-    /The only thing that starts by itself|It is the only thing that starts by itself/,
+    /Only when the person asks for the bell: make it, one scheduled task .*Nothing else starts by itself/,
     /mcp__claude-code-remote__create_trigger with that name, cron_expression 0 \* \* \* \*/,
     /"work" in the answer of mcp__flow__waiting/,
     /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,

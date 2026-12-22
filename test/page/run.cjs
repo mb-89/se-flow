@@ -1531,7 +1531,7 @@ test('T56b R5.p: what stands still without an integrator is a list of its own, o
   fake.add({ number: 2, title: 'Marked', labels: ['se:package', 'se:iter-2', 'se:with-person'] });
   fake.add({ number: 3, title: 'In a session', labels: ['se:package', 'se:iter-2', 'se:build'] });
   await page.waitForSelector('#needs-list [data-needs-item="3"]', { state: 'visible' });
-  assert(/start the workflow flow-next by hand with release 3/.test(await page.textContent('#needs [data-needs-item="3"]')), 'how a session\'s claim ends');
+  assert(/tell the integrator, or run node flow\.html release 3/.test(await page.textContent('#needs [data-needs-item="3"]')), 'how a session\'s claim ends');
   assert(/No run takes its design by itself: it is marked se:with-person\. Start a session/.test(await page.textContent('#needs [data-needs-item="2"]')), await page.textContent('#needs'));
   eq((await page.textContent('#needs-list .count')).trim(), '2', 'the count');
 });

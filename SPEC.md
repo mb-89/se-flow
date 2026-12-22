@@ -139,7 +139,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
-- o. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. One
+- o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. One
   rule accepts it without: the person blessed its design, each check of it is green, and nothing a person sees has changed.
   The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
   sees; a text in the code that changed is seen too, and in doubt a file is seen. The record says "Accepted by the rule:
@@ -173,23 +173,27 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
 - e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. It stays free for them: it works no card
   and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
-  `integrator <owner>/<name>`, so the person sees it. One scheduled task writes to the dispatcher every hour, and it is the
-  only thing that starts by itself. At that look `waiting` names where an agent has work; the dispatcher wakes the
+  `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
+  hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
+  the dispatcher to look. At a look `waiting` names where an agent has work; the dispatcher wakes the
   integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
   and the reports of its workers start its rounds. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
-- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, asks `flow-next` for a look
-  where a merge or, with `runs_per_hour` above 0, a run may start, and answers with what only a session can do: the workers to start, each with its title,
-  model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once. The
-  integrator tells the next `round` which sessions it started and which have ended. A card that a look left, one of a
-  project with no `flow-next`, and every card where `runs_per_hour` is 0, goes to a session. The integrator works no card: one that was sent back `sent_back_limit` times
-  goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a shell in any step. (UC6)
+- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, starts `flow-merge` where an
+  output has its yes or may need none, and decides for each ready card: a session where it may need a person
+  (`box_may_take`), the batch for a design that is not urgent, else a run or a session, whichever has fewer. It starts the runs and the
+  sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
+  spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
+  its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
+  The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
+  back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
+  shell in any step. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
-- a. A run works one card. It takes that card or none, and picks no other. The integrator starts it, a person by
-  hand, or the look for work (g). (UC7)
+- a. A run works one card. It takes that card or none, and picks no other. The integrator's round starts it, or a person by
+  hand. (UC7)
 - b. The run claims its card when it runs, right before the agent starts. A card the runner may not take then is not
   taken (claim-lost). (UC7)
 - c. Within `start_check_min` of a start, the integrator knows that the run works the card, or why not: each part
@@ -212,21 +216,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   (`src/node/platform.js`): the assumption, who leans on it, the page that says it, a probe, and what to do when it is
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
   broken. What only a session shows is not probed, and its row names the steps by hand. The runner installs one named
-  version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
-- g. Nothing runs by itself without the person's word. No workflow that `setup` writes has a schedule, and `runs_per_hour` is 0:
-  no run starts by itself, and `round` gives each card to a session. A person starts a run by hand. Where a project sets
-  `runs_per_hour` above 0, the look for work (`flow-next`) starts what `propose` gives the API box. It ends the claims of ended
-  runs in either case. The end of each run asks for a look, also of a run that died. An
-  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker; and where it
-  frees a place in the person's queue (R6.d) or makes a card urgent. The looks run one at a time, and many
-  events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
-  at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,
-  that two runs gave back, or whose run was cancelled is not started again by itself before it is handed in or a person
-  writes on it, in a comment or a label. A card that cannot be read is not started.
-  When nothing at all happens in a repository (no run, no event, no round of the integrator), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
-  `run --stage watchdog` or `release`. A session's claim ends by hand too: `flow-next` with the input `release`. Where cards
-  wait only for time (the hour, the day's money, a closed API), the look waits an hour at most and asks for the next look
-  itself. (UC7)
+  version of Claude Code; a workflow tries that one and the newest one, by hand and when its files change. (UC7, UC8)
+- g. Nothing runs by itself without the person's word. Work starts in one place, the round of the integrator (R6.g), or by a
+  person's hand. The workflows that `setup` writes have no schedule, and none starts another at its end; `flow-gate` judges a
+  card when it changes, and starts nothing. A card whose run is on its way gets no second one. A card whose run of the last
+  hour brought nothing, that two runs gave back, or whose run was cancelled goes to a session, until it is handed in or a
+  person writes on it, in a comment or a label. A dead claim holds only its own card: the next round or the next run ends it,
+  or by hand `end-dead-claims` or `release`. (UC7)
 - h. An agent that was steered by a text it read cannot write on GitHub with the runner's rights. A run has three jobs,
   each on a machine of its own. The claim and the hand-in write on GitHub, and run no agent. The job of the agent has no
   right to write on GitHub, and what asks for its identity stands in no environment of the agent. The hand-in takes the
@@ -240,7 +236,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and the hand-in cannot get is the platform's fault. A workflow file that is newer than the tool ends its run before
   the claim. The check that the hand-in starts runs the agent's code, so `setup` asks that its workflow only reads. (UC7)
 - i. The runs of any 24 hours cost at most about `day_budget_usd`: the tool sums the costs that the runs report on the
-  cards. Above it, nothing starts by itself; one card says so once, with the time it goes on. A run or a sweep that the tool
+  cards. Above it a round starts no run: sessions take the cards, and the person hears it once. A run or a sweep that a round
   starts gets at most what the day has left, so the runs that go on side by side may pass the ceiling by that much each. A
   run that used up the rest of the day is no failure of the card. A run that died reports no cost. (UC7)
 

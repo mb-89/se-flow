@@ -3,10 +3,10 @@
   "roles": {
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: once an hour it looks which repositories have work, starts or wakes their integrators, each a session of its own that the person sees, and works no card itself",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: when the bell rings, once an hour, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no card itself",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; it does one round when it is woken, starts the workers, and works no card itself",
-    "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; it does one round when it is woken: the round picks the work and decides the box of each card, a run or a session; it works no card itself",
+    "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -602,7 +602,7 @@
     {
       "id": "max_workers",
       "value": 3,
-      "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner the tool starts by itself beside each other.",
+      "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner beside them.",
       "new": true
     },
     {
@@ -739,18 +739,18 @@
           "new": true
         },
         {
-          "id": "hourly",
-          "label": "Make the hourly look, once: one scheduled task that writes to this session every hour. It is the only thing that starts by itself",
-          "new": true
-        },
-        {
           "id": "talk",
           "label": "The person comes first: answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
           "new": true
         },
         {
+          "id": "bell",
+          "label": "Only when the person asks for the bell: make it, one scheduled task that writes to this session every hour. Nothing else starts by itself",
+          "new": true
+        },
+        {
           "id": "work",
-          "label": "At the hourly look: which repositories have work for an agent?",
+          "label": "The bell rings, or the person says look: which repositories have work for an agent?",
           "new": true
         },
         {
@@ -767,14 +767,14 @@
       "edges": [
         [
           "started",
-          "hourly"
-        ],
-        [
-          "hourly",
           "talk"
         ],
         [
           "talk",
+          "bell"
+        ],
+        [
+          "bell",
           "work"
         ],
         [
@@ -962,7 +962,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started for one card, by the integrator or by the look for work (flow-next): the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
+          "label": "Started for one card, by the integrator's round or by a person: the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
           "kind": "end",
           "new": true
         },
@@ -1001,7 +1001,7 @@
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The end of the run asks for the next look. The integrator reads the outcome (watch) and the card's comment",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
           "new": true
         }
       ],
@@ -1107,7 +1107,7 @@
     {
       "cmd": "round",
       "who": "integrator",
-      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, asks flow-next to start the runs and the merges, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
+      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, starts the merge of blessed outputs, decides for each ready card between a run, the batch and a session, starts the runs, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
       "json": true,
       "new": true
     },

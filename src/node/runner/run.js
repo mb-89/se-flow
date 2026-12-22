@@ -1,5 +1,5 @@
 // One run of the runner (SPEC R7, UC7; PLAN.md "How the work runs", step 4). The integrator or the
-// look for work (next.js) starts a run for one card (the inputs card and ask); the run takes that card or none, and
+// round of the integrator starts a run for one card (the inputs card and ask); the run takes that card or none, and
 // picks no other. It walks flow.json's procedure `runner`: each node is one function in the table `steps`, keyed by the node's id
 // (SPEC R1.c), and each decision answers the label of its edge.
 //

@@ -14,7 +14,7 @@ const pairs = (what) => ({ type: 'string', description: `${what}, each as <card>
 module.exports = {
   name: 'round',
   tool: {
-    writes: 'on a card whose claim it ends, a comment and its labels; and one start of the workflow flow-next, which starts the merges of outputs that have their yes, and, only where the project sets runs_per_hour above 0, runs that spend API credits, within that setting and day_budget_usd',
+    writes: 'on a card whose claim it ends, a comment and its labels; and starts of the project\'s workflows: runs of flow-runner and flow-sweep, which spend API credits, at most max_workers at once and within day_budget_usd in 24 hours, and flow-merge, which merges the outputs that have their yes',
     input: { started: pairs('The sessions you started since the last round'), ended: pairs('The sessions of the last answer\'s look that you looked at and that have ended: their claims end'), lift: args.LIFT },
     args: (i) => [...['started', 'ended'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`), ...(i.lift ? ['--lift'] : [])],
   },

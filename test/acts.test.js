@@ -79,7 +79,7 @@ test('R2.b: a card linked into a plan is ready, and the milestone depends on it'
 
 test('R2.c: a milestone has no content; it depends on each card it names', async () => {
   const ms = '---\ntemplate: milestone\nblocked_by: ["#4", "#5"]\n---\n# M1 The first iteration\n';
-  assert.deepStrictEqual(template.gaps('---\ntemplate: milestone\n---\n# M1\n', 'backlog'), ['metadata blocked_by (Depends on) is missing in the front matter']);
+  assert.deepStrictEqual(template.gaps('---\ntemplate: milestone\n---\n# M1\n', 'backlog'), [], 'one that is made before its cards names none');
   const gh = fake({ 'POST issues': { id: 9060, number: 60 }, 'GET issues/4': issue(4, []), 'GET issues/5': issue(5, []) });
   await run(gh, null, 'create', { body: ms, role: 'person' });
   assert.deepStrictEqual(gh.writes().slice(1), [

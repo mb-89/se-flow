@@ -1,7 +1,6 @@
 // One round of the integrator (SPEC R6.g; the person, 22 Dec: "Everything that the integrator needs should be available
-// through one of our tools within a short command"). It does what needs no session: it ends the dead claims, and asks the
-// workflow flow-next for a look, which starts the runs and the merges within runs_per_hour and day_budget_usd. It answers
-// with what only a session can do:
+// through one of our tools within a short command"). It is the only place that starts work: it ends the dead claims, starts
+// the merge, takes `propose`'s box for each card, and starts the runs of the API box. It answers with what only a session can do:
 //   { repo, did: [lines], start: [what create_session takes, and the card], look: [{ session, card, why }],
 //     tell: [lines for the person, each once], waits, idle }
 // What the integrator did with the last answer comes in: `started` and `ended`, "12=session_x 14=session_y".
@@ -15,7 +14,8 @@ const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
 const { stands } = require('../stands.js');
 const { settled } = require('./runner/propose.js');
-const { going } = require('./runner/next.js');
+const { going, heldBack, ASK } = require('./runner/tries.js');
+const money = require('./runner/money.js');
 const merge = require('./runner/merge.js');
 const { judge } = require('../merge.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
@@ -45,13 +45,9 @@ function storeOf(repo, env) {
   };
 }
 
-// The looks of flow-next: { going, ended: when the last one ended }, or null where the project has none.
-async function looksOf(gh) {
-  try {
-    const all = await gh.runs(WORKFLOWS.next.file, 10);
-    return { going: all.some((r) => r.status !== 'completed'), ended: Math.max(0, ...all.filter((r) => r.status === 'completed').map((r) => Date.parse(r.updated_at) || 0)) };
-  } catch (e) { if (e.status !== 404) throw e; return null; }
-}
+// The runs GitHub lists of a workflow, or null where the project has none.
+const runsOf = async (gh, w) => { try { return await gh.runs(w.file, 100); } catch (e) { if (e.status !== 404) throw e; return null; } };
+const live = (runs) => runs.filter((r) => r.status !== 'completed').length;
 
 async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift = false, started = '', ended = '', now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
@@ -72,52 +68,61 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   const own = (c) => c.kind === 'card' && c.open && (!c.repo || c.repo === repo.toLowerCase());
   const cards = src.cards.filter(own);
   const by = new Map(cards.map((c) => [c.number, c]));
-  const { proposal } = await settled(src, settings, { now: now(), lift });
+  const lists = await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => runsOf(gh, w)));
+  const runs = lists.flatMap((l) => l || []);
+  const { proposal } = await settled(src, settings, { now: now(), lift, left: (c) => heldBack(c, runs, now()) });
   const ready = proposal.cards.filter((x) => by.has(x.number));
 
   // The sessions: those that hold a card, and those that are on their way to one.
   const look = [];
-  let live = 0;
+  let held = 0;
   for (const c of cards.filter((x) => engine.held(x))) {
     const { owner } = await deps.claimOf(repo, c.number);
     delete st.sessions[c.number];
     if (!owner.startsWith(SESSION)) continue;
-    live += 1;
+    held += 1;
     const silent = now() - (Date.parse(c.updatedAt) || 0);
     if (silent > settings.claim_silent_min * MIN) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round(silent / MIN)} min` });
   }
   for (const [n, s] of Object.entries(st.sessions)) {
     // Handed in between two rounds, or gone from the queue.
     if (!ready.some((x) => x.number === Number(n))) { delete st.sessions[n]; continue; }
-    live += 1;
+    held += 1;
     if (now() - s.at > settings.start_check_min * MIN) look.push({ session: s.id, card: Number(n), why: `it has not claimed #${n} within ${settings.start_check_min} min` });
   }
 
-  // The cards a run may take are flow-next's. A look that has ended since a card last changed left it: a session takes it.
-  // With runs_per_hour 0 no run starts by itself, so every card is a session's.
-  let looks = await looksOf(gh);
-  const byRuns = settings.runs_per_hour > 0;
-  const runs = (await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => gh.runs(w.file, 100).catch((e) => { if (e.status !== 404) throw e; return []; })))).flat();
-  const forRun = ready.filter((x) => x.box !== 'session' && !going(x, runs));
-  const since = (t) => !looks.ended || looks.ended < (Date.parse(t) || 0);
-  if (looks && !looks.going) {
-    const merges = settings.merge === 'on' ? (await merge.candidates(gh, repo)).filter((i) => since(i.updated_at)) : [];
-    const n = !byRuns ? 0 : forRun.filter((x) => since(by.get(x.number).updatedAt)).length;
-    if (n || merges.length) {
-      try {
-        await gh.dispatch(WORKFLOWS.next.file, ref);
-        did.push(`Asked ${WORKFLOWS.next.name} for a look: ${n} card(s) for a run, ${merges.length} for a merge.`);
-      } catch (e) {
-        if (![403, 404].includes(e.status)) throw e;
-        looks = null;
-        did.push(`${WORKFLOWS.next.name} cannot start (${e.message}); expected ${WORKFLOWS.next.file} in the project; remedy: node flow.html setup --write`);
-      }
+  if (lists[0]) await merge.start({ gh, repo, ref, settings, say: (l) => did.push(l) }, now());
+
+  // The boxes. The API box takes nothing without its workflows, without a sign-in, or once the day's money is spent: then its
+  // cards go to sessions, as `propose` does while the API is closed.
+  const want = ready.filter((x) => !st.sessions[x.number] && !going(x, runs));
+  let shut = '';
+  if (want.some((x) => x.box !== 'session')) {
+    const day = await money.day(gh.api, repo, settings.day_budget_usd, now());
+    shut = !lists[0] || !lists[1] ? 'the project has no workflows for it' : (await gh.signedIn()) === false ? 'it has no sign-in (node flow.html setup)' : day.left <= 0 ? money.words(day, settings.day_budget_usd) : '';
+  }
+  const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || [])), sessions: Math.max(0, settings.max_workers - held) };
+  const [chosen, batch, starts] = [[], [], []];
+  let more = 0;
+  for (const x of want) {
+    const api = x.box !== 'session' && !shut;
+    if (api && x.door === 'batch') { if (live(lists[1])) more += 1; else batch.push(x.number); continue; }
+    // A card of either box goes where fewer work; the probe of a closed API is a run.
+    const run = api && free.runs > 0 && (x.door === 'probe' || free.runs >= free.sessions);
+    if (run) { free.runs -= 1; starts.push({ w: WORKFLOWS.runner, inputs: { card: String(x.number), ask: ASK }, what: `a run for #${x.number}${x.door === 'probe' ? ', as the probe of the API' : ''}` }); } else if (free.sessions > 0 && x.door !== 'probe') { free.sessions -= 1; chosen.push(x); } else more += 1;
+  }
+  if (batch.length) starts.push({ w: WORKFLOWS.sweep, inputs: { cards: batch.join(' ') }, what: `one sweep of ${batch.map((c) => `#${c}`).join(', ')}` });
+  for (const x of starts) {
+    try {
+      const r = await gh.dispatch(x.w.file, ref, { ...x.inputs, ...(lift ? { lift: 'true' } : {}) });
+      const id = r && (r.workflow_run_id || r.id);
+      did.push(`Started ${x.what}${id ? ` (run ${id})` : ''}.`);
+    } catch (e) {
+      if (e.passing) throw e;
+      did.push(`${x.what} did not start: ${e.message}; remedy: node flow.html setup says what the project lacks`);
     }
   }
-  const left = (x) => !byRuns || !looks || (!looks.going && !since(by.get(x.number).updatedAt));
-  const want = ready.filter((x) => !st.sessions[x.number] && (x.box === 'session' || (forRun.includes(x) && left(x))));
-  const free = Math.max(0, settings.max_workers - live);
-  const start = want.slice(0, free).map((x) => {
+  const start = chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
     const model = back >= settings.sent_back_limit && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
@@ -128,17 +133,17 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, lift =
   const words = [
     again ? `Up to ${again} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
+    shut ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
     ...cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => { const t = stands(c, settings, now()); return t && `#${c.number}: ${t}`; }),
   ].filter(Boolean);
   const tell = words.filter((t) => !st.told.includes(t));
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   store.set({ sessions: st.sessions, told: words, closed: !proposal.api.open });
-  const more = want.length - start.length;
   return {
     repo, did, start, look, tell,
-    waits: more ? `${more} more card(s) wait for a session: ${live} of ${settings.max_workers} (max_workers) are taken.` : '',
-    idle: !start.length && !look.length && !live && !ready.length && !runs.some((r) => r.status !== 'completed'),
+    waits: more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
+    idle: !start.length && !look.length && !held && !ready.length && !live(runs),
   };
 }
 

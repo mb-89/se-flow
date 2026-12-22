@@ -76,41 +76,20 @@ file. SE takes it in through one dependency list, with no second mechanism:
 
 ## How the work runs: the integrator and its workers (the person, 21 Dec, 18:25 and 22:00)
 
-Changed on 22 Dec by the person, and SPEC R6.e to R6.g hold where this section differs: the person starts one dispatcher, which
-starts the integrators; the integrator asks for one `round`, works no card and merges nothing. Nothing runs by itself without
-the person's word but the dispatcher's hourly look (R6.e, R7.g): no schedule, no wake of the integrator, `runs_per_hour` 0.
-
 One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
 picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
 
-1. **The integrator** is a cloud session (subscription), one per repository, titled `integrator <owner>/<name>` and
-   tagged `integrator`, on opus, with the repository as its source. Nothing about it is written to the repository: a
-   session finds it in the session list by its title. The person starts it in the Claude app, with the project's agent
-   file `.claude/agents/integrator.md`, on Opus, effort high, in Auto mode, and the person closes it; nothing else starts
-   or ends it (the person, 21 Dec, 22:00). It wakes itself every `integrator_check_min` (45 by default) minutes with a
-   one-shot scheduled message to
-   its own session (`send_later`), set again on each wake, so its cache stays warm. When no work waits it says so in
-   one line and sleeps; it never ends itself and makes no scheduled task. It starts each worker session itself
-   (`create_session`, with the repository as its source and the agent file `worker.md`); workers start no sessions.
-   Every session runs in Auto mode, the workers too (the person, 21 Dec): the integrator starts each worker with
-   `permission_mode` auto; workers in Accept edits asked the person for tools outside the allow list. `setup` checks the two agent
-   files and the repository's `.claude/settings.json`. Its steps:
-   `node flow.html how integrator`; a worker's: `node flow.html how agent`. There is no integrator on the API side.
-2. **No relay** (the person, 21 Dec, 22:00): the person starts the integrator in the app, and it runs until the person
-   closes it. **Every session runs in Auto mode**, the workers too, never Accept edits or another mode (the person,
-   21 Dec, 21:35; SE #2957). Why, from the event logs (21:37): the cause of the questions was the mode, not the depth
-   of a session (tested, not the cause). In Accept edits, `create_session` always asks (`server_policy_ask_only`),
-   even in a child of a session the person started, and workers asked the person for tools outside the allow list.
-   In Auto mode a child session starts sessions without a question (21:33, and 14 Dec). Auto mode drops broad
-   interpreter rules such as `Bash(node:*)`, so its classifier refused a child's `node /tmp/flow.html ...`
-   ("Undermining Oversight"). The narrow rule lifts that: the allow list holds `Bash(node /tmp/flow.html:*)` (SE #2958),
-   when each session took the file to `/tmp`. Now a session runs the project's file, each flow command alone, as
-   `node .flow/flow.html <command>`, and the narrow rule must name that path. It has no prefix and no `export`,
-   `cd` or `&&` around it. A command that starts with a variable assignment matched no rule, so the proxy variables
-   are in `.claude/settings.json`'s `env` (SE #2959). Evidence: an Auto-mode child worker (SE#2759, 21:50) ran the flow tool unasked
-   after SE #2958. Not yet tested: a child integrator.
-3. **The integrator asks the tool what to start; the tool proposes the box and the batch for each card**
-   (`node flow.html propose --json`), by the rules of `flow.json`:
+1. **The bell, the dispatcher and the integrator** (the person, 22 Dec). The person starts one agent, the dispatcher, and
+   talks to it. The bell is one scheduled task that writes to the dispatcher every hour; it is made only when the person asks for it.
+   When it rings, the dispatcher looks which repositories have work and wakes or starts their integrators. An integrator is
+   always a cloud session, one per repository, titled `integrator <owner>/<name>`, on opus, with the repository as its only
+   source. It does one round when it is woken (SPEC R6.e, R6.g). Steps: `node flow.html how dispatcher`, `how integrator`, `how agent`.
+2. **Every session runs in Auto mode**, the workers too (the person, 21 Dec, 21:35; SE #2957). In Accept edits,
+   `create_session` always asks (`server_policy_ask_only`). In Auto mode a child session started sessions without a question
+   (21 Dec, 21:33). Auto mode drops broad interpreter rules such as `Bash(node:*)`, and in a cloud session no allow rule of
+   the repository counts (22 Dec), so agents call the flow's tools by MCP (SPEC R8.d, R8.f), not by the shell.
+3. **The round picks the work and decides the box of each card**, by the rules of `flow.json` (a person sees the same with
+   `node flow.html propose`), and starts the runs:
    - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with
      `card=N`);
    - the cards to batch: one sweep with their list (`flow-sweep`, `workflow_dispatch` with `cards`);
@@ -122,30 +101,11 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
    claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
    card to claim.
-5. **No rings, and no waiting for a schedule.** The runner starts on its own (SPEC R7.g; the person, 22 Dec: a
-   cron did not fire once in five hours, while 17 dispatched runs worked). The end of each run and each event that makes a
-   card ready start `flow-next`, which looks for work and starts it, within `runs_per_hour`. Its schedule is the last
-   net. Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
-   the integrator's own wake every `integrator_check_min` minutes, and the pull requests it subscribes to
-   (`subscribe_pr_activity`). A workflow run reports on the card's issue and its pull request, and the integrator reads
-   them when it looks (`watch`). The doorbell's code is gone (the person, 21 Dec, 22:00); the page never rang (the fire
-   endpoint answers no browser: no CORS, A1's measurement).
-6. **The repository keeps five thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-next.yml` and `flow-merge.yml`. Each takes
-   dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
-   update. None holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
-
-**With no integrator** (SPEC R5.o, R5.p, R7.i). What `how integrator` does, and what does it when no session runs:
-
-| The integrator's step | Without one |
-|---|---|
-| Merge the blessed outputs | `flow-merge`, by itself |
-| End dead claims | A run's claim: each look of `flow-next`. A session's claim: the page names the card; `flow-next` by hand with `release` |
-| Watch the runs it started, and the start check | The end of each run asks for a look, also of a run that died; a card whose run brought nothing is tried again after an hour, twice at most |
-| Start what the tool proposes | `flow-next`: designs, builds and the sweep |
-| A card for a session: `design_api` or `implementation_api` is false, the mark with-person, a run that stopped | Waits; the page's list says why. A bless of a design with `implementation_api: true` ends the mark for its build (`bless_frees`) |
-| A card the person sent back twice in one phase | Waits; the page's list says why |
-| Tell the person that the API opened or closed | A comment on the card; the look tries one card again after `api_retry_min`, with no event |
-| Follow the pull requests | Nothing: the check runs inside `flow-merge` |
+5. **Nothing else rings, and no workflow starts another.** No workflow has a schedule or asks for work at its end. A run reports on
+   the card's issue and its pull request, and the next round reads them.
+6. **The repository keeps four thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-merge.yml`, which a round or a person
+   starts, and `flow-gate.yml`, which judges a card when it changes. Each takes dev's `flow.html` and hands it the event;
+   every rule lives in the tool, so `setup` never has to run again after an update. `flow-doorbell.yml` and `flow-next.yml` go.
 
 **What only a real run shows.** The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
 against a GitHub on this machine. Only GitHub itself shows:
@@ -156,20 +116,19 @@ against a GitHub on this machine. Only GitHub itself shows:
 - that the runs GitHub holds for approval, after that push, do not hold up the merge;
 - how long the queue is between a bless and its merge.
 
-**Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first
-draft is gone too, see point 2):
+**Limits of today: why no workflow rings a session** (tested 21 Dec):
 - A routine's API fire, or a run by hand, always creates a new session: "Each successful request creates a new
   session"; the body takes only `text` (https://platform.claude.com/docs/en/api/claude-code/routines-fire).
 - That session has no `list_sessions`, `create_session` or `send_message`. No routine setting adds them; the docs name
   only connectors.
-- A routine a session makes for itself (`create_trigger`, default mode) delivers its cron runs into that session. The
-  relay of the first draft woke this way; no session makes one now.
+- A routine a session makes for itself (`create_trigger`, default mode) delivers its cron runs into that session. The bell
+  works this way.
 - `claude -p "…" --cloud <session-id>` queues a message into an existing session, but only with a claude.ai login
   holding the scope `user:sessions:claude_code`, which lasts 30 days at most. A `claude setup-token` token (1 year,
   inference only) is refused: "can't be used for cloud sessions". The docs name no long-lived CI token for it, so a
   host would need `claude auth login` again every 30 days
   (https://code.claude.com/docs/en/self-hosted-environments-testing.md, "Authenticate from CI").
-- So the wake paths are: the dispatcher's hourly task, its message to an integrator, and a worker's report.
+- So the wake paths are: the bell, the dispatcher's message to an integrator, and a worker's report.
 - A rule for every credential `setup` names: write down when it ends and who renews it, and `setup` warns before it
   ends. A doorbell that comes back on a 30-day login falls under it.
 

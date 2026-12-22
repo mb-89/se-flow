@@ -190,7 +190,7 @@ test('R7.f: the version of Claude Code stands in one place, and the workflow rea
   for (const d of ['src', '.github', 'workflows']) look(d);
   assert.deepStrictEqual(found, [path.join('src', 'node', 'runner', 'agent.js')]);
   const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'platform.yml'), 'utf8');
-  assert.match(wf, /schedule:/);
+  assert.doesNotMatch(wf, /schedule:|cron/, 'it runs by hand and on a change of its files');
   assert.match(wf, /CLAUDE_CODE/);
   assert.match(wf, /@latest/);
   assert.doesNotMatch(wf, /issues: write/);

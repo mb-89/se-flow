@@ -30,8 +30,8 @@ const steps = {
   },
   dispatcher: {
     started: () => `the agent file .claude/agents/dispatcher.md starts you, in Auto mode. ${noShell}`,
-    hourly: () => `${session('list_triggers')}: where none named "flow: hourly look" writes to this session, ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "Hourly look: do the steps of how dispatcher from the look on."`,
     talk: () => `${tool('new')} puts a card in, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page`,
+    bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
     work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now and those a worker holds. None: end your turn`,
     wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one`,
     sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
@@ -57,14 +57,14 @@ const steps = {
     sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {
-    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-itself: the look for work started it); GitHub runs one run per card at a time',
+    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-round: a round started it); GitHub runs one run per card at a time',
     may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
     claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
     claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
     work: (v) => `work_minutes is ${v.work_minutes}; the log of the step Work shows each step of the agent`,
-    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; a run that dies here or before asks for the next look too, which ends its claim`,
+    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; the claim of a run that dies here or before ends at the next round`,
   },
 };
 
@@ -88,10 +88,10 @@ const STOPS = {
   dispatcher: [
     ['starting the integrator (create_session)', 'tell the person: they can start it themselves in the Claude app, with the repository and the agent integrator'],
     ['a message to an integrator (send_message)', 'tell the person what it should know; the integrator sees the cards at its next look anyway'],
-    ['the hourly look (create_trigger)', 'tell the person that nothing looks for work by itself, and that you look when they ask'],
+    ['the bell (create_trigger)', 'tell the person that nothing rings, and that you look when they ask'],
   ],
   integrator: [
-    ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; nothing else starts them'],
+    ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; the runs go on'],
     ['the round (round)', 'tell the dispatcher that no worker starts'],
     ['a message (send_message)', 'say it in your own session; what matters for a card stands on the card'],
   ],

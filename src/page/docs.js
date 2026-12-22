@@ -98,11 +98,11 @@ const MARKUP = `
 
 <h2>5. The dispatcher and the integrators</h2>
 <div class="scroll"><figure><svg id="f-loop" role="img" aria-label="What the dispatcher does: it answers the person, and keeps one living integrator for each repository with work"></svg></figure></div>
-<p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which keeps the loop and starts the workers (<code>how integrator</code>). No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
+<p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). The bell, one hourly task that the person asks for, is all that rings. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
 <h2>6. The runner on GitHub</h2>
 <div class="scroll"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
-<p class="note">A run works one card. A person starts it. Where a project sets <code>runs_per_hour</code> above 0, the look for work starts at most so many in an hour, asked for by the end of each run and each event that makes a card ready. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
+<p class="note">A run works one card. The integrator's round starts it, or a person. Nothing else does. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
 
 <h2>7. Where Git comes in</h2>
 <div class="scroll"><figure><svg id="f-git" role="img" aria-label="The transitions that touch Git: the branch at the build claim, the pull request at the build push, the merge at the output bless"></svg></figure></div>

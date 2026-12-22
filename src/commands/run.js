@@ -1,6 +1,6 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
 // (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events, next (the look that starts what is ready,
-// src/node/runner/next.js). By hand,
+// src/node/round.js). By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
 // nothing. The stage watchdog is the look at the claims by hand: it ends those whose owner has ended.
 // `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or
@@ -14,7 +14,7 @@ const settingsOf = require('../node/runner/settings.js');
 const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
 const event = require('../node/runner/event.js');
-const nextLook = require('../node/runner/next.js');
+const { ASK } = require('../node/runner/tries.js');
 const github = require('../node/github.js');
 const { ownerHere } = require('../node/act.js');
 const { WORKFLOWS, FILE } = require('../node/runner/workflows.js');
@@ -23,7 +23,7 @@ const money = require('../node/runner/money.js');
 
 const STAGES = ['all', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
-// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing (flow-next does); ring
+// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing (the round does); ring
 // rings nothing (there is no doorbell, PLAN.md "Limits of today"); heartbeat ends at once (the run's log shows the agent's steps).
 const OLD_STAGES = ['pick', 'work', 'hand-in', 'next', 'ring', 'heartbeat'];
 // The parts of a run, each its own step of the workflow (workflows.js RUNNER_STEPS), and the nodes each walks; pack is no
@@ -116,10 +116,12 @@ function print(ctx, v, code) {
 // A yes/no input of a workflow comes as a boolean or as its text.
 const ticked = (x) => x === true || x === 'true';
 
-const JOBS = ['runner', 'sweep', 'events', 'next', 'merge'];
+const JOBS = ['runner', 'sweep', 'events', 'merge'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
+  // The workflow flow-next of a project whose files are older: nothing looks for work by itself any more.
+  if (v.job === 'next') { console.log('Nothing to start: the round of the integrator starts the work; remedy: remove .github/workflows/flow-next.yml'); return 0; }
   if (!JOBS.includes(v.job)) throw new Error(`the job is "${v.job}"; expected one of ${JOBS.join(', ')}; remedy: run setup again`);
   const env = process.env;
   event.applyVars(env);
@@ -129,7 +131,6 @@ async function job(v) {
   v.ref = env.GITHUB_REF_NAME || v.ref;
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
-  if (v.job === 'next') return nextJob(v, inputs);
   if (v.job === 'merge') return mergeJob(v);
   if (v.job === 'runner' && !SIGNED.includes(v.step)) return runnerPart(v, inputs);
   const signed = await event.signIn(env, v['identity-in'] ? { ask: fs.readFileSync(0, 'utf8').trim().split(' ') } : {});
@@ -167,7 +168,7 @@ async function runnerPart(v, inputs) {
     if (ctx.given.owner !== ownerHere()) throw new Error(`the claim of #${ctx.given.number} is of ${ctx.given.owner}, and this is ${ownerHere()}; expected the claim of this attempt; remedy: start a new run (node flow.html start ${ctx.given.number})`);
   }
   ctx.path = [];
-  ctx.byItself = inputs.ask === nextLook.ASK;
+  ctx.byItself = inputs.ask === ASK;
   if (v.step === 'claim') {
     // The checkout holds every branch; the run starts from the integration branch the settings name.
     const base = ctx.settings.runner_base;
@@ -225,22 +226,6 @@ async function sweepJob(v, inputs, signed) {
   return 0;
 }
 
-// The look for what is next (flow-next): it ends the claims of ended runs and starts what is ready.
-async function nextJob(v, inputs) {
-  const ctx = context(v);
-  ctx.path = [];
-  const card = String(inputs.release || '').trim().replace(/^#/, '');
-  if (card) {
-    if (!/^\d+$/.test(card)) throw new Error(`the input release is "${card}"; expected an issue number; remedy: give the number of the card whose session has ended`);
-    // As the command: a claim whose owner still runs stays.
-    const { owner } = await ctx.deps.claimOf(v.repo, Number(card));
-    await require('./release.js').run([card, '--repo', v.repo, '--owner', owner || 'none', '--why', 'a person says that its owner has ended'], ctx.deps);
-  }
-  const read = () => ctx.deps.read(v.repo);
-  await nextLook.next({ repo: v.repo, ref: v.ref, gh: ctx.gh, deps: ctx.deps, settings: ctx.settings, signedIn: event.hasSignIn(process.env), dryRun: ctx.dryRun, say: ctx.say, read });
-  return print(ctx, v, 0);
-}
-
 // The merges (flow-merge): each blessed output, one after the other (src/node/runner/merge.js).
 async function mergeJob(v) {
   const ctx = context(v);
@@ -251,29 +236,23 @@ async function mergeJob(v) {
   return print(ctx, v, failed ? 1 : 0);
 }
 
-// The events of the repository's issues (the gate's workflow): each goes to the gate, and one that makes a card ready
-// asks for a look. Any other event asks nothing.
+// The events of the repository's issues (the gate's workflow): the gate judges the card. It starts nothing.
 async function events(v) {
-  const file = process.env.GITHUB_EVENT_PATH;
   const ctx = context(v);
-  if (v.event === 'issues') {
-    await require('./gate.js').run(['--event', file, '--repo', v.repo]);
-    ctx.say(await nextLook.ask(JSON.parse(fs.readFileSync(file, 'utf8')), { repo: v.repo, api: github.restApi(ctx.token), settings: ctx.settings, gh: ctx.gh, ref: v.ref }));
-    return print(ctx, v, 0);
-  }
-  ctx.say(`The event ${v.event} asks nothing of the tool now.`);
+  if (v.event === 'issues') await require('./gate.js').run(['--event', process.env.GITHUB_EVENT_PATH, '--repo', v.repo]);
+  else ctx.say(`The event ${v.event} asks nothing of the tool.`);
   return print(ctx, v, 0);
 }
 
-// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: flow-next starts the runs.
+// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: the round starts the runs.
 async function oldStage(ctx, v) {
-  if (v.stage === 'next') { ctx.say('Nothing to start: the workflow flow-next starts the runs now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'next') { ctx.say('Nothing to start: the round of the integrator starts the runs now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'heartbeat') { ctx.say('No heartbeat: the log of the run shows the steps of the agent.'); return print(ctx, v, 0); }
   if (v.stage === 'ring') { ctx.say('Nothing rings: there is no doorbell (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'pick') {
     if (!ctx.wanted) {
       if (ctx.gh) await runner.lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say);
-      ctx.say('Nothing to pick: the workflow flow-next starts each run for one card now (node flow.html setup --write writes the new workflows).');
+      ctx.say('Nothing to pick: the round of the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).');
       return print(ctx, v, 0);
     }
     ctx.path = [];

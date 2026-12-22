@@ -168,6 +168,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (host === 'identity') { say([200, { value: 'jwt' }]); return; }
       const p = req.url.replace('/repos/o/r/', '');
       const token = String(req.headers.authorization || '').replace(/^\w+ /, '');
+      // Every token reads the repository itself.
+      if (req.url === '/repos/o/r') { say([200, { default_branch: 'main' }]); return; }
       const need = RIGHTS.find(([re]) => re.test(p))[1];
       const has = (world.tokens[token] || {})[need];
       world.calls.push(`${req.method} ${p}`);

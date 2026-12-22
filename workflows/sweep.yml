@@ -82,18 +82,3 @@ jobs:
           name: sweep
           path: ${{ runner.temp }}/sweep
           if-no-files-found: ignore
-  next:
-    needs: sweep
-    if: ${{ always() && !inputs.dry_run }}
-    permissions:
-      actions: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    steps:
-      - name: Look for what is next
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"

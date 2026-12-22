@@ -19,15 +19,15 @@ through the same checks: the workflow `flow-gate` undoes a write that fails them
 
 **2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
 (`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
-session titled `integrator <owner>/<name>`, which the person sees in the list. Once an hour it looks where work is, wakes the
+session titled `integrator <owner>/<name>`, which the person sees in the list. When the bell rings it looks where work is, wakes the
 integrator there, and replaces one that is dead. The integrator
-starts the workers, keeps the hard cases moving (`how integrator`). A project goes on without one: see "With no integrator". Woken by
-the dispatcher or by the report of a worker, it asks for one `round`: the tool ends dead claims and starts the merges, and answers with the few things that only a session can do: which worker to start, which session to look
+starts the workers, keeps the hard cases moving (`how integrator`). Woken by
+the dispatcher or by the report of a worker, it asks for one `round`: the tool ends dead claims, starts the merge, picks the work, decides for each card between a run
+and a session, starts the runs, at most `max_workers` sessions and as many runs at once, and answers with the few things that only a session can do: which worker to start, which session to look
 at, what to tell the person. It works no card, and neither it nor the dispatcher uses a shell. The person can start an
 integrator by hand too, and only the person closes one.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
-request, and the integrator reads them when it looks: work waits an hour at most. Why there is
-no relay and no doorbell: PLAN.md, "Limits of today".
+request, and the next round reads them. Why: PLAN.md, "Limits of today".
 
 **3. A worker in one of three boxes.** Agents call the commands as tools
 (`mcp__flow__round`), people type them. `node flow.html propose` shows what may start now, and the tool
@@ -41,9 +41,7 @@ A worker pulls with `node flow.html pull --as agent`, which names the card, the 
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
 update adds a row to the card's `## Versions` table with the model that wrote it. A claim names the run or the session
 that holds it and ends with it; `node flow.html release <card>` ends one by hand.
-No run starts by itself: `runs_per_hour` is 0, and each card goes to a session. A person starts a run by hand
-(`node flow.html start <card>`). A project that sets `runs_per_hour` above 0 lets the workflow `flow-next` start what waits,
-at most so many runs in an hour.
+No run starts by itself: a round of the integrator starts it, or a person (`node flow.html start <card>`).
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
 While more cards wait for the person than `review_ceiling`, no new design starts: the answer says so, and builds,
@@ -60,23 +58,17 @@ merge. A card sent back goes
 back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html why <card>`
 says what keeps a card from being pulled now.
 
-**What starts by itself.** One thing by the clock: the dispatcher's hourly look, a scheduled task on its session. Delete that
-task, and nothing looks for work. Three things on an event, in the project's workflows:
-
-| What starts it | What it does | How to switch it off |
-|---|---|---|
-| A change of a card (`flow-gate`) | Checks the card, and undoes a write that breaks its template | Disable the workflow `flow-gate` in the Actions tab; this stops the next two rows too |
-| Your yes to an output (`flow-gate` starts `flow-merge`) | Merges it, and the outputs that the rule accepts without a yes (only where the project sets `visible`), once the check is green; an output with a check that is not green goes back once | `merge: "off"` in the project's section |
-| A card that comes free (`flow-gate` asks `flow-next`) | Ends the claims of ended runs, and starts `flow-merge` where an output waits for it | Disable `flow-next` |
-| The end of a run that somebody started | Asks `flow-next` for the same look | Disable `flow-next` |
-
-**With no integrator.** With `runs_per_hour` above 0 the person only answers cards, and the workflows do the rest: `flow-next`
-starts designs and builds, `flow-merge` merges, and a merge opens the next cards. What no run may do waits in the page's list
-"Stands still without you", with one sentence each. The runs cost at most about `day_budget_usd` in any 24 hours.
+**What starts by itself.** Nothing, until you ask the dispatcher for the bell: one scheduled task that writes to it once an
+hour, so it looks for work. Tell it to stop the bell, or delete the task, and nothing looks. Without the bell, tell it to look.
+On an event only one thing runs: when a card changes, the workflow `flow-gate` judges it and undoes a write that breaks its
+template. It starts nothing. Switch it off in the Actions tab. A merge comes with a round: it takes the outputs that have
+your yes, those that need none (only where the project sets `visible`), and gives one with a check that is not green back
+once; `merge: "off"` in the project's section stops all three. The runs cost at most about `day_budget_usd` in any 24 hours.
+What waits for you or for a session stands in the page's list "Stands still without you".
 
 **When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
 `node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that
-says it and what to do. It starts no session and calls no model. This repository runs it on a schedule, with the version
+says it and what to do. It starts no session and calls no model. A workflow of this repository runs it by hand and when its files change, with the version
 of Claude Code the runner installs and with the newest one.
 
 ## Set up a project
@@ -87,7 +79,7 @@ nothing until you add `--write`.
 1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` in a folder outside the project, and run its
    `setup` in the project.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-next.yml` and `flow-merge.yml`, puts the tool at `.flow/flow.html`,
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-merge.yml`, puts the tool at `.flow/flow.html`,
    and makes the labels. Commit these files. The integrator and the workers run the tool from there, so no session
    downloads it. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
