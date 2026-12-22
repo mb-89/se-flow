@@ -75,7 +75,8 @@ function transition(state, act, role, to) {
 
 // ---------- helpers ----------
 
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+// An id that Git takes in the name of a branch.
+const SAFE_ID = /^(?!.*\.\.)(?!.*\.(?:lock)?$)[A-Za-z0-9][A-Za-z0-9.-]*$/;
 // The card's id: `id:` of the front matter, else the title's first word, else its number.
 function idOf(card) {
   const f = B.front(card.body).fields;

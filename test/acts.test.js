@@ -88,6 +88,15 @@ test('R2.c: a milestone has no content; it depends on each card it names', async
   ]);
 });
 
+test('R4.b: a card whose id Git takes for no branch builds on the branch of its number', () => {
+  const branch = (id) => acts.branchOf({ number: 7, title: 'One', body: `---\nid: ${id}\n---\n` });
+  assert.strictEqual(branch('CP1.6-b'), 'work/CP1.6-b');
+  for (const id of ['CP1..6', 'CP1.', 'CP1.lock']) {
+    assert.notStrictEqual(require('child_process').spawnSync('git', ['check-ref-format', `refs/heads/work/${id}`]).status, 0, id);
+    assert.strictEqual(branch(id), 'work/7', id);
+  }
+});
+
 test('R2.c: a milestone may wait on cards of other repositories; a name that is no card is refused, not left out', async () => {
   const ms = (list) => `---\ntemplate: milestone\nblocked_by: ${list}\n---\n# M1 The first iteration\n`;
   const gh = fake({ 'POST issues': { id: 9060, number: 60 }, 'GET issues/4': issue(4, []), 'GET /repos/o/other/issues/5': { id: 77, number: 5 } });
