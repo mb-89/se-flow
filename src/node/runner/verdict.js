@@ -23,11 +23,9 @@ function apiClosed(text, status) {
 }
 
 function verdict(result, problems, budget) {
-  if (!result) return { how: 'released', kind: PLATFORM, why: "the agent's step ended without a result" };
-  // The project's agent_setup failed: no agent ran, and nothing the card caused.
-  if (result.setup) return { how: 'released', kind: 'setup', why: result.setup };
-  // A part before the work found why the run cannot go on (the sign-in, the agent's acknowledgement).
-  if (result.released) return { how: 'released', kind: result.released.kind || '', why: result.released.why };
+  if (!result) return { how: 'released', kind: PLATFORM, why: "no result of the agent's job can be read" };
+  // The words of an agent that ended well are its report: they say nothing about the API.
+  if (result.ended && !result.is_error && !result.api_error_status) return problems.length ? { how: 'stopped', why: 'the agent ended, but the card is not in shape: ' + problems.join('; ') } : { how: 'done', why: '' };
   const said = [result.crash, result.result, ...(result.errors || [])].filter(Boolean).map(String).join(' ');
   const closed = apiClosed(said, result.api_error_status);
   if (closed) return { how: 'released', kind: API_CLOSED, why: closed };
@@ -43,9 +41,7 @@ function verdict(result, problems, budget) {
     return { how: 'released', kind: PLATFORM, why: `the API gave the agent no answer (${status || said.slice(0, 200)})` };
   }
   if (result.crash || !result.ended) return { how: 'released', kind: PLATFORM, why: `the agent program ended without a result (${result.crash || `exit ${result.exit ?? '?'}${result.said ? `: ${result.said}` : ''}`})` };
-  if (result.is_error) return { how: 'stopped', why: `the agent ended with an error (${result.subtype || 'no result'})` };
-  if (problems && problems.length) return { how: 'stopped', why: 'the agent ended, but the card is not in shape: ' + problems.join('; ') };
-  return { how: 'done', why: '' };
+  return { how: 'stopped', why: `the agent ended with an error (${result.subtype || 'no result'})` };
 }
 
 // The cost line of a report.

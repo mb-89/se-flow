@@ -45,9 +45,9 @@ function since(card) {
   return { moved, after: list.slice(i + 1).filter((c) => at(c) >= moved) };
 }
 
-// The run a comment reports on: a run's own report ends with its address, and the look at the claims names the run that
-// ended (deps.js). A comment that names none stands for itself.
-const reportsOn = (body) => (/\bRun: \S*\/runs\/(\d+)/.exec(body) || /\brun (\d+) (?:has ended|is gone)/.exec(body) || [])[1] || body;
+// The run a comment reports on: a run's own report ends with its address, after any words of the agent, and the look at the
+// claims names the run that ended (deps.js). A comment that names none stands for itself.
+const reportsOn = (body) => ([...body.matchAll(/\bRun: \S*\/runs\/(\d+)/g)].pop() || /\brun (\d+) (?:has ended|is gone)/.exec(body) || [])[1] || body;
 
 const worksOn = (card, runs) => runs.filter((r) => cardsOf(r).includes(card.number));
 const going = (card, runs) => (worksOn(card, runs).some((r) => r.status !== 'completed') ? 'its run is on its way' : '');
@@ -68,11 +68,12 @@ function heldBack(card, runs, now) {
     if (/^Claimed by /.test(body)) { claim = c; continue; }
     const ends = closes(body) || body.startsWith(WORDS.escalated);
     if (!ends && !body.startsWith(WORDS.released)) continue;
+    // The claim names the run in the tool's own words.
+    const run = (claim && runOf(ownerOf([claim])) || {}).id || reportsOn(body);
     if (claim) {
-      back.delete((runOf(ownerOf([claim])) || {}).id);
       for (const r of tried) if (at(r) >= at(claim) && at(r) <= at(c)) back.delete(String(r.id));
     }
-    if (ends) back.delete(reportsOn(body)); else back.add(reportsOn(body));
+    if (ends) back.delete(run); else back.add(run);
     claim = null;
   }
   return back.size >= GIVEN_BACK ? `${back.size} runs gave it back` : '';

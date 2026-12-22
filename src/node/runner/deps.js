@@ -17,6 +17,7 @@ const fs = require('fs');
 const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
 const { trusted } = require('../../card.js');
+const { WORDS } = require('../../api.js');
 
 function load(file) {
   try {
@@ -118,8 +119,9 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
 
     // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
     // claim goes), then the runner's report.
-    async push(repo, n, body, { base = 'main', note } = {}) {
-      const out = await act().run(n, 'push', { role: 'runner', body, base }, door(repo));
+    // `owner` and `bodySha`: the claim and the text the work was done on (src/acts.js).
+    async push(repo, n, body, { base = 'main', note, owner: claim, bodySha } = {}) {
+      const out = await act().run(n, 'push', { role: 'runner', body, base, claim, bodySha }, door(repo));
       const text = note && `${note}${out && out.pull ? `\n\nPull request: ${out.pull}` : ''}`;
       // The card is handed in by now: a note that GitHub does not take goes into the run's summary, and undoes nothing.
       if (text) {
@@ -152,7 +154,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     async claimOf(repo, n) {
       const { request: rq } = door(repo);
       const card = need(mods, 'acts', 'src/acts.js', 'A3').cardOf(await rq('GET', `issues/${n}`));
-      return { held: need(mods, 'engine', 'src/engine.js', 'A2').held(card), owner: claimOwner.ownerOf(await act().comments(rq, n)) };
+      return { held: card.open && need(mods, 'engine', 'src/engine.js', 'A2').held(card), owner: claimOwner.ownerOf(await act().comments(rq, n)) };
     },
 
     // Whether the owner of a claim has ended: { ended: true | false | null, why, sweep }. A run: GitHub knows. A batch
@@ -200,11 +202,11 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
         if (over === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
         if (over === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }
         const said = notes[i].filter(trusted).map((x) => String(x.body || ''));
-        const again = !sweep && said.slice(said.findLastIndex((x) => x.startsWith('Handed in')) + 1).some((x) => x.includes(DEAD));
+        const again = !sweep && said.slice(said.findLastIndex((x) => x.startsWith('Handed in')) + 1).some((x) => x.startsWith(DEAD));
         let done = 'a real run releases it';
         if (!dryRun) {
           ended = true;
-          done = await self.release(repo, c.number, { owner, withPerson: again, note: `Released by the runner: ${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` })
+          done = await self.release(repo, c.number, { owner, withPerson: again, note: `${DEAD} (${why}). Its branch may hold partial work. ${again ? 'It is the second time; the card gets the mark with-person, and a session or the person takes it.' : 'The card is back in its queue, and a later run takes it.'}` })
             .then((r) => (r.to === null ? 'somebody else claimed it since' : 'released'), (e) => `not released: ${e.message}`);
         }
         lines.push(`#${c.number}: ${why}; ${done}${again ? ', the second time: with-person' : ''}`);
@@ -219,7 +221,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
   return self;
 }
 
-const DEAD = 'its run ended without a hand-in';
+const DEAD = `${WORDS.released}: its run ended without a hand-in`;
 const real = (o) => make(o);
 
 module.exports = { real, make, modules, DEAD };

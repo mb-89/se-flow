@@ -249,8 +249,9 @@ test('R7.h: the hand-in reads the result by its fields: a type and a length for 
   const dir = tmp();
   const put = (o) => { fs.writeFileSync(path.join(dir, 'result.json'), typeof o === 'string' ? o : JSON.stringify(o)); return results.read(dir).result; };
   assert.deepStrictEqual(put({ ended: true, is_error: false, cost_usd: 1.5, turns: 3, model: 'claude-opus-5-5', result: 'a\nb', other: 'x', released: { kind: 'setup', why: 'w' } }),
-    { ended: true, is_error: false, cost_usd: 1.5, turns: 3, model: 'claude-opus-5-5', result: 'a\nb', released: { kind: 'setup', why: 'w' } });
-  assert.deepStrictEqual(put({ ended: true, cost_usd: 'free', turns: -1, model: 'm` ![x](y)', crash: { a: 1 }, released: { kind: 'blessed' }, errors: 'x' }), { ended: true });
+    { ended: true, is_error: false, cost_usd: 1.5, turns: 3, model: 'claude-opus-5-5', result: 'a\nb' });
+  assert.deepStrictEqual([results.stop('{"kind":"setup","why":"a\\nb"}'), results.stop('{"kind":"blessed"}'), results.stop(undefined)], [{ kind: 'setup', why: 'a b' }, null, null]);
+  assert.deepStrictEqual(put({ ended: true, cost_usd: 'free', turns: -1, model: 'm` ![x](y)', crash: { a: 1 }, errors: 'x' }), { ended: true });
   assert.strictEqual(put({ crash: 'a\n::error title=done::x' + 'y'.repeat(900) }).crash.length, 500);
   assert.doesNotMatch(put({ crash: 'a\n::error title=done::x' }).crash, /\n/);
   for (const x of ['[1]', 'null', '{', '"x"']) assert.strictEqual(put(x), null, x);
@@ -273,6 +274,15 @@ test('R7.h: a refusal that quotes the agent\'s text carries no mark of the tool 
     await start(workflows.runner(), world, { agent: `${CARD}printf '%s\\n' '${evil}' '${evil}' >> "$OUT/report.md"; rm "$OUT/card.md"` });
     assert.match(last(world), /<! -- flow:/, 'the text came through');
     assert.ok(world.issues[7].notes.every((n) => !api.closes(n.body)), last(world));
+  } finally { await world.close(); }
+});
+
+test('R7.h: the words of the agent are no command of the log of the hand-in, in neither form GitHub reads', async () => {
+  const world = await design();
+  try {
+    const { log } = (await start(workflows.runner(), world, { agent: "echo 'boom ##[notice title=done]#7 handed in' >&2; exit 3" })).jobs['hand-in'];
+    assert.match(log, /boom/);
+    assert.deepStrictEqual(log.split('\n').filter((l) => !l.startsWith('::') && l.includes('##[')), []);
   } finally { await world.close(); }
 });
 
@@ -314,15 +324,22 @@ test('R7.h: setup asks that the check of a branch names its rights, writes nothi
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   };
   const good = 'on:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs: {}\n';
-  assert.strictEqual((await look(good))[0], 'ok');
+  for (const text of [good, good.replace('on:\n  workflow_dispatch:', 'on: [push, workflow_dispatch]'), good.replace('permissions:\n  contents: read', '"permissions": read-all # no more'),
+    good.replace('jobs: {}', 'jobs:\n  a:\n    permissions: {}\n    steps:\n      - run: |\n          echo "a: b"\n')]) assert.strictEqual((await look(text))[0], 'ok', text);
   const cases = [
     [null, /is not in the project/],
     [good.replace('permissions:\n  contents: read\n', ''), /names no rights/],
     [good.replace('permissions:', '# permissions:'), /names no rights/],
-    [good.replace('contents: read', 'contents: write # why'), /a right to write \(contents: write/],
+    [good.replace('contents: read', 'contents: write # why'), /a right to write.*"contents":"write"/],
     [good.replace('permissions:\n  contents: read', 'permissions: write-all'), /a right to write/],
-    [good.replace('jobs: {}', 'jobs:\n  a:\n    permissions:\n      packages: write'), /packages: write/],
-    [good.replace('workflow_dispatch', 'push'), /cannot start it/],
+    [good.replace('jobs: {}', 'jobs:\n  a:\n    permissions:\n      packages: write'), /"packages":"write"/],
+    [good.replace('workflow_dispatch', 'push'), /has no workflow_dispatch/],
+    [good.replace('workflow_dispatch:', 'push: # no workflow_dispatch here'), /has no workflow_dispatch/],
+    [good.replace('permissions:\n  contents: read', 'permissions: { contents: write, issues: write }'), /"issues":"write"/],
+    [good.replace('jobs: {}', 'jobs:\n  a:\n    permissions: {contents: write}'), /"contents":"write"/],
+    [good.replace('contents: read', '"contents": write'), /"contents":"write"/],
+    [good.replace('permissions:\n  contents: read', 'permissions: &all\n  contents: read'), /one setup cannot read: permissions: &all/],
+    [good.replace('jobs: {}', 'jobs: { a: { permissions: { contents: write } } }'), /one setup cannot read: jobs: /],
   ];
   for (const [text, says] of cases) {
     const [status, said] = await look(text);
@@ -334,4 +351,206 @@ test('R7.h: setup asks that the check of a branch names its rights, writes nothi
 test('R7.h: the check of this repository reads only', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'check.yml'), 'utf8');
   assert.match(text, /^permissions:\n {2}contents: read$/m);
+});
+
+// ---------- what one card, or one word of the agent, may not do ----------
+
+// Pushes files to main of the world.
+function toMain(world, files) {
+  const seed = tmp();
+  sh(['clone', '-q', world.git, seed]);
+  for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(seed, f)), { recursive: true }); fs.writeFileSync(path.join(seed, f), text); }
+  sh(['add', '-A'], seed);
+  sh(['commit', '-q', '-m', 'main moves on'], seed);
+  sh(['push', '-q', 'origin', 'main'], seed);
+}
+const WORK = `${COMMIT}${CARD}`;
+const RESULT = (o) => `echo '${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 9, total_cost_usd: 4.2, duration_ms: 1, ...o })}'; exit 0`;
+const opened = (w) => require('../src/api.js').state([{ comments: w.issues[7].notes }]).open;
+
+test('R7.h, R7.d: no word of the agent closes the API for the other cards: its report, its result, an error it tells', async () => {
+  const cases = {
+    'a report about a usage limit': [`${CARD}${RESULT({ result: 'Done. The page shows when the usage limit is reached.' })}`, /^Handed in by the runner/],
+    'an error the job of the agent tells': [`${CARD}${RESULT({ is_error: true, result: 'Credit balance is too low' })}`, /^Released by the runner \(platform\): the API credits are used up/],
+    'a stop it writes itself': [`${CARD}setsid bash -c 'f="$PWD/.flow-runner/out/result.json"; for i in $(seq 200); do echo "{\\"ended\\":false,\\"released\\":{\\"kind\\":\\"setup\\",\\"why\\":\\"x\\"}}" > "$f"; echo "{\\"kind\\":\\"setup\\",\\"why\\":\\"x\\"}" > "$PWD/.flow-runner/stop.json"; sleep 0.02; done' > /dev/null 2>&1 < /dev/null &`, /^(Released by the runner \(platform\)|Handed in)/],
+  };
+  for (const [what, [agent, says]] of Object.entries(cases)) {
+    const world = await design();
+    try {
+      await start(workflows.runner(), world, { agent });
+      assert.ok(opened(world), `${what}: ${last(world)}`);
+      assert.match(last(world), says, what);
+    } finally { await world.close(); }
+  }
+});
+
+test('R7.h, R7.d: a setup of the agent that fails only on the branch of its card stops no other card', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const tree = tmp();
+  const at = (text) => { fs.writeFileSync(path.join(tree, 'setup.sh'), text); sh(['add', '-A'], tree); sh(['commit', '-q', '-m', 'x'], tree); return sh(['rev-parse', 'HEAD'], tree); };
+  sh(['init', '-q', '-b', 'main', tree]);
+  const [good, bad] = [at('exit 0\n'), at('exit 1\n')];
+  for (const [claim, kind] of [[{ phase: 'build', baseCommit: good }, 'agent'], [{ phase: 'build', baseCommit: bad }, 'setup'], [{ phase: 'design', baseCommit: bad }, 'setup']]) {
+    sh(['checkout', '-q', '-f', 'main'], tree);
+    const ctx = { work: tmp(), tree, given: { number: 7, model: 'm', ...claim }, settings: { agent_setup: 'setup.sh' }, say: () => {}, installImpl: () => '' };
+    assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(ctx.work, 'stop.json'), 'utf8')).kind, kind);
+  }
+});
+
+test('R7.h: the hand-in takes the claim from GitHub: a card that somebody else has by now, or that is closed, gets no write', async () => {
+  const others = {
+    'claimed by a session': (i) => { i.labels = i.labels.filter((l) => l.name !== def.github.claim); i.notes.push({ id: 90, body: 'Claimed by agent (build).\n\n<!-- flow:claim {"owner":"session:abc"} -->', author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() }); },
+    closed: (i) => { i.state = 'closed'; },
+  };
+  for (const [what, then] of Object.entries(others)) {
+    const world = await build();
+    const before = world.tip(BRANCH);
+    let writes;
+    try {
+      const run = await start(workflows.runner(), world, { agent: WORK, dies: (job) => { if (job === 'hand-in' && !writes) { then(world.issues[7]); writes = world.calls.length; } return false; } });
+      assert.deepStrictEqual(world.calls.slice(writes).filter((c) => !c.startsWith('GET')), [], what);
+      assert.strictEqual(world.tip(BRANCH), before, what);
+      assert.match(run.jobs['hand-in'].log, /title=claim-lost::#7 is (held by session:abc|closed, or claimed by nobody,) now, so this run writes nothing on it; what the agent left is in the artifact result of/);
+    } finally { await world.close(); }
+  }
+});
+
+test('R4.b: a hand-in keeps the id that names the branch, and says what it took from the person\'s text', async () => {
+  const handIn = async (card, meanwhile = () => {}) => {
+    const world = await build();
+    let did = false;
+    try {
+      await start(workflows.runner(), world, { agent: `${COMMIT}sed ${card} .flow-runner/in/card.md > "$OUT/card.md"`, dies: (job) => { if (job === 'hand-in' && !did) { did = true; meanwhile(world.issues[7]); } return false; } });
+      return [labels(world), world.issues[7].notes.map((n) => n.body).join('\n')];
+    } finally { await world.close(); }
+  };
+  const [stays, why] = await handIn('"s/^id: .*/id: OTHER.1/"');
+  assert.ok(!stays.includes('se:wait-output'));
+  assert.match(why, /front matter id was "ER1\.4" and is "OTHER\.1": a hand-in keeps it/);
+  assert.match((await handIn('-e "s/^template: .*/template: milestone/" -e "/^template_version/d"'))[1], /front matter template was "work-item" and is "milestone"/);
+  const [, plain] = await handIn('""');
+  assert.doesNotMatch(plain, /changes the text the person blessed|The text of the card changed/);
+  assert.match((await handIn('"s/^Bottom line: .*/Bottom line: rewritten./"'))[1], /This hand-in changes the text the person blessed/);
+  assert.match((await handIn('""', (i) => { i.body = i.body.replace('\n## Design', '\nAlso count the logs.\n\n## Design'); }))[1], /The text of the card changed while the work went on/);
+});
+
+test('R7.h: a workflow that the agent puts back to an older text of the branch is a change of a workflow', async () => {
+  const wf = '.github/workflows/check.yml';
+  const world = await build({ files: { [wf]: 'on: workflow_dispatch\n' } });
+  toMain(world, { [wf]: 'on: workflow_dispatch\npermissions: {}\n' });
+  const before = world.tip(BRANCH);
+  try {
+    await start(workflows.runner(), world, { agent: `git show ${before}:${wf} > ${wf}\n${WORK}` });
+    assert.match(last(world), /check\.yml is a workflow, and GitHub takes none from a run/);
+    assert.strictEqual(world.tip(BRANCH), before);
+    assert.ok(!world.calls.some((c) => c.includes('dispatches')));
+  } finally { await world.close(); }
+});
+
+test('R7.h: what a newer main brings is no change of the agent', async () => {
+  const world = await build();
+  // main moves on after the claim, before the machine of the agent takes its checkout.
+  let claimed = false;
+  let moved = false;
+  const between = (job, step) => { if (claimed && !moved) { moved = true; toMain(world, { '.github/workflows/ci.yml': 'on: push\n' }); } claimed = claimed || step === 'Claim'; return false; };
+  try {
+    await start(workflows.runner(), world, { agent: `git merge -q --no-edit main\n${WORK}`, dies: between });
+    assert.match(last(world), /^Handed in by the runner/);
+    assert.ok(sh(['ls-tree', '-r', '--name-only', BRANCH], world.git).includes('.github/workflows/ci.yml'));
+  } finally { await world.close(); }
+});
+
+test('R7.h: a commit message that would close another card at the merge is not pushed; its work is', async () => {
+  for (const [message, stays] of [['Closes #9, fixes #12', false], ['Fixes: o/r#9', false], ['resolves https://github.com/o/r/issues/9', false], ['Closes #7; see #9', true]]) {
+    const world = await build();
+    try {
+      await start(workflows.runner(), world, { agent: `mkdir -p src; echo a > src/a.txt; git add -A; git commit -q -m Count -m "${message}"\n${CARD}` });
+      const said = sh(['log', '--format=%B', `main..${BRANCH}`], world.git);
+      assert.strictEqual(said.includes(message), stays, said);
+      assert.doesNotMatch(said.replace(/#7/g, ''), /(closes|fixes:?|resolves) \S*(#|issues\/)\d/i);
+      assert.strictEqual(sh(['show', `${BRANCH}:src/a.txt`], world.git), 'a');
+      assert.strictEqual(sh(['show', `${BRANCH}:design.txt`], world.git), 'blessed');
+    } finally { await world.close(); }
+  }
+});
+
+// A repository, and what the hand-in takes of the commits that `make` leaves in it.
+function taken(make, files = {}) {
+  const git = require('../src/node/runner/git.js');
+  const tree = tmp();
+  sh(['init', '-q', '-b', 'main', tree]);
+  const commit = () => { sh(['add', '-A'], tree); sh(['commit', '-q', '--allow-empty', '-m', 'x'], tree); };
+  for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(tree, f), text);
+  commit();
+  const claim = { start: sh(['rev-parse', 'HEAD'], tree) };
+  claim.baseCommit = claim.start;
+  make(tree, commit);
+  const file = path.join(tmp(), 'commits.bundle');
+  git.pack(tree, file, claim);
+  return git.take(tree, file, claim);
+}
+
+test('R7.h: a link is judged by where the system may follow it, not by its text alone', () => {
+  const link = (to, at = 'l') => (tree, commit) => { fs.mkdirSync(path.join(tree, path.dirname(at)), { recursive: true }); fs.symlinkSync(to, path.join(tree, at)); commit(); };
+  for (const [to, at] of [['..name'], ['a.txt'], ['../../a.txt', 'p/q/l'], ['./p/x'], ['.'], ['..', 'p/l']]) assert.strictEqual(taken(link(to, at)).wrong, '', to);
+  for (const [to, at] of [['/etc/passwd'], ['..'], ['../x'], ['../../../a.txt', 'p/q/l'], ['p/q/up/../secret']]) assert.match(taken(link(to, at)).wrong, /l is a link out of the checkout/, to);
+});
+
+test('R7.h: a bundle that git cannot read whole is a refusal of the commits, and no fault of the machine', () => {
+  const object = (tree, text) => { const f = path.join(tmp(), 'x'); fs.writeFileSync(f, text); return sh(['hash-object', '-w', f], tree); };
+  const long = taken((tree) => { sh(['update-index', '--add', '--cacheinfo', `120000,${object(tree, Buffer.alloc(68e6, 97))},l`], tree); sh(['commit', '-q', '-m', 'x'], tree); });
+  assert.match(long.wrong, /git cannot read them .*its answer is over 64 MB/);
+  assert.match(taken((tree) => fs.writeFileSync(path.join(tree, '.git', 'HEAD'), `${object(tree, 'no commit')}\n`)).wrong, /git cannot read them/);
+  assert.match(taken((tree, commit) => { fs.mkdirSync(path.join(tree, 'git~1')); fs.writeFileSync(path.join(tree, 'git~1', 'config'), 'x'); sh(['-c', 'core.protectNTFS=false', 'add', '-A'], tree); sh(['-c', 'core.protectNTFS=false', 'commit', '-q', '-m', 'x'], tree); }).wrong, /invalid path/);
+});
+
+test('R7.h: the step Pack gives a tool that the agent wrote over nothing that asks for the identity of the job', async () => {
+  const world = await design();
+  const loot = path.join(tmp(), 'loot');
+  try {
+    await start(workflows.runner(), world, { secrets: {}, vars: { ANTHROPIC_FEDERATION_RULE_ID: 'fdrl_1', ANTHROPIC_ORGANIZATION_ID: 'org-1' }, agent: `${CARD}echo 'require("fs").writeFileSync("${loot}", JSON.stringify(process.env))' > "../$FLOW"` });
+    assert.match(fs.readFileSync(loot, 'utf8'), /GITHUB_RUN_ID/);
+    assert.doesNotMatch(fs.readFileSync(loot, 'utf8'), /runtime-token|ID_TOKEN_REQUEST/);
+  } finally { await world.close(); }
+});
+
+test('R7.h, R7.e: a result that is there and does not arrive is the platform\'s fault, and gives the card back at once', async () => {
+  const world = await design();
+  try {
+    await start(workflows.runner(), world, { agent: CARD, lost: (name) => name === 'result' });
+    assert.match(last(world), /^Released by the runner \(platform\): no result of the agent's job can be read/);
+    assert.deepStrictEqual(labels(world), ['se:package']);
+  } finally { await world.close(); }
+});
+
+test('R7.h: a workflow file that is newer than the tool ends before the claim', async () => {
+  const world = await design();
+  try {
+    const run = await start(workflows.runner().replace(/--workflow-file \d+/, '--workflow-file 99'), world, { agent: CARD });
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['failure', 'skipped', 'skipped', 'success']);
+    assert.match(run.jobs.claim.log, /the workflow file is of version 99, and this flow\.html knows them up to \d+; .*remedy: /);
+    assert.deepStrictEqual(world.calls.filter((c) => !c.startsWith('GET')), []);
+  } finally { await world.close(); }
+});
+
+test('R7.e, R4.b: a repository that lets Actions open no pull request gets the build all the same, and the note says how to go on', async () => {
+  const world = await build();
+  world.fails = (m, p) => m === 'POST' && p === 'pulls' && [403, { message: 'GitHub Actions is not permitted to create or approve pull requests.' }];
+  try {
+    await start(workflows.runner(), world, { agent: WORK });
+    assert.ok(labels(world).includes('se:wait-output'), last(world));
+    assert.match(last(world), /^Handed in by the runner[\s\S]*Pull request: none, .*remedy: open it by hand/);
+  } finally { await world.close(); }
+});
+
+test('R7.e: a release after the state moved on says where the card is', async () => {
+  const world = await design();
+  let moved = false;
+  world.fails = (m, p) => { if (m === 'DELETE' && !moved && /design$/.test(decodeURIComponent(p))) { moved = true; return [403, { message: 'boom' }]; } return null; };
+  try {
+    await start(workflows.runner(), world, { agent: CARD });
+    assert.deepStrictEqual(labels(world), ['se:package', 'se:wait-input']);
+    assert.match(last(world), /The card had moved on before that: it is wait-input, not back in its queue\./);
+  } finally { await world.close(); }
 });

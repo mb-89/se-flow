@@ -70,17 +70,21 @@ const RUNNER_STEPS = [
   { part: 'pack', name: 'Pack', job: 'work', always: true },
   { part: 'hand-in', name: 'Hand in', job: 'hand-in' },
 ];
-const step = (part, env, run = `run: node "$FLOW" run --job runner --step ${part}`) => {
+const runPart = (part, more = '') => `node "$FLOW" run --job runner --step ${part}${more}`;
+const step = (part, env, run = runPart(part)) => {
   const x = RUNNER_STEPS.find((s) => s.part === part);
   return `      - name: ${x.name}
         id: ${part}
-${x.always ? '        if: ${{ always() }}\n' : ''}${env ? `        env:\n${env}` : ''}        ${run}
+${x.always ? '        if: ${{ always() }}\n' : ''}${env ? `        env:\n${env}` : ''}        run: ${run}
 `;
 };
-// A step of the agent's job that signs in. GitHub puts what asks for the job's identity into the environment of each step,
-// where the agent could read it; so the shell hands it over on standard input, and becomes a program without it.
-const signedStep = (part) => step(part, `${VARS}${signIn()}`, `run: |
-          exec env -u ${IDENTITY.join(' -u ')} node "$FLOW" run --job runner --step ${part} --identity-in \\
+// GitHub puts what asks for the job's identity into the environment of each step of the agent's job, where the agent could
+// read it; so the shell becomes a program without it. The actions after the agent's step get it all the same: the
+// identity opens nothing on GitHub, and setup says what else may not trust it by the repository's name alone.
+const BARE = `exec env -u ${IDENTITY.join(' -u ')}`;
+// A step that signs in gets it on standard input.
+const signedStep = (part) => step(part, `${VARS}${signIn()}`, `|
+          ${BARE} ${runPart(part, ' --identity-in')} \\
             <<< "${IDENTITY.map((k) => `$${k}`).join(' ')}"`);
 
 // What crosses the jobs of a run (SPEC R7.h): the claim, an output of its job, in the environment as CLAIM; the card's files
@@ -89,6 +93,8 @@ const signedStep = (part) => step(part, `${VARS}${signIn()}`, `run: |
 const CARD_IN = 'tree/.flow-runner/in';
 const RESULT = 'result';
 const LEFT = Object.keys(FILES).concat(COMMITS).map((f) => `            tree/.flow-runner/out/${f}`).join('\n');
+// The version of the runner's workflow file, for a flow.html that is older than it: 1 has one job, 2 has three.
+const FILE = 2;
 const CLAIMED = "needs.claim.outputs.claim != ''";
 const CLAIM = `    env:
       CLAIM: \${{ needs.claim.outputs.claim }}
@@ -170,7 +176,7 @@ jobs:
     outputs:
       claim: \${{ steps.claim.outputs.claim }}
     steps:
-${TREE}${FETCH}${step('claim', `${TOKEN}${VARS}${signIn(" && 'set'")}`)}      - uses: actions/upload-artifact@v6
+${TREE}${FETCH}${step('claim', `${TOKEN}${VARS}${signIn(" && 'set'")}`, runPart('claim', ` --workflow-file ${FILE}`))}      - uses: actions/upload-artifact@v6
         if: \${{ steps.claim.outputs.claim != '' }}
         with:
           name: card
@@ -188,12 +194,18 @@ ${TREE}${FETCH}${step('claim', `${TOKEN}${VARS}${signIn(" && 'set'")}`)}      - 
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    # Why a step before the agent's work ended the run: GitHub takes the output of a step when it ends. And whether the
+    # result is there, for a hand-in that cannot get it.
+    outputs:
+      stop: \${{ steps['sign-in'].outputs.stop || steps['ack'].outputs.stop }}
+      left: \${{ steps['result'].outputs['artifact-id'] }}
 ${CLAIM}    steps:
 ${TREE}${FETCH}      - uses: actions/download-artifact@v7
         with:
           name: card
           path: ${CARD_IN}
-${signedStep('sign-in')}${signedStep('ack')}${signedStep('work')}${step('pack')}      - uses: actions/upload-artifact@v6
+${signedStep('sign-in')}${signedStep('ack')}${signedStep('work')}${step('pack', '', `${BARE} ${runPart('pack')}`)}      - uses: actions/upload-artifact@v6
+        id: result
         if: \${{ always() }}
         with:
           name: ${RESULT}
@@ -214,6 +226,8 @@ ${LEFT}
     runs-on: ubuntu-latest
     timeout-minutes: 90
 ${CLAIM}      RESULT: ${RESULT}
+      LEFT: \${{ needs.work.outputs.left }}
+      STOP: \${{ needs.work.outputs.stop }}
     steps:
       - uses: actions/download-artifact@v7
         continue-on-error: true
@@ -367,4 +381,4 @@ ${TOKEN}${VARS}${signIn(" && 'set'")}        run: node "$FLOW" run --job next
 `;
 }
 
-module.exports = { WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, next, DEV_URL, FLOW };
+module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, next, DEV_URL, FLOW };

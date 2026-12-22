@@ -111,6 +111,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       const has = (world.tokens[token] || {})[need];
       world.calls.push(`${req.method} ${p}`);
       if (!(has === 'write' || (has === 'read' && req.method === 'GET'))) { world.refused.push(`${token}: ${req.method} ${p}`); say([403, { message: 'Resource not accessible by integration' }]); return; }
+      const fault = world.fails && world.fails(req.method, p, token);
+      if (fault) { say(fault); return; }
       say(answer(req.method, p, text ? JSON.parse(text) : null));
     });
   });
@@ -126,10 +128,10 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
 const script = (file, text) => fs.writeFileSync(file, text, { mode: 0o755 });
 
 // Runs the text. o: { world, inputs, secrets, vars, agent: the shell text of the agent's work ($OUT is its out folder),
-// dies: (job, step) => whether the machine of the job is lost before that step, only: the jobs to run, given: the
+// lost: (artifact) => whether its download fails, dies: (job, step) => whether the machine of the job is lost before that step, only: the jobs to run, given: the
 // results of an earlier attempt }. Answers { jobs: { <id>: { result, outputs, steps, log } }, artifacts, looks }.
 async function runFlow(text, o) {
-  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, attempt = 1, given = { jobs: {}, artifacts: {} }, only = null } = o;
+  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, lost = () => false, attempt = 1, given = { jobs: {}, artifacts: {} }, only = null } = o;
   const flow = parse(text);
   const bin = tmp();
   const looks = path.join(bin, 'looks');
@@ -142,7 +144,7 @@ async function runFlow(text, o) {
   const run = { jobs: { ...given.jobs }, artifacts: { ...given.artifacts } };
   for (const [id, job] of Object.entries(flow.jobs)) {
     if (only && !only.includes(id)) continue;
-    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `ghs_${id}${attempt}` }, runner: {}, steps: {}, toJSON: JSON.stringify };
+    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `ghs_${id}${attempt}` }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
     const value = (x, more) => String(x).replace(/\$\{\{(.*?)\}\}/g, (m, e) => { const all = { ...at, ...more }; const v = new Function(...Object.keys(all), `return (${e});`)(...Object.values(all)); return v == null || v === false ? '' : v; });
     const texts = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, value(v)]));
     const good = job.needs.every((n) => run.jobs[n].result === 'success');
@@ -176,8 +178,9 @@ async function runFlow(text, o) {
         for (const f of all) fs.cpSync(f, fs.statSync(f).isDirectory() ? kept : path.join(kept, path.basename(f)), { recursive: true, dereference: true });
         ok = !(s.with.name in run.artifacts) && (all.length > 0 || s.with['if-no-files-found'] !== 'error');
         if (ok && all.length) run.artifacts[s.with.name] = kept;
+        if (s.id) at.steps[s.id] = { outputs: { 'artifact-id': ok && all.length ? '1' : '' } };
       } else if (/^actions\/download-artifact/.test(s.uses)) {
-        ok = s.with.name in run.artifacts;
+        ok = s.with.name in run.artifacts && !lost(s.with.name);
         if (ok) fs.cpSync(run.artifacts[s.with.name], path.resolve(workspace, s.with.path), { recursive: true });
       } else if (s.run) {
         const file = path.join(machine, 'step.sh');

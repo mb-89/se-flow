@@ -16,7 +16,8 @@ const event = require('../node/runner/event.js');
 const nextLook = require('../node/runner/next.js');
 const github = require('../node/github.js');
 const { ownerHere } = require('../node/act.js');
-const { WORKFLOWS } = require('../node/runner/workflows.js');
+const { WORKFLOWS, FILE } = require('../node/runner/workflows.js');
+const results = require('../node/runner/result.js');
 
 const STAGES = ['all', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
@@ -38,6 +39,8 @@ function options(args) {
       step: { type: 'string', default: '' },
       // What asks GitHub for the job's identity comes on standard input, and in no environment (workflows.js).
       'identity-in': { type: 'boolean', default: false },
+      // The version of the workflow file (workflows.js). A flow.html older than the option refuses it, before any claim.
+      'workflow-file': { type: 'string', default: '1' },
       card: { type: 'string', default: '' },
       'dry-run': { type: 'boolean', default: false },
       lift: { type: 'boolean', default: false },
@@ -62,6 +65,7 @@ function options(args) {
     },
   });
   if (!STAGES.includes(values.stage) && !OLD_STAGES.includes(values.stage)) throw new Error(`the stage is "${values.stage}"; expected one of ${STAGES.join(', ')}; remedy: pass --stage with one of them`);
+  if (Number(values['workflow-file']) > FILE) throw new Error(`the workflow file is of version ${values['workflow-file']}, and this flow.html knows them up to ${FILE}; expected a flow.html as new as the one that wrote the file; remedy: bring se-flow's dev file up to date, or run setup --write with this one`);
   if (values.card && !/^\d+$/.test(values.card)) throw new Error(`--card is "${values.card}"; expected an issue number; remedy: pass the number of the card to work`);
   return values;
 }
@@ -101,7 +105,7 @@ function context(v) {
 function print(ctx, v, code) {
   if (v.json) console.log(JSON.stringify({ dryRun: ctx.dryRun, path: ctx.path, state: ctx.state || null, claim: ctx.claim || null, lines: ctx.lines }, null, 2));
   // A line of the agent's words is no command of the job's log.
-  else console.log(ctx.lines.join('\n').replace(/^(\s*):(?=:)/gm, '$1: '));
+  else console.log(ctx.lines.join('\n').replace(/^(\s*):(?=:)/gm, '$1: ').replace(/##\[/g, '## ['));
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary && ctx.lines.length) fs.appendFileSync(summary, `**Runner${ctx.dryRun ? ' (dry run)' : ''}:**\n\n${ctx.lines.map((l) => `- ${l}`).join('\n')}\n\n`);
   return code;
@@ -134,7 +138,8 @@ async function job(v) {
 }
 
 // One part of a run (its own step of the workflow, so the jobs API shows how far the run came). CLAIM is the claim, in the
-// jobs after it; RESULT the folder with what the agent's job left (run.js). A part that ends the run fails its step, so
+// jobs after it; RESULT the folder with what the agent's job left (run.js), LEFT whether it left anything, and STOP why a part
+// before the agent's work ended the run. A part that ends the run fails its step, so
 // GitHub skips the parts after it; the hand-in runs always.
 async function runnerPart(v, inputs) {
   const env = process.env;
@@ -153,6 +158,8 @@ async function runnerPart(v, inputs) {
   if (env.CLAIM && v.step !== 'claim') {
     ctx.given = JSON.parse(env.CLAIM);
     ctx.result = path.resolve(env.RESULT || 'result');
+    ctx.left = !!env.LEFT;
+    ctx.stop = results.stop(env.STOP);
     // A job started again by itself has the claim of an attempt that ended, and the card may be somebody else's by now.
     if (ctx.given.owner !== ownerHere()) throw new Error(`the claim of #${ctx.given.number} is of ${ctx.given.owner}, and this is ${ownerHere()}; expected the claim of this attempt; remedy: start a new run (node flow.html start ${ctx.given.number})`);
   }
@@ -253,8 +260,7 @@ async function oldStage(ctx, v) {
   if (v.stage === 'work') {
     const failed = runner.agentSetup(ctx);
     if (failed) {
-      fs.mkdirSync(path.join(ctx.work, 'out'), { recursive: true });
-      fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, setup: failed }));
+      runner.stopBefore(ctx, 'setup', failed);
       ctx.say(`No agent ran: ${failed}.`);
       return print(ctx, v, 1);
     }

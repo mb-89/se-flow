@@ -8,7 +8,7 @@
 //                                            which no comment holds yet
 //   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none
 'use strict';
-const { trusted } = require('../card.js');
+const { trusted, unmarked } = require('../card.js');
 const template = require('./index.js');
 const C = require('./checks.js');
 
@@ -87,7 +87,7 @@ function record(bodies) {
       out.push(`### ${l.name}`, template.table(TEMPLATE.heads[l.shape], rows.map((p) => TEMPLATE.heads[l.shape].map((h, i) => (p.cells[i] || '').replace(/\|/g, '\\|')))).join('\n'));
     }
   }
-  return out.join('\n\n');
+  return unmarked(out.join('\n\n'));
 }
 
 module.exports = { gaps, record };

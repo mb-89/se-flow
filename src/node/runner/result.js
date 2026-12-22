@@ -1,9 +1,10 @@
 // What the agent's job hands over (SPEC R7.h): four files of its out folder, which cross to the hand-in as an artifact.
 // The agent could write each of them, so the hand-in reads them as data: a plain file with a bound, and only the fields
 // it uses, each with a type and a length. Its text goes into comments of the runner, and the tool reads marks in those
-// (<!-- flow:..., src/api.js, src/owner.js): a mark in the agent's text is broken, so that only the tool sets one.
+// (`unmarked`, src/card.js): a mark in the agent's text is broken, so that only the tool sets one.
 const fs = require('fs');
 const path = require('path');
+const { unmarked } = require('../../card.js');
 const { RELEASES } = require('./verdict.js');
 
 // The most of each text the hand-in reads, in characters. GitHub takes 65536 in a card.
@@ -21,17 +22,22 @@ function text(dir, name) {
   return bytes.toString('utf8').trim().slice(0, FILES[name]);
 }
 
-const unmarked = (x) => x.replace(/<!--/g, '<! --');
 const line = (x, most = 500) => (typeof x === 'string' ? unmarked(x.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')).trim().slice(0, most) : undefined);
 const number = (x) => (typeof x === 'number' && x >= 0 && x < 1e6 ? x : undefined);
 const word = (x) => (typeof x === 'string' && /^[\w.:@[\]-]{1,80}$/.test(x) ? x : undefined);
 const TYPES = {
   ended: Boolean, is_error: Boolean, out_of_time: Boolean, cost_usd: number, turns: number, minutes: number, api_error_status: number, exit: number,
-  subtype: word, model: word, crash: line, said: line, setup: line,
+  subtype: word, model: word, crash: line, said: line,
   result: (x) => (typeof x === 'string' ? unmarked(x).slice(0, FILES['report.md']) : undefined),
   errors: (x) => (Array.isArray(x) ? x.slice(0, 10).map((e) => line(e)).filter(Boolean) : undefined),
-  released: (x) => (x && RELEASES.includes(x.kind) ? { kind: x.kind, why: line(x.why) || x.kind } : undefined),
 };
+
+// Why a part before the agent's work ended the run (run.js `stopBefore`), from its text: { kind, why }, or null.
+function stop(text) {
+  let x = null;
+  try { x = JSON.parse(text); } catch (e) { /* none */ }
+  return x && RELEASES.includes(x.kind) ? { kind: x.kind, why: line(x.why) || x.kind } : null;
+}
 
 // { result (null where the agent's step left none), body, report } of the out folder.
 function read(dir) {
@@ -42,4 +48,4 @@ function read(dir) {
   return { result, body: text(dir, 'card.md'), report: unmarked(text(dir, 'report.md')) };
 }
 
-module.exports = { read, unmarked, COMMITS, FILES };
+module.exports = { read, stop, COMMITS, FILES };

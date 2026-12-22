@@ -74,7 +74,7 @@ jobs:
           ANTHROPIC_ORGANIZATION_ID: ${{ secrets.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
-        run: node "$FLOW" run --job runner --step claim
+        run: node "$FLOW" run --job runner --step claim --workflow-file 2
       - uses: actions/upload-artifact@v6
         if: ${{ steps.claim.outputs.claim != '' }}
         with:
@@ -93,6 +93,11 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    # Why a step before the agent's work ended the run: GitHub takes the output of a step when it ends. And whether the
+    # result is there, for a hand-in that cannot get it.
+    outputs:
+      stop: ${{ steps['sign-in'].outputs.stop || steps['ack'].outputs.stop }}
+      left: ${{ steps['result'].outputs['artifact-id'] }}
     env:
       CLAIM: ${{ needs.claim.outputs.claim }}
     steps:
@@ -152,8 +157,9 @@ jobs:
       - name: Pack
         id: pack
         if: ${{ always() }}
-        run: node "$FLOW" run --job runner --step pack
+        run: exec env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN node "$FLOW" run --job runner --step pack
       - uses: actions/upload-artifact@v6
+        id: result
         if: ${{ always() }}
         with:
           name: result
@@ -179,6 +185,8 @@ jobs:
     env:
       CLAIM: ${{ needs.claim.outputs.claim }}
       RESULT: result
+      LEFT: ${{ needs.work.outputs.left }}
+      STOP: ${{ needs.work.outputs.stop }}
     steps:
       - uses: actions/download-artifact@v7
         continue-on-error: true

@@ -12,7 +12,6 @@ const settings = require('../src/settings.js');
 const project = require('../src/node/project.js');
 const runnerSettings = require('../src/node/runner/settings.js');
 const runner = require('../src/node/runner/run.js');
-const { verdict } = require('../src/node/runner/verdict.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const template = require('../src/template/index.js');
@@ -95,7 +94,6 @@ test('R7: agent_setup runs as sh <checkout>/<script> <checkout> before the agent
   assert.strictEqual(runner.agentSetup({ settings: { agent_setup: '' } }, () => { throw new Error('ran'); }), null, 'unset: nothing runs');
   const why = runner.agentSetup(ctx, () => ({ status: 3 }));
   assert.match(why, /agent_setup tools\/cloud-setup.sh failed \(exit 3\); remedy:/);
-  assert.deepStrictEqual(verdict({ ended: false, setup: why }, [], 100), { how: 'released', kind: 'setup', why });
 });
 
 test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when it fails: the card goes back (setup)', async () => {
@@ -105,9 +103,9 @@ test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when i
   const lines = [];
   const ctx = { work, tree: tmp(), settings: { agent_setup: 'setup.sh' }, say: (t) => lines.push(t), setupImpl: () => ({ status: 1 }), installImpl: () => '', ackImpl: () => { throw new Error('the agent must not run'); } };
   assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
-  const result = JSON.parse(fs.readFileSync(path.join(work, 'out', 'result.json'), 'utf8'));
-  assert.strictEqual(result.released.kind, 'setup');
-  assert.match(result.released.why, /setup\.sh failed/);
+  const stop = JSON.parse(fs.readFileSync(path.join(work, 'stop.json'), 'utf8'));
+  assert.strictEqual(stop.kind, 'setup');
+  assert.match(stop.why, /setup\.sh failed/);
   assert.strictEqual(ctx.state.state, 'released');
 });
 

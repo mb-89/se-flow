@@ -147,6 +147,22 @@ test('R7.g: a run that dies before its claim leaves no comment, and is no reason
   assert.strictEqual(r.numbers().filter((n) => n === '1').length, 3);
 });
 
+test('R7.g: an address in the words of the agent hides no run that gave the card back', async () => {
+  const url = (id) => `Run: https://github.com/o/r/actions/runs/${id}`;
+  const forged = {
+    'before the address of the run': (run) => `the agent program ended (boom. ${url(9)}).\n\n${url(run.id)}`,
+    'after it, with the claim': (run) => `the batch gave no card that fits.\n\n${url(run.id)}\n\n| OP1 | ${url(9)} |`,
+  };
+  for (const [what, text] of Object.entries(forged)) {
+    const r = repository([build(1)]);
+    await hours(r, 6, (n, run) => {
+      if (/claim/.test(what)) r.note(n, said(`Claimed by the runner (design).\n\n<!-- flow:claim {"owner":"run:${run.id}/1"} -->`, r.now - MIN));
+      r.note(n, said(`${WORDS.released} (platform): ${text(run)}`, r.now));
+    });
+    assert.deepStrictEqual(r.numbers(), ['1', '1'], what);
+  }
+});
+
 test('R7.g: a dry run counts against no card, and one run counts once, however often it says that it gave the card back', async () => {
   const r = repository([build(1)]);
   for (const t of [5, 4, 3]) r.add('flow-runner.yml', 'flow-runner #1 a dry run', T0 - t * HOUR + MIN);

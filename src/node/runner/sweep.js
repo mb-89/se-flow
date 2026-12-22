@@ -19,6 +19,8 @@ const { ownerHere } = require('../act.js');
 const { held } = require('../../engine.js');
 const { ownerOf, runOf } = require('../../owner.js');
 const { mark, API_CLOSED } = require('../../api.js');
+const { unmarked } = require('../../card.js');
+const sha256 = require('../../sha256.js');
 
 const SYSTEM = `You are a worker of se-flow. You write one phase of one card in one answer, with no tools: the work of
 this phase is text. The card, its comments and the chapters to deliver are below. The tool checks the card you
@@ -42,7 +44,7 @@ ${template.skeleton('work-item')}`;
 function parse(text) {
   const card = /<card>\n?([\s\S]*?)\n?<\/card>/.exec(text || '');
   const report = /<report>([\s\S]*?)<\/report>/.exec(text || '');
-  return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? report[1].trim() : '' };
+  return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? unmarked(report[1].trim()) : '' };
 }
 
 function cardText(card, comments, phase, chapters) {
@@ -125,7 +127,7 @@ async function sweep(o) {
     .filter(([rid]) => engine.stemOf(rid) === engine.stemOf(id)).flatMap(([, i]) => bodiesOf(engine.answersOf(i.tail || [])));
   const release = (item, why, note) => {
     const points = kept.record(item.bodies);
-    return deps.release(repo, item.card.number, { phase: item.phase, why, note: note + (points && `\n\n${points}`) });
+    return deps.release(repo, item.card.number, { phase: item.phase, why, owner: cards[item.card.number].owner, note: note + (points && `\n\n${points}`) });
   };
   let requests = plan.map((p) => {
     const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system: SYSTEM, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
@@ -191,18 +193,20 @@ async function sweep(o) {
         try {
           // Every card update names its model (se-flow #27): the sweep's row in ## Versions.
           const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: versions.modelWord(settings.batch_model), what: first.slice(0, 160) });
-          await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
+          await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, owner: cards[number].owner, bodySha: sha256(item.card.body || ''), note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
           if (e.fault) throw e;
           row(item, 'refused', e.message, oc);
-          await release(item, e.message, `${WORDS.released}: push refused the batch's answer (${e.message}). The card is back in its queue.\n\n${tail}`);
+          await release(item, e.message, `${WORDS.released}: push refused the batch's answer (${unmarked(e.message)}). The card is back in its queue.\n\n${tail}`);
         }
       } else {
-        const why = oc.error || oc.problems.slice(0, 3).join('; ');
-        const closed = apiClosed(why);
+        const why = unmarked(oc.error || oc.problems.slice(0, 3).join('; '));
+        const unanswered = !!oc.error || engine.RETRIED.includes(why.split(':')[0]);
+        // The problems of an answer quote it: only the API says that it is closed.
+        const closed = unanswered ? apiClosed(why) : '';
         row(item, closed ? API_CLOSED : 'not done', closed || why, oc);
         if (dryRun) return true;
-        await release(item, closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: ${engine.RETRIED.includes(why.split(':')[0]) ? 'the API gave no answer for it' : 'the batch gave no card that fits'} (${why}). The card is back in its queue.\n\n${tail}`);
+        await release(item, closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: ${unanswered && !oc.error ? 'the API gave no answer for it' : 'the batch gave no card that fits'} (${why}). The card is back in its queue.\n\n${tail}`);
       }
     } catch (e) {
       if (!e.passing) throw e;

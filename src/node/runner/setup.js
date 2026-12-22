@@ -10,6 +10,7 @@ const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
 const { FILE } = require('../../manifest.js');
+const yaml = require('../../yaml.js');
 
 // The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
 // it never deletes a file of the project.
@@ -67,9 +68,26 @@ function files(values = runnerSettings.load({})) {
   return out;
 }
 
+// The values of a key in a workflow, wherever it stands: { line, at, value } each. `at`: its indent, or -1 inside a line.
+// `value`: as YAML, or undefined where the reader does not know the form. It takes no whole workflow: scripts stand in
+// block strings.
+function valuesAt(text, key) {
+  const lines = text.split(/\r?\n/);
+  return lines.flatMap((l, i) => {
+    if (/^\s*#/.test(l) || !new RegExp(`\\b${key}["']?\\s*:`).test(l)) return [];
+    if (!new RegExp(`^\\s*(["']?)${key}\\1\\s*:`).test(l)) return [{ line: l, at: -1 }];
+    const at = l.search(/\S/);
+    const more = lines.slice(i + 1);
+    const end = more.findIndex((x) => /^\s*[^\s#]/.test(x) && x.search(/\S/) <= at);
+    let value;
+    try { value = Object.values(yaml.parse([l, ...more.slice(0, end < 0 ? more.length : end)].map((x) => x.slice(at)).join('\n')))[0]; } catch (e) { /* unknown */ }
+    return [{ line: l, at, value }];
+  });
+}
+
 // The workflow the hand-in starts on the agent's branch (runner_check): it runs the agent's code with its own token. Without
 // a permissions line that token has what the repository gives by default, which may be the right to write. So the workflow
-// names its rights, and none of them writes (R7.h). A line reader is enough: it only looks for the keys and their values.
+// names its rights, and none of them writes (R7.h). A form this look does not know counts as no answer.
 function checkStep(root, wf) {
   if (!wf) return { says: ['The setting runner_check is empty: the runner starts no check.'] };
   const rel = `.github/workflows/${wf}`;
@@ -77,12 +95,13 @@ function checkStep(root, wf) {
   try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch (e) {
     return { status: 'todo', says: [`${rel} is not in the project, and the setting runner_check names it; remedy: add the workflow, or set runner_check to the one the base branch requires.`] };
   }
-  const lines = text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l));
   const says = [];
-  if (!lines.some((l) => /^permissions\s*:/.test(l))) says.push(`${rel} names no rights at its top, so the code of an agent's branch may run with a token that writes; remedy: add "permissions:" and under it "  contents: read".`);
-  const writes = lines.filter((l) => /^\s*(permissions|[a-z-]+)\s*:\s*['"]?(write-all|write)['"]?\s*(#.*)?$/.test(l)).map((l) => l.trim());
-  if (writes.length) says.push(`${rel} gives a right to write (${writes.join(', ')}) to a workflow that runs the code of an agent's branch; remedy: do that work in a workflow of its own, which runs on the base branch only.`);
-  if (!lines.some((l) => /\bworkflow_dispatch\b/.test(l))) says.push(`${rel} has no workflow_dispatch, so the runner cannot start it on the branch; remedy: add "workflow_dispatch:" under "on:".`);
+  const rights = valuesAt(text, 'permissions');
+  if (!rights.some((x) => x.at === 0)) says.push(`${rel} names no rights at its top, so the code of an agent's branch may run with a token that writes; remedy: add "permissions:" and under it "  contents: read".`);
+  const reads = (v) => v === 'read-all' || (v && typeof v === 'object' && Object.values(v).every((x) => ['read', 'none'].includes(x)));
+  for (const x of rights.filter((r) => !reads(r.value))) says.push(`${rel} runs the code of an agent's branch, and gives it a right to write, or one setup cannot read: ${x.value ? `permissions: ${JSON.stringify(x.value)}` : x.line.trim()}; remedy: name each right with read or none, and do other work in a workflow of its own, which runs on the base branch only.`);
+  const on = (valuesAt(text, 'on').find((x) => x.at === 0) || {}).value;
+  if (![].concat(on && typeof on === 'object' && !Array.isArray(on) ? Object.keys(on) : on).includes('workflow_dispatch')) says.push(`${rel} has no workflow_dispatch that setup can read, so the runner may not start it on the branch; remedy: add "workflow_dispatch:" under "on:".`);
   return says.length ? { status: 'todo', says } : { says: [`${rel}: it reads only, and the runner can start it.`] };
 }
 

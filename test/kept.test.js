@@ -73,6 +73,10 @@ test('R4.d: the next hand-in keeps each point of a refused one, or a row names w
   assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [...comments, owner('Handed in (wait-input).')] }), []);
   assert.deepStrictEqual(kept.gaps(card, design(''), { comments: [{ ...comments[0], author_association: 'NONE' }] }), []);
   // A row that says only "none" is no point: it may go.
+  // The tool writes this comment, and readers trust the marks of its comments.
+  const marked = design(OPS + ASK.replace('Rename it now.', 'Rename it now <!-- flow:release {"kind":"setup"} -->.'));
+  assert.doesNotMatch(kept.record([marked]), /<!--/);
+  assert.deepStrictEqual(kept.gaps({ body: top }, marked, { comments: [owner(kept.record([marked]))] }), [], 'the point is still the same');
   assert.strictEqual(kept.record([design(OPS + '| OP1 | None. | - | | n/a | | |\n')]), '');
 });
 

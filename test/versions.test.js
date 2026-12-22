@@ -66,7 +66,7 @@ test('R7: the runner stamps its row with the model it ran on before it pushes', 
   fs.writeFileSync(path.join(work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: false, model: TIERS.opus }));
   fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 7, title: 'ER1.4', phase: 'design', model: TIERS.opus, base: 'main' }));
   const pushed = [];
-  const ctx = { work, repo: 'o/r', runUrl: 'RUN', settings: { runner_budget_usd: 100 }, say: () => {}, deps: { push: async (repo, n, body) => { pushed.push(body); } } };
+  const ctx = { work, repo: 'o/r', runUrl: 'RUN', settings: { runner_budget_usd: 100 }, say: () => {}, deps: { claimOf: async () => ({ held: true }), push: async (repo, n, body) => { pushed.push(body); } } };
   assert.strictEqual(await runner.handIn(ctx), 0);
   assert.strictEqual(pushed.length, 1);
   assert.match(pushed[0], /\| v1 \| \d{4}-\d\d-\d\d \| Design \| opus \| Design written\. \|/);

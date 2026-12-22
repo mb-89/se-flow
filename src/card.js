@@ -12,6 +12,9 @@ const R = require('./ref.js');
 const ANSWERS = require('./answers.js');
 
 const { trusted } = ANSWERS;
+// A text of somebody else, as it may stand in a comment the tool writes: readers trust the marks of such a comment
+// (<!-- flow:..., src/api.js, src/owner.js), so a mark in the text is broken.
+const unmarked = (text) => text.replace(/<!--/g, '<! --');
 const gh = def.github;
 const readyState = def.states.find((s) => s.labels.length === 0);
 
@@ -119,5 +122,5 @@ function fromIssue(issue, more) {
 }
 
 module.exports = {
-  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, sizeOf, sentBacksOf,
+  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, unmarked, sizeOf, sentBacksOf,
 };

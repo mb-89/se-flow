@@ -196,6 +196,15 @@ test('R3.f, R7.e: the second run in a row that ends on a card with no hand-in gi
   assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['se:with-person', '']);
 });
 
+test('R3.f, R7.h: only the look at the claims says that a run ended on a card, and a push needs the claim it names', async () => {
+  const gh = github([[1, []]], { 11: { status: 'completed' } });
+  gh.comments.set(1, [{ body: 'Stopped by the runner: x.\n\nThe report: its run ended without a hand-in.', ...BOT }]);
+  await gh.doors(run(11)).claim('o/r', 1, {});
+  await assert.rejects(gh.doors(run(12)).push('o/r', 1, good, { owner: 'run:12/1' }), /the claim of #1 is not of run:12\/1 any more/);
+  await gh.doors(run(99)).watchdog('o/r');
+  assert.strictEqual(gh.labels(1), '', 'the first run that died, whatever a report says');
+});
+
 test('R3.f, R7.g: the look at the claims and the start after it read the cards once; a claim that ended asks for a new read', async () => {
   const gh = github([[1, []], [2, []]], { 11: { status: 'completed' } });
   let reads = 0;
@@ -219,11 +228,12 @@ test('R7.e: a hand-in stands when only the note about it is lost: the card is no
   const work = tmp();
   const summary = path.join(work, 'summary.md');
   fs.mkdirSync(path.join(work, 'out'));
-  fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 1, phase: 'design', labels: ['se:design'], model: require('../src/model.js').TIERS.opus }));
+  fs.writeFileSync(path.join(work, 'claim.json'), JSON.stringify({ number: 1, phase: 'design', labels: ['se:design'], model: require('../src/model.js').TIERS.opus, owner: 'run:5/1' }));
+  gh.comments.set(1, [{ body: 'Claimed by the runner (design).\n\n<!-- flow:claim {"owner":"run:5/1"} -->', author_association: 'OWNER', user: { login: 'me' } }]);
   for (const [f, t] of [['result.json', '{"ended":true,"is_error":false}'], ['card.md', good], ['report.md', 'What I found.']]) fs.writeFileSync(path.join(work, 'out', f), t);
   const ctx = { work, settings: S, repo: 'o/r', runUrl: 'R', say: () => {}, deps: gh.doors({ ...run(5), GITHUB_STEP_SUMMARY: summary }) };
   assert.strictEqual(await runner.handIn(ctx), 0);
-  assert.deepStrictEqual([ctx.state.state, gh.labels(1), gh.comments.get(1).length], ['done', 'se:wait-input', 1]);
+  assert.deepStrictEqual([ctx.state.state, gh.labels(1), gh.comments.get(1).length], ['done', 'se:wait-input', 2]);
   assert.match(fs.readFileSync(summary, 'utf8'), /What I found\./);
 });
 
@@ -480,7 +490,7 @@ test('R7.e: a hand-in GitHub does not take is the platform\'s fault: no step up,
     fs.writeFileSync(path.join(work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: false }));
     fs.writeFileSync(path.join(work, 'out', 'card.md'), good);
     const released = [];
-    await runner.handIn({ work, settings: S, repo: 'o/r', runUrl: 'R', say: () => {}, deps: { push: async () => { throw error; }, release: async (repo, n, o) => { released.push(o); } } });
+    await runner.handIn({ work, settings: S, repo: 'o/r', runUrl: 'R', say: () => {}, deps: { claimOf: async () => ({ held: true }), push: async () => { throw error; }, release: async (repo, n, o) => { released.push(o); } } });
     return released[0];
   };
   const down = await handIn(Object.assign(new Error('GitHub gave no answer'), { fault: 'platform' }));

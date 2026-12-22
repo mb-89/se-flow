@@ -7,15 +7,17 @@
 //                                                   seed { repo: { owner, name } }
 //   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
 //
-// A step is { method, path, body?, save?, ok404?, unless? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
+// A step is { method, path, body?, save?, ok404?, unless?, or? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
 // is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field; each string
 // there goes out as it is, for a card's text may hold braces of its own.
-// `unless(results)` skips the step when it answers true.
+// `unless(results)` skips the step when it answers true. `or` { when, answer }: the answer that stands for a refusal whose
+// text matches `when`.
 //
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
-//   push        { role, body, comments, base? }                                   the hand-in; a build opens its pull request
+//   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
+//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
@@ -31,6 +33,7 @@ const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
+const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
 
@@ -100,7 +103,13 @@ const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).re
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
-const handInGaps = (card, body, to, opts) => template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }).concat(kept.gaps(card, body, opts));
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts));
+
+// What a hand-in may not change: the card's id, for it names the card's branch, and its template, for it names the checks.
+function named(card, body) {
+  const pairs = [['id', idOf(card), idOf({ ...card, body })], ['template', template.kindOf(card.body), template.kindOf(body)]];
+  return pairs.filter(([, was, now]) => was && now && was !== now).map(([key, was, now]) => `front matter ${key} was "${was}" and is "${now}": a hand-in keeps it; remedy: write "${key}: ${was}"`);
+}
 
 function mustHaveNoGaps(gaps, state) {
   if (gaps.length) {
@@ -186,8 +195,11 @@ const ACTS = {
     // Model cell with the tier of the card's phase, so the agent writes no model name.
     const phase = card.state === 'design' ? 'design' : 'build';
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
-    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     const n = card.number;
+    if (o.claim !== undefined && !(require('./engine.js').held(card) && claimOwner.ownerOf(o.comments) === o.claim)) {
+      throw refuse(`the claim of #${n} is not of ${o.claim || 'this hand-in'} any more`, 'the claim the work was done under', `node flow.html moves ${n} says where it stands`);
+    }
+    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
       if (problems.length) throw Object.assign(refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again'), { gaps: problems });
@@ -203,12 +215,17 @@ const ACTS = {
       steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
+        or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nMerge it after the person blesses the design output on the issue. Do not merge it before.` },
       });
     }
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
-    steps.push(comment(n, `Handed in (${t.to}).`));
+    // What this hand-in took away without a word of its own; the person reads the card next.
+    const said = [`Handed in (${t.to}).`];
+    if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
+    if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    steps.push(comment(n, said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
 
@@ -258,7 +275,7 @@ const ACTS = {
       add = [labelOf(to)];
     }
     const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card)]);
-    steps.push(comment(card.number, o.note));
+    steps.push(comment(card.number, claimed && other ? `${o.note}\n\nThe card had moved on before that: it is ${to}, not back in its queue.` : o.note));
     return { from: card.state, to, steps };
   },
 };
@@ -325,7 +342,8 @@ async function perform(list, request, seed) {
       answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
       if (s.ok404 && e.status === 404) continue;
-      throw e;
+      if (!s.or || !s.or.when.test(e.message)) throw e;
+      answer = s.or.answer;
     }
     if (s.save) results[s.save] = answer;
   }

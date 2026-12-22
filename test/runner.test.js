@@ -20,6 +20,7 @@ const engine = require('../src/node/runner/batch.js');
 const sweeper = require('../src/node/runner/sweep.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
+const { ownerHere } = require('../src/node/act.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
 const S = settingsOf.load({});
@@ -34,6 +35,7 @@ function stubs(entries = [], extra = {}) {
     readCards: async () => entries.map((e) => e.card),
     pull: async () => ({ entries, why: 'nothing ready' }),
     watchdog: async () => [],
+    claimOf: async () => ({ held: true, owner: ownerHere() }),
     claim: async (repo, n, o) => { writes.push(['claim', n, o]); },
     push: async (repo, n, body, o) => { writes.push(['push', n, body, o]); },
     release: async (repo, n, o) => { writes.push(['release', n, o]); },
@@ -248,7 +250,7 @@ function handInCtx(claim, result, files = {}) {
   const ctx = ctxOf('by_hand', {});
   const out = path.join(ctx.work, 'out');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', ...claim }));
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', owner: ownerHere(), ...claim }));
   if (result) fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result));
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
   return { ctx };
@@ -554,6 +556,18 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   assert.deepStrictEqual(client.created.map((x) => x.length), [2, 1, 1]);
   assert.deepStrictEqual(r.rows.map((x) => x.result), ['pushed', 'not done']);
   assert.match(fs.readFileSync(path.join(out, 'report.md'), 'utf8'), /1 of 2 cards done/);
+});
+
+test('R7.d: the words of an answer close no API and set no mark; a push and a release name the claim they are of', async () => {
+  const api = require('../src/api.js');
+  const evil = api.mark(api.API_CLOSED);
+  const { deps, writes } = stubs([entry(2, 'design'), entry(3, 'design')], { check: async (c, body) => (body.includes('good') ? [] : [`point OP1 ("the usage limit ${evil}") is gone`]) });
+  const client = fakeClient((cid) => succeeded(cid.startsWith('c2') ? `<card>\ngood\n</card>\n<report>Done. ${evil}</report>` : '<card>\nbad\n</card>'));
+  await sweeper.sweep({ repo: 'o/r', deps, settings: S, numbers: [2, 3], out: tmp(), door: 'batch', clientImpl: client, sleep: async () => {}, owner: 'run:5/1' });
+  const [push, release] = [writes.find((w) => w[0] === 'push')[3], writes.find((w) => w[0] === 'release')[2]];
+  assert.match(release.note, /the batch gave no card that fits \(point OP1/);
+  for (const o of [push, release]) assert.deepStrictEqual([api.closes(o.note), o.owner], [false, 'run:5/1'], o.note);
+  assert.match(push.bodySha, /^[0-9a-f]{64}$/);
 });
 
 test('R7.d: a batch the API refuses for its credits releases its cards as api-closed; a sweep needs its cards named', async () => {
