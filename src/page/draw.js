@@ -63,9 +63,10 @@ function byDagre(dagre, { nodes, edges }) {
   dagre.layout(g);
   for (const n of nodes) Object.assign(n, { x: g.node(n.id).x, y: g.node(n.id).y });
   for (const e of edges) {
-    const at = g.edge(e.from, e.to, 'e' + e.i), from = nodes.find((n) => n.id === e.from);
-    // dagre takes each step for a box. The foot of a decision is its lower tip.
+    const at = g.edge(e.from, e.to, 'e' + e.i), [from, to] = [e.from, e.to].map((id) => nodes.find((n) => n.id === id));
+    // dagre takes each step for a box. A line leaves a decision at its lower tip, and reaches one at the tip it comes to.
     if (from.kind === 'decision') at.points[0] = { x: from.x, y: from.y + from.h / 2 };
+    if (to.kind === 'decision') { const p = at.points; p[p.length - 1] = { x: to.x, y: to.y + Math.sign(p[p.length - 2].y - to.y) * to.h / 2 }; }
     Object.assign(e, { x: at.x, y: at.y, paths: [{ d: line(at.points), arrow: true }] });
   }
   return { w: Math.ceil(g.graph().width), h: Math.ceil(g.graph().height), nodes, edges };

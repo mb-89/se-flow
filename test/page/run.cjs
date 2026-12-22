@@ -4510,7 +4510,7 @@ const moves = (list) => list.map(([x, y]) => x + ' ' + y).sort();
 const GIT = FLOW.transitions.filter((t) => t.git).length;
 const DRAWN = {
   'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves(FLOW.transitions.flatMap((t) => [].concat(t.from).map((f) => [f, t.to]))) },
-  'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
+  'f-overview': FLOW.procedures.overview, 'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
   // pull: its role, the four steps of the review, a question for the state and for each filter, and the five ends of the work.
   'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
   'f-git': { count: [2 + 2 * GIT, 1 + 2 * GIT] },

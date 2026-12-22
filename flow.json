@@ -601,7 +601,7 @@
   "settings": [
     {
       "id": "order",
-      "value": "the weights in section 4",
+      "value": "the weights in section 5",
       "does": "A project sets its own weights for the work order. The terms and the tiers are code; a new term is a change to the tool."
     },
     {

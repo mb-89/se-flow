@@ -82,19 +82,22 @@ const MARKUP = `
 <li><b class="t"></b>the tool by itself</li>
 </ul>
 
-<h2>1. The life of a card</h2>
+<h2>1. The whole way</h2>
+<div class="panel"><figure><svg id="f-overview" role="img" aria-label="The whole way: from the bell over the dispatcher, the integrator and the work to the merge, the retro and the brake"></svg></figure></div>
+
+<h2>2. The life of a card</h2>
 <div class="panel"><figure><svg id="f-life" role="img" aria-label="The states of a card from creation to merge, with each act, who may do it and its guard"></svg></figure></div>
 <p class="note">Each arrow is one transition: the act, who may do it, and its guard. A card that fails its checks is never skipped: the tool sends it back for rework, so the pool only holds cards that pass. Only a card that waits for a person can be parked, and only by a person.</p>
 
-<h2>2. Putting work in</h2>
+<h2>3. Putting work in</h2>
 <div class="panel"><figure><svg id="f-put" role="img" aria-label="How a new card or milestone is checked against its template and lands in the backlog or in a plan"></svg></figure></div>
 <p class="note">The template comes first, so neither a person nor an agent works by trial and error. A milestone is met when everything it depends on is met; an iteration is one milestone.</p>
 
-<h2>3. Pulling work out</h2>
+<h2>4. Pulling work out</h2>
 <div class="panel"><figure><svg id="f-pull" role="img" aria-label="The decisions of pull: by role, then the filters a card must pass, then the order, then the claim"></svg></figure></div>
-<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 4. Parked cards are the second half of the review queue: none is shown while an unparked one waits.</p>
+<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 5. Parked cards are the second half of the review queue: none is shown while an unparked one waits.</p>
 
-<h2>4. The pick algorithm</h2>
+<h2>5. The pick algorithm</h2>
 <p>Tiers come first. A card a person marks urgent goes first, and so does every open card on its path, even a tool in no milestone: marking the goal prioritizes the way there. Then the current milestone, then the next. Inside a tier, each card gets a score: what its wait costs, divided by its size. The cost is a weighted sum of what the card moves: work behind it, the border of what is done, a blessed design or started work waiting on it. How long a card has waited does not count: a card planned for later may wait. A project sets the weights; the tiers and terms are code, and the exact shape can change later.</p>
 <div class="cols">
 <div><h3 class="h3">Work queue weights</h3><div id="w-work" class="weights"></div></div>
@@ -103,23 +106,23 @@ const MARKUP = `
 <p class="note">Change a weight and the order changes here. What waits for the person has an order of its own, the same on the page and in <code>waiting</code>: <span id="f-review"></span>.</p></div>
 </div>
 
-<h2>5. The dispatcher and the integrators</h2>
+<h2>6. The dispatcher and the integrators</h2>
 <div class="panel"><figure><svg id="f-loop" role="img" aria-label="What the dispatcher does: it answers the person, and keeps one living integrator for each repository with work"></svg></figure></div>
 <p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). The bell, one hourly task that the person asks for, is all that rings. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
-<h2>6. The runner on GitHub</h2>
+<h2>7. The runner on GitHub</h2>
 <div class="panel"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
 <p class="note">A run works one card. The integrator's round starts it, or a person. Nothing else does. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
 
-<h2>7. Where Git comes in</h2>
+<h2>8. Where Git comes in</h2>
 <div class="panel"><figure><svg id="f-git" role="img" aria-label="The transitions that touch Git: the branch at the build claim, the pull request at the build push, the merge at the output bless"></svg></figure></div>
 <p class="note">A design needs no branch: the issue body holds it. Git starts when the build is claimed.</p>
 
-<h2>8. Settings</h2>
+<h2>9. Settings</h2>
 <p>A project changes these, never the states or who may act. The values are the first version's.</p>
 <table id="t-settings" data-stack><thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead><tbody></tbody></table>
 
-<h2>9. Ask the tool</h2>
+<h2>10. Ask the tool</h2>
 <p>Every role asks the tool how to do its part. The answers come from the same definition as the pictures.</p>
 <table id="t-cmds" data-stack><thead><tr><th>Command</th><th>Who asks</th><th>The answer</th></tr></thead><tbody></tbody></table>
 
@@ -193,7 +196,10 @@ function drawAll() {
       p.edges.map(([a, b, l]) => ({from: a, to: b, text: l ? [[l, 24]] : []}))];
   };
 
-  // 1. The life of a card.
+  // 1. The whole way.
+  draw('f-overview', ...proc('overview', 26));
+
+  // 2. The life of a card.
   const parkable = new Set(F.marks.parked.on);
   const life = [{id: 'new', text: [['New work', 24]], kind: 'end'}].concat(F.states.map((s) => ({
     id: s.id, text: [[s.label, 24]], sub: (s.note ? [[s.note, 28]] : []).concat(parkable.has(s.id) ? [['a person may park it', 28]] : []),
@@ -209,10 +215,10 @@ function drawAll() {
   }
   draw('f-life', life, lifeEdges);
 
-  // 2. Putting work in.
+  // 3. Putting work in.
   draw('f-put', ...proc('put', 26));
 
-  // 3. Pulling work out. The states a worker pulls from come from the transitions.
+  // 4. Pulling work out. The states a worker pulls from come from the transitions.
   const R = F.pull.review, Wk = F.pull.work;
   const orderLines = (q) => q.tiers.map((t, i) => (i ? 'Then ' : 'First ') + t.label).concat('Inside a tier, the highest score:', formula(q), 'Ties: ' + F.order.ties).map((l) => [l, 30]);
   const pullable = [...new Set(F.transitions.filter((t) => t.act === 'pull').map((t) => t.from))];
@@ -238,11 +244,11 @@ function drawAll() {
   pe.push({from: prev, to: 'wo', text: [['yes', 24]]}, {from: 'wo', to: 'wc'}, {from: 'wc', to: 'wg'});
   draw('f-pull', pn, pe);
 
-  // 4 and 5. The dispatcher and the runner workflow.
+  // 6 and 7. The dispatcher and the runner workflow.
   draw('f-loop', ...proc('dispatcher', 26));
   draw('f-runner', ...proc('runner', 24));
 
-  // 6. Where Git comes in.
+  // 8. Where Git comes in.
   const gn = [{id: 'repo', text: [['The project repository', 24]], sub: [['made once, at setup', 34]]},
     {id: 'dz', text: [['Design', 24]], sub: [['no branch: the issue body holds it', 34]]}];
   const ge = [{from: 'repo', to: 'dz', text: [['issues', 24]]}];
@@ -259,7 +265,7 @@ function drawAll() {
   redraw();
   window.addEventListener('resize', redraw);
 
-  // 4. The pick algorithm, live on the sample cards.
+  // 5. The pick algorithm, live on the sample cards.
   const WQ = F.order.work, weights = {};
   document.getElementById('w-work').innerHTML = WQ.terms.map((t) =>
     '<label><input type="number" min="0" max="50" step="1" inputmode="numeric" value="' + t.weight + '" data-term="' + t.id + '" aria-label="Weight of ' + esc(t.id) + '"><span><code>' + esc(t.id) + '</code>: ' + esc(t.label) + '</span></label>').join('') +
@@ -278,7 +284,7 @@ function drawAll() {
   });
   rank();
 
-  // 8 and 9. The tables. On a phone their rows stand as blocks (data-stack), and the middle cell names its column.
+  // 9 and 10. The tables. On a phone their rows stand as blocks (data-stack), and the middle cell names its column.
   const fmt = (v) => Array.isArray(v) ? v.join(', ') : String(v);
   const table = (id, rows) => {
     const head = document.querySelector(id + ' th:nth-child(2)').textContent;
