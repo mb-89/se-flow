@@ -4,6 +4,7 @@
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
+const parts = require('../../src/parts.js');
 
 const BASE_TIME = Date.parse('2026-01-01T00:00:00Z');
 
@@ -61,6 +62,7 @@ function createFake(opts = {}) {
     tick: 0,
     rateUsed: 0,
     repos: new Map(),    // 'owner/name' -> Map(number -> issue)
+    lacks: {}, // what the setup of a repository lacks: { 'owner/name': { files, labels: [names], rules, hidden } }
     forbidden: new Set(), // repositories that answer 403
     log: [],             // every request: {method, path, query, inm, status, auth}
     failNext: null,      // {status, headers, body} for the next non-OPTIONS request
@@ -229,6 +231,17 @@ function createFake(opts = {}) {
 
     if (req.method === 'GET' && u.pathname === '/user') return sendGet(req, res, rec, { login, type: userType(login) });
 
+    // The setup of a repository (SPEC R5.r): complete, unless the test takes something away (fake.lacks, by repository).
+    const su = /^\/repos\/([^/]+\/[^/]+)(?:\/(labels|contents\/\.github\/workflows|contents\/\.flow|rules\/branches\/main))?$/.exec(u.pathname);
+    if (su && !fake.forbidden.has(su[1]) && (fake.repos.has(su[1]) || fake.lacks[su[1]])) {
+      const what = su[2] || '', no = fake.lacks[su[1]] || {};
+      if (req.method === 'POST' && what === 'labels') { const b = await readBody(req); no.labels = (no.labels || []).filter((l) => l !== b.name); return send(res, rec, 201, b); }
+      if (what === '') return sendGet(req, res, rec, { full_name: su[1], private: !!no.hidden, has_issues: true, default_branch: 'main' });
+      if (what === 'labels') return sendGet(req, res, rec, parts.labelsOf().filter((l) => !(no.labels || []).includes(l.name)));
+      if (what === 'rules/branches/main') return sendGet(req, res, rec, no.rules ? [] : [{ type: 'pull_request' }, { type: 'required_status_checks' }]);
+      if (no.files) return send(res, rec, 404, { message: 'Not Found' });
+      return sendGet(req, res, rec, what === 'contents/.flow' ? [{ name: 'flow.html' }] : Object.values(parts.WORKFLOWS).map((w) => ({ name: w.file })));
+    }
     const cm = /^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/.exec(u.pathname);
     if (cm && req.method === 'GET') {
       fake.contentReads = (fake.contentReads || 0) + 1;

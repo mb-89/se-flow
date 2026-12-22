@@ -56,7 +56,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R2 Putting work in.** The tool shall check work before it exists:
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
   with every missing field at once. (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
+- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. The page
+  offers that on the card's row in the plan. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
 
@@ -162,7 +163,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. The job that merges runs no agent and no
   code of the project. (UC4, UC5, UC7)
 - p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
-  sentence for each card, with what sets it going again. (UC5)
+  sentence for each card, with what sets it going again. The first tab says in one line how many they are, and the line
+  opens the list. (UC5)
+- q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
+  green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
+  why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
+  and something is missing or stands still. No light is a colour alone. Remove keeps the token, so adding the repository
+  again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
+- r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
+  files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link and a
+  sign: done, to do, or not visible to the page. GitHub's page for a new token opens filled in, with "Issues: Read and
+  write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
+  page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
+  GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

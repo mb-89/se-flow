@@ -9,6 +9,7 @@ const def = require('../flow.json');
 const settings = require('../src/settings.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
+const parts = require('../src/parts.js');
 
 const README = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
 const codes = [...README.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
@@ -43,7 +44,7 @@ test('R8.a: every setting, role and workflow the README names exists', () => {
 });
 
 test('R8.a: every label, secret and variable the README names is one the tool uses', () => {
-  const labels = new Set(setup.labelsOf().map((l) => l.name));
+  const labels = new Set(parts.labelsOf().map((l) => l.name));
   for (const c of codes.filter((x) => /^se:[a-z-]+$/.test(x))) assert.ok(labels.has(c), `the README names the label ${c}; flow.json has no such one`);
   const texts = Object.keys(workflows.WORKFLOWS).map((k) => workflows[k]()).join('\n') + fs.readFileSync(path.join(__dirname, '..', 'src', 'node', 'runner', 'setup.js'), 'utf8');
   const secrets = codes.filter((c) => /^[A-Z][A-Z0-9_]{6,}$/.test(c));
