@@ -2189,8 +2189,13 @@ function startCockpit() {
   const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
     read: () => loadJson(KEY.outbox, memory),
-    write: (l) => { memory = l; store(KEY.outbox, l.length ? JSON.stringify(l) : null); },
+    // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
+    write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
     hold: HOLD_MS, now: () => Date.now(), later: (f, ms) => setTimeout(f, ms), send: (e) => sendAnswer(e),
+    // One tab at a time. After a wait for its turn, a tab gives the storage a moment: what the tab before it wrote there
+    // can arrive later than the lock.
+    lock: navigator.locks ? (f) => { const t = Date.now(); return navigator.locks.request('se-flow.outbox', async () => { if (Date.now() - t > 20) await new Promise((r) => setTimeout(r, 250)); return f(); }); } : undefined,
+    elsewhere: (e) => { const ov = overrides.get(e.k); if (ov) ov.done = true; },
     changed: () => { if (banner.dataset.kind === 'offline') setBanner(offlineText(), 'offline'); renderSoon(); },
   });
   async function sendAnswer(e) {
@@ -2212,7 +2217,8 @@ function startCockpit() {
       const over = !!ours && ANSWERS.records(comments).pop().c !== ours, recorded = !!ours && !over;
       // The act reads the comments as they were before its own record.
       if (recorded) comments = comments.filter((c) => c !== ours);
-      if (recorded && st.join() === to) return done();
+      // GitHub had taken the labels too, and the card may have gone on since, to a worker: nothing is left to write.
+      if (recorded && !(st.includes(p.from) && st.every((l) => l === p.from || l === to))) return done();
       if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
       else if (over || now.state !== 'open' || (e.act !== 'unpark' && sha256(now.body) !== e.sha) || st.join() !== p.from) {
         overrides.delete(k);
@@ -2221,7 +2227,8 @@ function startCockpit() {
         return back(gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       // GitHub's own clock: a record from this time on is this answer's.
-      if (!e.tried) outbox.note(e, { tried: now.updated_at });
+      // An undo in another tab, at the last moment, wins.
+      if (!e.tried && !outbox.note(e, { tried: now.updated_at })) { overrides.delete(k); return { undone: true }; }
       await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: e.act !== 'later' && e.act !== 'unpark', recorded });
       return done();
     } catch (x) {
@@ -2553,8 +2560,9 @@ function startCockpit() {
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
-  // An answer both memories hold is the outbox's.
-  for (const e of outbox.list()) { earlier.add(e.id); move(e); writer.forget(repoPath(e.repo), e.number); }
+  // Both memories may hold an answer that was cut short. Each looks at GitHub before it writes, so they end in the same
+  // state with one record; neither is emptied here, for what this first read shows may be out of date.
+  for (const e of outbox.list()) { earlier.add(e.id); move(e); }
   start();
 }
 
