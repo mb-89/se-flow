@@ -165,6 +165,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   restart of the page, and go out by themselves when it is back. So does what the person has typed. Right before it writes, the page
   reads the card. If its state or its text is no longer the one the answer was given on, the page writes nothing, throws
   the answer away and says so in one short sentence.
+  The tabs of a browser share the answers: one tab sends each of them once, and every tab hears what became of it, also one that
+  opens later. An answer that GitHub refuses brings its card back with the reason. A card stays away only while its answer waits or
+  is written. Where the browser cannot keep an answer, the page sends it from its memory, and one sentence says to leave it open.
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
   under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
@@ -236,7 +239,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a count of cards that are not all read has a plus; both fill in by themselves. The list starts by rank, and sorts by each
   column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
   nothing, filters by the values of each field and by words, and picks the columns. The words are the filter language of SE and
-  obs-html: a word, `name: value` with the name of a column, and, or, not, brackets, `*` and `/pattern/`. A text that cannot be
+  obs-html: a word, `name: value` with the name of a column, and, or, not, brackets and `*`. It reads no `/pattern/`: no text of a
+  filter may lock the page. Another word before a colon is a word like each other. A text that cannot be
   read keeps the last filter that could, and one line says why. The device remembers all of it,
   and the folds. A filter only hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap
   beside the open menu only closes it. Park, a sort and a new grouping leave the page where it is. One comment box is

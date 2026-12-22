@@ -1,11 +1,14 @@
-// The filter language of a list: words, name: value, and, or, not, brackets, * for any text, "a phrase" and /pattern/ (with
-// /pattern/c the case counts). Two terms side by side are "and"; a minus before a term is "not"; case is ignored.
+// The filter language of a list: words, name: value, and, or, not, brackets, * for any text and "a phrase". Two terms side by
+// side are "and"; a minus before a term is "not"; case is ignored.
 // From obs-html (https://github.com/mb-89/obs-html, a03a2b0, src/obs_html/query.js; MIT, the same owner).
 // Changed: a CommonJS module; a record is its text and its fields, by their names in lower case; the case folding needs no
 // table; a text that cannot be read says what is missing. Left out: the marks of a note, the places that a term matched, and
-// the drill-down into a figure.
+// the drill-down into a figure; and /pattern/, for one pattern can keep the browser busy for years, and the page remembers its
+// filter. No text of a filter takes more time than its length asks for.
 //
-//   compile(text) -> { match(record) }, or an Error that says what it cannot read
+//   compile(text, names) -> { match(record) }, or an Error that says what it cannot read
+//   names: the fields that can be named, in lower case; another word before a colon is a word like each other, as in a title that
+//     somebody pastes. Without `names` each one is a name
 //   record: { text: what a term with no name looks in, fields: { name: text } }; a field that has nothing is not there
 'use strict';
 
@@ -33,13 +36,6 @@ function lex(source) {
       if (end >= signs.length) throw incomplete('the second "');
       tokens.push({ kind: 'quoted', text });
       at = end + 1;
-    } else if (sign === '/') {
-      let end = at + 1;
-      while (end < signs.length && signs[end] !== '/') end += signs[end] === '\\' ? 2 : 1;
-      if (end >= signs.length) throw incomplete('the second /');
-      const matchCase = signs[end + 1] === 'c' && (end + 2 >= signs.length || /[\s()]/.test(signs[end + 2]));
-      tokens.push({ kind: 'regex', text: signs.slice(at + 1, end).join(''), matchCase });
-      at = end + (matchCase ? 2 : 1);
     } else {
       let end = at;
       while (end < signs.length && !/[\s():"]/.test(signs[end])) end += 1;
@@ -52,15 +48,17 @@ function lex(source) {
   return tokens;
 }
 
-const VALUE = ['word', 'quoted', 'regex'];
-const quote = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const VALUE = ['word', 'quoted'];
 
-// The test of one text against a value. Without the case, an expression looks at the text and at its folding.
-function test({ kind, text, matchCase }) {
-  if (kind !== 'regex' && !text.includes('*')) { const needle = fold(text); return (t) => fold(t).includes(needle); }
-  let expression;
-  try { expression = new RegExp(kind === 'regex' ? text : text.split('*').map((part) => quote(fold(part))).join('.*'), matchCase ? '' : 'i'); } catch (e) { throw cannot(`/${text}/`); }
-  return (t) => expression.test(t) || (!matchCase && expression.test(fold(t)));
+// The test of one text against a value: its parts between the stars stand in the text, one after the other.
+function test({ text }) {
+  const parts = text.split('*').map(fold);
+  return (t) => {
+    const all = fold(t);
+    let at = 0;
+    for (const part of parts) { const found = all.indexOf(part, at); if (found < 0) return false; at = found + part.length; }
+    return true;
+  };
 }
 
 function clause(name, value) {
@@ -70,7 +68,7 @@ function clause(name, value) {
 }
 
 // or, and, not, then a term or a bracket: each answers a function of the record.
-function parse(tokens) {
+function parse(tokens, isName) {
   let at = 0;
   const peek = () => (tokens[at] || {}).kind;
   function or() {
@@ -103,7 +101,10 @@ function parse(tokens) {
     const minus = first.kind === 'word' && first.text.length > 1 && first.text.startsWith('-');
     const word = minus ? { ...first, text: first.text.slice(1) } : first;
     let one;
-    if (first.kind !== 'regex' && peek() === ':') {
+    if (peek() === ':' && !isName(word.text)) {
+      while (peek() === ':') at += 1;
+      one = clause('', word);
+    } else if (peek() === ':') {
       at += 1;
       const value = tokens[at];
       if (!value || !VALUE.includes(value.kind)) throw incomplete(`the value after "${first.text}:"`);
@@ -117,9 +118,9 @@ function parse(tokens) {
   return root;
 }
 
-function compile(text) {
+function compile(text, names) {
   const tokens = lex(text);
-  return { match: tokens.length ? parse(tokens) : () => true };
+  return { match: tokens.length ? parse(tokens, (name) => !names || names.includes(name.toLowerCase())) : () => true };
 }
 
 module.exports = { compile };

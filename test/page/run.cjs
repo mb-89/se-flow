@@ -3340,6 +3340,127 @@ test('R5.l: a second tab that looks while an answer goes out sends it no second 
   for (const p of [page, two]) eq(await p.isVisible('#lost'), false, 'no tab says that an answer was not sent');
 });
 
+// Two tabs of one browser on the list; the first one has blessed card 1 with no network, and only the second one has it back.
+async function twoTabs(b, fake, text) {
+  const site = await hosted({ noWorker: true });
+  const { page: one, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  await one.route('**/repos/**', (r) => r.abort());
+  if (text) await comment(one, 1, text);
+  await one.click(act(1, 'bless'));
+  await until(async () => (await stored(one, 'se-flow.outbox')).length === 1 && !(await items(one, 'waiting')).includes(1), 5000, 'it waits in the first tab');
+  const look = (p) => p.evaluate(() => window.dispatchEvent(new Event('online')));
+  return { one, two, ctx, look, url: one.url() };
+}
+
+test('R5.l: an answer that another tab sends and GitHub refuses comes back in each tab, with the reason, and after a reload', async (b, fake) => {
+  for (const status of [422, 403, 500]) {
+    fake.issues.clear(); fake.failFn = null;
+    const says = status === 403 ? 'Not written: ' : 'No comment today';  // for a 403 the page speaks of the token
+    const { one, two, ctx, look, url } = await twoTabs(b, fake, 'Use the short name.');
+    fake.failFn = (r) => (r.method === 'POST' ? { status, body: { message: 'No comment today' } } : null);
+    await look(two);
+    await until(async () => !(await stored(two, 'se-flow.outbox')).length, 5000, status + ': it is over');
+    await until(async () => (await items(one, 'waiting')).includes(1), 5000, status + ': it waits again in the tab that gave it');
+    await until(async () => (await one.textContent('[data-item="1"] .msg')).includes(says), 5000, status + ': with the reason: ' + await one.textContent('[data-item="1"] .msg'));
+    eq(await one.inputValue('[data-item="1"] .answer-text'), 'Use the short name.', status + ': and the words');
+    eq((await items(two, 'waiting')).includes(1), true, status + ': and in the other one');
+    assert((await two.textContent('#banner')).includes(says), status + ': the reason there');
+    await one.waitForTimeout(500);
+    for (const p of [one, two]) await p.close();
+    const three = await ctx.newPage();
+    await three.goto(url);
+    await ready(three);
+    eq((await items(three, 'waiting')).includes(1), true, status + ': a tab that opens later has it too');
+    await ctx.close();
+  }
+});
+
+test('R5.l: a refusal that no eye has seen is said when the page opens', async (b, fake) => {
+  const { one, two, ctx, look, url } = await twoTabs(b, fake);
+  await one.close();
+  await two.evaluate(() => Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }));
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'No comment today' } } : null);
+  await look(two);
+  await until(async () => !(await stored(two, 'se-flow.outbox')).length, 5000, 'it is over');
+  await two.close();
+  for (const [n, said] of [[1, true], [2, false]]) {
+    const p = await ctx.newPage();
+    await p.goto(url);
+    await ready(p);
+    await p.waitForTimeout(300);
+    eq((await p.textContent('#banner')).includes('No comment today'), said, 'opened ' + n + ' times: ' + await p.textContent('#banner'));
+    eq((await items(p, 'waiting')).includes(1), true, 'and it waits');
+    await p.close();
+  }
+});
+
+test('R5.l: a browser with no room left loses no answer: it goes out from memory, and one sentence says that the page must stay open', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  const { page } = await inList(b, fake, { poll: 60000, site }, [1, 2]);
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    window.full = true;
+    Storage.prototype.setItem = function (k, v) { if (window.full && String(v).length > (this.getItem(k) || '').length) throw new DOMException('full', 'QuotaExceededError'); return setItem.call(this, k, v); };
+  });
+  await page.route('**/repos/**', (r) => r.abort());
+  await page.click(act(1, 'bless'));
+  await page.waitForTimeout(700);
+  await page.click(act(2, 'bless'));
+  await until(async () => (await page.textContent('#banner')).includes('no room'), 5000, 'it says so: ' + await page.textContent('#banner'));
+  await page.unroute('**/repos/**');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(() => [1, 2].every((n) => fake.issues.get(n).labels.includes('se:input-blessed') && !fake.issues.get(n).labels.includes('se:wait-input')), 8000, 'both are out');
+  await until(async () => !(await page.textContent('#banner')).trim(), 5000, 'and the sentence goes');
+  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(2).comments.length, '1 1', 'once each');
+});
+
+test('R5.l: answers of two tabs in the same moment all go out, once, and none is called unsent', async (b, fake) => {
+  for (const n of [1, 2, 3, 4, 5, 6]) fake.add(card(n));
+  const site = await hosted({ noWorker: true });
+  const { page: one, ctx } = await open(b, fake, { poll: 60000, site });
+  await ready(one);
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  fake.delayMs = 10;
+  for (const [n, m] of [[1, 2], [3, 4], [5, 6]]) {
+    const tap = (p, x) => p.evaluate((q) => document.querySelector(q).click(), act(x, 'bless'));
+    await Promise.all([tap(one, n), one.waitForTimeout(20).then(() => tap(two, m))]);
+    await until(() => [n, m].every((x) => !fake.issues.get(x).labels.includes('se:wait-input')), 8000, n + ' and ' + m + ' are out');
+  }
+  await one.waitForTimeout(800);
+  for (const n of [1, 2, 3, 4, 5, 6]) eq(fake.issues.get(n).comments.length, 1, 'one record on ' + n);
+  for (const p of [one, two]) eq(await p.isVisible('#lost'), false, 'no tab says that an answer was not sent: ' + await p.textContent('#lost'));
+});
+
+test('R5.l: a comment that GitHub took, and whose reply got lost, is not written again', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  await ctx.route('**/issues/1/comments', async (r) => { if (r.request().method() !== 'POST') return r.continue(); await r.fetch(); await r.abort(); });
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).comments.length === 1, 5000, 'GitHub has it');
+  await until(async () => (await page.textContent('#banner')).includes('No connection'), 5000, 'the page does not know');
+  await ctx.unroute('**/issues/1/comments');
+  await page.reload();
+  await until(() => !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels follow');
+  eq(fake.issues.get(1).comments.length, 1, 'one record');
+});
+
+test('R5.s: no text in the filter can lock the page, also one that an earlier version kept; a title with a colon is found', async (b, fake) => {
+  const bad = '/^(\\w+\\s?)*$/', stars = '*a'.repeat(40) + 'b';
+  for (const n of [1, 2]) fake.add(Object.assign(card(n), { title: 'TPL1.' + n + ' ' + (n === 1 ? 'a'.repeat(200) : 'R5.d: the page says issue') }));
+  const { page } = await open(b, fake, { poll: 60000, storage: { 'se-flow.list': JSON.stringify({ words: bad, good: bad }) } });
+  await ready(page);
+  const find = async (words) => { await page.evaluate((x) => { const f = document.querySelector('.list-find'); f.value = x; f.dispatchEvent(new Event('input')); }, words); return (await items(page, 'waiting')).join(); };
+  for (const x of [bad, stars]) { const t = Date.now(); await find(x); assert(Date.now() - t < 2000, x + ' took ' + (Date.now() - t) + ' ms'); }
+  eq(await find('R5.d: the page says issue'), '2', 'a pasted title');
+  eq(await find('page nosuch: says'), '', 'each word counts');
+  eq(await find('issue: r5.d'), '2', 'a column still is one');
+});
+
 test('R5.l: a card that was just answered does not wait again when the page opens before its next look, with and without a network', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add(card(n));
   const site = await hosted();
@@ -4574,6 +4695,7 @@ test('R5.s: a poll draws the attributes of an opened row again, and takes the fo
   const { page } = await inTable(b, fake, { poll: 150 });
   await openItem(page, 2);
   await page.click('[data-item="6"] .fold-btn');
+  await page.waitForSelector('[data-item="6"] .attrs dd');  // the row draws them a moment after the tap
   await page.focus('[data-item="2"] .attrs a.num');
   const state = () => page.$eval('[data-item="6"] .attrs dd', (x) => x.textContent);
   eq(await state(), 'building', 'its state');
