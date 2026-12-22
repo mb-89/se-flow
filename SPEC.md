@@ -62,7 +62,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for the person, an agent and the runner. (UC3)
 - b. A worker gets only a card in a state it may pull from, with no claim on it, no open blocker, within the design
-  depth, and, for the runner, not marked with-person. (UC3)
+  depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person. (UC3)
 - c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
   marks urgent puts every open card it depends on, directly or through others, in the urgent tier with it. (UC2, UC3)
 - d. Inside a tier, the score is the cost of delay divided by size: a weighted sum of the card's terms. How long a
@@ -99,8 +99,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
   (UC6)
-- b. While fewer than `review_floor` cards wait for the person, designs may run one step further ahead. (UC6)
+- b. While fewer than `review_floor` cards wait for the person, a design may run one step further ahead. (UC3, UC6)
 - c. No number splits designers from builders: the order decides. (UC6)
+- d. The person is the only bottleneck. While more than `review_ceiling` cards wait for the person (parked ones too) or
+  are under way to them, no new design starts: `pull` gives none to an agent or the runner, `propose` proposes none,
+  and a run or a sweep that was started for one does not take it. Below the mark, only as many designs start as it
+  leaves places for. The answer says why and what to do instead. Builds of blessed inputs, cards the person sent back
+  and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
 - a. The integrator starts a run for one card. The run takes that card or none; it picks no other card and starts

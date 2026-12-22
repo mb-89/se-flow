@@ -7,6 +7,26 @@ const B = require('./body.js');
 const bless = require('./template/bless.js');
 const R = require('./ref.js');
 
+// What the person's queue allows now (SPEC R6.b, R6.d): the one place that reads its two marks and the depth. The person
+// has the only slow step, so what workers make waits there. `waiting`: the cards that wait for the person, the
+// parked ones too, as the review queue counts them. `underWay`: the cards a worker has, which will wait too. `starting`:
+// the cards that start before the one in question (order). The person's own pull, and --lift, leave the high mark out.
+function limits(ctx) {
+  const { settings } = ctx;
+  const cards = [...ctx.plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
+  const waiting = cards.filter((c) => forPerson.has(c.state)).length;
+  const further = (waiting < settings.review_floor ? 1 : 0) + Math.max(0, ctx.deeper || 0);
+  return {
+    waiting, underWay: cards.filter((c) => engine.claimedStates.has(c.state)).length, starting: 0,
+    depth: settings.depth + Math.min(2, further),
+    ceiling: ctx.lift || ctx.role === 'person' ? Infinity : settings.review_ceiling,
+  };
+}
+const forPerson = new Set(def.states.filter((s) => s.person).map((s) => s.id));
+
+// A design that adds to the person's queue and that nobody asked to have now: no correction, and not urgent.
+const newDesign = (c, ctx, move) => move.act === 'pull' && move.to === 'design' && !move.rework && !ctx.plan.urgent(keyOf(c, ctx));
+
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
 const filters = {
   trusted_author: (c) => (c.trusted ? null : 'it was written by someone who is neither the owner nor a member; remedy: an owner or member writes the card again'),
@@ -40,11 +60,20 @@ const filters = {
   },
   within_depth: (c, ctx, move) => {
     if (move.to !== 'design') return null;
-    const max = ctx.settings.depth + Math.min(2, Math.max(0, ctx.deeper || 0));
+    const max = (ctx.limits || limits(ctx)).depth;
     const d = ctx.plan.depth(keyOf(c, ctx));
     return d <= max ? null : `it is a design ${d === Infinity ? 'in a dependency cycle' : d + ' steps out'}, beyond the depth ${max}; remedy: finish what it depends on, or raise depth`;
   },
+  review_ceiling: (c, ctx, move) => {
+    if (!newDesign(c, ctx, move)) return null;
+    const l = ctx.limits || limits(ctx);
+    return l.waiting + l.underWay + l.starting <= l.ceiling ? null : aboveCeiling(l);
+  },
 };
+
+// Why the high mark holds a design back, and the work there is instead.
+const aboveCeiling = (l) => `no more new designs start: ${l.waiting} card(s) wait for the person, ${l.underWay} are under way${l.starting ? ` and ${l.starting} start first` : ''}, and review_ceiling is ${l.ceiling}; `
+  + 'remedy: build the blessed inputs, merge the blessed outputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
 
 // Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
 const tiers = {
@@ -172,20 +201,37 @@ function context(opts) {
   return Object.assign({}, opts, { role, queue: queueOf(role, opts.queue) });
 }
 
-// Every card of the plan: the ones in the queue in order, and the ones held back with why.
+// Every card of the plan: the ones in the queue in order, and the ones held back with why. `only`: the numbers of the
+// cards in question, for a worker that was started for them. `review`: what the person's queue allows, and why it holds
+// designs back, where it does.
 function order(opts) {
   const ctx = context(opts);
+  ctx.limits = limits(ctx);
   const queue = [];
   const out = [];
   for (const c of ctx.plan.cards.values()) {
+    if (ctx.only && !ctx.only.includes(c.number)) continue;
     const m = moveOf(c, ctx);
     const h = m.held || held(c, ctx);
     if (h) out.push({ card: c, held: h });
     else queue.push(Object.assign({ card: c, move: m.move }, rate(c, ctx, m.move)));
   }
   queue.sort(compare(ctx));
+  // Each card that starts will wait for the person. What always goes counts first; the new designs share the places left
+  // under the high mark, the best first.
+  const isNew = (x) => newDesign(x.card, ctx, x.move);
+  const l = ctx.limits;
+  l.starting = queue.filter((x) => !isNew(x)).length;
+  const go = queue.filter((x) => {
+    const why = filters.review_ceiling(x.card, ctx, x.move);
+    if (why) out.push({ card: x.card, held: { by: 'filter', id: 'review_ceiling', why } });
+    else if (isNew(x)) l.starting += 1;
+    return !why;
+  });
+  const back = out.filter((x) => x.held.id === 'review_ceiling');
+  const review = { waiting: l.waiting, underWay: l.underWay, held: back.length, why: back.length ? back[back.length - 1].held.why : '' };
   out.sort((a, b) => byRef(keyOf(a.card, ctx), keyOf(b.card, ctx)));
-  return { role: ctx.role, queue: ctx.queue, order: queue, held: out };
+  return { role: ctx.role, queue: ctx.queue, order: go, held: out, review };
 }
 
 // The next card for the role, or null with what holds the rest back.
@@ -220,4 +266,4 @@ function why(x, opts) {
   return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key: tier ? tier.id : first.score !== me.score ? 'score' : 'ties', why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
-module.exports = { filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };
+module.exports = { limits, filters, tiers, terms, held, moveOf, rate, order, pull, why, queueOf };

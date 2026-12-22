@@ -8,6 +8,8 @@
 //     runner workflows, and starts each in the box that has fewer (`how integrator`).
 // While the API takes no work (src/api.js: the cards' comments say so), every card goes to a session; after
 // api_retry_min, the first card the API would take goes to it alone, as a probe (the person, 21 Dec).
+// Above the high mark of the person's queue pull gives no new design; `review` says so (src/pull.js). `lift` leaves the
+// mark out, and the starts carry it to the workflows, which look again.
 // The integrator gives a workflow its card as a workflow_dispatch input; the worker claims once it runs.
 const pull = require('../../pull.js');
 const api = require('../../api.js');
@@ -15,10 +17,10 @@ const { modelFor } = require('../../model.js');
 const { urgentPrice } = require('./box.js');
 const { WORKFLOWS } = require('./workflows.js');
 
-const dispatch = (x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number) } });
-
-function propose({ plan, settings, now = Date.now() }) {
-  const o = pull.order({ role: 'agent', plan, settings });
+function propose({ plan, settings, lift = false, now = Date.now() }) {
+  const o = pull.order({ role: 'agent', plan, settings, lift });
+  const lifted = lift ? { lift: 'true' } : {};
+  const dispatch = (x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number), ...lifted } });
   const state = api.state([...plan.cards.values()], { now, retryMin: settings.api_retry_min });
   let probe = !state.open && state.probe;
   const cards = [];
@@ -26,7 +28,7 @@ function propose({ plan, settings, now = Date.now() }) {
     const c = x.card;
     const phase = x.move.to;
     const one = { number: c.number, ref: c.ref, repo: c.repo, title: c.title, phase, model: modelFor(c, phase) };
-    const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings });
+    const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings, lift });
     if (held) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `it may need a person: ${held.why}` }));
       continue;
@@ -50,11 +52,11 @@ function propose({ plan, settings, now = Date.now() }) {
   const tried = cards.find((x) => x.door === 'probe');
   const start = {
     sessions: cards.filter((x) => x.box === 'session').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, why: x.why })),
-    sweep: batch.length ? { workflow: WORKFLOWS.sweep.file, inputs: { cards: batch.join(' ') } } : null,
+    sweep: batch.length ? { workflow: WORKFLOWS.sweep.file, inputs: { cards: batch.join(' '), ...lifted } } : null,
     either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: dispatch(x) })),
     probe: tried ? { card: tried.number, ref: tried.ref, model: tried.model.id, workflow: dispatch(tried) } : null,
   };
-  return { api: { open: state.open, since: state.since, why: state.why }, cards, start };
+  return { api: { open: state.open, since: state.since, why: state.why }, review: o.review, cards, start };
 }
 
 module.exports = { propose };

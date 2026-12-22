@@ -66,9 +66,10 @@ async function watch(gh, run, { within = 3, every = 10, now = () => Date.now(), 
 
 // Starts a run for one card, with an ask, and watches it. GitHub may answer the start with the run's id; else the
 // ask finds it.
-async function start(gh, { card, ask, ref, dryRun = false, within, every, now, sleep }) {
+async function start(gh, { card, ask, ref, dryRun = false, lift = false, within, every, now, sleep }) {
   const inputs = { card: String(card), ask };
   if (dryRun) inputs.dry_run = 'true';
+  if (lift) inputs.lift = 'true';
   const answer = await gh.dispatch(WORKFLOWS.runner.file, ref, inputs);
   const id = answer && (answer.workflow_run_id || answer.id);
   const got = await watch(gh, id ? String(id) : ask, { within, every, now, sleep });

@@ -87,7 +87,8 @@ async function sweep(o) {
   const mine = Object.keys(cards).map(Number);
   await lookAtClaims(deps, repo, { dryRun, keep: mine }, (l) => console.error(`claims: ${l}`));
   const all = o.cards || (await deps.readCards(repo));
-  const { entries } = await deps.pull(all, { settings });
+  // A sweep that resumes has its answers already: the high mark of the person's queue holds no new design back there.
+  const { entries, held: heldBack = new Map() } = await deps.pull(all, { settings, only: state ? mine : o.numbers, lift: o.lift || !!state });
   const comments = {};
   const readComments = async (n) => { comments[n] = gh ? await gh.comments(n) : []; return comments[n]; };
   const rows = new Map();
@@ -104,7 +105,10 @@ async function sweep(o) {
       delete cards[n];
     }
   }
-  if (!state) plan = entries.filter((e) => o.numbers.includes(e.card.number)).map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
+  if (!state) {
+    plan = entries.filter((e) => o.numbers.includes(e.card.number)).map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
+    for (const [n, why] of heldBack) row({ card: { number: n } }, 'not taken', why);
+  }
   for (const p of plan) if (!comments[p.card.number]) await readComments(p.card.number);
   const byRid = {};
   // The bodies the check refused, oldest first: what a later one drops is asked for, and a card that goes back keeps

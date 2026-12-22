@@ -364,6 +364,11 @@
         {
           "id": "within_depth",
           "label": "a design: within depth"
+        },
+        {
+          "id": "review_ceiling",
+          "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
+          "new": true
         }
       ],
       "order": "work",
@@ -536,7 +541,13 @@
     {
       "id": "review_floor",
       "value": 3,
-      "does": "Fewer cards than this wait for the person: the loop runner lets designs run one step further, up to depth + 2.",
+      "does": "The low mark of the person's queue. Fewer cards than this wait for the person: a design may run one step further out than depth.",
+      "new": true
+    },
+    {
+      "id": "review_ceiling",
+      "value": 10,
+      "does": "The high mark of the person's queue: the cards that wait for the person, parked ones too, and those a worker has now, which will wait too. Above it no new design starts. Builds of blessed inputs, cards the person sent back and urgent cards still go. --lift leaves the mark out for one run, when the person asks for it.",
       "new": true
     },
     {
@@ -694,17 +705,6 @@
           "kind": "decision"
         },
         {
-          "id": "low_review",
-          "label": "Fewer than review_floor wait for the person?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "deeper",
-          "label": "Let designs run one step further",
-          "new": true
-        },
-        {
           "id": "pull",
           "label": "pull --as agent, in each repository with work",
           "new": true
@@ -745,26 +745,12 @@
         ],
         [
           "free_slot",
-          "low_review",
+          "pull",
           "yes"
         ],
         [
           "free_slot",
           "wait",
-          "no"
-        ],
-        [
-          "low_review",
-          "deeper",
-          "yes"
-        ],
-        [
-          "deeper",
-          "pull"
-        ],
-        [
-          "low_review",
-          "pull",
           "no"
         ],
         [
@@ -1145,7 +1131,7 @@
     {
       "cmd": "propose",
       "who": "integrator",
-      "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow.",
+      "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
       "json": true,
       "new": true
     },

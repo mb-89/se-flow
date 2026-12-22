@@ -91,26 +91,26 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     },
 
     // Every card the runner may take, in pull's order. A card named by hand is taken even when a session's box
-    // would hold it (SE's rule): it is looked for in the agent's queue too.
-    async pull(cards, { card: wanted } = {}) {
+    // would hold it (SE's rule): it is looked for in the agent's queue too. `only`: the cards the caller asks about; why
+    // each one that is no entry is held back is in `held`. `lift` leaves the high mark of the person's queue out.
+    async pull(cards, { settings: given, card: wanted, only = wanted ? [wanted] : null, lift = false } = {}) {
       const p = need(mods, 'pull', 'src/pull.js', 'A2');
       const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js', 'A2').build(cards);
-      const settings = projectValues();
+      // The caller's values hold the repository's variables too.
+      const settings = { ...projectValues(), ...given };
       const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), tiers: x.tiers, terms: x.terms, score: x.score });
-      const r = p.pull({ role: 'runner', plan, settings });
+      const r = p.pull({ role: 'runner', plan, settings, only, lift });
       let entries = r.order.map(entry);
       const held = {};
       for (const h of r.held || []) held[h.held.id] = (held[h.held.id] || 0) + 1;
       let why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       if (wanted) {
-        entries = entries.filter((e) => e.card.number === wanted);
         if (!entries.length) {
-          const asAgent = p.pull({ role: 'agent', plan, settings }).order.filter((x) => x.card.number === wanted);
-          entries = asAgent.map(entry);
-          if (!entries.length) why = p.why(wanted, { role: 'runner', plan, settings }).why;
+          entries = p.pull({ role: 'agent', plan, settings, only, lift }).order.map(entry);
+          if (!entries.length) why = p.why(wanted, { role: 'runner', plan, settings, only, lift }).why;
         }
       }
-      return { entries, why };
+      return { entries, why, held: new Map((r.held || []).map((h) => [h.card.number, h.held.why])) };
     },
 
     // The claim (SPEC R3.f): A3's act pull (a comment that names the owner, the state and the claim label; a build

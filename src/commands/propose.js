@@ -11,12 +11,13 @@ const { propose } = require('../node/runner/propose.js');
 module.exports = {
   name: 'propose',
   async run(argv) {
-    const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json'], ['json']);
+    const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'lift'], ['json', 'lift']);
     // Every setting, with a repository variable FLOW_<NAME> over the project's section, as the runner reads them.
     const values = project.load(o.dir).values;
     const settings = Object.assign({}, values, runnerSettings.load(process.env, values));
     const src = await source.cardsFor(o);
-    let r = propose({ plan: src.plan, settings });
+    const lift = !!o.lift;
+    let r = propose({ plan: src.plan, settings, lift });
     // A run may have stopped on a card the API would take: its comments say so. Read them for those cards only.
     // A card whose comments cannot be read (a recording without them) stays as proposed, and the answer names it.
     const failed = new Set();
@@ -26,7 +27,7 @@ module.exports = {
       for (const c of unread) {
         try { await github.comments(src.repo, src.api, c); } catch (e) { failed.add(c.ref); }
       }
-      r = propose({ plan: src.plan, settings });
+      r = propose({ plan: src.plan, settings, lift });
     }
     if (failed.size) r.unread = [...failed];
     if (src.save) src.save();
@@ -38,6 +39,7 @@ module.exports = {
     lines.push(...r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
+    if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
     return 0;
   },
 };

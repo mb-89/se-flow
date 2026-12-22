@@ -22,6 +22,7 @@ module.exports = {
         'run-url': { type: 'string', default: '' },
         resume: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
+        lift: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
       },
     });
@@ -34,7 +35,7 @@ module.exports = {
     const deps = real();
     const r = await sweep({
       repo: v.repo, deps, settings: settingsOf.load(process.env, deps.settings()), out: path.resolve(v.out), door: v.door, dryRun: v['dry-run'],
-      resume: v.resume, numbers, runUrl: v['run-url'], gh: token && v.repo ? rest.door(v.repo, token) : null,
+      resume: v.resume, lift: v.lift, numbers, runUrl: v['run-url'], gh: token && v.repo ? rest.door(v.repo, token) : null,
     });
     if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `waiting=${r.waiting}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, r.report);

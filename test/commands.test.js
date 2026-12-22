@@ -60,7 +60,7 @@ test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the setti
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /Start them where too few run: cloud sessions titled integrator <owner>\/<name>/);
   assert.match(r.stdout, /max_workers is 3/);
-  assert.match(r.stdout, /review_floor is 3/);
+  assert.match(r.stdout, /review_ceiling is 10/);
   assert.match(r.stdout, /node flow.html pull --as agent --json/);
   for (const role of Object.keys(require('../flow.json').roles)) assert.strictEqual(flow('how', role).status, 0, role);
   const agent = json('how', 'agent');

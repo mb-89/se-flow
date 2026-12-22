@@ -40,6 +40,8 @@ update adds a row to the card's `## Versions` table with the model that wrote it
 that holds it and ends with it; `node flow.html release <card>` ends one by hand.
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
+While more cards wait for the person than `review_ceiling`, no new design starts: the answer says so, and builds,
+corrections and urgent cards go on. `propose --lift` leaves that mark out once, when the person asks for it.
 
 **4. The person reviews.** Designs and outputs wait for the person (`se:wait-input`, `se:wait-output`). The person
 opens the page, reads, and blesses, sends back with a reason, or parks, one or two taps each, on the phone too. The

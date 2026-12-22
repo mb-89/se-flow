@@ -6,7 +6,7 @@ const project = require('../node/project.js');
 const pull = require('../pull.js');
 const github = require('../node/github.js');
 
-const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper'];
+const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
 // wait-output), by the template of its kind (card A3). A review delivers nothing.
@@ -59,14 +59,14 @@ module.exports = {
   name: 'pull',
   settle,
   async run(argv) {
-    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper']);
+    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
     const started = Date.now();
     const { values } = project.load(o.dir);
     const src = await source.cardsFor(o);
     const { plan, repo, api } = src;
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
-    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper }, (c) => github.comments(repo, api, c));
+    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper, lift: !!o.lift }, (c) => github.comments(repo, api, c));
     if (src.save) src.save();
     const held = {};
     for (const h of r.held) held[h.held.id] = (held[h.held.id] || 0) + 1;
@@ -75,6 +75,7 @@ module.exports = {
       next: r.next ? entry(r.next) : null,
       waiting: r.order.length,
       held,
+      review: r.review,
       milestones: { current: plan.current, next: plan.next },
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
@@ -92,6 +93,7 @@ module.exports = {
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
+      if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
       return 0;
     }
     const list = o.all ? r.order : [r.next];

@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      lift:
+        description: "The person asks for it: start a new design although more cards wait for them than review_ceiling"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: write

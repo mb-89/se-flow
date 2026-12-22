@@ -24,6 +24,14 @@ const HEAD = (what) => `# ${what}
 # Written by \`node flow.html setup\`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).`;
 
+// The person's wish for one run: the high mark of their queue holds no design back (SPEC R6.d).
+const LIFT = `      lift:
+        description: "The person asks for it: start a new design although more cards wait for them than review_ceiling"
+        required: false
+        default: false
+        type: boolean
+`;
+
 const FETCH = `      - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -76,7 +84,7 @@ on:
         required: false
         default: false
         type: boolean
-
+${LIFT}
 permissions:
   contents: write
   issues: write
@@ -137,7 +145,7 @@ on:
         required: false
         default: false
         type: boolean
-
+${LIFT}
 permissions:
   actions: write
   contents: read
