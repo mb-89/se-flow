@@ -72,7 +72,6 @@ function batchDoor(client, { model, effort, pollS = 60, waitMin = 330, sleep, cl
   }
   return {
     name: 'batch',
-    lasting: true,
     async submit(requests, round = 1) {
       const ids = requests.map((r) => customId(r.id, round));
       // A submit whose answer was lost may have made its batch, and a second one would cost twice: look for it first.
@@ -122,7 +121,6 @@ function standardDoor({ client, model, effort, ask } = {}) {
   });
   return {
     name: 'standard',
-    lasting: false,
     async submit(requests, round = 1) {
       const ids = requests.map((r) => customId(r.id, round));
       const answers = await Promise.all(requests.map(async (r, i) => {
@@ -146,7 +144,6 @@ function listDoor(folder, { waitMin = 0, pollS = 60, sleep, clock = Date.now } =
   const deadline = clock() + waitMin * 60000;
   return {
     name: 'list',
-    lasting: true,
     async submit(requests, round = 1) {
       const batch = { id: `list-r${round}`, door: 'list', round, ids: requests.map((r) => customId(r.id, round)) };
       const dir = path.join(folder, batch.id);
@@ -184,7 +181,7 @@ const saveState = (file, state) => fs.writeFileSync(file, JSON.stringify(state, 
 // `check(id, text, earlier) -> problems`, where `earlier` holds its refused answers; sends the refused ones again, at
 // most `rounds` rounds. `done(outcome)` is called once for each item, as soon as its outcome is final; `false` means
 // that the caller could not finish it.
-// The state in `statePath` names each lasting door's batches, each with the items whose newest answer is in it. An
+// The state in `statePath` names each batch, with the items whose newest answer is in it (the standard door's holds the answers). An
 // item leaves a batch only when the next round's batch holds it, or when it is done, so a run that dies at any point
 // loses no answer. With `state`, the earlier run's batches are read again instead of sent; a request whose input
 // changed while it waited is skipped. The outcomes are in the order of `requests`, then the ones only the state named.
@@ -223,7 +220,7 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
       pending.push([current, current.messages.slice(0, 1).concat(item.tail || [])]);
     }
     if (!pending.length) { kept.batches = kept.batches.filter((b) => b !== entry); continue; }
-    groups.push([door, pending, entry.round, { id: entry.id, door: door.name, round: entry.round, ids: pending.map(([r]) => customId(r.id, entry.round)) }]);
+    groups.push([door, pending, entry.round, { id: entry.id, door: door.name, round: entry.round, ids: pending.map(([r]) => customId(r.id, entry.round)), answers: entry.answers }]);
   }
   const fresh = new Map();
   for (const r of requests) {
@@ -238,14 +235,11 @@ async function run(requests, check, doors, { rounds = 3, statePath = null, state
     let last = null;
     for (let n = start; n <= rounds && pending.length; n += 1) {
       if (!batch) batch = await door.submit(pending.map(([r, m]) => ({ ...r, messages: m })), n);
-      let entry = null;
-      if (door.lasting) {
-        entry = { door: door.name, round: n, id: batch.id, items: {} };
-        for (const [r, m] of pending) entry.items[r.id] = { urgent: !!r.urgent, tail: m.slice(1), cost: outcomes.get(r.id).cost, rounds: n - 1 };
-        kept.batches = kept.batches.filter((b) => b.id !== batch.id).concat([entry]);
-        drop(last, Object.keys(entry.items));
-        save();
-      }
+      const entry = { door: door.name, round: n, id: batch.id, items: {}, ...(batch.answers ? { answers: batch.answers } : {}) };
+      for (const [r, m] of pending) entry.items[r.id] = { urgent: !!r.urgent, tail: m.slice(1), cost: outcomes.get(r.id).cost, rounds: n - 1 };
+      kept.batches = kept.batches.filter((b) => b.id !== batch.id).concat([entry]);
+      drop(last, Object.keys(entry.items));
+      save();
       if (!(await door.wait(batch))) {
         for (const [r] of pending) Object.assign(outcomes.get(r.id), { error: `waiting: the ${door.name} batch ${batch.id} has not ended; resume it`, batch: batch.id });
         return;

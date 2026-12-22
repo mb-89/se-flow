@@ -365,6 +365,58 @@ test('R7.d: GitHub down at the push keeps the card and its answer; the next swee
   assert.deepStrictEqual([next.rows[0].result, next.waiting, api.creates, gh.labels(1)], ['pushed', false, 1, 'se:wait-input']);
 });
 
+// Sweeps that go on by themselves, each from the state of the one before, until none starts: how many, and the last error.
+async function onAndOn(gh, api, o) {
+  const out = tmp();
+  let starts = 0;
+  let error = null;
+  for (let go = true, id = 31; go && id < 41; id += 1) {
+    go = false;
+    await sweep(gh, id, api, { ...(id === 31 ? { numbers: [1] } : { resume: true }), out, ...o }, async () => { go = true; starts += 1; }).catch((e) => { error = e; });
+  }
+  return { starts, error, out };
+}
+
+test('R7.d: a hand-in GitHub does not take starts one more sweep by itself, not one after the other; at the full price it is paid once', async () => {
+  for (const door of ['batch', 'standard']) {
+    const gh = github([[1, []]]);
+    gh.down = (m) => m === 'PATCH';
+    const api = claude(() => `<card>\n${good}</card>`);
+    let paid = 0;
+    api.messages.create = async () => { paid += 1; return { content: [{ type: 'text', text: `<card>\n${good}</card>` }], usage }; };
+    const r = await onAndOn(gh, api, { door });
+    assert.deepStrictEqual([r.starts, paid + api.creates], [1, 1], door);
+    assert.match(r.error.message, /GitHub gave no answer.*#1 .*kept in the artifact.*remedy: end the cause, then start flow-sweep with resume/, door);
+    gh.down = () => false;
+    await sweep(gh, 50, api, { resume: true, out: r.out, door });
+    assert.deepStrictEqual([gh.labels(1), paid + api.creates], ['se:wait-input', 1], door);
+  }
+});
+
+test('R7.d: a batch that has not ended is no fault: a sweep goes on with it each time', async () => {
+  const api = claude(() => `<card>\n${good}</card>`);
+  let asked = 0;
+  api.messages.batches.retrieve = async (id) => { asked += 1; return asked < 5 ? { processing_status: 'in_progress' } : api.made.find((b) => b.id === id); };
+  const gh = github([[1, []]]);
+  const r = await onAndOn(gh, api, {});
+  assert.deepStrictEqual([r.starts, r.error, gh.labels(1)], [4, null, 'se:wait-input']);
+});
+
+test('R7.e, R7.g: a batch the API refuses for the sign-in gives its cards back as sign-in; one that is out is kept', async () => {
+  const refuse = () => { throw Object.assign(new Error('the Claude API answers 401: invalid x-api-key'), { status: 401, fault: 'platform' }); };
+  const gh = github([[1, []]]);
+  const api = claude(() => '');
+  api.create = refuse;
+  await sweep(gh, 31, api, { numbers: [1], out: tmp() }, async () => { throw new Error('no sweep goes on'); });
+  assert.strictEqual(gh.labels(1), '');
+  assert.match(gh.comments.get(1).pop().body, /^Released by the runner \(sign-in\): the API refused the sign-in .*Run: R31\n\n<!-- flow:release \{"kind":"sign-in"\}/s);
+  const paid = claude(() => '');
+  paid.messages.batches.retrieve = async () => refuse();
+  const out = tmp();
+  await assert.rejects(sweep(github([[1, []]]), 31, paid, { numbers: [1], out }, async () => {}), /answers 401/);
+  assert.strictEqual(batch.loadState(path.join(out, 'batch.json')).batches.length, 1);
+});
+
 test('R7.d: one claim that is lost ends no sweep: the others go on', async () => {
   const gh = github([[1, []], [2, []]]);
   gh.down = (m, p) => m === 'POST' && p === 'issues/1/comments';

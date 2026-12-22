@@ -13,6 +13,7 @@ const { spawnSync } = require('child_process');
 const { again } = require('../door.js');
 const engine = require('./batch.js');
 const { apiClosed } = require('./verdict.js');
+const { signInRefused } = require('./anthropic.js');
 const { commentsText, WORDS, lookAtClaims } = require('./run.js');
 const { ownerHere } = require('../act.js');
 const { held } = require('../../engine.js');
@@ -74,7 +75,8 @@ function report(rows, dryRun, door) {
 
 // One sweep, of the cards `numbers` names (the integrator's start, from `propose`). A batch the API refuses because it
 // takes no work now (no credits, the spend limit, billing) releases its cards with the kind api-closed: no failure of
-// the cards (the person, 21 Dec).
+// the cards (the person, 21 Dec). A sign-in the API refuses does the same, with the kind sign-in, while no batch is out.
+// `fault`: why a sweep that waits did not finish, where the cause is no batch that has not ended.
 async function sweep(o) {
   const { repo, deps, settings, out, door = 'batch', dryRun = false, runUrl = '', gh = null, owner = ownerHere() } = o;
   const began = Date.now();
@@ -168,6 +170,7 @@ async function sweep(o) {
     return deps.check(item.card, item.parsed.body, item.phase, { comments: comments[item.card.number], earlier: before });
   };
   let waiting = false;
+  let fault = '';
   // One card is done: pushed, or back in its queue. False where GitHub gives no answer now: the card stays in the state
   // with its answer, and the sweep that resumes finishes it.
   const done = async (oc) => {
@@ -201,6 +204,7 @@ async function sweep(o) {
       if (!e.passing) throw e;
       row(item, 'waiting', `its answer is kept: ${e.message}`, oc);
       waiting = true;
+      fault = e.message;
       return false;
     }
     delete cards[number];
@@ -208,23 +212,27 @@ async function sweep(o) {
   };
   const open = () => plan.filter((p) => !rows.has(p.card.number));
   let end = '';
+  let kind = '';
   try {
     // batch_wait_min counts from the start of the sweep: its claims take their time too, and the job has one limit.
     const timed = { ...settings, batch_wait_min: settings.batch_wait_min - (Date.now() - began) / 60000 };
     const outcomes = await engine.run(requests, check, doors(door, out, timed, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards }, done });
-    for (const oc of outcomes) if (oc.error.startsWith('waiting')) { waiting = true; row(byRid[oc.id], 'waiting', oc.error, oc); }
+    for (const oc of outcomes) if (oc.error.startsWith('waiting')) { waiting = true; fault = ''; row(byRid[oc.id], 'waiting', oc.error, oc); }
   } catch (e) {
     end = apiClosed(e.message, e.status);
+    kind = end ? API_CLOSED : 'sign-in';
+    if (!end && !engine.loadState(statePath).batches.length) end = signInRefused(e);
     if (end) {
       for (const p of open()) {
-        row(p, API_CLOSED, end);
+        row(p, kind, end);
         if (dryRun) continue;
-        await release(Object.values(byRid).find((x) => x.card.number === p.card.number), end, `${WORDS.apiClosed}: ${end}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(API_CLOSED)}`);
+        await release(Object.values(byRid).find((x) => x.card.number === p.card.number), end, `${kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released} (${kind})`}: ${end}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(kind)}`);
         delete cards[p.card.number];
         save();
       }
     } else if (e.passing) {
       waiting = true;
+      fault = e.message;
       for (const p of open()) row(p, 'waiting', e.message);
     } else throw e;
   }
@@ -234,29 +242,41 @@ async function sweep(o) {
   if (left.length) text += `\n${left.length} card${left.length === 1 ? '' : 's'} wait for the next sweep (${left.map((n) => '#' + n).join(', ')}): with ${left.length === 1 ? 'it' : 'them'} the batch's estimate would pass batch_budget_usd ($${Number(settings.batch_budget_usd).toFixed(2)}).\n`;
   fs.writeFileSync(path.join(out, 'report.md'), text);
   const closed = list.find((r) => r.result === API_CLOSED);
-  return { rows: list, waiting, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
+  return { rows: list, waiting, fault, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
 }
 
-// A sweep and the start of the one that goes on: `next(numbers)` starts it for the cards that wait. A sweep that dies
-// with cards in its state is gone on with once; where the resumed one dies too, somebody has to look at the cause.
+// A sweep and the start of the one that goes on: `next(numbers)` starts it for the cards that wait. For a batch that has
+// not ended it starts each time: the API ends a batch within a day. After a fault it starts once, and the state says so
+// (`again`); where that one ends on a fault too, somebody has to look at the cause.
 // The list door waits for a session, not for a batch: no sweep starts by itself.
 async function sweepOn(o, next) {
+  const file = path.join(o.out, 'batch.json');
   const byHand = 'start flow-sweep with resume set to the id of this run';
+  const names = (cards) => cards.map((n) => `#${n}`).join(', ');
+  // Whether the sweep that goes on after a fault is started.
+  const once = async (cards) => {
+    const state = engine.loadState(file);
+    if (state.again) return false;
+    engine.saveState(file, { ...state, again: true });
+    return next(cards).then(() => true, () => false);
+  };
+  const failed = (why, cards, started, cause) => new Error(`${why}; the answers of ${names(cards)} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : `remedy: end the cause, then ${byHand}`}`, { cause });
   let r;
   try {
     r = await sweep(o);
   } catch (e) {
-    const state = engine.loadState(path.join(o.out, 'batch.json'));
-    const cards = Object.keys((state && state.cards) || {}).map(Number);
+    const cards = Object.keys((engine.loadState(file) || {}).cards || {}).map(Number);
     if (!cards.length) throw e;
-    const started = !o.resume && (await next(cards).then(() => true, () => false));
-    throw new Error(`${e.message}; the answers of ${cards.map((n) => `#${n}`).join(', ')} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : `remedy: end the cause, then ${byHand}`}`, { cause: e });
+    throw failed(e.message, cards, await once(cards), e);
   }
+  if (!r.waiting || o.door === 'list') return r;
   const waiting = r.rows.filter((x) => x.result === 'waiting').map((x) => x.number);
-  if (r.waiting && o.door !== 'list') {
-    try { await next(waiting); } catch (e) {
-      throw new Error(`the sweep that goes on with ${waiting.map((n) => `#${n}`).join(', ')} did not start (${e.message}); their answers are kept in the artifact of this run; remedy: ${byHand}`, { cause: e });
-    }
+  if (r.fault) {
+    if (!(await once(waiting))) throw failed(r.fault, waiting, false);
+    return r;
+  }
+  try { await next(waiting); } catch (e) {
+    throw new Error(`the sweep that goes on with ${names(waiting)} did not start (${e.message}); their answers are kept in the artifact of this run; remedy: ${byHand}`, { cause: e });
   }
   return r;
 }

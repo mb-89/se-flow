@@ -89,6 +89,9 @@ function client({ env = process.env, key, fetchImpl, now, readFile, wait } = {})
   };
 }
 
+// Why an error of the API says that it refused the sign-in; '' when it says something else.
+const signInRefused = (e) => (!e.passing && (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message)) ? `the API refused the sign-in (${String(e.message).slice(0, 200)})` : '');
+
 // The runner's sign-in check (PLAN.md step 4): one short call on the cheapest model. Answers { ok: true, way }, or
 // { ok: false, kind, why } with the kind of a release: api-closed (no credits, the spend limit, billing), sign-in
 // (refused, or no way to sign in), platform (any other answer; the card goes back all the same).
@@ -106,9 +109,9 @@ async function probe({ model, env = process.env, clientImpl } = {}) {
   } catch (e) {
     const closed = apiClosed(e.message, e.status);
     if (closed) return { ok: false, kind: require('../../api.js').API_CLOSED, why: closed };
-    if (!e.passing && (e.status === 401 || e.status === 403 || /sign-in|identity token/.test(e.message))) return { ok: false, kind: 'sign-in', why: `the API refused the sign-in (${String(e.message).slice(0, 200)})` };
+    if (signInRefused(e)) return { ok: false, kind: 'sign-in', why: signInRefused(e) };
     return { ok: false, kind: PLATFORM, why: `the API answered no (${String(e.message).slice(0, 200)})` };
   }
 }
 
-module.exports = { client, signInOf, probe, GRANT, API, VERSION };
+module.exports = { client, signInOf, signInRefused, probe, GRANT, API, VERSION };
