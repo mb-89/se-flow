@@ -630,6 +630,7 @@ dialog h3 { font-size: 17px; }
   .bubble::before { content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--wait); border-bottom: 1px solid var(--wait); transform: rotate(45deg); }
 }
 .ticket details.chapter.bottom-line { border-top: 0; }
+.ticket details.chapter { scroll-margin-top: calc(var(--head-h, 0px) + 64px); }
 .sbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 4px 0 8px; }
 .sbar > span.g, .dot.g { background: var(--ok); }
 .sbar > span.y, .dot.y { background: var(--warn); }
@@ -701,6 +702,7 @@ button.t-box { cursor: pointer; }
   details.item > summary > .fold-btn > .title { -webkit-line-clamp: 2; line-clamp: 2; }
   details.item > summary > .row-acts { grid-column: 1 / -1; border-left: 0; padding: 2px 8px 8px 26px; }
   details.item > summary > .row-acts button { min-height: 44px; min-width: 6em; }
+  .answer-text, dialog :is(input, select, textarea) { font-size: 16px; }
 }
 @media (max-width: 600px) {
   header { gap: 8px; padding: 6px 12px; }

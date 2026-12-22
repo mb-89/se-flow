@@ -4564,6 +4564,30 @@ test('R5.s: a poll draws the attributes of an opened row again, and takes the fo
 // The filter hides a row and never drops it. pick: one group on or off, by the menu.
 const pick = async (page, v) => { await pickIn(page, 'group', v); await menuShut(page); };
 
+test('R5.d: a tap on the name of a chapter shows its head, not under what floats at the top: in MVP and in the list, on a phone and wide', async (b, fake) => {
+  const long = CALM.replace(/\n## Overview\n/, (x) => x + '\n' + 'A line of the overview.\n\n'.repeat(60));
+  assert(long !== CALM, 'a long chapter');
+  fake.add(card(1, long));
+  for (const viewport of [{ width: 390, height: 700 }, { width: 1280, height: 700 }]) for (const view of ['mvp', 'queues']) {
+    const { page, ctx } = await open(b, fake, { viewport, view, poll: 60000 });
+    await ready(page);
+    if (view === 'queues') await openItem(page, 1);
+    const box = view === 'mvp' ? '#sw-body' : '[data-item="1"] .panel';
+    await page.waitForSelector(box + ' .chapter');
+    await page.click(box + ' .bls a');
+    await page.waitForTimeout(1500);
+    const [top, under] = await page.evaluate(([q, bar]) => [document.querySelector(q).getBoundingClientRect().top, document.querySelector(bar).getBoundingClientRect().bottom], [box + ' [data-chapter="Overview"] > summary', view === 'mvp' ? '#sw-bar' : '.list-head']);
+    assert(top >= under - 1 && top < under + 60, view + ' at ' + viewport.width + ': the head at ' + top + ', the bar ends at ' + under);
+    await ctx.close();
+  }
+});
+
+test('R5.d: on a phone each text field has 16 px: an iPhone zooms the page for a smaller one, and then it scrolls to the side', async (b, fake) => {
+  const { page } = await inList(b, fake, { touch: true, viewport: { width: 390, height: 844 } }, [3]);
+  const small = await page.$$eval('textarea, select, input:not([type=checkbox])', (l) => l.map((x) => [x.id || x.className, parseFloat(getComputedStyle(x).fontSize)]).filter(([, px]) => px < 16));
+  eq(JSON.stringify(small), '[]', 'fields under 16 px');
+});
+
 test('R5.s: each fold of an opened row shows that it folds, as in MVP', async (b, fake) => {
   const { page } = await inList(b, fake, {}, [3]);
   const signs = (box) => page.$$eval(box + ' :is(.chapter, .grey-lines) > summary', (l) => l.map((x) => x.textContent + ': ' + getComputedStyle(x).listStyleType));
