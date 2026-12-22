@@ -1,5 +1,5 @@
-// The one order of the cards (SPEC R3.c), for the page, `waiting`, `pull`, `propose` and `round`: the keys of flow.json's
-// `order`, one after the other, then the plan order. Each key is one function in a table by its name (R1.c). A caller gives
+// The order of the cards that wait for the person (SPEC R3.e), for the page, `waiting` and `pull --as person`: the keys of
+// flow.json's `order.review`, one after the other, then the plan order. The work has its own order (src/pull.js). Each key is one function in a table by its name (R1.c). A caller gives
 // the facts of a card, from an issue (`ofIssue`) or from a card of the plan (`ofCard`):
 //   { parked, urgent, waits: open blockers, opens: open cards that wait on it, estimate, changed, plan: { place, id, number } }
 // The links are GitHub's own, as its lists count them: the `blocked_by` line in a card's text is incomplete. Shared: runs in
@@ -17,13 +17,13 @@ const KEYS = {
   estimate: (f) => f.estimate,
   changed: (f) => f.changed,
 };
-const keysOf = (f) => Object.fromEntries(def.order.keys.map((k) => {
+const keysOf = (f) => Object.fromEntries(def.order.review.keys.map((k) => {
   if (!KEYS[k.id]) throw new Error(`flow.json names the key "${k.id}" and src/order.js has none; remedy: add it to its table`);
   return [k.id, KEYS[k.id](f)];
 }));
 
 // The first key in which two cards differ, or undefined. A value nobody knows (null) comes last.
-const differs = (a, b) => def.order.keys.find((k) => a[k.id] !== b[k.id]);
+const differs = (a, b) => def.order.review.keys.find((k) => a[k.id] !== b[k.id]);
 function compare(a, b) {
   const k = differs(a.keys, b.keys);
   if (!k) return byPlan(a.facts.plan, b.facts.plan);

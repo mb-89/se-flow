@@ -105,7 +105,7 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     async pull(cards, { settings = projectValues(), card: wanted, only = wanted ? [wanted] : null, lift = false, byItself = false } = {}) {
       const p = need(mods, 'pull', 'src/pull.js', 'A2');
       const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js', 'A2').build(cards);
-      const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), keys: x.keys, behind: x.behind });
+      const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), tiers: x.tiers, terms: x.terms, score: x.score });
       const ask = (role) => p.pull({ role, plan, settings, only, lift });
       let r = ask('runner');
       if (wanted && !byItself && !r.order.length) r = ask('agent');

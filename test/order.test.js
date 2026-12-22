@@ -1,4 +1,5 @@
-// The one order (SPEC R3.c): the page, `waiting`, `pull`, `propose` and `round` give the same cards in the same order.
+// The one order of what waits for the person (SPEC R3.e): the page, `waiting` and `pull --as person` give the same cards in the
+// same order.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -6,13 +7,13 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const O = require('../src/order.js');
 const pull = require('../src/pull.js');
-const plan = require('../src/plan.js');
 const card = require('../src/card.js');
 const github = require('../src/node/github.js');
 const PAGE = require('../src/page/order.js');
-const { propose } = require('../src/node/runner/propose.js');
-const { round } = require('../src/node/round.js');
+const waiting = require('../src/commands/waiting.js');
+const pullCommand = require('../src/commands/pull.js');
 const settings = require('../src/settings.js').defaults();
+const { tmp } = require('./tmp.js');
 
 const REPO = 'o/r';
 const has = (i, name) => i.labels.some((l) => l.name === name);
@@ -32,8 +33,7 @@ const ROWS = [
 ];
 const WANT = [5, 6, 7, 2, 8, 1, 10, 3, 4, 11];
 
-// The list each of them gives, by number.
-const planOf = (list) => plan.build(list.map((i) => card.fromIssue(i, { repo: REPO, blockedBy: i._blockedBy })), { repo: REPO });
+// The list of the page, by number, as it asks the shared function.
 const good = (list) => list.filter((i) => card.fromIssue(i, { repo: REPO }) && !/^---\nid: A\n---\n$/.test(i.body));
 function page(list) {
   const key = (n) => `${REPO}#${n}`;
@@ -41,32 +41,37 @@ function page(list) {
   const urgent = O.path(list.filter((i) => has(i, 'se:urgent')).map((i) => i._key), (k) => by.get(k)._blockedBy.map(key));
   return O.sort(good(list), (i) => O.ofIssue(i, { repos: [REPO], parked, urgent: (x) => urgent.has(x._key) })).map((i) => i.number);
 }
-const queue = (role, list) => pull.order({ role, plan: planOf(list), settings, lift: true }).order.map((x) => x.card.number);
+// What a command prints as JSON, over a recording of the issues.
+async function says(run, args, list) {
+  const at = (p, answer) => ({ [`GET repos/${REPO}/${p}per_page=100&page=1`]: answer });
+  const plain = list.map(({ _repo, _key, _blockedBy, ...i }) => ({ ...i, repository_url: `https://api.github.com/repos/${REPO}` }));
+  const responses = Object.assign(at('issues?state=open&labels=se%3Apackage&', plain), at('issues?state=open&labels=se%3Amilestone&', []),
+    ...list.filter((i) => i._blockedBy.length).map((i) => at(`issues/${i.number}/dependencies/blocked_by?`, i._blockedBy.map((n) => plain.find((x) => x.number === n)))));
+  const file = path.join(tmp(), 'cards.json');
+  fs.writeFileSync(file, JSON.stringify({ repo: REPO, responses }));
+  const out = [];
+  const log = console.log;
+  console.log = (l) => out.push(l);
+  try { await run([...args, '--fixture', file, '--all', '--json']); } finally { console.log = log; }
+  return JSON.parse(out.join('\n'));
+}
 
-test('R3.c: one list for the page, waiting, pull, propose and round', async () => {
+test('R3.e: one list for the page, waiting and pull --as person', async () => {
   const waits = issues(ROWS, 'se:wait-input');
   assert.deepStrictEqual(page(waits), WANT, 'the page');
-  assert.deepStrictEqual(queue('person', waits), WANT, 'waiting');
-  const work = issues(ROWS);
-  assert.deepStrictEqual(page(work), WANT);
-  assert.deepStrictEqual(queue('agent', work), WANT, 'pull');
-  assert.deepStrictEqual(propose({ plan: planOf(work), settings, lift: true }).cards.map((x) => x.number), WANT, 'propose');
-  const p = planOf(work);
-  const r = await round({
-    repo: REPO, lift: true, me: 'session_x', settings: { ...settings, max_workers: 50, merge: 'off' }, store: { get: () => ({}), set: () => {} },
-    deps: { watchdog: async () => [], read: async () => ({ repo: REPO, plan: p, cards: [...p.cards.values()], unread: [] }) }, gh: { runs: async () => { throw Object.assign(new Error('none'), { status: 404 }); }, api: async () => [], signedIn: async () => false },
-  });
-  assert.deepStrictEqual(r.start.map((x) => x.card), WANT, 'round');
-  assert.ok(r.tell.some((l) => /form is broken: #9\./.test(l)), r.tell.join('\n'));
+  for (const a of [await says(waiting.run, [], waits), await says(pullCommand.run, ['--as', 'person'], waits)]) {
+    assert.deepStrictEqual(a.order.map((x) => x.card.number), WANT);
+    assert.deepStrictEqual(a.broken.map((x) => x.card), ['o/r#9'], 'a broken card is named apart (R3.h)');
+  }
 });
 
-test('R3.c: on the recorded plan of SE the page\'s own order is the one order, for all 125 cards that wait', async () => {
+test('R3.e: on the recorded plan of SE the page\'s own order is the one order, for all 125 cards that wait', async () => {
   const rec = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))));
   const { plan: p } = await github.read(rec.repo, github.fixtureApi(rec));
   const all = new Map();
   for (const [k, list] of Object.entries(rec.responses)) if (/\/issues\?/.test(k)) for (const i of list) if (!i.pull_request) all.set(i.number, { ...i, _repo: rec.repo });
   const waits = [...all.values()].filter((i) => i.labels.some((l) => /^se:wait-/.test(l.name)));
-  const waiting = pull.order({ role: 'person', plan: p, settings }).order.map((x) => x.card.number);
-  assert.strictEqual(waiting.length, 125);
-  assert.deepStrictEqual(PAGE.reviewOrder(waits, { repos: [rec.repo], parked }).map((i) => i.number), waiting);
+  const inOrder = pull.order({ role: 'person', plan: p, settings }).order.map((x) => x.card.number);
+  assert.strictEqual(inOrder.length, 125);
+  assert.deepStrictEqual(PAGE.reviewOrder(waits, { repos: [rec.repo], parked }).map((i) => i.number), inOrder);
 });

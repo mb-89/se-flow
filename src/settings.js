@@ -38,13 +38,32 @@ const PATHS = PROJECT.map((x) => x.id);
 // Every setting: flow.json's, the runner's and the project's, each { id, value, does }.
 const all = () => def.settings.concat(RUNNER, PROJECT);
 
+// The default weights: the `order` setting is "the weights in section 4", the terms of flow.json's work order. The order of
+// the person's queue has none (src/order.js).
+const defaultWeights = () => ({ work: Object.fromEntries(def.order.work.terms.map((t) => [t.id, t.weight])) });
+
 function defaults() {
   const out = {};
-  for (const s of all()) out[s.id] = s.value;
+  for (const s of all()) out[s.id] = s.id === 'order' ? defaultWeights() : s.value;
   return out;
 }
 
 function check(id, value, dflt) {
+  if (id === 'order') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`the setting order is ${JSON.stringify(value)}; expected a map of queues to term weights; remedy: write order: { work: { behind: 3 } }`);
+    }
+    const out = JSON.parse(JSON.stringify(dflt));
+    for (const [queue, terms] of Object.entries(value)) {
+      if (!out[queue]) throw new Error(`the setting order names the queue "${queue}"; expected one of ${Object.keys(out).join(', ')}; remedy: name a queue of flow.json's pull`);
+      for (const [term, w] of Object.entries(terms || {})) {
+        if (!(term in out[queue])) throw new Error(`the setting order.${queue} names the term "${term}"; expected one of ${Object.keys(out[queue]).join(', ')}; remedy: a new term is a change to the tool, not a setting`);
+        if (typeof w !== 'number' || w < 0) throw new Error(`the weight order.${queue}.${term} is ${JSON.stringify(w)}; expected a number of 0 or more; remedy: write a number`);
+        out[queue][term] = w;
+      }
+    }
+    return out;
+  }
   if (PATHS.includes(id)) {
     if (typeof value !== 'string' || /^\//.test(value) || value.split('/').includes('..')) {
       throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a path inside the project, like "tools/setup.sh"; remedy: write the path from the project's root`);
@@ -61,9 +80,9 @@ function check(id, value, dflt) {
 }
 
 // The settings, from the project's section (a map, or null for none). `from` names where the section is.
-// Settings the tool read once and reads no more (the integrator starts each run; a claim ends with its owner; there is one order, with no weights): a project's section may
+// Settings the tool read once and reads no more (the integrator starts each run; a claim ends with its owner): a project's section may
 // still hold them; they are left out, and setup names them for removal.
-const RETIRED = ['order', 'runs_per_hour', 'integrator_check_min', 'lease', 'runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s', 'heartbeat_s'];
+const RETIRED = ['runs_per_hour', 'integrator_check_min', 'lease', 'runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s', 'heartbeat_s'];
 
 // Answers { values, source: { id: 'default' | from }, retired: [ids the section names and the tool reads no more] }.
 function resolve(section, from) {
@@ -76,11 +95,13 @@ function resolve(section, from) {
   if (typeof section !== 'object' || Array.isArray(section)) {
     throw new Error(`the settings in ${from} are no map; expected key: value lines; remedy: write the settings as a map`);
   }
-  for (const [id, v] of Object.entries(section)) {
+  for (let [id, v] of Object.entries(section)) {
     if (RETIRED.includes(id)) { retired.push(id); continue; }
     if (!(id in dflt)) {
       throw new Error(`${from} names the setting "${id}"; expected one of ${Object.keys(dflt).join(', ')}; remedy: remove it or fix its name (node flow.html settings)`);
     }
+    // The person's queue had weights once.
+    if (id === 'order' && v && v.review) { retired.push('order.review'); delete (v = { ...v }).review; }
     values[id] = check(id, v, dflt[id]);
     source[id] = from;
   }

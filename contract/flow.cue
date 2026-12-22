@@ -76,6 +76,7 @@ package flow
 	marks:     #Marks
 	milestone: #Ref | null
 	blockedBy: [...#Ref]
+	size: int | null
 }
 
 #Move: {
@@ -98,10 +99,13 @@ package flow
 	also?: [...string]
 	// The model the card's phase starts on, on every box; null in the review queue.
 	model: {tier: "haiku" | "sonnet" | "opus", id: string} | null
-	// The card's value for each key of flow.json's order; null where nobody knows it.
-	keys: {[string]: number | string | null}
-	// The open cards that wait on it, directly or through others.
-	behind: int
+	// The work: the card's tiers, its score terms, its size and its score.
+	tiers?: {[string]: number}
+	terms?: {[string]: number}
+	size?:  number
+	score?: number
+	// The person's queue: the card's value for each key of flow.json's order.review; null where nobody knows it.
+	keys?: {[string]: number | string | null}
 }
 
 // `pull --as <role> --json`
@@ -168,6 +172,8 @@ package flow
 	unread?: [...#Ref]
 	partial?: true
 }
+
+#Key: {id: string, label: string, best: "high" | "low"}
 
 #Broken: {card: #Ref, why: string}
 
@@ -310,12 +316,15 @@ setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/wo
 	}]
 	// The commands each of the three agents gets as tools.
 	tools: {[string]: [...string]}
-	pull: {[string]: {by: [...string], filters: [...{id: string, label: string, new?: bool}], ...}}
-	// The one order of the cards: the first key in which two cards differ decides.
+	pull: {[string]: {by: [...string], order: string, filters: [...{id: string, label: string, new?: bool}], ...}}
 	order: {
 		algorithm: string
-		keys: [...{id: string, label: string, best: "high" | "low"}]
+		// The work: tiers, then the score; its ties, and cards to try it on.
+		work: {tiers: [...#Key], terms: [...{id: string, label: string, weight: number}], size: {id: string, label: string}}
 		ties: string
+		sample: [...{...}]
+		// The person's queue: the first key in which two cards differ decides.
+		review: {keys: [...#Key], ties: string}
 	}
 	settings: [...{id: string, value: _, does: string, new?: bool}]
 	procedures: {[string]: {

@@ -1,6 +1,7 @@
-// Pull (SPEC R3): the filters, the order, the review queue, why.
+// Pull (SPEC R3): the filters, the tiers and the score; the review queue; why.
 const test = require('node:test');
 const assert = require('node:assert');
+const def = require('../flow.json');
 const pull = require('../src/pull.js');
 const { mk, world } = require('./helpers.js');
 
@@ -51,28 +52,78 @@ test('R3.b: the runner leaves a build of a workflow file to a session (SE)', () 
   assert.deepStrictEqual(order([c], 'agent'), [1]);
 });
 
-test('R3.c: urgent first, and every open card on its path; then the front, what opens most first; then the shorter estimate', () => {
-  const est = (n) => ({ body: `---\nestimate_min: ${n}\n---\n` });
+test('R3.c, R3.d: the sample of flow.json comes out in its own order', () => {
+  // Each sample row as a card: the tiers and terms come from the plan, so the test builds a plan that gives them.
+  const rows = def.order.sample;
+  const ctx = world([]);
+  const rated = rows.map((r, i) => {
+    const move = { to: r.build ? 'build' : 'design' };
+    const c = { number: 100 + i, marks: {}, state: r.rework ? 'sent-back' : 'ready', size: r.size };
+    const plan = { key: (n) => '#' + n, urgent: () => r.urgent === 1, milestoneRank: () => r.milestone, behind: () => new Array(r.behind), frontier: () => r.frontier === 1, planIndex: () => 0 };
+    const x = pull.rate(c, Object.assign({}, ctx, { plan, queue: 'work' }), move);
+    return Object.assign({ row: i }, x);
+  });
+  const o = def.order.work;
+  rated.sort((a, b) => {
+    for (const t of o.tiers) { const d = a.tiers[t.id] - b.tiers[t.id]; if (d) return t.best === 'high' ? -d : d; }
+    return b.score - a.score;
+  });
+  assert.deepStrictEqual(rated.map((r) => r.row), rows.map((_, i) => i));
+  assert.strictEqual(rated[1].score, Math.round(((4 * 3 + 6 + 8) / 3) * 1000) / 1000);
+});
+
+test('R3.c: urgent first, then the current milestone, then the next, then the rest', () => {
   const cards = [
-    mk(1, [], est(20)), mk(2, [], est(90)), mk(3, [], { ...est(90), blockedBy: [2] }), mk(4, [], { ...est(10), blockedBy: [2] }),
-    mk(5, [], est(90)), mk(6, [], { ...est(90), blockedBy: [5] }), mk(7, ['se:urgent'], { ...est(90), blockedBy: [6] }), mk(9, [], { milestone: true, blockedBy: [1] }),
+    mk(50, [], { milestone: true, blockedBy: [2] }), mk(60, [], { milestone: true, blockedBy: [50, 3] }),
+    mk(1, []), mk(2, []), mk(3, []), mk(4, [], { blockedBy: [5] }), mk(5, ['se:urgent']),
   ];
-  assert.deepStrictEqual(order(cards, 'agent'), [5, 6, 7, 2, 1, 4, 3]);
+  assert.deepStrictEqual(order(cards, 'agent'), [5, 2, 3, 1, 4]);
 });
 
-test('R3.c: the ties: the card that has not changed for longer, then the package id in natural order, then the number', () => {
+test('R3.c: a card a person marks urgent pulls every open card it depends on ahead', () => {
+  const cards = [mk(1, []), mk(2, [], { blockedBy: [3] }), mk(3, [], { blockedBy: [4] }), mk(4, [], { body: '---\nsize: 5\nestimate_min: 40\n---\n' }), mk(9, ['se:urgent'], { blockedBy: [2] })];
+  const o = order(cards, 'agent');
+  assert.deepStrictEqual(o.slice(0, 4).sort(), [2, 3, 4, 9]);
+  assert.strictEqual(o[4], 1);
+});
+
+test('R3.d: the project sets the weights; the tiers and terms stay code', () => {
+  const blessed = { comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] };
+  const cards = [mk(1, [], { blockedBy: [], body: '---\nsize: 1\nestimate_min: 40\n---\n' }), mk(2, ['se:input-blessed'], Object.assign({ body: '---\nsize: 5\nestimate_min: 40\n---\n' }, blessed))];
+  assert.deepStrictEqual(order(cards, 'agent'), [1, 2]);
+  assert.deepStrictEqual(order(cards, 'agent', { section: { order: { work: { build: 100 } } } }), [2, 1]);
+  assert.throws(() => order(cards, 'agent', { section: { order: { work: { age: 1 } } } }), /names the term "age".*remedy: a new term is a change to the tool/);
+});
+
+test('R3.d: ties go by plan order, then the lower issue number', () => {
+  const cards = [mk(9, [], { milestone: true, blockedBy: [3] }), mk(8, [], { milestone: true, blockedBy: [9, 4] }), mk(4, []), mk(3, []), mk(2, []), mk(1, [])];
+  // 3 is in the current milestone; 4 in the next; 1 and 2 in none: the tiers settle them. Same tier, same score: number.
+  assert.deepStrictEqual(order(cards, 'agent'), [3, 4, 1, 2]);
+});
+
+test('R3.e: what waits for the person: urgent first, and every open card on its path; then the front, what opens most first; then the shorter estimate', () => {
+  const est = (n) => ({ body: `---\nestimate_min: ${n}\n---\n` });
+  const W = (n, labels, more) => mk(n, ['se:wait-input', ...labels], more);
+  const cards = [
+    W(1, [], est(20)), W(2, [], est(90)), W(3, [], { ...est(90), blockedBy: [2] }), W(4, [], { ...est(10), blockedBy: [2] }),
+    W(5, [], est(90)), W(6, [], { ...est(90), blockedBy: [5] }), W(7, ['se:urgent'], { ...est(90), blockedBy: [6] }), mk(9, [], { milestone: true, blockedBy: [1] }),
+  ];
+  assert.deepStrictEqual(order(cards, 'person'), [5, 6, 7, 2, 1, 4, 3]);
+});
+
+test('R3.e: the ties: the card that has not changed for longer, then the package id in natural order, then the number', () => {
   const at = (c, day) => Object.assign(c, { updatedAt: `2026-12-${day}T00:00:00Z` });
-  const cards = [at(mk(1, [], { title: 'AB1.10 x' }), 20), at(mk(2, [], { title: 'AB1.9 x' }), 20), at(mk(3, []), 20), at(mk(4, []), 20), at(mk(5, [], { title: 'ZZ9.1 x' }), 10)];
+  const cards = [at(mk(1, ['se:wait-input'], { title: 'AB1.10 x' }), 20), at(mk(2, ['se:wait-input'], { title: 'AB1.9 x' }), 20), at(mk(3, ['se:wait-input']), 20), at(mk(4, ['se:wait-input']), 20), at(mk(5, ['se:wait-input'], { title: 'ZZ9.1 x' }), 10)];
   for (const c of cards) c.body = c.body.replace(/^id: .*\n/m, '');
-  assert.deepStrictEqual(order(cards, 'agent'), [5, 2, 1, 3, 4]);
+  assert.deepStrictEqual(order(cards, 'person'), [5, 2, 1, 3, 4]);
 });
 
-test('R3.d: a card with a broken form is in no queue and is named apart; one that was sent back is still repaired', () => {
+test('R3.h: a card with a broken form is in no queue and is named apart; one that was sent back is still repaired', () => {
   const bad = { body: '---\nid: A\n---\n' };
   const cards = [mk(1, [], bad), mk(2, []), mk(3, ['se:sent-back'], { ...bad, comments: [sendBack('input')] }), mk(4, ['se:wait-input'], bad), mk(5, ['se:wait-input'])];
   const w = world(cards);
   const agent = pull.order({ role: 'agent', ...w });
-  assert.deepStrictEqual([agent.order.map((x) => x.card.number), agent.broken.map((x) => x.card)], [[2, 3], ['#1']]);
+  assert.deepStrictEqual([agent.order.map((x) => x.card.number), agent.broken.map((x) => x.card)], [[3, 2], ['#1']]);
   assert.match(agent.broken[0].why, /its form is broken: has no estimate_min .*; remedy: /);
   const person = pull.order({ role: 'person', ...w });
   assert.deepStrictEqual([person.order.map((x) => x.card.number), person.broken.map((x) => x.card), pull.waitingIn(w.plan).length], [[5], ['#4'], 1]);
@@ -94,13 +145,15 @@ test('R3.a: one command for every role; a role that pulls nothing is told how', 
   assert.throws(() => pull.order(Object.assign({ role: 'boss' }, world([]))), /no role "boss"/);
 });
 
-test('R8.a: why names the filter, or the key in which the first card is ahead', () => {
+test('R8.a: why names the filter, or the tier, score or key of the cards ahead', () => {
   const cards = [mk(1, ['se:urgent']), mk(2, []), mk(3, ['se:with-person'])];
   const opts = Object.assign({ role: 'runner' }, world(cards));
   assert.deepStrictEqual([pull.why(1, opts).pulled, pull.why(1, opts).rank], [true, 1]);
   const w2 = pull.why(2, opts);
   assert.strictEqual(w2.key, 'urgent');
-  assert.match(w2.why, /#2 is 2 of 2 for the runner; first is the key urgent \(.*\): #1 has 1, #2 has 0/);
+  assert.match(w2.why, /#2 is 2 of 2 for the runner; first is the tier urgent \(.*\): #1 has 1, #2 has 0/);
+  const asks = world([mk(1, ['se:wait-input', 'se:urgent']), mk(2, ['se:wait-input'])]);
+  assert.match(pull.why(2, { role: 'person', ...asks }).why, /#2 is 2 of 2 for the person; first is the key urgent \(.*\): #1 has 1, #2 has 0/);
   assert.strictEqual(pull.why(3, opts).held.id, 'box_may_take');
   assert.match(pull.why(77, opts).why, /no open card/);
 });

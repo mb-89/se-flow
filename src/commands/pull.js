@@ -35,7 +35,7 @@ async function settle(opts, readComments) {
 }
 
 function brief(c) {
-  return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy };
+  return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
 // What a review asks the person first: the open questions with their options, then the choices the worker made in place
@@ -54,7 +54,7 @@ function asks(x) {
 function entry(x) {
   // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
-  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { keys: x.keys, behind: x.behind });
+  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {
@@ -96,8 +96,9 @@ module.exports = {
       console.log(JSON.stringify(answer, null, 2));
       return 0;
     }
+    const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
     const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state : `${x.move.from} -> ${x.move.to}`}`
-      + ` (${Object.entries(x.keys).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ')})`;
+      + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);

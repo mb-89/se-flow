@@ -137,10 +137,23 @@ function build(cards, opts) {
     upstream: (x) => upstream(k(x)),
     behind: (x) => behind(k(x)),
     depth: (x) => depth(k(x)),
+    frontier: (x) => open(k(x)).length === 0,
     milestones: planned.map((m) => ({ ref: m, number: by.get(m).number, repo: by.get(m).repo, title: by.get(m).title, met: met(m) })),
     met: (x) => met(k(x)),
     current: unmet[0] || null,
     next: unmet[1] || null,
+    // 0 for the current milestone, 1 for the next, 2 for the rest and for no milestone (flow.json's tier).
+    milestoneRank: (x) => {
+      const c = by.get(k(x));
+      const i = c && c.milestone != null ? unmet.indexOf(c.milestone) : -1;
+      return i < 0 || i > 1 ? 2 : i;
+    },
+    // The plan order of a card, for ties: its milestone's place, then none.
+    planIndex: (x) => {
+      const c = by.get(k(x));
+      const i = c && c.milestone != null ? planned.indexOf(c.milestone) : -1;
+      return i < 0 ? Infinity : i;
+    },
     urgent: (x) => urgent.has(k(x)),
     border,
     repos,

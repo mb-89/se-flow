@@ -244,7 +244,10 @@ test('R5.o, R5.a: the tool merges nothing the person did not bless, takes a yes 
     w.rules = { refuses: 'At least 1 approving review is required.' };
     await w.answer(1, 'bless');
     await w.settle();
-    assert.match(w.words(1), /Waits for you: Merge its pull request yourself \(https:\S*\/31\): GitHub does not let the tool do it\.[\s\S]*approving review/);
+    // Two builds go side by side: either opens its pull request first.
+    const [, own] = /^Pull request: (\S+)$/m.exec(w.words(1));
+    assert.ok(w.words(1).includes(`Waits for you: Merge its pull request yourself (${own}): GitHub does not let the tool do it.`), w.words(1));
+    assert.match(w.words(1), /approving review/);
   } finally { await w.close(); }
 });
 

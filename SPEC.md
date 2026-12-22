@@ -68,14 +68,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person and not marked as
   work that cannot run in an API session (`design_api`, `implementation_api`). A bless of a design that says
   `implementation_api: true` ends the mark with-person for its build (`bless_frees`). (UC3)
-- c. There is one order, for the page, `waiting`, `pull`, `propose` and `round`: one function, whose keys `flow.json` names. The
-  first key in which two cards differ decides. Urgent goes first: a card a person marks urgent, and every open card it
-  depends on, directly or through others. Then the front, layer by layer: the cards with no open blocker, those that open
-  most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the plan order.
-  The links are those that GitHub keeps, never the text of a card. A project sets no weights. (UC2, UC3, UC5)
-- d. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
-  takes one that was sent back, to repair it. (UC3, UC5)
-- e. The person's queue holds what waits for the person. Parked cards come after every unparked one. (UC5)
+- c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
+  marks urgent puts every open card it depends on, directly or through others, in the urgent tier with it. (UC2, UC3)
+- d. Inside a tier, the score is the cost of delay divided by size: a weighted sum of the card's terms. How long a
+  card has waited is not a term. A project sets the weights; the tiers and terms are code. (UC3)
+- e. The cards that wait for the person have one order, on the page, in `waiting` and in `pull --as person`: one function, whose
+  keys `flow.json` names. The first key in which two cards differ decides. Parked cards come after every unparked one.
+  Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards with no open blocker, those
+  that open most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the
+  plan order. The links are those that GitHub keeps, never the text of a card. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the
@@ -86,6 +87,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   copy of the last minute answers alone, and the answer says its age. The runner, a claim and each other act ask GitHub.
   Each read of all cards also writes the cards that wait for the person, with the time, into a small file beside the
   copy: another program shows them from there and never asks GitHub. (UC3, UC5)
+- h. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
+  takes one that was sent back, to repair it. (UC3, UC5)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
 - a. `push` checks the chapters of the target state and refuses with every gap. `check` with the card asks the same function, so
@@ -142,7 +145,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
   under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
-- m. The person works layer by layer. The page opens on the front of the one order (R3.c). A
+- m. The person works layer by layer. The page opens on the front of that order (R3.e). A
   line at the top says how many cards the front has, how many of them open others, and how many come later. After an
   answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
   card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
