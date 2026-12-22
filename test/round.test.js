@@ -57,6 +57,18 @@ test('R6.g: what needs a session comes with all that create_session takes, at mo
   assert.deepStrictEqual(h.asked, [], 'no card for a run');
 });
 
+test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no link to is named, once', async () => {
+  const text = (v) => issue(0, []).body.replace(/^blocked_by: .*$/m, `blocked_by: ${v}`);
+  const h = hub([[46, HARD], [47, HARD], [48, HARD], [49, HARD]]);
+  h.issues.get(46).body = h.issues.get(47).body = text('[]');
+  h.issues.get(48).body = text('#46, #47, #2');
+  h.issues.get(49).body = text('["ER1.0"]');
+  const r = await h.go();
+  const [line] = r.tell.filter((t) => /no link/.test(t));
+  assert.match(line, /^2 card\(s\) name a blocker in their text .*#48 \(#46, #47\), #49 \("ER1\.0"\); remedy: /);
+  assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link/.test(t)), []);
+});
+
 test('R6.g: a started session holds its place until it claims; one that does not claim in start_check_min is named', async () => {
   const h = hub([1, 2, 3].map((n) => [n, HARD]), { settings: { max_workers: 2 } });
   await h.go();

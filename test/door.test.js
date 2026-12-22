@@ -124,6 +124,23 @@ test('R7.e: no module of the tool calls GitHub or the Claude API past the door',
   assert.deepStrictEqual(found.sort(), ['node/door.js', 'node/https.js']);
 });
 
+test('R3.e: check --issue names a blocker of the text that is open and has no link on GitHub', async () => {
+  const [kept, token, log, said] = [https.fetch, process.env.GH_TOKEN, console.log, []];
+  const body = '---\nblocked_by: #46, #47, #2, o/other#5\n---\n# T\n';
+  const on = { 'a/b/issues/48': { number: 48, state: 'open', labels: [], title: 'T', body }, 'a/b/issues/47': { number: 47, state: 'open' }, 'a/b/issues/2': { number: 2, state: 'closed' }, 'o/other/issues/5': { number: 5, state: 'open' }, 'a/b/issues/48/dependencies/blocked_by?per_page=100': [{ number: 46, repository_url: 'https://api.github.com/repos/a/b' }] };
+  https.fetch = async (url) => { const p = url.replace(/^.*\/repos\//, ''); return answer(200, JSON.stringify(/comments/.test(p) ? [] : on[p])); };
+  process.env.GH_TOKEN = 't';
+  console.log = (t) => said.push(t);
+  let code;
+  try { code = await require('../src/commands/check.js').run(['--issue', '48', '--repo', 'a/b']); } finally {
+    https.fetch = kept;
+    console.log = log;
+    if (token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = token;
+  }
+  assert.strictEqual(code, 1);
+  assert.match(said.join('\n'), /names #47, o\/other#5 as a blocker, and GitHub has no link to it.*remedy: /);
+});
+
 test('R7.e: check --issue reads the issue and every page of its comments through the door', async () => {
   const kept = https.fetch;
   const token = process.env.GH_TOKEN;

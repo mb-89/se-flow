@@ -27,6 +27,7 @@ const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
 const { apart, order } = require('../pull.js');
 const { judge } = require('../merge.js');
+const blockers = require('../blockers.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
@@ -225,7 +226,16 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
 
   // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
   const reworks = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
+  // The blockers that a text names and GitHub has no link to. Only a card that may start is worth a question about an issue
+  // that no list holds.
+  const unlinked = new Map();
+  await github.pool(cards, github.POOL, async (c) => {
+    const known = (r) => src.plan.card(r);
+    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r)));
+    if (none.length) unlinked.set(c.number, none);
+  });
   const words = [
+    unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${[...unlinked].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`).join(', ')}; remedy: ${blockers.LINK}.` : '',
     reworks ? `Up to ${reworks} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),

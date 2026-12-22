@@ -7,7 +7,7 @@ const template = require('../template/index.js');
 module.exports = {
   name: 'new',
   tool: {
-    writes: 'one new issue, the card, in the backlog or, with plan, as a blocker of that milestone',
+    writes: 'one new issue, the card, in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names',
     input: {
       kind: { type: 'string', enum: template.kinds(), description: 'The template the card follows.', sample: '<kind>' }, file: FILE,
       title: { type: 'string', description: 'The issue\'s title; without it the title of the text.' }, plan: { type: 'string', description: 'The number of the milestone the card belongs to.' },

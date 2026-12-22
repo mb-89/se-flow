@@ -110,6 +110,11 @@ const blockersPath = (r) => `${issuePath(r)}/dependencies/blocked_by`;
 const blockersOf = async (api, r, keep) => openRefs(await paged(api, blockersPath(r), keep), R.repoOf(r));
 const waitersOf = async (api, r) => openRefs(await paged(api, `${issuePath(r)}/dependencies/blocking`), R.repoOf(r));
 
+// Whether an issue that no list holds is open. One that this token cannot read counts as open: nobody knows better.
+async function isOpen(api, r) {
+  try { return ((await api('GET', issuePath(r))) || {}).state !== 'closed'; } catch (e) { if (e.passing) throw e; return true; }
+}
+
 // The `n` comments of a card that changed last at `updated_at`.
 async function commentsOf(api, r, updated_at, n) {
   const mark = markOf({ updated_at }, n);
@@ -331,4 +336,4 @@ async function comments(repo, api, c) {
   return c;
 }
 
-module.exports = { restApi, fixtureApi, recording, read, readCard, comments, labelledAt, pool, POOL, FOREIGN };
+module.exports = { restApi, fixtureApi, recording, read, readCard, comments, isOpen, labelledAt, pool, POOL, FOREIGN };

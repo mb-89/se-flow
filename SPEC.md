@@ -55,7 +55,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R2 Putting work in.** The tool shall check work before it exists:
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
-  with every missing field at once. (UC1)
+  with every missing field at once. Nothing of the front matter is dropped in silence: `new` links the card to each
+  issue that `blocked_by` names, here or in another repository, and refuses a name that is no issue, a key that does
+  nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. (UC1)
 - b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
@@ -75,7 +77,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   keys `flow.json` names. The first key in which two cards differ decides. Parked cards come after every unparked one.
   Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards with no open blocker, those
   that open most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the
-  plan order. The links are those that GitHub keeps, never the text of a card. (UC5)
+  plan order. The links are those that GitHub keeps, never the text of a card. Where a text names an open blocker that
+  has no link, `round` and `check --issue` say so. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the

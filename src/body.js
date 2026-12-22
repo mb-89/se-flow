@@ -2,7 +2,8 @@
 // table or the front matter reads it here, because a line pattern of its own does not know what a line stands in:
 // "## Design" inside a code fence is text of a draft, no chapter. Shared: no node built-ins.
 //
-//   front(body)          { fields, rest, has, raw }: the front matter as plain values, its text, and the text after it
+//   front(body)          { fields, rest, has, raw, unread }: the front matter as plain values, its text, the text after it, and
+//                        its lines that hold no value
 //   lines(body)          [{ text, inert, level, name, row }] per line. An inert line is front matter, or stands in a code
 //                        fence or in an HTML block: it has no structure. A heading has its level and its name, else 0, ''.
 //                        row: it is a row of a table, with outer pipes or without, as GitHub reads it
@@ -30,16 +31,16 @@ function scalar(s) {
 function front(body) {
   const text = plain(body);
   const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(\n|$)/.exec(text);
-  const fields = {};
-  if (!m) return { fields, rest: text, has: false, raw: '' };
+  const fields = {}, unread = [];
+  if (!m) return { fields, rest: text, has: false, raw: '', unread };
   for (const line of m[1].split('\n')) {
     const kv = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-    if (!kv) continue;
+    if (!kv) { if (/^\s*[^#\s]/.test(line)) unread.push(line.trim()); continue; }
     const v = kv[2].trim();
     if (/^\[.*\]$/.test(v)) fields[kv[1]] = (v.slice(1, -1).match(/("[^"]*"|'[^']*'|[^,]+)/g) || []).map(scalar).filter((x) => x !== '');
     else fields[kv[1]] = scalar(v);
   }
-  return { fields, rest: text.slice(m[0].length), has: true, raw: m[0] };
+  return { fields, rest: text.slice(m[0].length), has: true, raw: m[0], unread };
 }
 
 // What opens a block without structure, as GitHub reads Markdown. A fence may stand in a list item or a quote.
