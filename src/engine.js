@@ -44,6 +44,8 @@ const guards = {
   'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
   // A claim that ends puts the card back where it was claimed from: the newest answer says so.
   'it was sent back': (c) => (c.answer && c.answer.act === 'send-back' ? null : 'the newest answer is no send back'),
+  // An answer the person takes back is one that put the card where it is: a drop, or a bless of the design.
+  'an answer put it there': (c) => (c.answer && (c.state === 'backlog' ? c.answer.act === 'drop' : /^bless/.test(c.answer.act)) ? null : 'no answer of the person put it there'),
   'bless fits body': (c) => {
     if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
     return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';

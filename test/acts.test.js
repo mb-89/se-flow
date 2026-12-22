@@ -309,6 +309,26 @@ test('R5.g: a drop takes a design that waits into the backlog: one record with t
   assert.strictEqual(bless.standsFor(BODY, r), false);
 });
 
+test('R5.l: the person takes an answer back: the card waits again, the record says so, and the answer counts no more', async () => {
+  const answers = require('../src/answers.js');
+  const by = (body) => ({ body, author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-21T09:00:00Z' });
+  const said = (act, tab) => by(bless.record({ tab, act, body: BODY, text: act === 'send-back' ? 'No.' : '' }));
+  for (const [state, act, tab, to] of [['input-blessed', 'bless', 'input', 'wait-input'], ['backlog', 'drop', 'input', 'wait-input'], ['sent-back', 'send-back', 'input', 'wait-input'], ['sent-back', 'send-back', 'output', 'wait-output']]) {
+    const comments = [said(act, tab)];
+    const card = Object.assign(acts.cardOf(issue(7, [L(state)])));
+    const p = acts.steps(card, 'take back', { role: 'person', comments });
+    assert.strictEqual(p.to, to);
+    assert.deepStrictEqual(p.steps.slice(1).map((s) => s.method), ['POST', 'DELETE']);
+    const rec = by(p.steps[0].body.body);
+    assert.strictEqual(answers.parse(rec).act, 'take-back');
+    assert.strictEqual(answers.newest(comments.concat(rec)), null, state);
+    assert.throws(() => acts.steps(card, 'take back', { role: 'agent', comments }), /a move of person, not of agent/);
+  }
+  const card = acts.cardOf(issue(7, [L('input-blessed')]));
+  assert.throws(() => acts.steps(card, 'take back', { role: 'person', comments: [] }), /no answer .*remedy: /);
+  assert.throws(() => acts.steps(acts.cardOf(issue(7, [L('build')])), 'take back', { role: 'person', comments: [] }), /no move "take back" to wait-input from build/);
+});
+
 test('R5.g: a drop is the person\'s, and a result has none; a ready card goes to the backlog with no record', async () => {
   const waits = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
   await assert.rejects(run(waits, 7, 'backlog', { role: 'agent' }), /a move of person, not of agent/);
