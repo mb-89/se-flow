@@ -98,7 +98,7 @@ const STATE_OF_KIND = { [API_CLOSED]: 'api-closed', 'sign-in': 'sign-in-refused'
 function sign(ctx, state, why) {
   ctx.state = { state, why: why || '' };
   const text = String(why || state).replace(/[\r\n]+/g, ' ').slice(0, 900);
-  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${['claimed', 'started', 'done'].includes(state) ? 'notice' : 'error'} title=${state}::${text}`);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${['claimed', 'started', 'done', 'signed-in', 'no-sign-in'].includes(state) ? 'notice' : 'error'} title=${state}::${text}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**${state}**: ${text}\n\n`);
 }
 

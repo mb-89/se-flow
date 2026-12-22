@@ -20,6 +20,7 @@ const { ownerHere } = require('../node/act.js');
 const { WORKFLOWS, FILE } = require('../node/runner/workflows.js');
 const results = require('../node/runner/result.js');
 const money = require('../node/runner/money.js');
+const { NONE } = require('../node/runner/sign-in.js');
 
 const STAGES = ['all', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
@@ -141,6 +142,12 @@ async function job(v) {
   }
 }
 
+// The sign that the next round reads (sign-in.js): the names of the secrets are an administrator's. A real claim says it by itself.
+function signedOrNot(ctx, yes, dry) {
+  if (!yes) runner.sign(ctx, 'no-sign-in', NONE);
+  else if (dry) runner.sign(ctx, 'signed-in', 'the runs of this project have a Claude sign-in');
+}
+
 // One part of a run (its own step of the workflow, so the jobs API shows how far the run came). CLAIM is the claim, in the
 // jobs after it; RESULT the folder with what the agent's job left (run.js), LEFT whether it left anything, and STOP why a part
 // before the agent's work ended the run. A part that ends the run fails its step, so
@@ -169,6 +176,7 @@ async function runnerPart(v, inputs) {
   }
   ctx.path = [];
   ctx.byItself = inputs.ask === ASK;
+  if (v.step === 'claim') signedOrNot(ctx, event.hasSignIn(env), ctx.dryRun);
   if (v.step === 'claim') {
     // The checkout holds every branch; the run starts from the integration branch the settings name.
     const base = ctx.settings.runner_base;
@@ -213,6 +221,7 @@ async function sweepJob(v, inputs, signed) {
   const token = env.GH_TOKEN || '';
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
   const dryRun = signed.way === 'none' || ticked(inputs.dry_run);
+  signedOrNot({}, signed.way !== 'none', true);
   const settings = settingsOf.load(env, deps.settings());
   // A new batch gets at most what the day has left.
   if (!resume && gh) settings.batch_budget_usd = Math.min(settings.batch_budget_usd, Math.max(0, (await money.day(gh.api, v.repo, settings.day_budget_usd, Date.now())).left));

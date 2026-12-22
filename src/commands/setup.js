@@ -21,16 +21,18 @@ module.exports = {
         root: { type: 'string' },
         repo: { type: 'string' },
         write: { type: 'boolean', default: false },
+        'sign-in': { type: 'string' },
         json: { type: 'boolean', default: false },
       },
     });
+    if (v['sign-in'] !== undefined && !['yes', 'no'].includes(v['sign-in'])) throw new Error(`--sign-in is "${v['sign-in']}"; expected yes or no; remedy: say whether the project has a Claude sign-in for its runs, or leave it out`);
     const root = path.resolve(v.root || gitOut(['rev-parse', '--show-toplevel'], process.cwd()) || process.cwd());
     let repo = '';
     try { repo = repoOf(v.repo, process.env, root).full; } catch (e) { if (v.repo) throw e; }
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
     const gh = repo && token ? rest.door(repo, token) : null;
     const tool = path.resolve(process.argv[1] || '');
-    const steps = await setup.walk({ root, repo, gh, write: v.write, tool: tool.endsWith('.html') ? tool : null });
+    const steps = await setup.walk({ root, repo, gh, write: v.write, signedIn: v['sign-in'] === undefined ? null : v['sign-in'] === 'yes', tool: tool.endsWith('.html') ? tool : null });
     if (v.json) console.log(JSON.stringify({ root, repo, write: v.write, steps }, null, 2));
     else {
       console.log(`Setup of se-flow in ${root} (${repo || 'no GitHub repository found'}).${v.write ? '' : ' Nothing is written: setup --write writes what it names.'}\n`);

@@ -206,7 +206,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
-  gone. The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
+  gone: said once, it holds until a worker claims the card. The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 
@@ -221,7 +221,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   half the price for designs that are not urgent, either box for the rest. An API that takes no work (no credits,
   the spend limit, billing) releases the card with the kind api-closed, which is no failure of the card. While it
   lasts, every card goes to a session; after `api_retry_min` one card tries the API alone. The same holds where the
-  API refuses the sign-in or the project's setup of the agent fails. The sweep pushes each card
+  API refuses the sign-in or the project's setup of the agent fails. Where the project has no sign-in, no run starts, and
+  sessions take the cards at once: a round reads it from the names of the secrets, else from the newest of what the runs
+  said and what `setup` wrote. Where nobody knows, it starts one dry run and waits for the answer. The sweep pushes each card
   as soon as its answer passes. Its saved state names every card it claimed until the card is pushed or released, and
   the batch that holds its answer: a sweep that ends early loses no answer. No sweep starts another. A
   round picks up a batch that is out and starts a sweep that fetches its answers, without paying for them again (`resume`

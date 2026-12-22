@@ -165,11 +165,13 @@ package flow
 	ask?: string
 	run:  int | null
 	url:  string
-	state: "queued" | "starting" | "started" | "claim-lost" | "api-closed" | "sign-in-refused" | "budget-out" | "released" | "stopped" | "done"
+	state: "queued" | "starting" | "started" | "claim-lost" | "api-closed" | "sign-in-refused" | "budget-out" | "released" | "stopped" | "no-sign-in" | "done"
 	card:  int | null
 	model: string
 	why:   string
 	steps: {[string]: string}
+	// Whether the job that claims found a Claude sign-in; null where it does not say.
+	signedIn: bool | null
 }
 
 // `moves <card> --json`

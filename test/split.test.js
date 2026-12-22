@@ -84,6 +84,18 @@ test('R7.h: the agent finds what asks for the job\'s identity in no environment,
 
 // ---------- a run, from its start to its end ----------
 
+test('R7.d: a run without a sign-in writes nothing, and says in its sign that it took no card; a dry run with one says so', async () => {
+  const world = await design();
+  try {
+    const none = await start(workflows.runner(), world, { secrets: {} });
+    assert.match(none.jobs.claim.log, /::notice title=no-sign-in::no sign-in, took no card/);
+    assert.deepStrictEqual([none.jobs.claim.result, none.jobs.work.result], ['success', 'skipped']);
+    assert.match((await start(workflows.sweep(), world, { secrets: {}, inputs: { cards: '7' } })).jobs.sweep.log, /::notice title=no-sign-in::/);
+    assert.match((await start(workflows.runner(), world, { inputs: { card: '7', dry_run: 'true' } })).jobs.claim.log, /::notice title=signed-in::/);
+    assert.ok(world.calls.every((c) => c.startsWith('GET')), 'nothing was written');
+  } finally { await world.close(); }
+});
+
 test('R7.h, R7.g: a design goes through the three jobs with only the rights each names, and starts nothing at its end', async () => {
   const world = await design();
   try {
