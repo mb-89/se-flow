@@ -222,7 +222,7 @@ test('R4.a: push refuses with every gap of the target state; the card keeps its 
 });
 
 // Made up, and put together here, so that no reader of the repository takes it for a real one.
-const MAIL = 'jane.roe' + '@mailbox.test';
+const MAIL = 'jane.roe' + '@corp.net';
 test('R4.a: a hand-in with private data in a new line is refused by line and kind, never by its text; a line that stood there passes', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: BODY }) });
   // A gap may quote the line.
