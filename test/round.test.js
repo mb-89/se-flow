@@ -72,6 +72,18 @@ test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no lin
   assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link|blocked_by/.test(t)), []);
 });
 
+test('R6.g: a workflow that is red on main is told once, whatever its reason says next; after a green run it is told again', async () => {
+  const h = hub([]);
+  const pages = (reason) => ({ red: [{ id: 7, name: 'pages', href: 'https://github.com/o/r/actions/runs/1', reason, task: 'Renew the token in the repository\'s secrets. Then run it again.' }] });
+  const said = async (now) => (await h.go({ redRuns: async () => now })).tell.filter((t) => /main|Not read/.test(t));
+  assert.deepStrictEqual(await said(pages('Bad credentials')), ['`pages` is red on main: Bad credentials. Renew the token in the repository\'s secrets. Then run it again. https://github.com/o/r/actions/runs/1']);
+  assert.deepStrictEqual(await said(pages('Bad credentials at 12:07')), []);
+  assert.deepStrictEqual(await said({ red: [] }), []);
+  assert.strictEqual((await said(pages('Bad credentials'))).length, 1);
+  assert.deepStrictEqual([await said({ red: null, note: 'Not read.' }), await said({ red: null, note: 'Not read.' })], [['Not read.'], []]);
+  assert.deepStrictEqual(await said(pages('Bad credentials')), [], 'a round that could not read them forgets none');
+});
+
 test('R6.g: the sessions whose claim has ended are named once, to be archived; one that holds a card or is on its way to one is not', async () => {
   const h = hub([1, 2, 3, 4].map((n) => [n, HARD]), { settings: { max_workers: 4 } });
   await h.go();

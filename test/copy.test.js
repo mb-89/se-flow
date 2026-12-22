@@ -55,7 +55,7 @@ const ready = (h) => [...h.issues.values()].filter((i) => i.state === 'open' && 
 test('R3.g: with no copy, a command asks 92 answers, and not one for each of the 153 blocked cards', async () => {
   const out = {};
   for (const name of Object.keys(COMMANDS)) out[name] = await begin().cost(name);
-  assert.deepStrictEqual(out, all([92, 0], [136, 0]), '[counted, free]');
+  assert.deepStrictEqual(out, { ...all([92, 0], [136, 0]), waiting: [93, 0] }, '[counted, free]; waiting asks for the workflows too');
 });
 
 test('R3.g, R3.e: a text that names as many open blockers as GitHub counts saves the question; where the counts at the other end differ, GitHub is asked, and it decides', async () => {
@@ -219,7 +219,7 @@ test('R3.g: a repository has one copy, whatever the case of its name, and a writ
   assert.deepStrictEqual(await again('mb-89/se'), [0, 0]);
   await write('mb-89/se', ready(w.h)[0].number);
   assert.deepStrictEqual(await again('MB-89/SE'), [0, 7]);
-  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).filter((f) => f !== 'calls').sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
+  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).filter((f) => f !== 'calls').sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.red.json', 'mb-89__se.waiting.json']);
   const { storeOf } = require('../src/node/round.js');
   storeOf('mb-89/SE').set({ told: ['x'] });
   assert.deepStrictEqual(storeOf('mb-89/se').get(), { told: ['x'] });
@@ -498,4 +498,27 @@ test('R3.g: once 4,000 questions of the hour are used, a session reads the copy 
   fs.writeFileSync(w.file('calls'), JSON.stringify({ door: 'commands', minutes: [], rates: { core: { used: 4900, reset: Date.now() - 1000 } } }) + '\n');
   w.later();
   assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0);
+});
+
+test('R6.g: the red runs on main are asked every five minutes, whatever command wants them; until then no question goes out', async () => {
+  const w = begin();
+  await w.each();
+  const asks = async () => { w.h.counted = []; w.h.free = 0; await require('../src/node/red-runs.js')(w.h.repo, () => 't'); return [w.h.counted.length, w.h.free]; };
+  assert.deepStrictEqual(await asks(), [0, 0], 'waiting has asked');
+  const old = new Date(Date.now() - 301000);
+  fs.utimesSync(w.file('mb-89__se.red.json'), old, old);
+  assert.deepStrictEqual([await asks(), await asks()], [[0, 1], [0, 0]]);
+});
+
+test('R6.g: red runs that cannot be read stop no look and no round: a refused right and a broken answer each give a line', async () => {
+  const w = begin();
+  const good = https.fetch;
+  const red = require('../src/node/red-runs.js');
+  const say = (status, body) => { https.fetch = async (u, i) => (/actions/.test(u) ? { status, ok: status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body) } : good(u, i)); };
+  say(403, { message: 'Resource not accessible by personal access token' });
+  assert.deepStrictEqual((await w.run([...COMMANDS.waiting, '--now'])).red, ['The runs on main were not read. The token needs "Actions: Read-only".']);
+  say(200, {});
+  const { red: none, note } = await red(w.h.repo, () => 't');
+  assert.strictEqual(none, null);
+  assert.match(note, /^The runs on main were not read: /);
 });

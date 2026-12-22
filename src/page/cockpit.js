@@ -23,13 +23,14 @@ const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
+const RUNS = require('../red-runs.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', runs: 'se-flow.runs' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -801,9 +802,18 @@ function startCockpit() {
   function renderSoon() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 0); }
   // The connection mark: green when GitHub answered with the token, before any queue is read.
   function connected() { if (statusEl.dataset.conn === 'idle') setConn('live'); }
+  // A repository's row: its light, and a line for each workflow that is red on main, whatever the light says beside it.
+  function repoStatus(repo) {
+    const s = lightOf(repo), { red = [], unread } = runsOf(repo);
+    if (s.state === 'checking') return s;
+    const runs = red.map((x) => ({ name: x.name, href: x.href, says: RUNS.sentence(x), task: x.task }));
+    if (s.state !== 'ok') return Object.assign(s, { runs, note: unread ? RUNS.NOT_READ : '' });
+    if (unread) return { state: 'warn', why: RUNS.NOT_READ };
+    return !red.length ? s : { state: 'warn', why: red.some((x) => !x.off) ? 'A run on main is red.' : 'GitHub has switched a workflow off.', runs };
+  }
   // The light of a repository (SPEC R5.q), one sentence why, and what repairs it. Red: the page cannot read or write it.
   // Yellow: it works, and something is missing or stands still. Grey: not asked yet. The page has no other light (CP1.6).
-  function repoStatus(repo) {
+  function lightOf(repo) {
     const st = rs(repo), page = statusEl.dataset.conn, trace = traces.get(repo) || {};
     const yours = { text: 'Your tokens on GitHub', href: SETUP.TOKENS_URL };
     if (!tokens().length) return { state: 'checking', why: 'Not read yet.' };
@@ -835,10 +845,42 @@ function startCockpit() {
     return f;
   }
   function lookAround(opened) {
+    lookAtRuns();
     for (const repo of repos()) {
       const st = rs(repo), had = setupOf(repo), age = Date.now() - (had.at || 0);
       if (!st.read || st.error || Date.now() - (st.looked || 0) < 60000 || age < (opened && had.missing && had.missing.length ? 60000 : 86400000)) continue;
       lookAt(repo).catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
+    }
+  }
+  // The red runs on main of each repository (src/red-runs.js), kept on the device with the answers they come from: { at, red, unread, kept }.
+  // Asked every RUNS.LOOK_MS while the page is open, each question with its ETag. It never stops the reading of the cards.
+  const runsOf = (repo) => loadJson(KEY.runs, {})[repo] || {};
+  const setRuns = (repo, x) => store(KEY.runs, JSON.stringify(Object.assign(loadJson(KEY.runs, {}), { [repo]: x })));
+  async function lookRuns(repo) {
+    const was = runsOf(repo).kept || {}, kept = {};
+    const ask = async (path, pick, { done, open } = {}) => {
+      const had = was[path];
+      if (!had || !done) {
+        let r;
+        try { r = await gh(repoPath(repo) + path, { once: true, etag: had && had.etag }); } catch (e) {
+          if (!open || e.status !== 403 || rateLimited(e)) throw e;
+          // The token may not read it; on a public repository everybody may.
+          r = await gh(repoPath(repo) + path, { anon: true }).catch(() => { throw e; });
+        }
+        if (r.status !== 304) { kept[path] = { etag: r.etag, data: pick(r.data) }; return kept[path].data; }
+      }
+      kept[path] = had;
+      return had.data;
+    };
+    setRuns(repo, { at: Date.now(), ...await RUNS.read({ ask, waits: rateLimited }), kept });
+    drawWhere();
+  }
+  function lookAtRuns() {
+    for (const repo of repos()) {
+      const st = rs(repo);
+      if (!st.read || st.error || Date.now() - Math.max(st.runsAt || 0, runsOf(repo).at || 0) < RUNS.LOOK_MS) continue;
+      st.runsAt = Date.now();
+      lookRuns(repo).catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
     }
   }
   // Off the list, with its cards; its token stays.
@@ -846,6 +888,7 @@ function startCockpit() {
     setRepos(repos().filter((r) => r !== repo));
     for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (R.repoOf(k) === repo.toLowerCase()) m.delete(k);
     for (const m of [repoState, calFiles, traces]) m.delete(repo);
+    setRuns(repo, undefined);
     computeFlow();
     calibrate();
     render();

@@ -33,6 +33,7 @@ const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
 const { idOf } = require('../acts.js');
+const red = require('../red-runs.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
@@ -144,14 +145,14 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again }) {
   return out;
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, started = '', ended = '', again = '', toolIsOld = async () => false, rule = {}, now = () => Date.now() }) {
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
   // `named`: what `again` named, until a round has read the cards. `lost`: the sessions that ended with no claim, by card.
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   const looker = st.looker && !st.looker.id && begun.find((x) => x.card === st.looker.cards[0]);
@@ -402,7 +403,12 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
     ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word'])]),
     ...gathered(still),
   ].filter(Boolean);
+  // The red runs on main. The store keeps which workflows were told, not the words: a reason can change from run to run. One that is green again is
+  // told anew when it turns red.
+  const seen = await redRuns();
+  if (seen.note) words.push(seen.note);
   const tell = words.filter((t) => !st.told.includes(t));
+  if (seen.red) tell.push(...seen.red.filter((x) => !st.red.includes(x.id)).map(red.told));
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   // What comes next, so that the integrator judges nothing. A round that would only find the same again is not asked for.
   const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', (merging || asking) && 'wait'].filter(Boolean).join(', ');
@@ -420,7 +426,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
   // The comments that this round read are the next one's too.
   if (src.save) src.save();
-  store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, ...(cut ? { began: [...st.began, ...done] } : {}) });
+  store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, red: cut || !seen.red ? st.red : seen.red.map((x) => x.id), ...(cut ? { began: [...st.began, ...done] } : {}) });
   return {
     repo, did, start, look, archive, released: [...released, ...designs.weak], tell,
     waits: late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',

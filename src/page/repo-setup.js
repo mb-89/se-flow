@@ -42,7 +42,7 @@ function missing(f) {
 // The choice of the repository has no parameter: the person makes it there.
 function tokenUrl(repo, hidden) {
   const q = new URLSearchParams({ name: ('se-flow ' + repo.split('/')[1]).slice(0, 40), description: 'The cockpit of se-flow: it reads the cards and writes the answers.', target_name: repo.split('/')[0], expires_in: '90', issues: 'write' });
-  if (hidden) q.set('contents', 'read');
+  if (hidden) for (const right of ['contents', 'actions']) q.set(right, 'read');
   return TOKENS_URL + '/new?' + q;
 }
 
@@ -61,7 +61,7 @@ Never ask me for a secret, and write none into a file.`;
 function steps(repo, f, know = {}) {
   const at = 'https://github.com/' + repo, on = f.found;
   const open = (l) => (!on || !l ? null : l.length === 0);
-  const right = '"Issues: Read and write"' + (on && !f.hidden ? '' : ', and "Contents: Read-only" for a private repository');
+  const right = '"Issues: Read and write"' + (on && !f.hidden ? '' : ', and "Contents: Read-only" and "Actions: Read-only" for a private repository');
   const reached = on && !know.refused && (f.hidden || know.wrote);
   const rule = open(f.rules && ['pull_request', 'required_status_checks'].filter((t) => !f.rules.includes(t)));
   return [

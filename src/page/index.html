@@ -398,8 +398,10 @@ header .version[data-newer] { color: var(--accent); text-decoration: underline; 
 .conns { list-style: none; margin: 0; padding: 0; }
 .conn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .conn .why { display: block; color: var(--muted); }
+.conn .run { margin: 6px 0 0; }
 .where-body button { font: inherit; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; }
 .where-body .conn a { display: inline-block; padding: 8px 0; color: var(--accent); }
+.where-body .conn .run a { display: inline; }
 .where-body .said { margin: 10px 0; color: var(--muted); }
 .where-body .said:empty { display: none; }
 .conns + .said:empty + button { margin-top: 12px; }
@@ -833,7 +835,8 @@ button.t-box { cursor: pointer; }
       <li><b>Repository permissions:</b> set <b>Issues</b> to <b>Read and write</b>, and give it no more.
           <b>Metadata</b> is <b>Read-only</b>; GitHub sets it for you. The page reads a repository's files (the
           estimate calibration) only where the repository is public or a token can read them; without them, the
-          times are not calibrated.</li>
+          times are not calibrated. For a private repository, set <b>Contents</b> and <b>Actions</b> to <b>Read-only</b> too:
+          with the second one the page sees the runs that failed on main.</li>
       <li><b>Account permissions:</b> none. "Issue fields" and "Issue types" are not needed.</li>
       <li>Click <b>Generate token</b> and copy it. It starts with <code>github_pat_</code>. GitHub shows it only once.</li>
       <li>Paste it below, with the repository as <code>owner/name</code>, and click <b>Save</b>.</li>
@@ -1045,6 +1048,9 @@ button.t-box { cursor: pointer; }
           changes costs no rate.</li>
       <li>If one repository fails (not found, or no access), a line names that repository and the reason. The
           other repositories still work.</li>
+      <li>A red run on main turns the light of its repository yellow. The row names each red workflow: how long it is red, how
+          many runs in a row, and the reason. The name opens the run on GitHub. Where only you can repair it, the line
+          says what to do. "Reason not read" means that GitHub does not show it to the token.</li>
       <li>Keep test repositories out of the list; they belong in test runs only.</li>
     </ul>
   </section>
