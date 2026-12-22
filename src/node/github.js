@@ -15,8 +15,6 @@ const card = require('../card.js');
 const plan = require('../plan.js');
 const door = require('./door.js');
 const R = require('../ref.js');
-const { idOf } = require('../acts.js');
-const { named } = require('../blockers.js');
 
 const PAGE = 100;
 const POOL = 20;
@@ -246,16 +244,7 @@ async function read(repo, api) {
   }
   const dependents = new Map();
   const asked = new Set(kept.keys());
-  // A card's text names its blockers too. Where it names as many open ones of the lists as GitHub counts for the card, nothing is asked:
-  // GitHub's counts at the other ends check it below, like a saved answer, and where they differ the card is asked. So the links decide, never the text.
-  const byId = new Map(issues.map((i) => [idOf(i), R.make(home, i.number)]));
-  for (const i of issues) {
-    const r = R.make(home, i.number);
-    if (!linksOf(i).blocked_by || kept.has(r) || !marks.get(r)) continue;
-    const { refs, ids } = named(i.body, home);
-    const open = [...new Set([...refs, ...ids.map((x) => byId.get(x))])].filter((b) => listed.has(b));
-    if (open.length === linksOf(i).blocked_by) kept.set(r, open);
-  }
+  // The text of a card names its blockers too, and it says nothing here: two texts may name the blocker of each other, and every count agrees.
   const ask = (r) => { asked.add(r); return blockersOf(api, r, marks.get(r) && { mark: marks.get(r), holds: holds(byNumber.get(R.numberOf(r))) }); };
   const blockers = await linksBetween(api, home, issues, new Map(kept), ask, dependents);
   // The blockers that others told are saved like an answer, so the next read asks nothing for them.

@@ -158,22 +158,23 @@ function handedHead(comments) {
 
 // ---------- what comes after a merge that did not go ----------
 
-// How often the tool sent the output back since the person last wrote something other than a yes.
+// How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
+// a plain comment asks for nothing, and a session writes with the token of the person.
 function tries(comments) {
   let n = 0;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (r && byTool(r)) n += r.act === 'send-back' && r.tab === 'output' ? 1 : 0;
-    else if (!answers.ofTool(c) && !(r && r.act === 'bless')) n = 0;
+    else if (r && ofPerson(r) && r.act !== 'bless') n = 0;
   }
   return n;
 }
 
-// The sentence the tool asks the person with, or '' where it asks nothing or somebody has written since.
+// The sentence the tool asks the person with, or '' where it asks nothing, or an answer or a new hand-in came since.
 function waitsFor(comments) {
   const all = (comments || []).filter(answers.trusted);
   const i = all.findLastIndex((c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS));
-  if (i < 0 || all.slice(i + 1).some((c) => !answers.ofTool(c) || answers.parse(c))) return '';
+  if (i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c))) return '';
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 

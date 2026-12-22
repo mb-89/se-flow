@@ -52,27 +52,24 @@ const far = (repo, n, labels, over = {}) => ({
 });
 const ready = (h) => [...h.issues.values()].filter((i) => i.state === 'open' && !i.labels.some((l) => /wait|sent|bless|build|design/.test(l.name)));
 
-test('R3.g: with no copy, a command asks 92 answers, and not one for each of the 153 blocked cards', async () => {
+test('R3.g: with no copy, a command asks 107 answers, and not one for each of the 153 blocked cards', async () => {
   const out = {};
   for (const name of Object.keys(COMMANDS)) out[name] = await begin().cost(name);
-  assert.deepStrictEqual(out, all([92, 0], [136, 0]), '[counted, free]');
+  assert.deepStrictEqual(out, all([107, 0], [151, 0]), '[counted, free]');
 });
 
-test('R3.g, R3.e: a text that names as many open blockers as GitHub counts saves the question; where the counts at the other end differ, GitHub is asked, and it decides', async () => {
+test('R3.g, R3.e: the links decide what a card waits for, never its text: two cards whose texts name the blocker of the other', async () => {
   const w = begin();
   const first = await source.cardsFor({ repo: w.h.repo });
-  const [a, b, c] = ready(w.h).map((i) => i.number).filter((n) => { const x = first.plan.card(n); return x && !x.blockedBy.length && !x.blocking.length; }).slice(0, 3);
+  const [a, b, c, d] = ready(w.h).map((i) => i.number).filter((n) => { const x = first.plan.card(n); return x && !x.blockedBy.length && !x.blocking.length; }).slice(0, 4);
   const text = (n, v) => w.h.edit(n, { body: `---\nid: X${n}\nblocked_by: ["#${v}"]\n---\n` });
-  const asked = () => w.h.counted.some((p) => p.endsWith(`/${c}/dependencies/blocked_by`));
-  const blockers = async () => { const src = await source.cardsFor({ repo: w.h.repo, now: true }); return src.plan.card(c).blockedBy.map((r) => Number(r.split('#')[1])); };
-  assert.deepStrictEqual(await blockers(), []);
+  const blockers = async () => { const src = await source.cardsFor({ repo: w.h.repo, now: true }); return [c, d].map((n) => src.plan.card(n).blockedBy.map((r) => Number(r.split('#')[1]))); };
+  assert.deepStrictEqual(await blockers(), [[], []]);
   w.h.link(c, a);
-  text(c, a);
-  w.h.counted = [];
-  assert.deepStrictEqual([await blockers(), asked()], [[a], false]);
+  w.h.link(d, b);
   text(c, b);
-  w.h.counted = [];
-  assert.deepStrictEqual([await blockers(), asked()], [[a], true], 'the text names another one than the link');
+  text(d, a);
+  assert.deepStrictEqual(await blockers(), [[a], [b]], 'every count agrees with the texts, and the texts are wrong');
 });
 
 test('R3.g, R5.o: the look for the person asks for no comment of an output whose repository has other work already', async () => {

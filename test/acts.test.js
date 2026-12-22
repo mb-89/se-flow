@@ -238,6 +238,20 @@ test('R4.a: a hand-in with private data in a new line is refused by line and kin
   assert.deepStrictEqual(acts.refusals(card, `${BODY}\nAsk ${MAIL}.\nMore.`, 'wait-input', {}).filter((g) => /^line/.test(g)), []);
 });
 
+test('R4.a: a new card, its title, a find and an answer from a terminal are refused for private data too, in a dry run as well, and nothing is written', async () => {
+  const no = async (n, name, opts, says = /line 1 holds an email address.*remedy: /) => {
+    const gh = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
+    for (const dry of [false, true]) await assert.rejects(run(gh, n, name, { ...opts, dry }), (e) => says.test(e.message) && !e.message.includes(MAIL), name);
+    assert.deepStrictEqual(gh.writes(), []);
+  };
+  await no(null, 'create', { ...person, body: `${FREE}\nAsk ${MAIL}.\n` }, new RegExp(`line ${FREE.split('\n').length + 1} holds an email address`));
+  assert.deepStrictEqual(acts.newGaps(`${FREE}\nAsk ${MAIL}.\n`, 'person').length, 1, 'check asks the same');
+  await no(null, 'create', { ...person, body: FREE, title: `Ask ${MAIL}` });
+  await no(7, 'attach', { role: 'agent', text: `Ask ${MAIL}.` });
+  await no(7, 'send back', { ...person, text: `Ask ${MAIL}.` });
+  await no(7, 'bless', { ...person, notes: { O1: `Ask ${MAIL}.` } });
+});
+
 test('R4.a: a design is pushed back: the body, then the wait state, then a comment; no branch', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
   // The update names its model (se-flow #27).
@@ -515,6 +529,17 @@ test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a 
   assert.ok(wait.writes()[0].body.body.includes(braces));
 });
 
+test('R4.a, R5.s: the evidence of a second look holds no private data either', async () => {
+  const https = require('../src/node/https.js');
+  const [real, env, asked] = [https.fetch, { ...process.env }, []];
+  https.fetch = async (url, init) => { asked.push(init.method); const x = /comments/.test(url) ? [] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };
+  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_PROJECT: require('./tmp.js').tmp() });
+  try {
+    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'seen', '--evidence', `The page shows ${MAIL} to each reader.`, '--repo', 'o/r']), /line 1 holds an email address.*remedy: /);
+  } finally { https.fetch = real; process.env = env; }
+  assert.ok(!asked.includes('POST'));
+});
+
 // ---------- the gate (SE's tools/card_gate.py) ----------
 
 const event = (action, labels, over = {}, extra = {}) => Object.assign({ action, issue: issue(7, labels, over) }, extra);
@@ -532,6 +557,13 @@ test('R2.a: the gate undoes a failing edit where the body before it passed', asy
   const [revert, note] = await judge(event('edited', [L('wait-input')], { body: BODY + 'BROKEN' }, { changes: { body: { from: BODY } } }));
   assert.deepStrictEqual(revert, { method: 'PATCH', path: 'issues/7', body: { body: BODY } });
   assert.match(note.body.body, /^Template check: [\s\S]*The edit is undone[\s\S]*- row O1 has no Met[\s\S]*node flow.html new/);
+});
+
+test('R4.a: the gate brings no private data back that the edit took out', async () => {
+  gapsFor = (c) => (c.body.includes('BROKEN') ? ['row O1 has no Met'] : []);
+  const writes = await judge(event('edited', [L('wait-input')], { body: BODY + 'BROKEN' }, { changes: { body: { from: `${BODY}\nAsk ${MAIL}.` } } }));
+  assert.deepStrictEqual(writes.map((w) => w.method), ['POST']);
+  assert.match(writes[0].body.body, /The edit stays: the body before it holds private data/);
 });
 
 test('R2.a: the gate closes a failing new card as not planned', async () => {

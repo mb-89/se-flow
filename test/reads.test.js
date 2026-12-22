@@ -78,7 +78,7 @@ function counted() {
 test('R8.a: moves and why of one card read the card and what it waits on, and answer as the whole plan does', async () => {
   const all = counted();
   const { plan, cards } = await github.read(fixture.repo, all.api);
-  assert.strictEqual(all.n, 92);
+  assert.strictEqual(all.n, 107);
   const cost = [];
   let wholes = 0;
   for (const c of cards.filter((x) => x.repo === plan.home)) {
@@ -205,7 +205,7 @@ test('R8.c: the channel of serve gives a refusal alone, and the note on the sett
   assert.match(one.stderr, /^flow: no se\.yaml or flow\.yaml/);
 });
 
-test('R3.a: on the recorded plan of 286 cards, a second read with nothing changed asks 7 answers, not 92', async () => {
+test('R3.a: on the recorded plan of 286 cards, a second read with nothing changed asks 7 answers, not 107', async () => {
   const store = {};
   const cache = { get: (p) => store[p] || null, set: (p, etag, data, mark) => { store[p] = { etag, data, mark }; } };
   const answers = github.fixtureApi(fixture);
@@ -223,5 +223,5 @@ test('R3.a: on the recorded plan of 286 cards, a second read with nothing change
   const [second, same] = await read();
   assert.strictEqual(same, cards);
   // The lists, and three cards with a blocker that the lists do not hold.
-  assert.deepStrictEqual([first, second], [92, 7]);
+  assert.deepStrictEqual([first, second], [107, 7]);
 });

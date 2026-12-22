@@ -192,11 +192,16 @@ function partsOf(text) {
   const met = items(s.slice(i + a.length, j)), missing = items(s.slice(j + b.length));
   return met.length && missing.length ? { before: s.slice(0, i).trim(), met, missing } : null;
 }
-// What a row says stands in the way of its check, or '' where it says nothing: what is missing is not yet why.
+// What a row says stands in the way of its check, or '' where it says nothing: what is missing is not yet why, and the text of
+// the template in place of a reason is none. In other letters the words count only where a sentence or a part of one starts.
+const IN_WAY = new RegExp(`(?:^|[^\\p{L}\\p{N}\\s]\\s*)${TEMPLATE.in_way}`, 'iu');
 function inWay(text) {
-  const [, said = ''] = String(text || '').split(TEMPLATE.in_way);
-  const why = said.trim().replace(/[.\s]+$/, '');
-  return /^(none|nothing|n\/a)?$/i.test(why) ? '' : why;
+  const s = String(text || '');
+  const i = s.indexOf(TEMPLATE.in_way);
+  const m = i < 0 && IN_WAY.exec(s);
+  if (i < 0 && !m) return '';
+  const why = s.slice(i < 0 ? m.index + m[0].length : i + TEMPLATE.in_way.length).trim().replace(/[.\s]+$/, '');
+  return /^(none|nothing|n\/a)$/i.test(why) || !/\p{L}/u.test(why.replace(/<[^>]*>/g, '')) ? '' : why;
 }
 // Whether a path lies inside one of the card's `where` entries: the entry itself, or under a folder entry.
 function inWhere(path, where) {

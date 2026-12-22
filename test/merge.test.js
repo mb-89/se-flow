@@ -66,7 +66,8 @@ test('R5.o: a check that is not green goes to the person at once where its row s
   assert.match(look(row('no', 'It ran nowhere. In the way: no machine here has Windows.')), /^ask: M1 /);
   assert.deepStrictEqual(merge.judge(c('se:wait-output', row('partly', told), [yes('input', row('partly', told), 1)])).stands, ['M1: the case is written and needs a paid run; nobody has started it']);
   // What is missing is no reason, and an empty reason is none.
-  for (const e of ['Met: the tests. Missing: a run of an agent.', 'Met: the tests. Missing: a run, for the case has not run.', 'Met: the tests. Missing: a run. In the way:', 'Met: the tests. Missing: a run. In the way: nothing.']) assert.match(look(row('partly', e)), /^back: M1 /, e);
+  for (const e of ['It ran nowhere, in the way: no machine here has Windows.', 'in the way: no licence', 'IN THE WAY: no licence']) assert.match(look(row('no', e)), /^ask: M1 /, e);
+  for (const e of ['In the way: <why it cannot be done now>.', 'In the way: <why>', 'In the way: -', 'In the way: ...', 'In the way: n/a.', 'Nothing stands in the way: the tests ran.', 'Met: the tests. Missing: a run of an agent.', 'Met: the tests. Missing: a run, for the case has not run.', 'Met: the tests. Missing: a run. In the way:', 'Met: the tests. Missing: a run. In the way: nothing.']) assert.match(look(row('partly', e)), /^back: M1 /, e);
   assert.match(look(row('partly', told), { branch: false }), /^back: it has no branch, so there is nothing to merge$/, 'the worker gets only what it can do');
 });
 
@@ -153,6 +154,8 @@ test('R5.o: the tool passes, sends back and hands over only by the moves of flow
   const note = { ...BOT, ...at(3), body: waits.steps[0].body.body };
   assert.strictEqual(merge.waitsFor([note]), 'Say which way.');
   assert.strictEqual(merge.waitsFor([note, yes('output', BODY, 4)]), '', 'the person has answered');
+  assert.strictEqual(merge.waitsFor([note, { ...OWNER, ...at(4), body: 'I look at it tomorrow.' }]), 'Say which way.', 'a plain comment is no answer: the tool asks once');
+  assert.strictEqual(merge.waitsFor([note, head(SHA, 4)]), '', 'a new hand-in is judged anew');
   assert.strictEqual(merge.blessedHead([note, yes('output', BODY, 4)]), SHA, 'the next bless is for the commit the note names');
 
   const done = acts.steps(c('se:output-blessed', BODY, []), 'merge', { text: 'Merged.' });
@@ -160,10 +163,12 @@ test('R5.o: the tool passes, sends back and hands over only by the moves of flow
   assert.throws(() => acts.steps(c('se:wait-output', BODY, []), 'merge', { text: 'x' }), /no move "merge"/);
 });
 
-test('R5.o: two reworks of the tool, then the person; a word of the person starts the count again', () => {
+test('R5.o: two reworks of the tool, then the person; an answer of the person starts the count again', () => {
   const back = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: BODY, text: 'red' }) });
   assert.strictEqual(merge.tries([back(1), yes('output', BODY, 2), back(3)]), 2);
-  assert.strictEqual(merge.tries([back(1), back(2), { ...OWNER, ...at(3), body: 'Try once more.' }, back(4)]), 1);
+  const note = (n) => ({ ...OWNER, ...at(n), body: 'I read this later.' });
+  assert.strictEqual(merge.tries([back(1), back(2), note(3), back(4)]), 3, 'a plain comment is no answer, and a session writes with the token of the person');
+  assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'send-back', text: 'Do it the other way.' }), note(4)]), 0);
   assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'bless-with-changes', text: 'Shorter.' }), back(4)]), 1, 'changes the person asks for are a word of theirs');
   const g = engine.guards['a rework is left'];
   assert.strictEqual(g(c('se:output-blessed', BODY, [back(1)])), null);

@@ -38,6 +38,24 @@ test('R4.a: each kind of private data is found, and the answer never holds it', 
   }
 });
 
+// How a person or an agent writes a secret into a text: Markdown around it, a table, a sentence, German.
+test('R4.a: a secret is found behind the marks of Markdown, in a table and in a sentence; and by each form that a service gives its keys', () => {
+  const R = MIXED.slice(0, 32);
+  const long = MIXED + MIXED.slice(3, 30);
+  for (const text of [
+    `token: \`${R}\``, `\`token\`: \`${R}\``, `**Token:** ${R}`, `Token: **${R}**`, `| token | ${R} |`, `| Token | \`${R}\` |`, `api_key = "${R}"`, `the token is ${R}`, `token ${R}`, `client_secret: ${R}`, `"client_secret": "${R}"`, `aws_secret_access_key = ${long}`,
+    `key: \`${R}\``, `API key: ${R}`, `Authorization: \`Bearer ${R}\``,
+    'password: Som' + 'mer2026!', 'password = Som' + 'mer2026!', 'password: "Som' + 'mer2026!"', '**Password:** Som' + 'mer2026!', '| password | Som' + 'mer2026! |', 'Pass' + 'wort: Som' + 'mer2026!', 'Das Passwort ist Som' + 'mer2026!', 'Kennwort: `hun' + 'ter22`', 'pw: Som' + 'mer2026!!', 'curl -u jroe:sword' + 'fish https://code.test',
+    `sk_${'live'}_${R.slice(0, 24)}`, `rk_${'live'}_${R.slice(0, 24)}`, `SG.${R.slice(0, 22)}.${long.slice(0, 43)}`, `dckr_${'pat'}_${R.slice(0, 27)}`, `GOCSPX${'-'}${R.slice(0, 28)}`, `ya29${'.'}${long}`, `AccountKey=${long}==`, `https://x.blob.test/a?sv=2022&sig=${long}%3D`, `SharedAccessSignature sig=${long}`,
+    `https://hooks.slack.com/${'services'}/T0AB12CD3/B0AB12CD3/${R.slice(0, 24)}`, `https://discord.com/api/${'webhooks'}/123456789012345678/${long}`, `12345678${'90'}:AAH${R}`, `-----${'BEGIN'} PGP PRIVATE KEY ${'BLOCK'}-----\n${long}`,
+  ]) {
+    assert.deepStrictEqual(privateIn(text).map((p) => p.kind), ['secret'], text);
+    assert.ok(!clean(text).includes(R.slice(0, 20)) && !/mer2026|ter22|fish/.test(clean(text)), clean(text));
+    assert.deepStrictEqual(privateIn(clean(text)), [], clean(text));
+  }
+  for (const [text, kind] of [['max@m\u00fcller.de', 'email address'], ['j\u00f6rg.m\u00fcller' + '@firma.de', 'email address'], ['ask m' + '@firma.de.', 'email address'], ['/home/m\u00fcller/x', 'home path']]) assert.deepStrictEqual(privateIn(text).map((p) => p.kind), [kind], text);
+});
+
 // A guard that stops for nothing teaches people to go around it.
 test('R4.a: placeholders, generic names, services, invented values and code are no private data', () => {
   for (const text of [
@@ -48,6 +66,9 @@ test('R4.a: placeholders, generic names, services, invented values and code are 
     'https://example.org:8080/a@b', 'item/raid@1.0.0', 'actions/checkout@v5', "require('@scope/name')",
     "sorts: [{ key: lead[0].key, dir: 'asc' }]", 'key: finding.tst-004', 'login(password=options.password)', 'get(url, token=access_token)', 'x(api_key=read_it(1))', 'Authorization: TPM2BData{', 'Secret: &oauth2.Token{', 'token=process.env.TOKEN',
     'assert.ok(/ACTIONS_ID_TOKEN_REQUEST_TOKEN=/.test(said))', 'token=/run/secrets/x', 'a single-token option', 'a 16-token request before the claim',
+    `key: ${HEX}${HEX.slice(0, 8)}`, `the cache key: \`${HEX}${HEX}\``, 'cache key: node-22-linux-x64-abc', 'sort key: `rank2-then-number-asc`', 'key: `src/page/v2-list3.js`', 'Authorization: required', 'authorization: missing', 'token=undefined', 'token=missing', 'password=changeme', 'secret=inherit', 'secrets: inherit',
+    'password: the value that the person types', 'the password is base64-encoded', 'the token is a 40-character text', '| secret | R4.a, R7.h |', '| password | PS2.11 |', "if (token === 'x1y2z3a4b5c6d7') x()", 'the token is missing', 'npm install --prefix "$TMP/pw" playwright@1.49.1', 'token `flow.tokens2026-list`',
+    'docker run -u node:node x', 'chown --user root:wheel', '/home/ubuntu/x', '/home/claude/x', '/home/node/app', '/home/vscode/.cache', 'the page /home/settings', 'the route /home/dashboard shows it', 'GET /home/index.html', 'logo@2x.svg', 'icon@2x.png', 'support@github.com answers',
     'Authorization: Bearer ' + 'ab'.repeat(32), 'ghp_' + 'a1'.repeat(18), 'sk-' + 'x'.repeat(30) + '1', 'AKIA' + 'IOSFODNN7' + 'EXAMPLE', 'ghp_' + 'abcdefghijklmnopqrstuvwxyz0123456789', `${BEGIN}\nabc\n${END}`,
   ]) assert.deepStrictEqual([privateIn(text), clean(text)], [[], text], text);
 });
@@ -61,6 +82,6 @@ test('R4.a: no text of the recorded plan, about 290 real cards with their commen
 
 test('R4.a: a long line with no gap takes no long look', () => {
   const at = Date.now();
-  for (const c of ['a', '-', '/', 'a.', 'key: ', '\\\\', 'A1b']) privateIn(c.repeat(65536 / c.length));
+  for (const c of ['a', '-', '/', 'a.', 'key: ', '\\\\', 'A1b', 'a-', 'key ', 'token `', 'password is ', '-u ', 'curl -u ', '|', ' ', '@', 'a@', '://:a', 'authorization: ', '-----BEGIN PRIVATE KEY-----']) privateIn(c.repeat(65536 / c.length));
   assert.ok(Date.now() - at < 5000, `${Date.now() - at} ms`);
 });

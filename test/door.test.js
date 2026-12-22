@@ -58,6 +58,27 @@ test('R7.e: a comment whose answer was lost is looked for first, and written aga
   assert.deepStrictEqual(await go([false, true]), [1, 'Released.', 2]);
 });
 
+test('R4.a: no private data goes out through the door: a comment has a … in its place, and a card with a new line that holds some is refused', async () => {
+  const mail = 'jane.roe' + '@corp.net';
+  const sent = [];
+  const old = { body: `Ask ${mail}.\r\nOne.`, title: 'T' };
+  const fetchImpl = async (url, init) => { if (init.method !== 'GET') sent.push(JSON.parse(init.body)); return answer(200, JSON.stringify(init.method === 'GET' ? old : {})); };
+  const api = door.github({ token: 't', fetchImpl, say: () => {} });
+  const mark = `<!-- flow:claim {"owner":"run:1/1"} --` + '>';
+  await api('POST', 'repos/o/r/issues/7/comments', { body: `It ran in /home/${'jroe'}/x.\n\n${mark}` });
+  await api('PATCH', 'repos/o/r/issues/comments/9', { body: `Ask ${mail}.` });
+  await api('PUT', 'repos/o/r/pulls/3/merge', { sha: 'x', commit_title: 'Merge', commit_message: `Co-authored-by: J <${mail}>` });
+  await api('PATCH', 'repos/o/r/issues/7', { body: `Ask ${mail}.\nTwo.` });
+  await api('PATCH', 'repos/o/r/issues/7', { state: 'closed' });
+  await api('POST', 'repos/o/r/issues/7/labels', { labels: ['a'] });
+  assert.deepStrictEqual(sent, [{ body: `It ran in /home/…/x.\n\n${mark}` }, { body: 'Ask ….' }, { sha: 'x', commit_title: 'Merge', commit_message: `Co-authored-by: J <${mail}>` }, { body: `Ask ${mail}.\nTwo.` }, { state: 'closed' }, { labels: ['a'] }]);
+  const says = (e) => /line 2 holds an email address.*remedy: /.test(e.message) && !e.message.includes(mail) && !e.fault;
+  await assert.rejects(api('PATCH', 'repos/o/r/issues/7', { body: `One.\nAnd ${mail}.` }), says);
+  await assert.rejects(api('POST', 'repos/o/r/issues', { title: 'T', body: `One.\nAsk ${mail}.` }), says);
+  await assert.rejects(api('POST', 'repos/o/r/issues', { title: `Ask ${mail}`, body: 'One.' }), /title: line 1 holds/);
+  assert.strictEqual(sent.length, 6);
+});
+
 test('R7.e: an answer that judges the content is no fault of the platform; a refused token and a used-up limit are', async () => {
   const fault = async (a) => { const t = over(a); let got; await t.api('GET', 'x').catch((e) => { got = e; }); return [got.status, got.fault, got.passing, t.calls.length]; };
   assert.deepStrictEqual(await fault(answer(422)), [422, undefined, false, 1]);

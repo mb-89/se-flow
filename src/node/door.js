@@ -9,6 +9,7 @@
 const https = require('./https.js');
 const { stale } = require('./cache.js');
 const calls = require('./calls.js');
+const privates = require('../private.js');
 
 // The version of GitHub's REST API every call names (src/node/platform.js watches its end).
 const GITHUB_VERSION = '2022-11-28';
@@ -114,6 +115,21 @@ function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method
   }, { once: once && !made, wait, say });
 }
 
+// The last look for private data (SPEC R4.a), at each text that a write puts on GitHub. A comment of the tool may quote an error or
+// a path, and a run has nobody to ask: it goes out with a … in its place. The text of an issue is the work of somebody, so a line
+// that holds some and does not stand there already is refused. What a merge or a commit says comes from the card and from Git: both
+// are on GitHub.
+const ISSUE = /\/issues(?:\/\d+)?$/;
+async function outgoing(method, path, body, get) {
+  const texts = ['title', 'body', 'description'].filter((k) => body && typeof body[k] === 'string' && privates.privateIn(body[k]).length);
+  if (!texts.length) return body;
+  if (!ISSUE.test(path)) return { ...body, ...Object.fromEntries(texts.map((k) => [k, privates.clean(body[k])])) };
+  const was = method === 'PATCH' ? await get() : {};
+  const found = texts.flatMap((k) => privates.gaps(body[k], was[k]).map((g) => `${k}: ${g}`));
+  if (found.length) throw new Error(`the text of the issue holds private data, so nothing was written; expected one that everybody may read: ${found.join('; ')}`);
+  return body;
+}
+
 // GitHub's REST API: api(method, path, body) -> the parsed answer; `path` has no leading slash. `token` is the text, or
 // a function that gives it. `cache` (get, set) makes each GET conditional; `keep` { mark, holds? }: a saved answer with the same
 // mark, for which holds(answer) is true, is given with no request. Where `cache.fresh` is true, the mark
@@ -139,7 +155,8 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     const good = keep ? saved.mark === keep.mark && (cache.fresh || !keep.holds || keep.holds(saved.data)) || cache.spared : cache.fresh;
     return good ? saved.data : null;
   }
-  async function api(method, path, body, keep) {
+  async function api(method, path, given, keep) {
+    const body = method === 'GET' ? given : await outgoing(method, path, given, () => api('GET', path));
     const t0 = Date.now();
     const known = method === 'GET' ? held(path, keep) : null;
     if (known) return known;

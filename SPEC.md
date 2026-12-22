@@ -112,7 +112,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   `## Versions`: the date, what changed, and who made it, which push fills in. Nothing asks an agent for its model, and
   the tool writes none into a card's text. A line that a hand-in adds or changes holds no secret, no email address, no
   name of a machine or of a company's own GitHub, and no home path with the name of a user; an invented value and code
-  stop nothing. The refusal names the line and the kind, never the text. (UC4)
+  stop nothing. The refusal names the line and the kind, never the text. The same holds for the text and the title of a new
+  issue, and for a find, an answer and the evidence of a second look that a command writes. The one door of the commands and the jobs reads each
+  text once more before it goes to GitHub: a comment goes out with a … in the place of private data. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a branch through GitHub's
   API, so there the claim makes it with `git push`. Each text that an agent gets names the project's own base
@@ -187,7 +189,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
   second time it waits for them, with the reason. Where each row that is not green ends with `In the way: <why>`, it waits for
-  them at once, with that sentence: a worker could do no more. What is `Missing:` alone is no reason. At most `max_workers` cards wait for a rework at once, the one that most
+  them at once, with that sentence: a worker could do no more. What is `Missing:` alone is no reason, and neither is the text of the
+  template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. At most `max_workers` cards wait for a rework at once, the one that most
   others wait for first.
   A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
   or the tool on the base, or a repository variable `FLOW_<NAME>`; and each
