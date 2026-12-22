@@ -65,7 +65,7 @@ async function open(browser, fake, o = {}) {
   page.on('pageerror', (e) => errors.push(String(e)));
   // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
   const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&hold=' + (o.hold || 0) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
-  await page.goto(PAGE_URL + hash);
+  await page.goto((o.site ? o.site.url : PAGE_URL) + hash);
   return { ctx, page, outside, errors };
 }
 async function ready(page) { await page.waitForSelector('body[data-ready="1"]', { timeout: 5000 }); }
@@ -428,8 +428,8 @@ test('T17 help has chapters the person can pick', async (b, fake) => {
     browser: ['normal browser', 'file preview', 'network'],
     pages: ['GitHub Pages', 'Settings', 'Pages', 'branch', 'folder', 'https', 'holds no data'],
     queues: ['Waiting for you', 'Being worked on', 'Buffer', 'comment bubble', 'Comment', 'also when the row is folded', 'Send back', 'Plan', 'Design outputs: bless the result', 'next', 'Park', 'Parked', 'Blocked', 'Problems', 'folded', 'never shows', 'Reply to your note', 'BUF03', 'DEP31', 'Versions'],
-    problems: ['No connection', 'paused', 'refused', 'Problems', 'No SE packages', 'has no answer comment', 'two state labels', 'has no estimate_min'],
-    repos: ['one per line', 'All repositories', 'ETag', 'other repositories still work'],
+    problems: ['No connection', 'paused', 'refused', 'Problems', 'It has no card of the flow', 'has no answer comment', 'two state labels', 'has no estimate_min'],
+    repos: ['never leaves the browser', 'All repositories', 'ETag', 'other repositories still work'],
     agents: ['for agents, not for you', 'se:package', 'se:wait-output', 'body_sha256', 'blocked_by'],
   };
   for (const c of Object.keys(want)) {
@@ -483,14 +483,14 @@ test('T20 a repository without SE packages turns its light yellow; no banner (CP
   const { page } = await open(b, fake);
   await ready(page);
   const light = '#where .conn[data-repo="acme/proj"]';
-  await until(async () => (await page.getAttribute(light, 'data-state')) === 'empty', 3000, 'yellow light');
+  await until(async () => (await page.getAttribute(light, 'data-state')) === 'warn', 3000, 'yellow light');
   eq(await page.$('#empty'), null, 'no yellow banner about no packages');
   eq((await page.textContent('#banner')).trim(), '', 'no banner');
-  assert((await page.getAttribute(light, 'title')).includes('No SE packages in acme/proj. Is this the right repository?'), 'the light says why: ' + await page.getAttribute(light, 'title'));
-  const col = await page.$eval(light, (c) => getComputedStyle(c, '::before').backgroundColor);
+  assert((await page.textContent(light)).includes('It has no card of the flow. Is this the right repository?'), 'the light says why: ' + await page.textContent(light));
+  const col = await page.$eval(light + ' .light', (c) => getComputedStyle(c).color);
   const warn = await page.evaluate(() => { const x = document.createElement('i'); x.style.color = 'var(--warn)'; document.body.append(x); const c = getComputedStyle(x).color; x.remove(); return c; });
   eq(col, warn, 'the light is yellow');
-  seedStates(fake);
+  fake.add({ number: 2, title: 'Ready one' });
   await until(async () => (await page.getAttribute(light, 'data-state')) === 'ok', 3000, 'light green once packages exist');
 });
 
@@ -864,7 +864,9 @@ test('T31b a change read just before the connection goes is drawn when it is bac
 
 test('T31c a phone that ends the page between the answer and its label: the next start finishes the answer', async (b, fake) => {
   fake.add({ number: 4, title: 'AA1 Input', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
-  const { page, ctx } = await open(b, fake, { storage: NO_MVPS });
+  // Hosted, as the person opens it: from file://, Chromium now and then gives a new page an old localStorage.
+  const site = await hosted({ noWorker: true });
+  const { page, ctx } = await open(b, fake, { storage: NO_MVPS, site });
   await ready(page);
   await openItem(page, 4);
   fake.failFn = (r) => (/labels/.test(r.path) && r.method !== 'GET' ? { status: 502 } : null);
@@ -1057,7 +1059,7 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   eq((await page.textContent('#banner')).trim(), '', 'no banner');
   go();
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
-  await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks green');
+  await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["warn","ok"]', 5000, 'marks in colour: a card of the first one stands still');
   const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
   assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two asks for changes with If-None-Match, both 304');
@@ -1206,7 +1208,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   };
   const { page } = await open(b, fake, { poll: 60000 });
   await page.waitForSelector('body[data-conn="live"]');
-  await page.waitForSelector('#where .conn[data-repo="acme/proj"][data-state="ok"]');
+  await page.waitForSelector('#where .conn[data-repo="acme/proj"][data-state="ok"]', { state: 'attached' });
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
   eq(await page.textContent('[data-queue="waiting"] .count'), '0', 'count 0 before the first page');
   // An empty queue shows its heading and its count, nothing else.
@@ -1709,7 +1711,7 @@ test('T53 offline: the saved state shows with the reason; nothing is lost', asyn
   await page.reload();
   await ready(page);
   await until(async () => (await page.getAttribute('body', 'data-conn')) === 'offline', 5000, 'offline state');
-  await until(async () => (await page.getAttribute('#where .conn', 'data-state')) === 'warn', 3000, 'the light turns yellow when offline');
+  await until(async () => (await page.getAttribute('#where .conn', 'data-state')) === 'error', 3000, 'the light turns red when offline');
   eq(JSON.stringify(await items(page, 'waiting')), JSON.stringify(before.w), 'waiting from the saved state');
   eq(JSON.stringify(await items(page, 'buffer')), JSON.stringify(before.b), 'buffer from the saved state');
   eq(JSON.stringify(await page.$$eval('[data-part="parked"] [data-item]', (e) => e.map((x) => Number(x.dataset.item)))), '[4]', 'parked from the saved state');
@@ -1891,8 +1893,7 @@ test('T62 every heading of the queues folds and opens on a click: Parked, Design
 });
 
 test('T63 no "SE cockpit" status bar: one status light per repository and chapter, no second one (CP1.6)', async (b, fake) => {
-  seedStates(fake);
-  fake.add({ repo: 'acme/obs', number: 1, title: 'OB1', labels: ['se:package', 'se:iter-5'] });
+  twoFine(fake);
   const { page, ctx } = await open(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/obs' } });
   await ready(page);
   eq(await page.$('#status'), null, 'no round mark for the whole page');
@@ -1900,9 +1901,9 @@ test('T63 no "SE cockpit" status bar: one status light per repository and chapte
   assert(!(await page.textContent('header')).includes('SE cockpit'), 'the bar does not say SE cockpit');
   await until(async () => JSON.stringify(await page.$$eval('header [data-state]', (cs) => cs.map((c) => c.dataset.repo))) === '["acme/proj","acme/obs"]', 3000, 'one light per repository, no other');
   eq(await page.$$eval('header .conn', (cs) => cs.every((c) => c.dataset.state === 'ok')), true, 'all green');
-  // The state of the connection shows in the lights: offline turns each light yellow.
+  // The state of the connection shows in the lights: with no answer each light is red.
   await ctx.route(fake.url + '/**', (r) => r.abort('internetdisconnected'));
-  await until(async () => JSON.stringify(await page.$$eval('header .conn', (cs) => cs.map((c) => c.dataset.state))) === '["warn","warn"]', 5000, 'lights yellow when offline');
+  await until(async () => JSON.stringify(await page.$$eval('header .conn', (cs) => cs.map((c) => c.dataset.state))) === '["error","error"]', 5000, 'lights red when offline');
   await ctx.unroute(fake.url + '/**');
   await until(async () => JSON.stringify(await page.$$eval('header .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'lights green again');
   // One repository: its light names the chapter (the iteration).
@@ -2668,7 +2669,7 @@ test('T90 dictation, a refused service (Edge with the policy off) shows the devi
   const pop = await page.$eval(f, (x) => { const p = x.parentElement.querySelector(':scope > .dictate-pop'); return p && !p.hidden ? p.textContent : ''; });
   assert(pop.includes('no dictation'), 'the hint shows: ' + pop);
   eq(await page.$eval(f, (x) => x.parentElement.querySelector(':scope > .dictate').getAttribute('aria-pressed')), 'false', 'the bubble is idle');
-  eq(await page.$$eval('#f-repo, #s-repo, #f-token, #s-workers', (fs) => fs.filter((x) => x.parentElement.querySelector(':scope > .dictate')).length), 0, 'no bubble on repository, token and number fields');
+  eq(await page.$$eval('#f-repo, #a-repo, #f-token, #s-workers', (fs) => fs.filter((x) => x.parentElement.querySelector(':scope > .dictate')).length), 0, 'no bubble on repository, token and number fields');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
@@ -3616,6 +3617,7 @@ async function hosted(o = {}) {
     res.writeHead(site.status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'max-age=600' });
     res.end(site.status === 200 ? site.html : 'an error page');
   });
+  server.unref();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   site.url = 'http://127.0.0.1:' + port + '/dev/';
@@ -3689,25 +3691,106 @@ test('R5.n: the page works as before where the host has no such file, and from t
 });
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
-test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {
+test('T101 R5.q: a link with #repos= adds its repositories to the list, and names an entry that is none', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
-  const other = 'acme/other';
-  // The stored list names another repository; the link names the fake's.
-  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': other, 'se-flow.repo': null }, hash: '#api=' + fake.url + '&poll=60000&view=queues&repos=' + fake.owner + '/' + fake.repo + ',not-a-repo' });
+  fake.add({ repo: 'acme/other', number: 2, title: 'BB1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(30) });
+  const { page, errors } = await open(b, fake, { storage: { 'se-flow.repos': 'acme/other', 'se-flow.repo': null }, hash: '#api=' + fake.url + '&poll=60000&view=queues&repos=acme/proj,not-a-repo' });
   await ready(page);
-  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the link\'s repository is shown');
+  eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,2]', 'both are shown');
   assert((await page.textContent('#banner')).includes('not-a-repo'), 'the entry that is no owner/name is named: ' + await page.textContent('#banner'));
-  assert(!fake.log.some((r) => r.path.startsWith('/repos/acme/other')), 'the stored repository is not asked');
-  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'the stored list is unchanged');
-  // Settings show the link's list, read-only, and saving keeps the stored list.
-  await page.click('#menu > summary');
-  await page.click('#menu [data-action="settings"]');
-  eq(await page.inputValue('#s-repo'), 'acme/proj', 'the link\'s list');
-  eq(await page.$eval('#s-repo', (t) => t.readOnly), true, 'read-only');
-  eq(await page.isVisible('#s-repo-link'), true, 'says why');
-  await page.click('#s-save');
-  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), other, 'still unchanged after Save');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/other\nacme/proj', 'the list holds both');
   eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+const repoRows = (page) => page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.repo + ' ' + c.dataset.state));
+const closed = async (page) => (await page.getAttribute('#where > summary', 'aria-label')) + ' | ' + (await page.$$eval('#where > summary .light', (ds) => ds.map((d) => d.dataset.dot + ' ' + d.textContent.trim()))).join(', ');
+const TWO = { 'se-flow.repos': 'acme/proj\nacme/obs' };
+function twoFine(fake) {
+  fake.add({ number: 1, title: 'AA1 Ready' });
+  fake.add({ repo: 'acme/obs', number: 2, title: 'OB2 Ready' });
+}
+
+test('R5.q: the repositories are one drop-down: closed a number and a light, open a row for each with the reason', async (b, fake) => {
+  twoFine(fake);
+  const { page } = await open(b, fake, { storage: TWO });
+  await ready(page);
+  eq((await page.textContent('#where > summary')).trim().startsWith('2 repos'), true, 'the number');
+  await until(async () => (await closed(page)) === '2 repositories: 2 green | ok ●', 3000, 'one green light: ' + await closed(page));
+  // Work that stands still turns it yellow; a repository that cannot be read, red.
+  fake.add({ number: 3, title: 'AA3 In a session', labels: ['se:package', 'se:iter-2', 'se:build'] });
+  await until(async () => (await closed(page)) === '2 repositories: 1 green, 1 yellow | warn ▲ 1', 3000, 'a yellow light');
+  fake.forbidden.add('acme/obs');
+  await until(async () => (await closed(page)) === '2 repositories: 1 yellow, 1 red | warn ▲ 1, error ■ 1', 3000, 'a yellow and a red light');
+  eq(await page.isVisible('#where .conn'), false, 'closed at first');
+  await page.click('#where > summary');
+  eq(JSON.stringify(await repoRows(page)), '["acme/proj warn","acme/obs error"]', 'a row for each');
+  const obs = '#where .conn[data-repo="acme/obs"]';
+  assert((await page.textContent(obs)).includes('GitHub refused the access'), 'why it is red: ' + await page.textContent(obs));
+  eq(await page.getAttribute(obs + ' a', 'href'), 'https://github.com/settings/personal-access-tokens', 'the link that repairs it');
+  // The repair of the yellow one: the cards that stand still.
+  await page.click('#where .conn[data-repo="acme/proj"] [data-act="fix"]');
+  eq(await page.isVisible('#needs [data-needs-item="3"]'), true, 'the cards that stand still');
+  eq(await page.isVisible('#where .conn'), false, 'and the list is closed');
+});
+
+test('R5.q: remove takes a repository off the list and keeps its token; the link does not bring it back, the plus does', async (b, fake) => {
+  twoRepos(fake);
+  const hash = '#api=' + fake.url + '&poll=150&view=queues&repos=acme/proj,acme/obs';
+  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
+  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), hash, site });
+  await ready(page);
+  eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,2]', 'both');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/obs"]');
+  await until(async () => JSON.stringify(await items(page, 'waiting')) === '[1]', 3000, 'its cards go');
+  assert((await page.textContent('#where .said')).includes('acme/obs is off the list. Its token stays'), 'it says so');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), '["tok-a","tok-b"]', 'no token is removed');
+  eq(JSON.parse(await page.evaluate(() => localStorage.getItem('se-flow.token-for')))['acme/obs'], 'tok-b', 'nor whose it is');
+  await page.waitForTimeout(400);
+  const n = fake.log.length;
+  await page.reload();
+  await ready(page);
+  await page.waitForTimeout(400);
+  eq(JSON.stringify(await repoRows(page)), '["acme/proj ok"]', 'the link does not bring it back');
+  assert(!fake.log.slice(n).some((r) => r.path.startsWith('/repos/acme/obs')), 'it is not asked');
+  // The plus: a wrong name is refused with the reason; the address of its page on GitHub is good too.
+  await page.click('#where > summary');
+  await page.click('#where [data-act="add"]');
+  await page.fill('#a-repo', 'obs');
+  await page.click('#a-add');
+  assert((await page.textContent('#a-err')).includes('owner/name'), 'what is expected');
+  await page.fill('#a-repo', 'https://github.com/acme/obs/issues');
+  await page.click('#a-add');
+  await until(async () => JSON.stringify((await items(page, 'waiting')).sort()) === '[1,2]', 3000, 'it is back, with its token');
+  await page.fill('#a-repo', 'ACME/obs');
+  await page.click('#a-add');
+  assert((await page.textContent('#a-err')).includes('acme/obs is on the list'), 'once only');
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.repos')), 'acme/proj\nacme/obs', 'the list');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.q: a token that may read and not write turns the light red', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { poll: 150 });
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent('#where .conn')).includes('The token may read it, not write.'), 5000, 'the reason: ' + await page.textContent('#where .conn'));
+  eq(await page.getAttribute('#where .conn', 'data-state'), 'error', 'red');
+  fake.failFn = null;
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.getAttribute('#where .conn', 'data-state')) !== 'error', 5000, 'and a write that works ends it');
+});
+
+test('R5.q: the drop-down on a phone: the bar stays in one line, and each act is big enough for a thumb', async (b, fake) => {
+  twoFine(fake);
+  const { page } = await open(b, fake, { storage: TWO, viewport: { width: 320, height: 700 }, touch: true });
+  await ready(page);
+  await page.click('#where > summary');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'no sideways scroll');
+  const box = async (q) => (await page.$(q)).boundingBox();
+  for (const q of ['#where [data-act="add"]', '#where [data-remove="acme/obs"]', '#where > summary']) { const x = await box(q); assert(x.height >= 40 && x.width >= 40 && x.x >= 0 && x.x + x.width <= 320, q + ' ' + JSON.stringify(x)); }
+  assert((await box('header')).height < 70, 'one line: ' + JSON.stringify(await box('header')));
+  const menu = await box('#menu'); assert(menu.x + menu.width > 300, 'the menu stands at the right: ' + JSON.stringify(menu));
 });
 
 test('T102 without #repos= the stored list shows; with neither, the page asks for one and suggests none', async (b, fake) => {
@@ -3719,7 +3802,6 @@ test('T102 without #repos= the stored list shows; with neither, the page asks fo
   const { page: p2 } = await open(b, fake, { storage: { 'se-flow.repo': '' } });
   await p2.waitForSelector('#help[open]', { timeout: 5000 });
   eq(await p2.inputValue('#f-repo'), '', 'no repository suggested');
-  eq(await p2.$eval('#f-repo', (t) => t.readOnly), false, 'the person types it');
   await p2.fill('#f-repo', 'acme/proj');
   await p2.click('#f-save');
   await ready(p2);

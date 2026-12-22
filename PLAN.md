@@ -196,7 +196,7 @@ Beside each stands one more file, `sw.js` (the person, 22 Dec), and nothing else
 time with no network only through such a file of its own; the page works without it, so R9.a stands.
 
 The link names the repositories: `#repos=owner/name,owner/name`. The part after `#` never leaves the browser. A
-link with `#repos=` shows those repositories; a link without it shows the person's stored list. The token stays in
+link with `#repos=` adds them to the list on the person's device, but not one that the person removed. The token stays in
 the browser: one fine-grained GitHub token that lists the repositories it may touch, with "Issues: Read and write".
 GitHub enforces which repositories it reaches, and the page says so for one it does not.
 The token for the cockpit needs only "Issues: Read and write"; give it no more.

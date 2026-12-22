@@ -381,15 +381,26 @@ Files changed, test results and findings for later items.
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 header h1 { font-size: 17px; margin: 0; }
-header .where { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header .spacer { flex: 1; }
 header .version { color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
 header .version[data-newer] { color: var(--accent); text-decoration: underline; cursor: pointer; }
-.conn { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; }
-.conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-.conn[data-state="ok"]::before { background: var(--ok); }
-.conn[data-state="error"]::before { background: var(--bad); }
-.conn[data-state="empty"]::before, .conn[data-state="warn"]::before { background: var(--warn); }
+#where { font-size: 14px; margin-right: auto; }
+#where > summary { list-style: none; cursor: pointer; display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; white-space: nowrap; }
+#where > summary::-webkit-details-marker { display: none; }
+#where > summary::after { content: '\25BE' / ''; color: var(--muted); }
+.light { color: var(--muted); white-space: nowrap; }
+.light[data-dot="ok"] { color: var(--ok); }
+.light[data-dot="warn"] { color: var(--warn); }
+.light[data-dot="error"] { color: var(--bad); }
+.where-body { position: absolute; left: 8px; top: 100%; width: min(460px, calc(100vw - 16px)); max-height: 75vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+.conns { list-style: none; margin: 0; padding: 0; }
+.conn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.conn .why { display: block; color: var(--muted); }
+.where-body button { font: inherit; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; }
+.where-body .conn a { display: inline-block; padding: 8px 0; color: var(--accent); }
+.where-body .said { margin: 10px 0; color: var(--muted); }
+.where-body .said:empty { display: none; }
+.conns + .said:empty + button { margin-top: 12px; }
 #menu { position: relative; }
 #menu > summary { list-style: none; cursor: pointer; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
 #menu > summary::-webkit-details-marker { display: none; }
@@ -644,7 +655,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   #tabs { gap: 0; padding: 6px 4px 0; }
   #tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 2px; font-size: clamp(14px, 4vw, 16px); overflow: hidden; text-overflow: clip; }
   header { gap: 8px; padding: 6px 12px; }
-  header .where { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  #where > summary { padding: 4px 8px; }
   header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
   details.item > summary { flex-wrap: wrap; }
@@ -666,7 +677,14 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 <body data-conn="idle" data-polls="0">
 <header>
   <a id="version" class="version"></a>
-  <span class="where" id="where"></span>
+  <details id="where">
+    <summary>Repos</summary>
+    <div class="where-body">
+      <ul class="conns"></ul>
+      <p class="said" role="status"></p>
+      <button type="button" data-act="add"><b aria-hidden="true">+</b> Add a repository</button>
+    </div>
+  </details>
   <span class="spacer"></span>
   <details id="menu">
     <summary>Menu</summary>
@@ -842,15 +860,16 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <section data-chapter-body="queues" hidden>
     <h3>4. The queues, the plan and the buttons</h3>
     <ul>
-      <li><b>The lights at the top:</b> one light per repository and chapter, and no other. Green: GitHub
-          answered. Grey: the page asks. Red: an error. Yellow: the repository has no SE packages, or GitHub asked
-          the page to wait, or the page cannot reach GitHub. Point at a light to read why. On a reload, the saved
-          state shows at once; the lights stay grey until GitHub has confirmed it.
+      <li><b>The repositories at the top:</b> how many there are, and a light. Click it: each has a row with its light,
+          one sentence that says why, and what repairs it. Green (●): all in place. Yellow (▲): it works, and something
+          is missing or stands still. Red (■): the page cannot read or write it, or GitHub does not answer. Grey (○): not
+          asked yet; on a reload, the saved state shows at once, and the lights stay grey until GitHub has confirmed it.
+          <b>Remove</b> takes a repository off the list and keeps its token. <b>+</b> adds one.
           Then the queues fill one item at a time: first "Waiting for you", then "Being worked on", then the
           Buffer. An empty queue shows its count 0 and nothing else.</li>
       <li><b>The head of a queue:</b> its count and one time pill, for example "12 · 3 h 20 min". The time is in
           minutes, hours and minutes, or days and hours.</li>
-      <li><b>The version</b> at the left of the lights: the version of this file. An asterisk (*) means a newer se-flow is
+      <li><b>The version</b> at the left of the repositories: the version of this file. An asterisk (*) means a newer se-flow is
           released; click the version to open its release, then take the new file. A question mark (?) means the page could not
           compare itself with Git; point at it for the reason.</li>
       <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
@@ -966,8 +985,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           token does not cover it. Only that repository stops; the others still work (chapter 6).</li>
       <li><b>owner/name: GitHub refused the access (403):</b> the token covers the repository, but without
           "Issues: Read and write". Only that repository stops.</li>
-      <li><b>A yellow light, "No SE packages in owner/name":</b> the repository has no issue with the label
-          <code>se:package</code>. Most often the repository setting is wrong. Open <b>Settings</b> in the menu.</li>
+      <li><b>A yellow light, "It has no card of the flow":</b> the repository has no issue with the label
+          <code>se:package</code>. Most often the name is wrong: remove it from the list at the top, and add the right one.</li>
       <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
       <li><b>Problems</b> (the folded list below the queues; click its heading to open it) names the issue and what is wrong:
         <ul>
@@ -989,11 +1008,10 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
        their items in one set of queues. Each item names its repository; the Plan tab has one group per repository.</p>
     <ul>
-      <li>Give the repositories one per line, as <code>owner/name</code>: in the first-use form, or in
-          <b>Settings</b> in the menu.</li>
-      <li>Or let the link name them: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
-          never leaves the browser. Such a link shows those repositories and leaves your stored list as it is; a
-          link without it shows your stored list.</li>
+      <li>The list is at the top of the page: <b>+</b> adds a repository, <b>Remove</b> takes one off. It stays on this
+          device.</li>
+      <li>A link can add some: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
+          never leaves the browser. The link does not bring back one that you removed; <b>+</b> does.</li>
       <li>One token covers all of them: in chapter 1, choose <b>All repositories</b>, or select each repository.
           Each needs <b>Issues: Read and write</b>.</li>
       <li>The page asks each repository with its own ETag, every 10 seconds (a setting). With several
@@ -1050,13 +1068,17 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <div class="row"><button type="button" id="r-help">More help</button><button type="button" id="r-save">Go on</button></div>
 </dialog>
 
+<dialog id="adding" aria-labelledby="adding-title">
+  <h2 id="adding-title">Add a repository</h2>
+  <label for="a-repo">Repository</label>
+  <input id="a-repo" data-dictate="off" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/name">
+  <p class="err" id="a-err" role="alert"></p>
+  <div class="row"><button type="button" data-action="close">Close</button><button type="button" id="a-add">Add</button></div>
+</dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
   <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
-  <label for="s-repo">Repositories (one owner/name per line)</label>
-  <textarea id="s-repo" data-dictate="off" rows="4" autocomplete="off" spellcheck="false"></textarea>
-  <p class="meta" id="s-repo-link" hidden>The link names these repositories (#repos=). Open the page without it to use your stored list.</p>
-  <p class="err" id="s-err"></p>
   <h3>Tokens</h3>
   <p class="meta">Each token by its last four characters, with the repositories it serves. The page finds that itself. Add a token in the help.</p>
   <div id="s-tokens"></div>

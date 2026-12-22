@@ -156,6 +156,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
   sentence for each card, with what sets it going again. The first tab says in one line how many they are, and the line
   opens the list. (UC5)
+- q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
+  green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
+  why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
+  and something is missing or stands still. No light is a colour alone. Remove keeps the token, so adding the repository
+  again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
