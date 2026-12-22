@@ -58,8 +58,9 @@ function reader(log) {
   return { report, line };
 }
 
-// Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test.
-function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn }) {
+// Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test. A program the agent left may hold the
+// output open after the agent has ended: `grace` ms after its end nobody waits for it.
+function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn, grace = 5000 }) {
   const { report, line } = reader(log);
   return new Promise((resolve) => {
     let child;
@@ -69,6 +70,9 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
       resolve({ ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) });
       return;
     }
+    // Whole signs only: a part of the output may end inside one.
+    const streams = [child.stdout, child.stderr].filter((s) => s && s.setEncoding);
+    for (const s of streams) s.setEncoding('utf8');
     let rest = '';
     // What the program says on its error stream goes on to the log; its last words name why it ended without a result.
     let said = '';
@@ -80,11 +84,17 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
       parts.forEach(line);
     });
     child.on('error', (e) => resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }));
-    child.on('close', (code) => {
+    let waits = null;
+    const end = (code) => {
+      clearTimeout(waits);
+      for (const s of streams) s.destroy();
       if (rest) line(rest);
+      rest = '';
       if (!report.ended) Object.assign(report, { exit: code, ...(said.trim() ? { said: said.trim().split('\n').pop().slice(0, 300) } : {}), ...(child.outOfTime ? { out_of_time: true } : {}) });
       resolve(report);
-    });
+    };
+    child.on('close', end);
+    child.on('exit', (code) => { waits = setTimeout(end, grace, code); });
   });
 }
 

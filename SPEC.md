@@ -177,7 +177,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
 - g. The runner starts on its own, and leans on no schedule. The look for work (`flow-next`) ends the claims of ended
   runs and starts what `propose` gives the API box. The end of each run asks for a look, also of a run that died. An
-  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker. A schedule at
+  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker; and where it
+  frees a place in the person's queue (R6.d) or makes a card urgent. A schedule at
   minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
   events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
   at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,

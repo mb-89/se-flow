@@ -9,10 +9,11 @@ const { trusted } = require('./card.js');
 const MARK = 'flow:claim';
 const mark = (owner) => (owner ? `\n\n<!-- ${MARK} ${JSON.stringify({ owner })} --` + '>' : '');
 
+const isClaim = (c) => /^Claimed by /.test(c.body || '');
 // The owner of a card's newest claim, from its comments. A claim comment with no mark that names its run by the run's
 // address counts too.
 function ownerOf(comments) {
-  const c = (comments || []).filter((x) => trusted(x) && /^Claimed by /.test(x.body || '')).pop();
+  const c = (comments || []).filter((x) => trusted(x) && isClaim(x)).pop();
   if (!c) return '';
   const m = new RegExp(`<!-- ${MARK} (\\{.*?\\}) --` + '>').exec(c.body);
   if (m) try { return String(JSON.parse(m[1]).owner || ''); } catch (e) { return ''; }
@@ -26,4 +27,4 @@ function runOf(owner) {
   return m && { id: m[1], attempt: m[2] ? Number(m[2]) : null };
 }
 
-module.exports = { mark, ownerOf, runOf };
+module.exports = { mark, isClaim, ownerOf, runOf };

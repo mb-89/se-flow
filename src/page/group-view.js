@@ -361,7 +361,7 @@ function groupView(p) {
       list.splice(pinned.at, 0, Object.assign({}, pinned, { cards: pinned.keys.filter((k) => by.has(k) && !answered.has(k)) }));
     }
     $('#g-empty').hidden = !!cur;
-    $('#g-empty').textContent = p.ready() ? 'Nothing waits for you.' : 'Reading the cards…';
+    $('#g-empty').textContent = p.ready() ? p.nothing() : 'Reading the cards…';
     for (const x of [box, foot, head, $('#g-title'), pick.parentElement]) x.hidden = !cur;
     if (!cur) { box.textContent = ''; drawProgress(); return; }
     drawPick();

@@ -18,8 +18,9 @@ const LOST = /ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|EAI_AGAIN|ENO
 const UNSENT = /ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH/i;
 
 const nap = (s) => new Promise((r) => setTimeout(r, s * 1000));
-// The longest wait for a rate limit: a job on GitHub Actions waits out the hour, a person at a terminal does not.
-const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3600 : 60);
+// The longest wait for a rate limit: a job on GitHub Actions waits out the hour, with a minute for clocks that differ; a
+// person at a terminal does not.
+const patience = () => (process.env.GITHUB_ACTIONS === 'true' ? 3660 : 60);
 
 // A spend cap of the Claude API answers 429 too, and no wait of a job opens it.
 const CAPPED = /enforced_spend_limit_reached/;

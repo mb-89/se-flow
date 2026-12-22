@@ -771,6 +771,118 @@ test('T30 worker limit in the settings; blessed items wait in plan order, the fi
   eq(await page.evaluate(() => localStorage.getItem('se-flow.workers')), '2', 'setting kept');
 });
 
+test('T31a a card with more than 100 comments shows each new reply, and reads the pages in between', async (b, fake) => {
+  const many = Array.from({ length: 230 }, (_, k) => ({ body: 'Claimed by run ' + k + '.', user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE' }));
+  many[150] = { body: answer('input', 'send-back', INPUT_BODY) };
+  fake.add({ number: 60, title: 'AA1 Long talk', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: many });
+  const { page } = await open(b, fake, { storage: NO_MVPS });
+  await ready(page);
+  await until(async () => (await page.textContent('[data-item="60"] .tag')).includes('reply'), 3000, 'the replies after the answer on the second page');
+  await openItem(page, 60);
+  const newest = async () => (await page.$$eval('[data-item="60"] .replies .reply-body', (els) => els.map((e) => e.textContent.trim())))[0];
+  eq(await newest(), 'Claimed by run 229.', 'the newest reply');
+  fake.change(60, (i) => { i.comments.push(fake.mkComment({ body: 'The new reply.' })); });
+  // The row the person reads stays as it is; opened again, it has the new reply.
+  const again = async () => { for (let k = 0; k < 2; k++) await page.click('[data-item="60"] .fold-btn'); return (await newest()) === 'The new reply.'; };
+  await until(again, 9000, 'the reply that came since');
+});
+
+test('T31e a draw asks for the iteration once for each repository, not once for each card, and draws the plan only where it shows (R5.h)', async (b, fake) => {
+  for (let n = 1; n <= 60; n++) fake.add({ number: n, title: 'AA' + n + ' One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await open(b, fake, { view: 'queues' });
+  await ready(page);
+  await page.evaluate(() => { window.asked = 0; const get = Storage.prototype.getItem; Storage.prototype.getItem = function (k) { if (k === 'se-flow.iter') window.asked += 1; return get.call(this, k); }; });
+  fake.change(1, (i) => { i.title = 'AA1 Changed'; });
+  await until(async () => /Changed/.test(await page.textContent('[data-item="1"]')), 3000, 'the change is drawn');
+  const asked = await page.evaluate(() => window.asked);
+  assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
+  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
+  await page.click('[data-tab="plan"]');
+  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
+});
+
+test('T31f a card that closes while the list is read page by page hides no other card (R5.i)', async (b, fake) => {
+  for (let n = 1; n <= 130; n++) fake.add({ number: n, title: 'AA' + n + ' One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await open(b, fake, { list: 4000, storage: NO_MVPS });
+  await ready(page);
+  eq(await count(page, 'waiting'), 130, 'all wait');
+  let closed = 0;
+  // The list has changed, so all of it is read again: a card of the first page closes before the second page is sent.
+  fake.failFn = (r) => {
+    if (!closed && isWholeList(r) && r.query.page === '2') { closed = Number(first); fake.change(closed, (i) => { i.state = 'closed'; }); }
+    return null;
+  };
+  let first = 0;
+  fake.onList = (rec, list) => { if (!first && isWholeList(rec) && list.length) first = list[0].number; };
+  fake.change(65, (i) => { i.title = 'AA65 Changed'; });
+  await until(() => closed, 9000, 'the second page is asked for');
+  await until(async () => (await count(page, 'waiting')) < 130, 5000, 'the closed card is gone');
+  await page.waitForTimeout(300);
+  eq(await count(page, 'waiting'), 129, 'every open card still waits');
+});
+
+test('T31d a card that waits and is not among the queues is named in each view, never "Nothing waits for you" alone (R5.d, R8.c)', async (b, fake) => {
+  const wait = (iter) => ['se:package', 'se:wait-input'].concat(iter ? ['se:iter-' + iter] : []);
+  fake.add({ number: 1, title: 'AA1 Bless me', labels: wait(2), body: INPUT_BODY });
+  fake.add({ number: 2, title: 'AA2 Fails a check', labels: wait(2), body: NO_EST(INPUT_BODY) });
+  fake.add({ number: 3, title: 'AA3 In two states', labels: wait(2).concat('se:input-blessed'), body: INPUT_BODY });
+  fake.add({ number: 4, title: 'AA4 No iteration', labels: wait(), body: INPUT_BODY });
+  fake.add({ number: 5, title: 'AA5 Designing, fails', labels: ['se:package', 'se:iter-2', 'se:design'], body: 'x' });
+  const { page } = await open(b, fake, { view: 'mvp' });
+  await ready(page);
+  const note = () => page.textContent('#not-shown');
+  for (const tab of ['mvp', 'groups', 'queues']) {
+    await page.click('[data-tab="' + tab + '"]');
+    assert(/2 cards that wait for you are not in the queue, for they have a problem: #2, #3/.test(await note()), tab + ': ' + await note());
+    assert(/1 card that waits for you is outside the iteration shown: #4/.test(await note()), tab + ': ' + await note());
+  }
+  await page.click('#not-shown button');
+  eq(await page.getAttribute('#problems-list', 'open'), '', 'the problems are open');
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await until(async () => (await items(page, 'waiting')).length === 0, 3000, 'the queue is empty');
+  await page.click('[data-tab="mvp"]');
+  eq(await page.textContent('#sw-empty'), 'Nothing else waits for you.', 'MVP');
+  await page.click('[data-tab="groups"]');
+  eq(await page.textContent('#g-empty'), 'Nothing else waits for you.', 'Groups');
+  // All right again: no word of it.
+  for (const n of [2, 3, 4]) fake.change(n, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await until(() => page.isHidden('#not-shown'), 3000, 'no note');
+});
+
+test('T31b a change read just before the connection goes is drawn when it is back', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Design', labels: ['se:package', 'se:iter-2', 'se:design'], body: INPUT_BODY });
+  const { page } = await open(b, fake);
+  await ready(page);
+  // The page asks twice after a change: for the change, and for the ETag of the next poll. The second ask is lost.
+  let lost = 0;
+  const since = new Set();
+  fake.failFn = (r) => { if (!isListPoll(r) || r.status) return null; if (!since.size) { since.add(r.query.since); return null; } if (since.has(r.query.since) || lost > 1) return null; lost += 1; return { status: 502 }; };
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:wait-input']; });
+  await until(() => lost > 0, 5000, 'the lost ask');
+  await until(async () => (await items(page, 'waiting')).includes(1), 3000, 'the card under Waiting for you');
+});
+
+test('T31c a phone that ends the page between the answer and its label: the next start finishes the answer', async (b, fake) => {
+  fake.add({ number: 4, title: 'AA1 Input', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page, ctx } = await open(b, fake, { storage: NO_MVPS });
+  await ready(page);
+  await openItem(page, 4);
+  fake.failFn = (r) => (/labels/.test(r.path) && r.method !== 'GET' ? { status: 502 } : null);
+  await page.click('[data-item="4"] button[data-act="bless"]');
+  await until(async () => (await page.textContent('[data-item="4"] .msg')).includes('label change failed'), 5000, 'the message');
+  const url = page.url();
+  await page.close();
+  fake.failFn = null;
+  eq(fake.issues.get(4).labels.join(), 'se:package,se:iter-2,se:wait-input', 'the card still waits');
+  const again = await ctx.newPage();
+  await again.addInitScript((r) => { localStorage.setItem('se-flow.repo', r); localStorage.setItem('se-flow.token', 'tok-person'); }, fake.owner + '/' + fake.repo);
+  await again.goto(url);
+  await ready(again);
+  eq(fake.issues.get(4).labels.join(), 'se:package,se:iter-2,se:input-blessed', 'the card has moved');
+  eq(fake.issues.get(4).comments.length, 1, 'one record');
+  eq((await items(again, 'waiting')).length, 0, 'it waits no more');
+});
+
 test('T31 agent replies after the person\'s answer show at the top of the item, newest first', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 60, title: 'AB5 Replied', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: [
