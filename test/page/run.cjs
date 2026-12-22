@@ -2132,6 +2132,14 @@ test('T72k a wrong value in the trace file and a very long word break neither th
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep half of the width (R5.s)', async (b, fake) => {
+  for (const width of [360, 390]) {
+    const { page } = await openTrace(b, fake, { viewport: { width, height: 844 }, touch: true });
+    const [dl, dd] = await Promise.all(['', ' dd'].map(async (s) => (await page.$('[data-item="1"] dl.meta-list' + s)).boundingBox()));
+    assert(dd.width >= dl.width / 2 && dd.x + dd.width <= dl.x + dl.width + 1, 'at ' + width + ' px: ' + JSON.stringify([dl, dd]));
+  }
+});
+
 test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
   const said = async (repo) => (await page.textContent('#where .conn[data-repo="' + repo + '"] .why').catch(() => '')) || '';
   const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';
