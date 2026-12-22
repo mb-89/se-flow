@@ -163,6 +163,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   When nothing at all happens in a repository (no run, no event, no wake of the integrator, and GitHub drops the
   schedule), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
   `run --stage watchdog` or `release`. (UC7)
+- h. An agent that was steered by a text it read cannot write on GitHub with the runner's rights. A run has three jobs,
+  each on a machine of its own. The claim and the hand-in write on GitHub, and run no agent. The job of the agent has no
+  right to write on GitHub, and what asks for its identity stands in no environment of the agent. The hand-in takes the
+  claim from GitHub, and what the agent left as data: each text and field with its type and its length, and the commits
+  as one file with a bound. It pushes no commit that changes a workflow, names a path outside the checkout or links out
+  of it. A job of the agent that leaves nothing hands nothing in: the next look ends the claim. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

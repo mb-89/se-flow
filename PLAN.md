@@ -17,7 +17,7 @@ Draft of 21 Dec 2026.
 | `se/process/templates/work-item/` (the template, the worker's text) | 312 | `src/template/`, `template` | A3 |
 | `tools/card_write.py`, `tools/card_gate.py` (the one write path, the gate) | 211 | `new`, `push`, the gate workflow | A3 |
 | `tools/card_runner.py`: claim, hand-in, the bless records | part of 1405 | `src/node/act.js`, `push`, `bless`, `send-back` | A3 |
-| `tools/card_runner.py`: the agent run, tiers, heartbeat | part of 1405 | `src/node/runner/` | A4 |
+| `tools/card_runner.py`: the agent run, tiers | part of 1405 | `src/node/runner/` | A4 |
 | `tools/card_batch.py`, `tools/card_sweep.py` | 1020 | `src/node/runner/batch.js`, `sweep` | A4 |
 | `.github/workflows/card-runner.yml`, `card-sweep.yml`, `card-gate.yml` | 475 | `workflows/` (installed by `setup`) | A3, A4 |
 | new: the plan, milestones, urgent along the path | | `src/plan.js` | A2 |
