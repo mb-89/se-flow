@@ -175,9 +175,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
-- s. Beside the metadata of the Overview, or under it on a phone, a small diagram shows what the card is for: the requirements it
-  serves, and each step above them up to the value, from the project's trace file. A box shows its details on hover, focus or a
-  tap; a step the file lacks is an empty dashed box; a file with no chain draws nothing. (UC5)
+- s. Beside the metadata of the Overview, or under it on a narrow page, a small diagram shows what the card is for: the
+  requirements it serves, and each step above them up to the value, from the project's trace file. A box shows its details on
+  hover, focus or a tap, and lights each way through it, up to the values and down to the card; a step the file lacks is an
+  empty dashed box, and a line the file does not name is dashed; a file with no chain draws nothing. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

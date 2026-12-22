@@ -2060,6 +2060,78 @@ test('T72f a trace with no chain, and no trace at all, draw nothing: the Overvie
   }
 });
 
+// A page with the Overview of one card open, which serves `serves`; `change` works on the items of the chain above, where
+// Q6 shares the use case of Q5, and Story 1 serves four values.
+async function openTrace(b, fake, { serves = 'Q5, Q6', change = () => {}, viewport = { width: 1280, height: 900 }, touch } = {}) {
+  const { facets, levels, items } = JSON.parse(JSON.stringify(CHAIN));
+  items.Q6 = { kind: 'requirement', text: 'SE shall wait.', up: ['UC1'] };
+  for (const [id, text] of [['Fast', 'It takes no time.'], ['Safe', 'It breaks nothing.'], ['Small', 'It fits.'], ['Clear', 'It says `why`.']]) { items[id] = { kind: 'value', text, up: [] }; items['Story 1'].up.push(id); }
+  change(items);
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets, levels, items }));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [' + serves + ']').replace(/\(Q5\)/g, '(' + serves + ')') });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport, touch });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  return { page, errors, tip: '[data-item="1"] .t-tip', box: (key) => '[data-item="1"] .t-box[data-box="' + key + '"]' };
+}
+
+test('T72g hover on a box lights each way through it, up to the values and down to the card, also over a box that two requirements share (R5.s)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake);
+  const lit = async (key) => { await page.hover(box(key)); await page.waitForFunction((q) => document.querySelector(q).matches('.on'), box(key)); return page.$$eval('[data-item="1"] .t-plot path', (ps) => ps.filter((p) => p.matches('.on')).length + ' of ' + ps.length); };
+  eq(await lit('0:Q6'), '7 of 9', 'card, Q6, UC1, Story 1, and the four boxes of the values');
+  await page.mouse.move(2, 2);
+  await until(async () => !(await page.$(tip)), 2000, 'the details go with the mouse');
+  eq(await lit('3:Fast'), '6 of 9', 'Fast, Story 1, UC1, both requirements, card');
+});
+
+test('T72h the box of the rest says what each thing in it is (R5.s)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake);
+  eq(await page.textContent(box('3:+')), '+1', 'one value stands behind it');
+  await page.hover(box('3:+'));
+  await page.waitForSelector(tip);
+  eq(await page.textContent(tip), 'Clear It says why.', 'its name and its text');
+});
+
+test('T72i the mouse crosses another box on its way to the details, and they stay (R5.s)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake);
+  await page.hover(box('0:Q6'));
+  await page.waitForSelector(tip);
+  // The page's own clock moves the mouse, so a slow machine changes nothing.
+  const cross = (stay) => page.$eval(box('0:Q5'), async (e, ms) => {
+    const go = (type) => e.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse' })), wait = (t) => new Promise((r) => setTimeout(r, t));
+    go('pointerenter');
+    await wait(ms);
+    if (ms < 300) go('pointerleave');
+    await wait(300);
+    return document.querySelector('.t-tip').firstChild.textContent;
+  }, stay);
+  eq(await cross(180), 'Q6', 'the details of the first box');
+  eq(await cross(300), 'Q5', 'a box the mouse rests on shows its own');
+});
+
+test('T72j between a phone and a wide page the diagram stands under the metadata, and the details stay on the page (R5.s)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake, { viewport: { width: 900, height: 900 } });
+  const at = async (s) => (await page.$(s)).boundingBox();
+  const [dl, tr, all] = await Promise.all(['dl.meta-list', '.trace', '.meta-box'].map((s) => at('[data-item="1"] ' + s)));
+  assert(tr.y >= dl.y + dl.height && dl.width === all.width, 'the table keeps the whole width');
+  await page.hover(box('0:Q5'));
+  await page.waitForSelector(tip);
+  const t = await at(tip);
+  assert(t.x >= 0 && t.x + t.width <= 900, 'the details are on the page: ' + JSON.stringify(t));
+});
+
+test('T72k a wrong value in the trace file and a very long word break neither the card nor the page (R5.s)', async (b, fake) => {
+  const { page, errors, tip, box } = await openTrace(b, fake, { serves: 'Q5', change: (items) => { Object.assign(items.Q5, { up: 'UC1', path: 7, title: 'W'.repeat(400) }); } });
+  eq((await boxes(page, 1)).slice(0, 3).join(), '[no value],[no story],[no use case]', 'a wrong list counts as none');
+  await page.hover(box('0:Q5'));
+  await page.waitForSelector(tip);
+  assert((await page.textContent(tip)).includes('Nobody guesses.') && !(await page.$(tip + ' a')), 'the details, with no link');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
   const said = async (repo) => (await page.textContent('#where .conn[data-repo="' + repo + '"] .why').catch(() => '')) || '';
   const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';

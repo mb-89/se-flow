@@ -4,17 +4,20 @@
 // `draw` makes the diagram of it.
 'use strict';
 
+// The items that `item` serves; a value of another form in the file counts as none.
+const upOf = (item) => { const up = (item || {}).up; return Array.isArray(up) ? up : []; };
+
 // The rows of the diagram, the requirements first, and the lines between them. Null where the file has no chain.
 //   row: { level, boxes: [{ key, id, units }] }. A box with no id is a step that is missing in the file; one with `more`
-//   holds the ids over `most`, the boxes side by side. line: [key below, key above].
+//   holds the ids over `most`, the boxes side by side. line: [key below, key above, true
+//   where the file does not name it]; they come step by step, the lowest first.
 function chain(trace, serves, most = 3) {
   const items = trace && trace.items, levels = trace && trace.levels;
   if (!items || !Array.isArray(levels) || !levels.length) return null;
   const at = (id) => levels.indexOf((items[id] || {}).kind);
-  const upOf = (id) => (items[id] || {}).up || [];
   // The nearest items on a higher step. One that is on no step, or on the same one (a requirement that comes from
   // another), is passed through.
-  const above = (id, from = at(id), seen = new Set([id])) => upOf(id).flatMap((u) => {
+  const above = (id, from = at(id), seen = new Set([id])) => upOf(items[id]).flatMap((u) => {
     if (seen.has(u)) return [];
     seen.add(u);
     return at(u) > from ? [u] : above(u, from, seen);
@@ -22,14 +25,14 @@ function chain(trace, serves, most = 3) {
   // A part of a requirement (F2.a) stands in the box of its requirement. A unit the file lacks stands alone.
   const units = new Map();
   for (const u of serves) {
-    const r = at(u) < 0 ? upOf(u).find((x) => at(x) === 0) || u : u;
+    const r = at(u) < 0 ? upOf(items[u]).find((x) => at(x) === 0) || u : u;
     units.set(r, (units.get(r) || []).concat(u));
   }
   // Per requirement: the items it reaches on each step. The values it names itself count, else those of its stories.
   const top = levels.length - 1;
   const lines = new Map(), weight = levels.map(() => new Map());
   const GAP = '';
-  const line = (k, a, b) => lines.set(k + a + '\n' + b, [k, a, b]);
+  const line = (k, a, b, standIn) => lines.set(k + a + '\n' + b, [k, a, b, standIn]);
   for (const [r, us] of units.size ? units : [[GAP, []]]) {
     const own = above(r).filter((u) => at(u) === top);
     const steps = levels.map(() => new Set());
@@ -40,9 +43,10 @@ function chain(trace, serves, most = 3) {
       for (const id of s) weight[k].set(id, (weight[k].get(id) || 0) + us.length);
       if (!k) return;
       // A step with no line from below hangs on the whole step below it: over a gap, and to a value of the requirement.
+      // It only stands in, for the file does not name it.
       const joined = new Set();
-      for (const a of steps[k - 1]) for (const b of a ? above(a, k - 1) : []) if (s.has(b)) { line(k - 1, a, b); joined.add(b); }
-      for (const b of s) if (!joined.has(b)) for (const a of steps[k - 1]) line(k - 1, a, b);
+      for (const a of steps[k - 1]) for (const b of a ? above(a, k - 1) : []) if (s.has(b)) { line(k - 1, a, b, false); joined.add(b); }
+      for (const b of s) if (!joined.has(b)) for (const a of steps[k - 1]) line(k - 1, a, b, true);
     });
   }
   // The items that most of the card leads to come first, then the order of the file.
@@ -57,7 +61,12 @@ function chain(trace, serves, most = 3) {
     for (const b of boxes) for (const id of b.more || [b.id || GAP]) place[k].set(id, b.key);
     return { level, boxes };
   });
-  const drawn = new Map([...lines.values()].map(([k, a, b]) => [place[k].get(a), place[k + 1].get(b)]).map((l) => [l.join('\n'), l]));
+  // One line between two boxes: it stands in only where each line in it does.
+  const drawn = new Map();
+  for (const [k, a, b, standIn] of [...lines.values()].sort((x, y) => x[0] - y[0])) {
+    const ends = [place[k].get(a), place[k + 1].get(b)], key = ends.join('\n');
+    drawn.set(key, [...ends, standIn && (drawn.get(key) || [])[2] !== false]);
+  }
   return { rows, lines: [...drawn.values()] };
 }
 
@@ -80,14 +89,14 @@ function draw(el, trace, card, most) {
   const par = (id, title, text, cls) => el('p', cls ? { class: cls } : {}, el('b', { text: id }), title ? ' ' + title : '', ...(text ? [' ', ...code(text)] : []));
   function details(b) {
     if (b.card) return [par(card.id, card.title)];
-    if (b.more) return b.more.map((id) => par(id, words(id)));
+    if (b.more) return b.more.map((id) => par(id, item(id).title, item(id).text));
     const x = item(b.id), out = [par(b.id, x.title)];
     for (const u of b.units) out.push(par(u, item(u).title && item(u).title + ':', item(u).text));
     if (x.text) out.push(el('p', {}, ...code(x.text)));
     if (x.why) out.push(el('p', { class: 'meta' }, ...code(x.why)));
     // What it also comes from, which is no step above it: a risk, a decision, another requirement.
-    for (const u of x.up || []) if (at(u) <= at(b.id)) out.push(par(u, item(u).kind + ':', words(u), 'meta'));
-    if (x.path) out.push(el('p', {}, el('a', { href: 'https://github.com/' + card.repo + '/blob/HEAD/' + x.path.split('/').map(encodeURIComponent).join('/'), target: '_blank', rel: 'noopener noreferrer', text: x.path.split('/').pop() })));
+    for (const u of upOf(x)) if (at(u) <= at(b.id)) out.push(par(u, item(u).kind + ':', words(u), 'meta'));
+    if (x.path && typeof x.path === 'string') out.push(el('p', {}, el('a', { href: 'https://github.com/' + card.repo + '/blob/HEAD/' + x.path.split('/').map(encodeURIComponent).join('/'), target: '_blank', rel: 'noopener noreferrer', text: x.path.split('/').pop() })));
     return out;
   }
 
@@ -118,10 +127,10 @@ function draw(el, trace, card, most) {
       x += width + GAP;
     }
   }
-  const lines = c.rows[0].boxes.map((b) => ['card', b.key]).concat(c.lines).map(([a, b]) => {
+  const lines = c.rows[0].boxes.map((b) => ['card', b.key, !b.id && !b.more]).concat(c.lines).map(([a, b, standIn]) => {
     const s = spots.get(a), t = spots.get(b), y = t.top + BOX, m = (s.top + y) / 2;
     const path = svgEl('path', { d: `M${s.x} ${s.top}C${s.x} ${m} ${t.x} ${m} ${t.x} ${y}` });
-    if ([s, t].some((e) => e.box.matches('.t-none'))) path.setAttribute('class', 't-none');
+    if (standIn) path.setAttribute('class', 't-none');
     svg.append(path);
     return { a, b, path };
   });
@@ -160,9 +169,11 @@ function draw(el, trace, card, most) {
     document.addEventListener('pointerdown', outside);
   }
   const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+  // On its way to the details the mouse crosses other boxes: only one it rests on changes them.
   for (const s of spots.values()) {
     if (!s.box.matches('button')) continue;
-    s.box.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !kept) later(() => show(s), shown ? 120 : 60); });
+    s.box.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !kept) later(() => show(s), shown ? 250 : 60); });
+    s.box.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && shown) clearTimeout(timer); });
     s.box.addEventListener('focus', () => { if (s.box.matches(':focus-visible')) show(s); });
     s.box.addEventListener('click', () => { if (shown === s && kept) hide(); else { show(s); kept = true; tip.scrollIntoView({ block: 'nearest' }); } });
   }
