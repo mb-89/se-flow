@@ -172,7 +172,7 @@ const script = (file, text) => fs.writeFileSync(file, text, { mode: 0o755 });
 // lost: (artifact) => whether its download fails, dies: (job, step) => whether the machine of the job is lost before that step, only: the jobs to run, given: the
 // results of an earlier attempt, beside: other runs go on, so what changes in git may be theirs }. Answers { jobs: { <id>: { result, outputs, steps, log } }, artifacts, looks }.
 async function runFlow(text, o) {
-  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, lost = () => false, attempt = 1, event = null, runId = '1234567', given = { jobs: {}, artifacts: {} }, only = null } = o;
+  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, lost = () => false, attempt = 1, event = null, runId = '1234567', beside = false, given = { jobs: {}, artifacts: {} }, only = null } = o;
   const flow = parse(text);
   const bin = tmp();
   const looks = path.join(bin, 'looks');
@@ -185,7 +185,7 @@ async function runFlow(text, o) {
   const run = { jobs: { ...given.jobs }, artifacts: { ...given.artifacts } };
   for (const [id, job] of Object.entries(flow.jobs)) {
     if (only && !only.includes(id)) continue;
-    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `ghs_${id}${attempt}${runId === '1234567' ? '' : `_${runId}`}`, event: event ? event.payload : {} }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
+    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `${beside ? 'beside' : 'ghs'}_${id}${attempt}${beside ? `_${runId}` : ''}`, event: event ? event.payload : {} }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
     const value = (x, more) => String(x).replace(/\$\{\{(.*?)\}\}/g, (m, e) => { const all = { ...at, ...more }; const v = new Function(...Object.keys(all), `return (${e});`)(...Object.values(all)); return v == null || v === false ? '' : v; });
     const texts = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, value(v)]));
     const good = job.needs.every((n) => run.jobs[n].result === 'success');
@@ -243,7 +243,7 @@ async function runFlow(text, o) {
     for (const p of fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
       try { if (fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes(`HOME=${machine}`)) process.kill(Number(p), 'SIGKILL'); } catch (e) { /* gone, or not ours */ }
     }
-    if (!o.beside && job.permissions.contents !== 'write' && sh(['for-each-ref'], world.git) !== before) throw new Error(`the job ${id} pushed, and its permissions do not let it`);
+    if (!beside && job.permissions.contents !== 'write' && sh(['for-each-ref'], world.git) !== before) throw new Error(`the job ${id} pushed, and its permissions do not let it`);
     got.outputs = texts(job.outputs);
     run.jobs[id] = got;
   }

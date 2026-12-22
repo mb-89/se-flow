@@ -49,6 +49,8 @@ test('R5.k: the blessed commit is the one the newest hand-in before the bless na
   // The runner's report before this version names the branch and seven letters; the words of the agent do not count.
   const old = { ...BOT, ...at(2), body: `${WORDS.handedIn} (build).\n\nBranch \`x\` at \`1111111\`.\n\nBranch \`work/ER1.4\` at \`2222222\`. Cost: $1.00 of API credits` };
   assert.strictEqual(merge.blessedHead([old, yes('output', BODY, 3)]), '2222222');
+  const words = { ...old, body: `${WORDS.handedIn} (build).\n\nBranch \`x\` at \`1111111\`.\n\nNothing needed changing. Branch \`work/ER1.4\`.` };
+  assert.strictEqual(merge.blessedHead([head(SHA, 1), words, yes('output', BODY, 3)]), SHA, 'the mark of the hand-in goes before any words');
   assert.strictEqual(merge.blessedHead([{ ...head(SHA, 1), author_association: 'NONE', user: { login: 'mallory' } }, yes('output', BODY, 3)]), '');
 });
 

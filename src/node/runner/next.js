@@ -180,7 +180,8 @@ async function startMerge({ gh, repo, ref, settings, say, dryRun }, now) {
   const all = cards.map((i) => `#${i.number}`).join(', ');
   try {
     const runs = await gh.runs(WORKFLOWS.merge.file, 5);
-    if (runs.some((r) => r.status !== 'completed')) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
+    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
     const last = Math.max(0, ...runs.map(at));
     if (last > now - HOUR && !cards.some((i) => Date.parse(i.updated_at) > last)) { say(`${WORKFLOWS.merge.name} looked at ${all} within the hour, and nothing has changed since.`); return; }
     if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);

@@ -56,16 +56,12 @@ const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 function blessedHead(comments) {
   const all = (comments || []).filter(answers.trusted);
   const yes = answers.records(all).filter((r) => r.tab === 'output' && saysYes(r)).pop();
-  for (let i = yes ? all.indexOf(yes.c) : -1; i >= 0; i -= 1) {
-    const text = String(all[i].body || '');
-    const m = HEAD.exec(text);
-    if (m) return m[1];
-    if (/^Handed in by the runner/.test(text)) {
-      const old = [...text.matchAll(REPORTED)].pop();
-      if (old) return old[1];
-    }
-  }
-  return '';
+  const before = (yes ? all.slice(0, all.indexOf(yes.c) + 1) : []).map((c) => String(c.body || '')).reverse();
+  const marked = before.map((t) => HEAD.exec(t)).find(Boolean);
+  if (marked) return marked[1];
+  // A hand-in of an earlier version has no mark.
+  const old = before.filter((t) => t.startsWith('Handed in by the runner')).map((t) => [...t.matchAll(REPORTED)].pop()).find(Boolean);
+  return old ? old[1] : '';
 }
 
 // ---------- what comes after a merge that did not go ----------
