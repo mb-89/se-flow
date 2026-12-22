@@ -1977,6 +1977,89 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+// The chain above Q5: one use case, two stories, and no value above the second.
+const CHAIN = {
+  facets: { Q5: 'Test: every stop carries all four', 'Q5.a': 'x', Q6: 'x' }, levels: ['requirement', 'use case', 'story', 'value'],
+  items: {
+    Q5: { kind: 'requirement', text: 'SE shall say `why` it stops.', why: 'Nobody guesses.', path: 'plan/my work.md', up: ['UC1', 'R1'] },
+    'Q5.a': { title: 'Cause', text: 'the reason.', up: ['Q5'] },
+    R1: { kind: 'risk', text: 'It grows.', up: [] },
+    UC1: { kind: 'use case', title: 'Start', text: 'Start it.', up: ['Story 1'] },
+    'Story 1': { kind: 'story', title: 'first run', text: 'As a user, I want to start.', up: [] },
+  },
+};
+const boxes = (page, n) => page.$$eval('[data-item="' + n + '"] .trace .t-box', (bs) => bs.map((b) => (b.matches('.t-none') ? '[' + b.getAttribute('aria-label') + ']' : b.textContent)));
+const openOverview = async (page, n) => { await openItem(page, n); await page.$eval('[data-item="' + n + '"] details[data-chapter="Overview"]', (d) => { d.open = true; }); };
+
+test('T72d the Overview draws what the card is for, beside the metadata, with an empty box for a missing step; hover, focus and Escape work the details (R5.s)', async (b, fake) => {
+  fake.files.set('acme/proj@:se.yaml', 'components:\n  flow:\n    trace: plan/trace.json\n');
+  fake.files.set('acme/proj@:plan/trace.json', JSON.stringify(CHAIN));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 } });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  eq(JSON.stringify(await boxes(page, 1)), '["[no value]","Story 1 first run","UC1 Start","Q5 say `why` it stops.","ER1.4 Error IDs"]', 'top to bottom');
+  eq(await page.$$eval('[data-item="1"] .t-plot path', (ps) => ps.length + ' ' + ps.filter((p) => p.matches('.t-none')).length), '4 1', 'a line between each two, dashed to the gap');
+  eq(JSON.stringify(await page.$$eval('[data-item="1"] .t-level', (ls) => ls.map((l) => l.textContent))), '["value","story","use case","requirement"]', 'the labels');
+  const [dl, tr] = await Promise.all(['dl.meta-list', '.trace'].map(async (s) => (await page.$('[data-item="1"] ' + s)).boundingBox()));
+  assert(tr.x >= dl.x + dl.width && tr.width <= 400, 'to the right of the table, and small');
+  const tip = '[data-item="1"] .t-tip';
+  eq(await page.$(tip), null, 'no text before it is asked for');
+  await page.hover('[data-item="1"] .t-box[data-box="0:Q5"]');
+  await page.waitForSelector(tip);
+  eq(JSON.stringify(await page.$$eval(tip + ' p', (ps) => ps.map((p) => p.textContent.trim()))), '["Q5","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the full requirement, why, and where it is from');
+  eq(await page.getAttribute(tip + ' a', 'href'), 'https://github.com/acme/proj/blob/HEAD/plan/my%20work.md', 'the link to the file');
+  await page.hover(tip + ' a');
+  await page.waitForTimeout(350);
+  assert(await page.$(tip), 'the mouse can go to the link');
+  await page.mouse.move(2, 2);
+  await until(async () => !(await page.$(tip)), 2000, 'the details go with the mouse');
+  await page.focus('[data-item="1"] .chapter[data-chapter="Overview"] > summary');
+  for (let n = 0; n < 9 && !(await page.$('.t-box:focus')); n++) await page.keyboard.press('Tab');
+  await until(async () => (await page.textContent(tip)).includes('As a user, I want to start.'), 2000, 'the focus shows them');
+  await page.keyboard.press('Escape');
+  eq(await page.$(tip), null, 'Escape closes them');
+  assert(await page.$('[data-item="1"] .t-box:focus'), 'and the focus stays');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72e on a phone the diagram stands under the metadata, in the width of the card, and a tap opens and closes the details (R5.s)', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify(CHAIN));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [Q5.a]').replace(/\(Q5\)/g, '(Q5.a)') });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 390, height: 844 }, touch: true });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  const [dl, tr, card] = await Promise.all(['dl.meta-list', '.trace', '.ticket'].map(async (s) => (await page.$('[data-item="1"] ' + s)).boundingBox()));
+  assert(tr.y >= dl.y + dl.height && tr.x + tr.width <= card.x + card.width, 'under the table, inside the card');
+  eq((await boxes(page, 1))[3], 'Q5.a Cause', 'one part speaks for itself');
+  const box = await page.$('[data-item="1"] .t-box[data-box="0:Q5"]');
+  await box.tap();
+  const tip = '[data-item="1"] .t-tip';
+  assert((await page.textContent(tip)).startsWith('Q5Q5.a Cause: the reason.SE shall say why it stops.'), 'the part, then its requirement: ' + await page.textContent(tip));
+  await box.tap();
+  eq(await page.$(tip), null, 'a second tap closes them');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72f a trace with no chain, and no trace at all, draw nothing: the Overview is as before (R5.s)', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets: CHAIN.facets }));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  fake.add({ repo: 'acme/bare', number: 2, title: 'ER1.5 Bare', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  const { page } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 }, storage: { 'se-flow.repos': 'acme/proj\nacme/bare' } });
+  await ready(page);
+  for (const n of [1, 2]) {
+    await openOverview(page, n);
+    await page.waitForTimeout(300);
+    eq(await page.$('[data-item="' + n + '"] .trace'), null, 'no diagram on ' + n);
+    const [dl, box] = await Promise.all(['dl.meta-list', '.meta-box'].map(async (s) => (await page.$('[data-item="' + n + '"] ' + s)).boundingBox()));
+    eq(dl.width, box.width, 'the metadata keeps the whole width');
+  }
+});
+
 test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
   const said = async (repo) => (await page.textContent('#where .conn[data-repo="' + repo + '"] .why').catch(() => '')) || '';
   const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';

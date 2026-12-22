@@ -14,6 +14,7 @@ const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
+const TRACE = require('./trace.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
@@ -1348,7 +1349,18 @@ function startCockpit() {
           });
           dl.append(el('dt', { text: f.label }), dd);
         }
-        body.append(dl);
+        // What the card is for, beside the metadata; drawn again when the trace arrives after the card (R5.s).
+        const at = el('div', { class: 'meta-box' }, dl);
+        // A title is "<id> <short title>".
+        const [, id, title] = /^(\S+)\s*(.*)$/s.exec(issue.title.trim()) || [];
+        at.drawTrace = () => {
+          const old = $('.trace', at);
+          const now = TRACE.draw(el, traceOf(d.dataset.repo), { id, title, serves: SEChecks.listOf(w.front.serves), repo: d.dataset.repo }, matchMedia('(max-width: 600px)').matches ? 2 : 3);
+          if (old) old.remove();
+          if (now) at.append(now);
+        };
+        at.drawTrace();
+        body.append(at);
       }
       const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
       if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
@@ -1669,6 +1681,7 @@ function startCockpit() {
     }
     traces.set(repo, now);
     if (now.trace !== old.trace || now.why !== old.why || !old.values) renderSoon();
+    if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
   async function readCalibration(repo) {
     await readTrace(repo);
