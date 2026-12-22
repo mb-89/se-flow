@@ -127,6 +127,9 @@ agent does when a call is refused is in its `how`.
 
 ## For the people who build se-flow
 
+`./RUNME.cmd <command>` (on Windows `.\RUNME.cmd <command>`) in a checkout builds `flow.html` from it and runs the
+command. It installs Node when it is missing.
+
 - [SPEC.md](SPEC.md): stories, use cases, requirements.
 - [flow.json](flow.json): the flow definition. It is part of the spec, and the tool runs from it.
 - [PLAN.md](PLAN.md): the order of the work, hosting, versions, and contracts between repositories.
