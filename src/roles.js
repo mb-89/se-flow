@@ -53,7 +53,7 @@ const steps = {
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
     look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
     tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
-    again: () => `${tool('round')} with started and ended, each as <card>=<session id>. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
+    again: () => `${tool('round')} with what "then" names: started and ended, each as <card>=<session id>, and wait. With wait the call itself waits until the merge has ended: look at nothing meanwhile. Where it goes on in the background, end your turn; its answer wakes you. Until then no other round starts. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
     sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {

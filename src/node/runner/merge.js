@@ -315,23 +315,26 @@ async function look(o) {
 const HOUR = 3600000;
 const at = (x) => Date.parse(x.created_at || '') || 0;
 // The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
-// card has changed since the last one.
+// card has changed since the last one. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
 async function start({ gh, repo, ref, settings, say, dryRun }, now) {
-  if (settings.merge !== 'on') return;
+  if (settings.merge !== 'on') return null;
   const cards = await candidates(gh, repo);
-  if (!cards.length) return;
+  if (!cards.length) return null;
   const all = cards.map((i) => `#${i.number}`).join(', ');
   try {
     const runs = await gh.runs(WORKFLOWS.merge.file, 5);
     // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
-    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    const on = runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
+    if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
     const last = Math.max(0, ...runs.map(at));
-    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return; }
-    if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);
+    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return null; }
+    const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+    return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
   } catch (e) {
     if (![403, 404].includes(e.status)) throw e;
     say(`${all} wait for a merge, and ${WORKFLOWS.merge.name} cannot start (${e.message}); expected ${WORKFLOWS.merge.file} in the project; remedy: node flow.html setup --write`);
+    return null;
   }
 }
 

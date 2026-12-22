@@ -5,7 +5,7 @@
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "dispatcher": "the one agent the person starts and talks to, always free for them: when the bell rings, once an hour, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no card itself",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; it does one round when it is woken: the round picks the work and decides the box of each card, a run or a session; it works no card itself",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for: the round picks the work and decides the box of each card, a run or a session; it works no card itself",
     "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -908,7 +908,7 @@
         },
         {
           "id": "again",
-          "label": "Did you start a session, or find one that has ended? Then ask for the round once more, and tell it",
+          "label": "Does \"then\" of the answer ask for one more round? Ask for it as it says, also when that call waits for a merge",
           "kind": "decision",
           "new": true
         },

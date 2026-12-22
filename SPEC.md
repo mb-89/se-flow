@@ -210,7 +210,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
-  gone: said once, it holds until a worker claims the card. The integrator tells the next `round` which sessions it started and which have ended. It works no card: one that was sent
+  gone: said once, it holds until a worker claims the card. The integrator tells the next `round` which sessions it started and which have ended.
+  Nothing wakes the integrator when a merge ends. So each answer says in `then` what comes next: one more round, with `wait`
+  where a merge is on its way, or the end of the turn. A round with `wait` returns once that merge has ended, and does the
+  next steps; it waits at most 10 minutes, and `then` asks for it again. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 
@@ -280,7 +283,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
   the project's repository. (UC3, UC4, UC8)
 - f. The server serves one role: `how` sets it, or `mcp --role`. Then it has the tools `flow.json` names for that role, and
-  refuses any other, with whose it is. The rules of a project may not count in a cloud session, and an agent file is only a
+  refuses any other, with whose it is. It keeps the role for its session, so a server that starts again knows it; another
+  session, and a server with `--role`, never take it from there. The rules of a project may not count in a cloud session, and an agent file is only a
   text there, so the server keeps each agent to its work. (UC6, UC8)
 - e. A command with no `--repo` works on the project's repository: `GITHUB_REPOSITORY`, else the Git remote. A command that
   `how` lists for a session runs as it is printed, in the project. (UC8)

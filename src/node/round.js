@@ -3,8 +3,10 @@
 // the merge, takes `propose`'s box for each card, and starts the runs of the API box. It answers with what only a session can do:
 //   { repo, did: [lines], start: [what create_session takes, and the card], look: [{ session, card, why }],
 //     released: [{ card, why }], a worker gave it back: once the cause is gone, `again` starts it, "12 14",
-//     tell: [lines for the person, each once], waits, idle }
+//     tell: [lines for the person, each once], waits, idle, then: what the integrator does next, in one sentence }
 // What the integrator did with the last answer comes in: `started` and `ended`, "12=session_x 14=session_y".
+// With `wait`, the round first waits for the merge that the last one started, or found on its way: it ends by itself in minutes,
+// and nothing wakes the integrator when it does.
 // `store` keeps between two rounds what GitHub does not know: the sessions that have not claimed yet, and what was told.
 'use strict';
 const fs = require('fs');
@@ -29,6 +31,9 @@ const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
 const SESSION = 'session:';
+// How long one call waits for a merge, and how often it looks. A merge that takes longer is waited for by the next call.
+const WAIT_MIN = 10;
+const LOOK_S = 20;
 
 function pairs(text, name) {
   return String(text || '').split(/[\s,]+/).filter(Boolean).map((x) => {
@@ -66,10 +71,23 @@ function gaveUp(card) {
   return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}` } : null;
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, started = '', ended = '', again = '', now = () => Date.now() }) {
+// Waits until the merge has ended, or WAIT_MIN are up. A run that GitHub does not show yet, or a GitHub that gives no answer, is
+// looked for again. Without an id GitHub gets one look's time to list the run.
+async function settledMerge(gh, { id }, { now = () => Date.now(), sleep = (s) => new Promise((r) => { setTimeout(r, s * 1000); }) }) {
+  const until = now() + WAIT_MIN * MIN;
+  do {
+    if (!id) { await sleep(LOOK_S); return; }
+    const r = await gh.run(id).catch((e) => { if (e.passing || e.status === 404) return null; throw e; });
+    if (r && r.status === 'completed') return;
+    await sleep(LOOK_S);
+  } while (now() < until);
+}
+
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, started = '', ended = '', again = '', now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
   const st = { sessions: {}, told: [], signs: {}, again: {}, ...store.get() };
+  if (wait && st.merging) await settledMerge(gh, st.merging, clock);
   const did = [];
   for (const x of begun) st.sessions[x.card] = { id: x.id, at: now() };
   for (const x of over) {
@@ -116,7 +134,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (now() - s.at > settings.start_check_min * MIN) look.push({ session: s.id, card: Number(n), why: `it has not claimed #${n} within ${settings.start_check_min} min` });
   }
 
-  if (lists[0]) await merge.start({ gh, repo, ref, settings, say: (l) => did.push(l) }, now());
+  const merging = !lists[0] ? null : await merge.start({ gh, repo, ref, settings, say: (l) => did.push(l) }, now());
 
   // A batch that is out: its answers are paid for, so a sweep that only goes on with it starts first.
   // Without a sign-in it would only fail, so it waits, and the person hears it.
@@ -205,10 +223,19 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   ].filter(Boolean);
   const tell = words.filter((t) => !st.told.includes(t));
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
-  store.set({ sessions: st.sessions, signs: st.signs, again: st.again, told: words, closed: !proposal.api.open });
+  // What comes next, so that the integrator judges nothing. A round that would only find the same again is not asked for.
+  const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', merging && 'wait'].filter(Boolean).join(', ');
+  const then = [
+    start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".',
+    !say ? 'End your turn: only sessions, runs or the person are waited for.'
+      : merging ? `Then call round with ${say}: it returns when ${WORKFLOWS.merge.name} has ended, or after ${WAIT_MIN} minutes, and does the next round.`
+        : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? End your turn.`,
+  ].filter(Boolean).join(' ');
+  store.set({ merging, sessions: st.sessions, signs: st.signs, again: st.again, told: words, closed: !proposal.api.open });
   return {
     repo, did, start, look, released, tell,
     waits: more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
+    then,
     idle: !start.length && !look.length && !released.length && !held && !ready.length && !live(runs),
   };
 }

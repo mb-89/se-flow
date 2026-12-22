@@ -179,7 +179,7 @@ test('R4.b: every text an agent gets names the base branch of the project, and n
     ...Object.fromEntries(template.kinds().map((k) => [`template ${k}`, run('template', k)])),
     'flow.json': JSON.stringify(def),
   };
-  for (const [name, t] of Object.entries(texts)) assert.doesNotMatch(t, /\b(?:from|into|to|of|on|in|with|merge|fetch|origin) [`"]?main\b(?! )|\bmain (?:branch|into)\b|origin\/main/i, name);
+  for (const [name, t] of Object.entries(texts)) assert.doesNotMatch(t, /\b(?:from|into|to|of|on|in|with|merge|fetch|origin) [`"]?main\b|\bmain branch\b|origin\/main/i, name);
   assert.match(texts.worker, /Merge\s+`flow-trial`, the base branch \(runner_base\) into it first/);
   for (const n of ['how agent', 'runner']) assert.match(texts[n], /flow-trial/, n);
 });

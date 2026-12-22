@@ -14,7 +14,7 @@ const ago = (min) => new Date(NOW - min * 60000).toISOString();
 const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
 
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { runs = [], sweeps = [], settings = {}, api = false, signs = {}, says = null } = {}) {
+function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null } = {}) {
   const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
@@ -30,13 +30,13 @@ function hub(cards, { runs = [], sweeps = [], settings = {}, api = false, signs 
   };
   const read = async () => { const all = [...issues.values()].map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [] }; };
   const gh = {
-    api: async () => [],
-    run: async (id) => runs.find((x) => String(x.id) === String(id)),
+    api: async (m, p) => (/labels=/.test(p) ? [...issues.values()].filter((i) => p.includes(encodeURIComponent(i.labels[1] ? i.labels[1].name : 'none'))) : []),
+    run: async (id) => [...runs, ...merges].find((x) => String(x.id) === String(id)),
     jobs: async (id) => [{ id, name: 'claim', status: 'completed', conclusion: 'success', steps: [] }],
     annotations: async (id) => (signs[id] ? [{ title: signs[id], message: 'x' }] : []),
     signedIn: async () => api,
-    runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : []),
-    dispatch: async (w, ref, inputs) => { asked.push([w, inputs]); if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7 }; },
+    runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : f === 'flow-merge.yml' ? merges : []),
+    dispatch: async (w, ref, inputs) => { asked.push([w, inputs || {}]); if (w === 'flow-merge.yml') { merges.unshift({ id: 8000000, status: 'queued', created_at: ago(0) }); return { workflow_run_id: 8000000 }; } if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7 }; },
   };
   let state = {};
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
@@ -193,4 +193,28 @@ test('R6.g: the word that a cause is gone holds until a worker claims the card, 
   assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [1], 'said once');
   h.notes.get(1).push(back(6));
   assert.deepStrictEqual((await h.go()).released.map((x) => x.card), [1], 'a worker claimed it since, and gave it back again');
+});
+
+test('R6.g: a round that started the merge asks for one more with wait; that one returns when the merge has ended, and does the next steps', async () => {
+  const merges = [];
+  const h = hub([[1, ['se:accepted']], [2, HARD]], { merges, settings: { merge: 'on' } });
+  const first = await h.go();
+  assert.deepStrictEqual(h.asked, [['flow-merge.yml', {}]]);
+  assert.match(first.then, /^Start the sessions of "start"\. Then call round with started \(.*\), wait: it returns when flow-merge has ended, or after 10 minutes/);
+  let slept = 0;
+  const clock = (ends) => { let t = 0; return { now: () => t, sleep: async (s) => { t += s * 1000; slept += 1; if (slept === ends) { merges[0].status = 'completed'; h.issues.get(1).state = 'closed'; } } }; };
+  // It takes longer than one call waits: the answer asks for one more.
+  const second = await h.go({ started: '2=session_a', wait: true, clock: clock(0) });
+  assert.strictEqual(slept, 30, '10 minutes, a look each 20 seconds');
+  assert.match(second.then, /^Then call round with wait: /);
+  slept = 0;
+  const third = await h.go({ wait: true, clock: clock(3) });
+  assert.strictEqual(slept, 3, 'it returns as soon as the merge has ended');
+  assert.strictEqual(third.then, 'End your turn: only sessions, runs or the person are waited for.');
+  await h.go({ wait: true, clock: { now: () => 0, sleep: async () => assert.fail('nothing to wait for') } });
+});
+
+test('R6.g: a session that stays silent asks for no round after round', async () => {
+  const h = hub([[1, ['se:design'], { min: 600, comments: [claimed('session:session_a')] }]]);
+  assert.strictEqual((await h.go()).then, 'Look at the sessions of "look". Then call round with ended (each one that has ended, the same way). Has none ended? End your turn.');
 });

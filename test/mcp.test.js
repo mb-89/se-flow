@@ -118,3 +118,22 @@ test('R8.d: a tool that hands a file in takes it from the project or the temp fo
   assert.strictEqual(by[4].result.isError, false, said(by[4]));
   assert.ok(p.writes().every((w) => !/hostname/.test(JSON.stringify(w))));
 });
+
+test('R8.f: a server that starts again knows the role of its session; another session, and a server with --role, do not take it', () => {
+  const p = project();
+  const home = { FLOW_CACHE: path.join(p.beside, 'cache') };
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+  const named = (by) => by[1].result.tools.map((t) => t.name).sort();
+  const all = tools.list().map((t) => t.name).sort();
+  talk(p, [as('integrator')], home);
+  const { by } = talk(p, [list, call(2, 'claim', { card: '1' }), call(3, 'settings', {}), call(4, 'how', { role: 'agent' })], home);
+  assert.deepStrictEqual(named(by), [...def.tools.integrator].sort());
+  assert.match(said(by[2]), /claim is no tool of the integrator/);
+  assert.strictEqual(by[3].result.isError, false, 'no how is asked for again');
+  assert.match(said(by[4]), /serves the integrator.*a session of its own for the agent/, 'a subagent of the session gets no other role from it');
+  assert.deepStrictEqual(named(talk(p, [list], { ...home, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_other' }).by), all);
+  assert.deepStrictEqual(named(talk(p, [list], { ...home, CLAUDE_CODE_REMOTE_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '' }).by), all, 'no session, no memory');
+  const own = (args, more) => JSON.parse(spawnSync(process.execPath, ['.flow/flow.html', 'mcp', ...args], { cwd: p.root, encoding: 'utf8', input: `${JSON.stringify(list)}\n`, env: { ...p.env, ...home, ...more } }).stdout).result.tools.map((t) => t.name).sort();
+  assert.deepStrictEqual(own(['--role', 'agent']), [...def.tools.agent].sort());
+  assert.deepStrictEqual(own([]), [...def.tools.integrator].sort(), 'and it changes nothing for the session');
+});
