@@ -132,6 +132,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.',
     'Either way works; the first one set is used:',
     '- No stored key: in the Console, "Get API key", "CI pipeline", GitHub Actions. Allow the event workflow_dispatch. Add the repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID, and ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID where the Console names them.',
+    '  The agent\'s job can ask GitHub for the identity of this repository. Another service that trusts it (a cloud, a package registry) must ask for more than the repository\'s name: the workflow or the environment too.',
     '- A key: the repository secret ANTHROPIC_API_KEY. The batch sweep (half the price) signs in either way.',
     'Without a sign-in every run is a dry run: it names the card it would claim and writes nothing.',
   ];

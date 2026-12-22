@@ -148,9 +148,6 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       return { from: plan.from, to: plan.to };
     },
 
-    // Whether the runner still holds the card: false once it was handed in or released.
-    held: async (repo, n) => need(mods, 'acts', 'src/acts.js', 'A3').cardOf(await door(repo).request('GET', `issues/${n}`)).claimed,
-
     // A card's claim now: { held, owner } (src/owner.js).
     async claimOf(repo, n) {
       const { request: rq } = door(repo);

@@ -1,9 +1,7 @@
 // The agent run (SPEC R7; SE's card_runner.py run_agent): Claude Code, signed in to the Claude API by the workflow,
 // works one card in the checkout. Its process gets no GitHub token: it commits, and never pushes or writes an
-// issue. It runs to its end within the budget; its steps go into a progress log for the heartbeat, and its result
-// gives the numbers the hand-in needs.
-const fs = require('fs');
-const path = require('path');
+// issue. It runs to its end within the budget; `log` takes each of its steps (the job's log shows them while it works), and
+// its result gives the numbers the hand-in needs.
 const { spawn } = require('child_process');
 
 // The agent program and the one version the runner installs and was tried with (SPEC R7.f). The workflow `platform`
@@ -36,7 +34,7 @@ function reader(log) {
   const note = (text) => {
     if (!log) return;
     const t = new Date().toISOString().slice(11, 19);
-    fs.appendFileSync(log, `${t} ${String(text).split(/\s+/).join(' ').slice(0, 300)}\n`);
+    log(`${t} ${String(text).split(/\s+/).join(' ').slice(0, 300)}`);
   };
   function line(text) {
     let m;
@@ -62,7 +60,6 @@ function reader(log) {
 
 // Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test.
 function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn }) {
-  if (log) fs.mkdirSync(path.dirname(log), { recursive: true });
   const { report, line } = reader(log);
   return new Promise((resolve) => {
     let child;

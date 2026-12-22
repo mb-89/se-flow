@@ -7,6 +7,9 @@
 // texts are the same for every project, and once written they stay. `workflows/*.yml` in this repository are these
 // texts, and a test keeps them equal.
 
+const { FILES, COMMITS } = require('./result.js');
+const { IDENTITY } = require('./event.js');
+
 // se-flow's dev file (PLAN.md "Hosting"), and where a job keeps it: outside the project's checkout.
 const DEV_URL = 'https://mb-89.github.io/se-flow/dev/';
 const FLOW = '.flow-tool/flow.html';
@@ -44,8 +47,8 @@ const FETCH = `      - uses: actions/setup-node@v5
 `;
 
 // What a step gets, and no more: GitHub's token, where it writes on GitHub; the repository's variables, whole; the
-// sign-in to the Claude API. A process shows its environment to every other one of the job, so no step that runs the
-// agent gets the token. The identifiers of the sign-in may be variables or secrets.
+// sign-in to the Claude API. A process shows its environment to every other one of the job, so no job that runs the
+// agent gets a token that writes. The identifiers of the sign-in may be variables or secrets.
 const TOKEN = `          GH_TOKEN: \${{ github.token }}
 `;
 const VARS = `          VARS: \${{ toJSON(vars) }}
@@ -57,15 +60,46 @@ const signIn = (only = '') => `          ANTHROPIC_API_KEY: \${{ secrets.ANTHROP
           ANTHROPIC_WORKSPACE_ID: \${{ secrets.ANTHROPIC_WORKSPACE_ID }}
 `;
 
-// The parts of the runner's job, each its own step, so the jobs API shows how far a run came (`watch`): the step's
-// name, the part `run --job runner --step` runs, and whether it writes on GitHub.
+// The parts of a run, each its own step, so the jobs API shows how far a run came (`watch`): the step's name, the part
+// `run --job runner --step` runs, and its job.
 const RUNNER_STEPS = [
-  { part: 'claim', name: 'Claim', writes: true },
-  { part: 'sign-in', name: 'Sign in' },
-  { part: 'ack', name: 'Agent acknowledged' },
-  { part: 'work', name: 'Work' },
-  { part: 'hand-in', name: 'Hand in', writes: true, always: true },
+  { part: 'claim', name: 'Claim', job: 'claim' },
+  { part: 'sign-in', name: 'Sign in', job: 'work' },
+  { part: 'ack', name: 'Agent acknowledged', job: 'work' },
+  { part: 'work', name: 'Work', job: 'work' },
+  { part: 'pack', name: 'Pack', job: 'work', always: true },
+  { part: 'hand-in', name: 'Hand in', job: 'hand-in' },
 ];
+const step = (part, env, run = `run: node "$FLOW" run --job runner --step ${part}`) => {
+  const x = RUNNER_STEPS.find((s) => s.part === part);
+  return `      - name: ${x.name}
+        id: ${part}
+${x.always ? '        if: ${{ always() }}\n' : ''}${env ? `        env:\n${env}` : ''}        ${run}
+`;
+};
+// A step of the agent's job that signs in. GitHub puts what asks for the job's identity into the environment of each step,
+// where the agent could read it; so the shell hands it over on standard input, and becomes a program without it.
+const signedStep = (part) => step(part, `${VARS}${signIn()}`, `run: |
+          exec env -u ${IDENTITY.join(' -u ')} node "$FLOW" run --job runner --step ${part} --identity-in \\
+            <<< "${IDENTITY.map((k) => `$${k}`).join(' ')}"`);
+
+// What crosses the jobs of a run (SPEC R7.h): the claim, an output of its job, in the environment as CLAIM; the card's files
+// for the agent, and what the agent left, as artifacts. The agent could write any artifact of the run, so the hand-in
+// takes nothing but its result from one.
+const CARD_IN = 'tree/.flow-runner/in';
+const RESULT = 'result';
+const LEFT = Object.keys(FILES).concat(COMMITS).map((f) => `            tree/.flow-runner/out/${f}`).join('\n');
+const CLAIMED = "needs.claim.outputs.claim != ''";
+const CLAIM = `    env:
+      CLAIM: \${{ needs.claim.outputs.claim }}
+`;
+// The project's checkout, with every branch; it keeps no token. The tool lives outside it.
+const TREE = `      - uses: actions/checkout@v5
+        with:
+          path: tree
+          fetch-depth: 0
+          persist-credentials: false
+`;
 
 // The end of a run asks for the next look (next.js): its own job, so a run that dies asks too. GitHub starts a workflow
 // for a dispatch by a workflow's token (platform.js, dispatch-by-token).
@@ -111,38 +145,83 @@ on:
         default: false
         type: boolean
 ${LIFT}
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  actions: write
-  checks: read
-  statuses: read
-  id-token: write
+# One run per card at a time.
+concurrency:
+  group: ${WORKFLOWS.runner.name}-\${{ inputs.card }}
+  cancel-in-progress: false
+
+# Each job names its own. No job uses the cache of the repository, so the agent cannot leave anything in it.
+permissions: {}
+cache-mode: none
 
 env:
   FLOW: ${FLOW}
   FLOW_PROJECT: tree
 
 jobs:
-  run:
-    concurrency:
-      group: ${WORKFLOWS.runner.name}-\${{ inputs.card }}
-      cancel-in-progress: false
+  # Writes on GitHub, and runs no agent.
+  claim:
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      claim: \${{ steps.claim.outputs.claim }}
+    steps:
+${TREE}${FETCH}${step('claim', `${TOKEN}${VARS}${signIn(" && 'set'")}`)}      - uses: actions/upload-artifact@v6
+        if: \${{ steps.claim.outputs.claim != '' }}
+        with:
+          name: card
+          path: ${CARD_IN}
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Runs the agent. Nothing here may write on GitHub: what the agent changes on this machine ends with it. id-token lets the
+  # job ask for its identity, the sign-in to the Claude API with no stored key; it opens nothing on GitHub.
+  work:
+    needs: claim
+    if: \${{ ${CLAIMED} }}
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    steps:
-      # The project's checkout, with every branch; it keeps no token. The tool lives outside it.
-      - uses: actions/checkout@v5
+${CLAIM}    steps:
+${TREE}${FETCH}      - uses: actions/download-artifact@v7
         with:
-          path: tree
-          fetch-depth: 0
-          persist-credentials: false
-${FETCH}${RUNNER_STEPS.map((x) => `      - name: ${x.name}
-        id: ${x.part}
-${x.always ? '        if: \${{ always() }}\n' : ''}        env:
-${x.writes ? TOKEN : ''}${VARS}${signIn()}        run: node "$FLOW" run --job runner --step ${x.part}
-`).join('')}${NEXT('run')}`;
+          name: card
+          path: ${CARD_IN}
+${signedStep('sign-in')}${signedStep('ack')}${signedStep('work')}${step('pack')}      - uses: actions/upload-artifact@v6
+        if: \${{ always() }}
+        with:
+          name: ${RESULT}
+          include-hidden-files: true
+          path: |
+${LEFT}
+
+  # Writes on GitHub, on a machine of its own, and runs no agent. The result comes first: the checkout and the
+  # tool are written after it, so no file of it can stand in for them.
+  hand-in:
+    needs: [claim, work]
+    if: \${{ always() && ${CLAIMED} }}
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+${CLAIM}      RESULT: ${RESULT}
+    steps:
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: ${RESULT}
+          path: ${RESULT}
+${TREE}${FETCH}${step('hand-in', `${TOKEN}${VARS}`)}
+${NEXT('hand-in')}`;
 }
 
 function sweep() {

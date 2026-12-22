@@ -1037,7 +1037,7 @@
         },
         {
           "id": "work",
-          "label": "The agent works the card under work_minutes; the heartbeat shows its last steps on the card",
+          "label": "The agent works the card under work_minutes, in a job that may not write on GitHub; the log of the run shows its steps",
           "new": true
         },
         {

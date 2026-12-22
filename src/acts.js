@@ -173,7 +173,7 @@ const ACTS = {
       steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: from('blessed.sha') }, unless: kept });
     }
     // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
-    // the comment of its own claim. The runner's claim has the claim label too: the runner's heartbeat reads it.
+    // the comment of its own claim. The runner's claim has the claim label too.
     steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`));
     const runs = o.role === 'runner';
     steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));

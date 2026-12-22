@@ -5,7 +5,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { next, makesWork, ask, ASK } = require('../src/node/runner/next.js');
 const event = require('../src/node/runner/event.js');
 const w = require('../src/node/runner/watch.js');
@@ -271,7 +270,7 @@ test('R7.g: a project with older workflow files keeps its gate: the event says w
 });
 
 test('R7.g: the end of each run asks for the next look, also where the run died; looks run one at a time, and the schedule is the last net', () => {
-  for (const [id, job] of [['runner', 'run'], ['sweep', 'sweep']]) {
+  for (const [id, job] of [['runner', 'hand-in'], ['sweep', 'sweep']]) {
     const text = workflows[id]();
     assert.match(text, new RegExp(`\\n {2}next:\\n {4}needs: ${job}\\n {4}if: \\$\\{\\{ always\\(\\) && !inputs\\.dry_run \\}\\}\\n`), id);
     assert.match(text, /workflows\/flow-next\.yml\/dispatches/, id);
@@ -292,7 +291,7 @@ test('R7.g, R7.c: the run is over for watch when its work is, not when the last 
 });
 
 // The command `run --job <name>` as the workflow runs it, on a GitHub behind the one door: { code, said, calls }.
-async function job(name, { cards, comments = {}, events = {}, down = /^$/, env = {}, event: ev, args = [], prepare = () => {} }) {
+async function job(name, { cards, comments = {}, events = {}, down = /^$/, env = {}, event: ev, args = [] }) {
   const calls = [];
   const issues = cards.map(([n, labels, more]) => ({ ...issue(n, labels, more), comments: (comments[n] || []).length }));
   const got = (p) => {
@@ -309,7 +308,6 @@ async function job(name, { cards, comments = {}, events = {}, down = /^$/, env =
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-next-'));
   fs.writeFileSync(path.join(dir, 'flow.yaml'), 'max_workers: 3\n');
   fs.writeFileSync(path.join(dir, 'event.json'), JSON.stringify(ev || {}));
-  prepare(dir);
   const mine = { GH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '77', GITHUB_EVENT_NAME: ev ? 'issues' : 'schedule', GITHUB_EVENT_PATH: path.join(dir, 'event.json'), FLOW_PROJECT: dir, FLOW_CACHE: 'off', GITHUB_STEP_SUMMARY: '', ...env };
   const before = { env: { ...process.env }, fetch: https.fetch, log: console.log };
   const said = [];
@@ -368,15 +366,4 @@ test('R7.g: a person who changes a label of a card that runs gave back sets it f
   assert.deepStrictEqual(starts(await job('next', { cards: [[1, []]], comments, events: events('github-actions[bot]') })), []);
   const r = await job('next', { cards: [[1, []]], comments, events: events('me') });
   assert.deepStrictEqual(starts(r), [['flow-sweep', { cards: '1' }]], r.said);
-});
-
-test('R7: the claim, which holds the token, starts the heartbeat: the step of the agent holds none', async () => {
-  const beats = [];
-  const real = event.startHeartbeat;
-  event.startHeartbeat = async (o) => { beats.push([o.number, o.token]); };
-  const git = (dir) => { for (const a of [['init', '-q', '-b', 'main'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x']]) assert.strictEqual(spawnSync('git', a, { cwd: dir }).status, 0); };
-  try {
-    const r = await job('runner', { args: ['--step', 'claim'], cards: [[1, []]], event: { inputs: { card: '1' } }, prepare: git });
-    assert.deepStrictEqual([r.code, beats], [0, [[1, 't']]], r.said);
-  } finally { event.startHeartbeat = real; }
 });

@@ -8,6 +8,7 @@
 
 const { API_CLOSED } = require('../../api.js');
 const PLATFORM = 'platform';
+const RELEASES = [API_CLOSED, 'sign-in', 'setup', 'agent', PLATFORM];
 
 // The words of Claude Code for an API it could not reach.
 const UNREACHED = /overloaded|connection error|socket hang up|fetch failed|request timed out|econnreset|etimedout|enotfound/;
@@ -53,4 +54,4 @@ function costLine(result, model) {
   return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns, ${result.minutes ?? '?'} min, model \`${result.model || model}\`.`;
 }
 
-module.exports = { verdict, costLine, apiClosed, PLATFORM };
+module.exports = { verdict, costLine, apiClosed, PLATFORM, RELEASES };

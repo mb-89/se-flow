@@ -116,11 +116,11 @@ test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hand
   const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), next: workflows.next() };
   for (const [name, text] of Object.entries(texts)) {
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
-    assert.strictEqual(fetches, 1, `${name}: its job fetches the file`);
+    assert.strictEqual(fetches, name === 'runner' ? 3 : 1, `${name}: each job fetches the file; the one that asks for the next look needs none`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
     assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
     assert.doesNotMatch(text, /--stage /, `${name}: the steps are the tool's`);
-    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length : 1, `${name}: one call per step: the runner's parts, or the job`);
+    assert.strictEqual(text.split('node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length : 1, `${name}: one call per step: the runner's parts, or the job`);
   }
   assert.match(texts.runner, /FLOW_PROJECT: tree/);
 });

@@ -1,7 +1,8 @@
 // The start check (the person, 21 Dec; PLAN.md "How the work runs", step 4): within start_check_min of starting a
 // runner workflow, the integrator knows that it runs or what is wrong. GitHub shows a step's status and its
-// annotations once the step ends, so each part of the runner's job is its own step and signs its state in an
-// annotation whose title is the state (run.js `sign`). A release also writes the card's comment at once: that is the
+// annotations once the step ends, so each part of a run is its own step and signs its state in an
+// annotation of its job whose title is the state (run.js `sign`). The agent could write any sign in its own job, so an
+// end counts only from the job that hands in. A release also writes the card's comment at once: that is the
 // lasting record. `look` reads one run; `watch` looks again until the run is past its start, or the time is up;
 // `start` starts a run for one card and watches it.
 const { WORKFLOWS, RUNNER_STEPS } = require('./workflows.js');
@@ -10,7 +11,11 @@ const { WORKFLOWS, RUNNER_STEPS } = require('./workflows.js');
 const STATES = ['queued', 'starting', 'started', 'claim-lost', 'api-closed', 'sign-in-refused', 'budget-out', 'released', 'stopped', 'done'];
 const GOING = ['queued', 'starting'];
 // A step that failed without its sign: what it means.
-const FAILED = { claim: 'claim-lost', 'sign-in': 'released', ack: 'released', work: 'stopped', 'hand-in': 'stopped' };
+const FAILED = { claim: 'claim-lost', 'sign-in': 'released', ack: 'released', work: 'stopped', pack: 'stopped', 'hand-in': 'stopped' };
+// The signs of the agent's job that count.
+const OF_WORK = ['started', 'released', 'api-closed', 'sign-in-refused'];
+// The job that hands in; `run` in the one-job workflow of before.
+const LAST = ['hand-in', 'run'];
 
 // GitHub gives a run a name (the workflow's, or the run-name) and a display_title (the run-name): read both.
 const nameOf = (r) => `${r.name || ''} ${r.display_title || ''}`;
@@ -32,16 +37,20 @@ async function look(gh, run) {
   if (!r) return { run: null, url: '', state: 'queued', card: null, model: '', why: 'no run of the runner carries that id or ask yet', steps: {} };
   const out = { run: r.id, url: r.html_url || '', state: 'queued', card: cardOf(r), model: '', why: '', steps: {} };
   if (['queued', 'waiting', 'requested', 'pending'].includes(r.status)) { out.why = `the run is ${r.status}`; return out; }
-  const job = (await gh.jobs(r.id)).find((j) => j.name === 'run') || null;
-  if (!job) { out.why = 'the run has no job yet'; return out; }
-  for (const s of job.steps || []) {
+  // The job `next` is no part of the work: it asks for the next look (workflows.js).
+  const place = (j) => RUNNER_STEPS.findIndex((x) => x.job === j.name);
+  const jobs = (await gh.jobs(r.id)).filter((j) => j.name !== 'next' && j.conclusion !== 'skipped').sort((a, b) => place(a) - place(b));
+  if (!jobs.length) { out.why = 'the run has no job yet'; return out; }
+  for (const s of jobs.flatMap((j) => j.steps || [])) {
     const part = RUNNER_STEPS.find((x) => x.name === s.name);
     if (part) out.steps[part.part] = s.conclusion || s.status;
   }
-  // The run goes on for a moment after its work: a second job asks for the next look (workflows.js).
-  const end = job.status === 'completed' ? job : r;
+  const end = jobs.find((j) => LAST.includes(j.name) && j.status === 'completed') || r;
   // The signs, oldest first: the last one is the state.
-  const signs = ((await gh.annotations(job.id)) || []).filter((a) => a.title === 'claimed' || STATES.includes(a.title));
+  const signs = [];
+  for (const j of jobs.filter((x) => x.status !== 'queued')) {
+    signs.push(...((await gh.annotations(j.id)) || []).filter((a) => (j.name === 'work' ? OF_WORK : ['claimed', ...STATES]).includes(a.title)));
+  }
   const last = signs[signs.length - 1];
   for (const a of signs) {
     const m = /\b(claude-[\w.-]*\w)/.exec(a.message || '');

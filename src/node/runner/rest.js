@@ -1,7 +1,6 @@
 // The runner's own calls to GitHub's REST API: start a workflow and read its runs, their jobs and their signs
-// (`start`, `watch`), and the heartbeat comment. Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The token is held in memory
-// only, so the heartbeat can take it on standard input and no process's environment holds it (SE's rule). The time
-// limit, the retry and the errors are the one door's (src/node/door.js).
+// (`start`, `watch`). Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The time limit, the retry and
+// the errors are the one door's (src/node/door.js).
 const { github } = require('../door.js');
 
 function door(repo, token, { fetchImpl, wait } = {}) {
@@ -38,8 +37,6 @@ function door(repo, token, { fetchImpl, wait } = {}) {
         if (got.length < 100) return out;
       }
     },
-    comment: (n, text) => api('POST', `${r}/issues/${n}/comments`, { body: text }),
-    editComment: (id, text) => api('PATCH', `${r}/issues/comments/${id}`, { body: text }),
     labels: async () => {
       const out = [];
       for (let page = 1; ; page += 1) {

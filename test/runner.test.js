@@ -1,4 +1,4 @@
-// The runner (card A4): run, the box and the price, the chain, the tiers, the hand-in, the heartbeat, the batch
+// The runner (card A4): run, the box and the price, the chain, the tiers, the hand-in, the batch
 // engine, the sweep, the workflows and setup. Cases ported from SE's test_card_runner.py and test_card_batch.py.
 // Nothing here calls the Claude API or writes to GitHub: every door is a stub.
 const test = require('node:test');
@@ -15,7 +15,6 @@ const runner = require('../src/node/runner/run.js');
 const tiers = require('../src/model.js');
 const { verdict } = require('../src/node/runner/verdict.js');
 const settingsOf = require('../src/node/runner/settings.js');
-const heartbeat = require('../src/node/runner/heartbeat.js');
 const agent = require('../src/node/runner/agent.js');
 const engine = require('../src/node/runner/batch.js');
 const sweeper = require('../src/node/runner/sweep.js');
@@ -38,7 +37,6 @@ function stubs(entries = [], extra = {}) {
     claim: async (repo, n, o) => { writes.push(['claim', n, o]); },
     push: async (repo, n, body, o) => { writes.push(['push', n, body, o]); },
     release: async (repo, n, o) => { writes.push(['release', n, o]); },
-    held: async () => true,
     check: async () => [],
     how: () => '',
     ...extra,
@@ -50,8 +48,6 @@ function stubs(entries = [], extra = {}) {
     ],
     dispatch: async (wf, ref, inputs) => { writes.push(['dispatch', wf, inputs]); },
     runs: async () => [],
-    comment: async (n, body) => { writes.push(['comment', n, body]); return { id: 7 }; },
-    editComment: async (id, body) => { writes.push(['edit', id, body]); },
   };
   return { deps, gh, writes };
 }
@@ -159,8 +155,8 @@ test('R7.a: the runner workflow takes one card: no schedule, and it picks no nex
   assert.doesNotMatch(text, /schedule|cron|chain|slot/);
   assert.match(text, /card:\n {8}description: "The card to work \(issue number\)"\n {8}required: true/);
   assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}\$\{\{ inputs.dry_run && ' dry run' \|\| '' \}\}"/);
-  assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.card \}\}\n {6}cancel-in-progress: false/);
-  for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''} {8}env:[\\s\\S]*?run: node "\\$FLOW" run --job runner --step ${s.part}\\n`));
+  assert.match(text, /^concurrency:\n {2}group: flow-runner-\$\{\{ inputs.card \}\}\n {2}cancel-in-progress: false/m);
+  for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''}[\\s\\S]*?node "\\$FLOW" run --job runner --step ${s.part}\\b`));
 });
 
 // The names of what a step of the runner's workflow gets, from its text.
@@ -168,7 +164,7 @@ const envOf = (text, step) => [...new RegExp(`- name: ${step}\\n[\\s\\S]*?env:\\
 
 test('R7: only the steps that write on GitHub get its token, and only a step that signs in gets the key', () => {
   const text = workflows.runner();
-  const holds = (name) => workflows.RUNNER_STEPS.filter((s) => envOf(text, s.name).includes(name)).map((s) => s.part);
+  const holds = (name) => workflows.RUNNER_STEPS.filter((s) => s.part !== 'pack' && envOf(text, s.name).includes(name)).map((s) => s.part);
   assert.deepStrictEqual(holds('GH_TOKEN'), ['claim', 'hand-in']);
   assert.doesNotMatch(workflows.gate(), /ANTHROPIC/);
   assert.match(workflows.next(), /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY && 'set' \}\}/, 'the look asks only whether there is one');
@@ -307,7 +303,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   sh(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'the blessed text'], tree);
   const start = sh(['rev-parse', 'HEAD'], tree);
   const checked = front('') + '\n## Design\n\nD.\n\n## Implementation\n\nNothing needed changing: the one rework item was to check TestCount; it passes on main and on the branch (go test ./... -run TestCount: ok).\n';
-  const done = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
+  const done = handInCtx({ phase: 'build', start, baseCommit: start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
   const a = stubs();
   done.ctx.deps = a.deps;
   done.ctx.tree = tree;
@@ -316,7 +312,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   assert.strictEqual(a.writes[0][3].branch, 'work/X1');
   assert.match(a.writes[0][3].note, /Nothing needed changing: no commit; the Implementation chapter says what was checked and found/);
   const empty = front('') + '\n## Design\n\nD.\n\n## Implementation\n\n<what you built>\n';
-  const none = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
+  const none = handInCtx({ phase: 'build', start, baseCommit: start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
   const b = stubs();
   none.ctx.deps = b.deps;
   none.ctx.tree = tree;
@@ -354,24 +350,6 @@ test('R4.b: a build works on its branch; the runner pushes the commits through a
   assert.strictEqual(sh(['rev-parse', 'work/X1'], remote), sh(['rev-parse', 'HEAD'], tree));
   assert.deepStrictEqual(writes.find((w) => w[0] === 'dispatch').slice(1), ['check.yml', {}]);
   assert.match(push[3].note, /The check `check.yml` is started on the branch/);
-});
-
-// ---------- R3.f: the heartbeat ----------
-test('R7: the heartbeat keeps one comment with the last steps while the runner holds the card', async () => {
-  const { deps, gh, writes } = stubs();
-  const log = path.join(tmp(), 'progress.log');
-  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state: {} }), true);
-  assert.deepStrictEqual(writes, [], 'no comment before the agent works');
-  fs.writeFileSync(log, '12:00:01 Bash: npm test\n12:00:09 Read: src/x.js\n');
-  const state = {};
-  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), true);
-  fs.writeFileSync(log, '12:05:00 Edit: src/y.js\n');
-  await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state });
-  assert.deepStrictEqual(writes.map((w) => w[0]), ['comment', 'edit']);
-  assert.match(writes[0][2], /Read: src\/x\.js/);
-  assert.match(writes[1][2], /Edit: src\/y\.js/);
-  deps.held = async () => false;
-  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), false);
 });
 
 // ---------- the agent run ----------
@@ -443,12 +421,12 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
     setImmediate(() => { child.stdout.emit('data', lines.map((l) => JSON.stringify(l)).join('\n') + '\n'); child.emit('close', 0); });
     return child;
   };
-  const log = path.join(tmp(), 'out', 'progress.log');
-  const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log, spawnImpl });
+  const steps = [];
+  const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log: (t) => steps.push(t), spawnImpl });
   assert.strictEqual(seen.cmd, 'claude');
   assert.strictEqual(seen.opts.env.GH_TOKEN, undefined);
   assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, tiers.TIERS.opus]);
-  assert.match(fs.readFileSync(log, 'utf8'), /Bash: npm test/);
+  assert.match(steps.join('\n'), /^\S+ Bash: npm test/m, 'the job\'s log shows each step while the agent works');
 });
 
 // ---------- R7.d: the batch engine (SE's BAT1 tests) ----------

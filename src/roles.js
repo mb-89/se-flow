@@ -69,7 +69,7 @@ const steps = {
     claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
-    work: (v) => `work_minutes is ${v.work_minutes}; heartbeat_s is ${v.heartbeat_s}`,
+    work: (v) => `work_minutes is ${v.work_minutes}; the log of the step Work shows each step of the agent`,
     hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; a run that dies here or before asks for the next look too, which ends its claim`,
   },
 };

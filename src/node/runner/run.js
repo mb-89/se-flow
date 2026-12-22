@@ -4,9 +4,14 @@
 // (SPEC R1.c), and each decision answers the label of its edge.
 //
 // The workflow runs each part as its own step, so the jobs API shows how far a run came while it runs (the start
-// check, the person's decision of 21 Dec): claim, sign-in, ack, work, hand-in. Each part ends with a sign of its
-// state (an annotation whose title is the state), and a release writes the card's comment at once. The agent's step
-// holds no GitHub token. `run` without a job walks every part in one process (by hand, on a person's machine).
+// check, the person's decision of 21 Dec): claim, sign-in, ack, work, pack, hand-in. Each part ends with a sign of its
+// state (an annotation whose title is the state), and a release writes the card's comment at once.
+//
+// The parts run in three jobs (SPEC R7.h): the claim; the agent's job, with no right to write on GitHub; the hand-in. Two
+// things cross. The claim goes to both later jobs as an output of its job (`ctx.given`): GitHub keeps it, and the agent
+// cannot change it. The agent's out folder goes to the hand-in (`ctx.result`), which reads it as data (result.js, git.js).
+// `run` without a job walks every part in one process (by hand, on a person's machine), and the one-job workflow of
+// before runs them in one job until the project's next `setup --write`: there every part finds the same work folder.
 const fs = require('fs');
 const path = require('path');
 const def = require('../../definition.js');
@@ -14,6 +19,8 @@ const { modelOf, higher, modelLabel } = require('../../model.js');
 const { verdict, costLine, PLATFORM } = require('./verdict.js');
 const git = require('./git.js');
 const agent = require('./agent.js');
+const results = require('./result.js');
+const { ownerHere } = require('../act.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
 const B = require('../../body.js');
@@ -63,6 +70,7 @@ Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/commen
 Changes for this run:
 - Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`. A new card you need goes into your report.
 - ${git}
+- Change no file in \`.github/workflows\`: the runner cannot push one. Where the work needs it, say so in your report.
 - Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters.
 - Write your report into \`${outputs}/report.md\`: Markdown, bottom line first, at most 300 words. It is posted on the card as it is.
 - The folder \`${outputs}\` is the runner's own; git leaves it out.
@@ -76,9 +84,12 @@ function outputsOf(values) {
   if (file) fs.appendFileSync(file, Object.entries(values).map(([k, v]) => `${k}=${v}\n`).join(''));
 }
 
-const read = (file, limit = Infinity) => { try { return fs.readFileSync(file, 'utf8').trim().slice(0, limit); } catch (e) { return ''; } };
+const read = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch (e) { return ''; } };
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; } };
 const claimFile = (ctx) => path.join(ctx.work, 'claim.json');
+const claimOf = (ctx) => ctx.given || readJson(claimFile(ctx));
+const inOf = (ctx) => path.join(ctx.work, 'in');
+const outOf = (ctx) => path.join(ctx.work, 'out');
 
 // The states a run reports (`watch`): each part's sign, and the outcome of the hand-in.
 const STATE_OF_KIND = { [API_CLOSED]: 'api-closed', 'sign-in': 'sign-in-refused', budget: 'budget-out' };
@@ -94,8 +105,8 @@ function sign(ctx, state, why) {
 
 // What a part found that ends the run before the work: into out/result.json, for the hand-in to release the card.
 function stopBefore(ctx, kind, why) {
-  fs.mkdirSync(path.join(ctx.work, 'out'), { recursive: true });
-  fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, released: { kind, why } }, null, 1));
+  fs.mkdirSync(outOf(ctx), { recursive: true });
+  fs.writeFileSync(path.join(outOf(ctx), 'result.json'), JSON.stringify({ ended: false, released: { kind, why } }, null, 1));
   sign(ctx, STATE_OF_KIND[kind] || 'released', why);
   return 'no';
 }
@@ -130,8 +141,10 @@ const steps = {
   claim: (ctx) => claim(ctx, ctx.entry),
   // One short call on the cheapest model: the sign-in works, and the API takes work.
   async signed_in(ctx) {
-    const c = readJson(claimFile(ctx));
+    const c = claimOf(ctx);
     if (!c) return 'no';
+    // The agent's job makes its checkout and its work folder from the claim.
+    if (ctx.given) try { open(ctx, c); } catch (e) { return stopBefore(ctx, PLATFORM, e.message); }
     const r = await (ctx.probe || require('./anthropic.js').probe)({ model: TIERS.haiku });
     if (!r.ok) {
       ctx.say(`The API takes no work: ${r.why}.`);
@@ -143,7 +156,7 @@ const steps = {
   // The agent's acknowledgement: Claude Code is there, the project's agent_setup ran, and the agent answers once on
   // the card's model, with the effort of the work. Anything else ends the run here; the card goes back, and it is no failure of the card.
   async acknowledged(ctx) {
-    const c = readJson(claimFile(ctx));
+    const c = claimOf(ctx);
     if (!c) return 'no';
     const failed = (ctx.installImpl || require('./event.js').installAgent)() || agentSetup(ctx, ctx.setupImpl);
     if (failed) { ctx.say(`No agent: ${failed}.`); return stopBefore(ctx, 'setup', failed); }
@@ -169,7 +182,7 @@ async function claim(ctx, entry) {
   const { card, phase } = entry;
   const c = {
     number: card.number, title: card.title || '', labels: card.labels || [], phase, chapters: entry.chapters || [],
-    model: modelOf(card, phase), base: ctx.settings.runner_base, branch: entry.branch || `work/${idOf(card)}`, runUrl: ctx.runUrl,
+    model: modelOf(card, phase), base: ctx.settings.runner_base, branch: entry.branch || `work/${idOf(card)}`, runUrl: ctx.runUrl, owner: ownerHere(),
   };
   ctx.claim = c;
   const line = `#${c.number} ${c.title} (${phase}) on the API, model ${c.model}`;
@@ -177,25 +190,17 @@ async function claim(ctx, entry) {
   const done = await ctx.deps.claim(ctx.repo, c.number, { phase, base: c.base, by: `the runner (${ctx.runUrl || 'by hand'}); a job works it on API credits, so start no worker for it` });
   if (done && done.branch) c.branch = done.branch;
   try {
-    const inputs = path.join(ctx.work, 'in');
-    const outs = path.join(ctx.work, 'out');
+    const inputs = inOf(ctx);
     fs.mkdirSync(inputs, { recursive: true });
-    fs.mkdirSync(outs, { recursive: true });
     if (ctx.tree) {
-      git.keepOut(ctx.tree, ctx.work);
       c.baseCommit = git.git(['rev-parse', 'HEAD'], { cwd: ctx.tree });
-      c.start = phase === 'build' ? git.prepare(ctx.tree, c.branch, ctx.token) : c.baseCommit;
+      c.start = (phase === 'build' && git.tip(ctx.tree, c.branch, ctx.token)) || c.baseCommit;
     }
     fs.writeFileSync(path.join(inputs, 'card.md'), card.body || '');
     const comments = ctx.gh ? await ctx.gh.comments(c.number) : [];
     fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(comments));
     fs.writeFileSync(path.join(inputs, 'comments.json'), JSON.stringify(comments.filter(trusted)));
-    // The agent's copy of the file the runner runs (se-flow's dev file), in its work folder, which git leaves out.
-    const own = path.join(ctx.work, 'flow.html');
-    if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);
-    const flow = path.relative(ctx.tree ? path.resolve(ctx.tree) : process.cwd(), own).split(path.sep).join('/');
-    fs.writeFileSync(path.join(inputs, 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs, outputs: outs }));
-    fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
+    open(ctx, c);
   } catch (e) {
     // The work could not start: the card goes back at once, not at the next look at the claims.
     await ctx.deps.release(ctx.repo, c.number, { phase, why: e.message, note: `${WORDS.released}: the run could not start the work (${e.message}). No agent ran. A later run or a session takes the card. Run: ${ctx.runUrl}` });
@@ -203,10 +208,26 @@ async function claim(ctx, entry) {
     sign(ctx, 'released', `#${c.number} was released before the work: ${e.message}`);
     throw new Error(`runner: #${c.number} was released before the work: ${e.message}`);
   }
-  // The older workflow files go on by the output card.
-  outputsOf({ card: c.number, model: c.model });
+  // The later jobs go on by the output claim, the older workflow files by the output card.
+  outputsOf({ claim: JSON.stringify(c), card: c.number, model: c.model });
   ctx.say(`Claimed ${line}.`);
   sign(ctx, 'claimed', `#${c.number} claimed, model ${c.model}`);
+}
+
+// The agent's checkout and work folder, from the claim and the files of `in`: the branch, the prompt, and the agent's copy
+// of the file the runner runs (se-flow's dev file), in the work folder, which git leaves out.
+function open(ctx, c) {
+  fs.mkdirSync(outOf(ctx), { recursive: true });
+  if (ctx.tree) {
+    git.keepOut(ctx.tree, ctx.work);
+    if (c.phase === 'build') git.prepare(ctx.tree, c);
+    else if (ctx.given) git.git(['checkout', '-q', c.baseCommit], { cwd: ctx.tree });
+  }
+  const own = path.join(ctx.work, 'flow.html');
+  if (ctx.flowFile && fs.existsSync(ctx.flowFile)) fs.copyFileSync(ctx.flowFile, own);
+  const flow = path.relative(ctx.tree ? path.resolve(ctx.tree) : process.cwd(), own).split(path.sep).join('/');
+  fs.writeFileSync(path.join(inOf(ctx), 'prompt.md'), promptFor({ repo: ctx.repo, flow, claim: c, inputs: inOf(ctx), outputs: outOf(ctx) }));
+  fs.writeFileSync(claimFile(ctx), JSON.stringify(c, null, 1));
 }
 
 // The project's setup for the agent (the setting agent_setup): sh <checkout>/<script> <checkout>, in the agent's
@@ -224,14 +245,16 @@ function agentSetup(ctx, runImpl = require('child_process').spawnSync) {
 // The agent's step: no GitHub token (the project's agent_setup ran at the acknowledgement). Writes out/result.json;
 // fails when the agent did not end cleanly.
 async function work(ctx, spawnImpl) {
-  const c = readJson(claimFile(ctx));
+  const c = claimOf(ctx);
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
   const report = await agent.work({
-    prompt: read(path.join(ctx.work, 'in', 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
+    prompt: read(path.join(inOf(ctx), 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
     effort: ctx.settings.runner_effort, budget: ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
-    log: path.join(ctx.work, 'out', 'progress.log'), spawnImpl,
+    log: ctx.log, spawnImpl,
   });
-  fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify(report, null, 1));
+  // The agent may have taken the folder away.
+  fs.mkdirSync(outOf(ctx), { recursive: true });
+  fs.writeFileSync(path.join(outOf(ctx), 'result.json'), JSON.stringify(report, null, 1));
   ctx.say(`The agent ended: ${JSON.stringify({ ...report, result: undefined })}`);
   return report.ended && !report.is_error ? 0 : 1;
 }
@@ -244,40 +267,63 @@ function checkedAndFound(body) {
   return !!c && /\S/.test(c.inner.replace(/<[^>\n]*>/g, ''));
 }
 
+// The end of the agent's job, also of one that was stopped: its commits as one file, and a result where the agent's step
+// left none. It runs where the agent ran, so nothing it says is trusted.
+function pack(ctx) {
+  const c = claimOf(ctx);
+  const out = outOf(ctx);
+  fs.mkdirSync(out, { recursive: true });
+  const file = path.join(out, 'result.json');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ ended: false, said: 'its step was stopped' }));
+  if (c.phase === 'build' && ctx.tree) git.pack(ctx.tree, path.join(out, results.COMMITS), c);
+  return 0;
+}
+
 async function handInCard(ctx) {
-  const c = readJson(claimFile(ctx));
+  const c = claimOf(ctx);
   if (!c) { ctx.say('No card was claimed: nothing to hand in.'); return 0; }
-  const out = path.join(ctx.work, 'out');
-  const result = readJson(path.join(out, 'result.json'));
-  const body = read(path.join(out, 'card.md'), 4 * 65536);
+  if (!ctx.given) pack(ctx);
+  else if (!fs.existsSync(path.join(ctx.result, 'result.json'))) {
+    // One rule ends the claim of a run that died (deps.js watchdog): the look that the end of this run asks for.
+    const why = `the job of the agent ended without a result, so the next look ends the claim of #${c.number}`;
+    ctx.say(`Nothing to hand in: ${why}.`);
+    sign(ctx, 'released', why);
+    return 1;
+  }
+  const out = ctx.given ? ctx.result : outOf(ctx);
+  const { result, body, report: said } = results.read(out);
   const problems = body ? [] : ['the agent wrote no card.md into the out folder'];
-  let committed = false;
+  let work = { committed: false };
   let pushed = '';
   let refusedPush = false;
   if (c.phase === 'build' && ctx.tree) {
-    committed = git.git(['rev-parse', 'HEAD'], { cwd: ctx.tree }) !== c.start;
-    if (!committed && !checkedAndFound(body)) problems.unshift('the agent committed nothing, and its card has no Implementation chapter that says what it checked and found');
-    else if (!git.holdsBase(ctx.tree, c.baseCommit)) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
+    work = git.take(ctx.tree, path.join(out, results.COMMITS), c);
+    if (work.wrong) problems.unshift(work.wrong);
+    else if (!work.committed && !checkedAndFound(body)) problems.unshift('the agent committed nothing, and its card has no Implementation chapter that says what it checked and found');
+    else if (!git.holdsBase(work.clean, work.commit, c.baseCommit)) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
   }
   let { how, why, kind } = verdict(result, problems, ctx.settings.runner_budget_usd);
-  if (committed) {
+  // Commits the runner does not push need a session or the person: no higher model changes that.
+  if (work.wrong) refusedPush = true;
+  else if (work.committed) {
     try {
-      // A fresh folder outside the checkout: nothing the agent left can be in it.
-      pushed = await git.push(ctx.tree, fs.mkdtempSync(path.join(require('os').tmpdir(), 'flow-clean-')), c.branch, ctx.repo, ctx.token || '', ctx.remote, ctx.wait);
+      await git.push(work.clean, work.commit, c.branch, ctx.repo, ctx.token || '', ctx.remote, ctx.wait);
+      pushed = work.commit;
     } catch (e) {
       why = `${how !== 'done' ? why + '; ' : ''}the push failed: ${e.message}`;
       if (e.fault) { how = 'released'; kind = PLATFORM; } else { how = 'stopped'; refusedPush = true; }
     }
   }
-  const report = read(path.join(out, 'report.md'), 6000) || String((result || {}).result || '').trim().slice(0, 6000) || 'The agent left no report.';
-  const nothing = c.phase === 'build' && !committed && checkedAndFound(body);
+  const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
+  const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);
   const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
   const tail = `${where}${costLine(result, c.model)} Run: ${ctx.runUrl}`;
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
       // Every card update names its model (se-flow #27): the runner's row in ## Versions.
-      const stamped = versions.stamp(read(path.join(ctx.work, 'in', 'card.md'), 4 * 65536), body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
+      const was = ctx.given ? (await ctx.gh.issue(c.number)).body || '' : read(path.join(inOf(ctx), 'card.md'));
+      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
@@ -294,6 +340,8 @@ async function handInCard(ctx) {
       }
     }
   }
+  // A refusal may quote the agent's text or a file's name.
+  why = results.unmarked(why);
   const up = how === 'stopped' && !refusedPush ? higher(c.model) : null;
   if (up) {
     await ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The run used \`${c.model}\`; the next run takes the card on \`${TIERS[up]}\` (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
@@ -362,4 +410,4 @@ async function run(ctx) {
   return ctx.state && ['done', 'released', 'api-closed', 'sign-in-refused'].includes(ctx.state.state) ? 0 : ctx.dryRun ? 0 : 1;
 }
 
-module.exports = { steps, walk, run, lookAtClaims, work, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };
+module.exports = { steps, walk, run, lookAtClaims, work, pack, agentSetup, handIn: handInCard, handInCard, checkedAndFound, promptFor, commentsText, idOf, sign, WORDS, STATE_OF_KIND };
