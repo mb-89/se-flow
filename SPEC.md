@@ -160,8 +160,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. One
   rule accepts it without: the person blessed its design, each check of it is green, and nothing a person sees has changed.
   The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
-  sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is not seen, unless the setting
-  names it: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
+  sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is never seen, whatever
+  a path of the setting says: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
   `**/test_*.py`. The record says "Accepted by the rule:
   nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. An
   output waits for the person where they see the change, where an open point asks them for a decision, where they set the
