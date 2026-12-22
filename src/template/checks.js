@@ -362,8 +362,25 @@ function colourOf(x) {
   return { yes: 'g', partly: 'y', no: 'r' }[x.met] || 'n';
 }
 const RANK = { r: 0, y: 1, g: 2, n: 3 };
-// A question that waits for the person comes before every other line.
+// A question that waits for the person.
 const isQuestion = (x) => x.kind === 'point' && x.needs === 'decision' && colourOf(x) === 'r';
+// How much a point matters by its own words: "criticality: high", "impact high, likelihood low", or the criticality of the
+// old point table. Criticality counts as impact and likelihood at once; 0 where the point states none of them.
+const LEVELS = ['low', 'medium', 'high', 'critical'];
+const STATES_A = /\b(criticality|impact|likelihood)\b[\s:=*_]*(low|medium|high|critical)\b/gi;
+const STATES_B = /\b(low|medium|high|critical)\s+(criticality|impact|likelihood)\b/gi;
+function weightOf(text, crit) {
+  if (crit) return (TEMPLATE.legacy.criticality.indexOf(crit) + 1) ** 2;
+  const t = String(text || ''), said = {};
+  for (const m of t.matchAll(STATES_B)) said[m[2].toLowerCase()] = LEVELS.indexOf(m[1].toLowerCase()) + 1;
+  for (const m of t.matchAll(STATES_A)) said[m[1].toLowerCase()] = LEVELS.indexOf(m[2].toLowerCase()) + 1;
+  const { criticality: c, impact: i, likelihood: l } = said;
+  return c ? c * c : (i || l || 0) * (l || i || 0);
+}
+// The order of the lines (CP1.15, PS2.13): red, then yellow; inside a colour what states its weight, the highest first; then
+// what the person decides; then the order of the card.
+const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' '), l.crit) : 0);
+const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
 // The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
@@ -375,7 +392,7 @@ function bottomLine(w, review) {
   }
   all.sort((a, b) => a.seq - b.seq);
   const lines = all.filter((l) => l.kind === 'point' || l.important || l.colour === 'y' || l.colour === 'r')
-    .sort((a, b) => isQuestion(b) - isQuestion(a) || RANK[a.colour] - RANK[b.colour] || a.seq - b.seq);
+    .sort(byWeight);
   const counted = all.filter((l) => l.colour !== 'n');
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
@@ -389,10 +406,6 @@ function bottomLine(w, review) {
   const loose = w.loose.filter((l) => TEMPLATE.chapters.find((c) => c.name === l.chapter).review === review);
   return { lines, questions, choices, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
-// Whether a Bottom line holds neither a question to the person nor a choice of the worker: a design may have left one
-// out. A point with another need is neither.
-const silent = ({ lines, loose }) => !loose.length && !lines.some((l) => l.kind === 'point' && (l.needs || 'decision') === 'decision');
-const SILENT = 'The worker names no open question and no choice of its own.';
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
@@ -409,4 +422,4 @@ function swipeOrder(items, isParked, order) {
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };
+  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, swipeOrder };

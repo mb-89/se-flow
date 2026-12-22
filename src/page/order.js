@@ -40,11 +40,6 @@ function planCmp(list) {
 const links = (i) => i.issue_dependencies_summary || {};
 const behind = (i) => (links(i).blocked_by || 0) > 0;
 const opens = (i) => links(i).blocking || 0;
-// The line over the cards: { front: cards with no open blocker, open: those of them that open others, later: the rest }.
-function front(cards) {
-  const f = cards.filter((i) => !behind(i));
-  return { front: f.length, open: f.filter((i) => opens(i) > 0).length, later: cards.length - f.length };
-}
 // The order of the front: what opens most first; then the shorter estimate (none last); then the longer wait; then the
 // plan. ctx: { repos: the repositories in the order of the setting }.
 function mvpOrder(items, ctx) {
@@ -60,4 +55,4 @@ function reviewOrder(cards, ctx) {
   return C.swipeOrder(cards, ctx.parked || (() => false), layers);
 }
 
-module.exports = { packageId, natural, planCmp, behind, front, mvpOrder, reviewOrder };
+module.exports = { packageId, natural, planCmp, mvpOrder, reviewOrder };

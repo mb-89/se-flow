@@ -1,4 +1,4 @@
-// What stands still until the person does something (SPEC R5.p): the page lists these cards with one sentence each, so that no
+// What stands still until the person does something (SPEC R5.p): the round names these cards with one sentence each, so that no
 // card waits for an integrator that is not there. A design or an output that waits for its review is no such card, unless
 // the tool asked something with it. Shared: runs in node and in the browser.
 'use strict';

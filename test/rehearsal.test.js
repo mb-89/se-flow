@@ -192,6 +192,18 @@ test('R5.o: a branch that got commits after the hand-in is not what the person b
   } finally { await w.close(); }
 });
 
+test('R5.o: a blessed output with no branch is no question to the person: it keeps its yes, and the log names it for the integrator', async () => {
+  const w = await built();
+  try {
+    await w.answer(1, 'bless');
+    sh(['update-ref', '-d', 'refs/heads/work/ER1.1'], w.git);
+    const before = w.issues[1].notes.length;
+    await w.look();
+    assert.deepStrictEqual([w.at(1), w.issues[1].notes.length], ['se:output-blessed', before], w.words(1));
+    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: there is no branch work\/ER1\.1 to merge; for the integrator/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: a yes with changes goes back for the changes first; a text that changed after the yes is not merged', async () => {
   const w = await built({}, [cardOf(1), cardOf(2)]);
   try {

@@ -34,7 +34,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
-| UC5 | Review | person | See what waits, one card or one group at a time, most valuable first; bless, send back, park or drop; the tool merges a blessed output |
+| UC5 | Review | person | See what waits, one card at a time or all in one list, most valuable first; bless, send back or park; the tool merges a blessed output |
 | UC6 | Run the loop | dispatcher, integrator | Dispatcher: stay free for the person, keep one living integrator for each repository with work. Integrator: keep the workers busy; keep something waiting for the person |
 | UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
 | UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
@@ -56,8 +56,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R2 Putting work in.** The tool shall check work before it exists:
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
   with every missing field at once. (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. The page
-  offers that on the card's row in the plan. (UC1, UC2)
+- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
 
@@ -106,45 +105,39 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
   GitHub again for cards that have not changed. (UC5, UC2)
-- e. The page shows all waiting cards of one group on one screen (`#view=groups`). A card's group is `group` of its
-  front matter, else its id before the first dot. The group that most open cards wait on comes first. Cards alone in
-  their group share a screen: by the letters of the group, then by their element, then the rest. A parked card is in
-  no group. (UC5)
-- f. Each card there shows a brief: its outcome in at most two sentences, the plan or the result, each line that a
-  bless waits for with its options and what a yes does, each choice the worker made, and the cards that wait on it. A
-  card with no such line says so, and names one
-  sentence to check first, with the row it comes from. The full text is one click away. (UC5)
-- g. For each card the person blesses, blesses with a note, sends back with a note, sets it aside for later (the park
-  mark) or drops it. A drop moves a design that waits into the backlog. One act blesses a group: exactly the cards its
-  button names. A card the person took out, or with a question not answered, stays. Each bless, send back and drop
-  is one record per card, with the hash of the text that was on the screen. A card whose text or state has changed
-  since then gets nothing written. (UC5)
-- h. All of it works on a phone and with the keyboard. A line says how many cards wait, how many the person answered
-  today in this browser, and how long the rest takes at the person's pace. With no pace yet, it says how long the rest
-  takes to read. (UC5)
+- e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, Queues and
+  Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
+  drop-down of the repositories, the menu and the buttons, and no other text. (UC5)
+- f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
+  person's own answers stand among them as "Your action". A row opens to its date, event, author and the whole text. (UC5)
+- g. The person's answer is for the text it was given on. A line whose text has changed has no answer, in any view. What the
+  person typed stays with its card: over a write that failed, and over Park. (UC5)
+- h. When an agent answers a note of the person, its answer stands folded over the card, headed "Answer to:" and the first
+  words of the note. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
-  blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
-- j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
-  in the Bottom line of the page, and in `waiting`. A design that names neither says so. (UC5)
-- k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
-  back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
-  the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
-  page goes on with what it holds. (UC5)
-- l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
-  After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
+  blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)
+- j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it blocks the
+  bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its impact and
+  likelihood, stands by that, the highest first; then what the person decides; then the order of the card. A point
+  written beside the table, and the open points of an older card with no table, show there too. `waiting` uses the same
+  order and names each choice the worker made. (UC5)
+- k. When GitHub refuses the token, one short dialog asks for a new one, and the
+  page goes on with what it holds. A browser with no token takes the one that an earlier cockpit left there, unless the
+  person took it away; else one short dialog asks for it, and without it the page shows its saved copy, with a small link
+  to paste the token. The page says "Nothing waits for you" only when it has read every repository; else it says
+  "Not read yet", or "Reading…" while it reads. (UC5)
+- l. An answer goes out at once and stands. With no network, or with a refused token, the answers stay on the device, also over a
   restart of the page, and go out when it is back. So does what the person has typed. Right before it writes, the page
   reads the card. If its state or its text is no longer the one the answer was given on, the page writes nothing, throws
-  the answer away, says so with a button that loads the page again, and shows the words so that the person can copy them.
+  the answer away and says so in one short sentence.
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
   under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
-- m. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
-  open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
-  line at the top says how many cards the front has, how many of them open others, and how many come later. After an
-  answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
-  card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
-  that blocks others closes, the page reads the links again within a minute. (UC5)
+- m. The waiting cards with no open blocker come first, and of these the ones that open most other cards. Both come from the
+  "blocked by" links that GitHub keeps, never from the text of a card. This is an order only: no text of the page speaks
+  of it. When a card that blocks others closes, the page reads the links again within a minute. An iteration that the
+  person did not choose hides no card that waits for them. (UC5)
 - n. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
@@ -166,15 +159,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
   output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
-  hand-in, a text that changed after the yes, a rule of the base it cannot meet. The job that merges runs no agent and no
+  hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
+  output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no
   code of the project. (UC4, UC5, UC7)
-- p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
-  sentence for each card, with what sets it going again. The first tab says in one line how many they are, and the line
-  opens the list. (UC5)
+- p. What stands still without a session or the integrator is named by `round`, with one sentence for each card that says what
+  sets it going again. The page does not show it. (UC6)
 - q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
   green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
   why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
-  and something is missing or stands still. No light is a colour alone. Remove keeps the token, so adding the repository
+  and something is missing. No light is a colour alone. Remove keeps the token, so adding the repository
   again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
 - r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
   files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link and a
