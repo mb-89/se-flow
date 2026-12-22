@@ -13,7 +13,7 @@ function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   if (!r) {
     try {
       const url = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?$/.exec(url);
+      const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url);
       if (m) r = m[1];
     } catch (e) { /* no checkout */ }
   }
