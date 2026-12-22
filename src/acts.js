@@ -37,6 +37,7 @@ const answers = require('./answers.js');
 const merge = require('./merge.js');
 const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
+const { privateIn, clean } = require('./private.js');
 const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -119,8 +120,8 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
-// { comments, earlier }. The sweep asks the same before it pushes.
-const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts));
+// { comments, earlier }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts)).map(clean).concat(privateGaps(card, body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -133,6 +134,14 @@ function named(card, body) {
   const [was, now] = [card.body, body].map((b) => { const x = blockers.named(b, card.repo); return [...x.refs, ...x.ids, ...x.loose].sort().map((r) => (x.refs.includes(r) ? R.short(r, card.repo) : r)).join(', '); });
   return pairs.filter(([, a, b]) => a && b && a !== b).map(([key, a, b]) => `front matter ${key} was "${a}" and is "${b}": a hand-in keeps it; remedy: write "${key}: ${a}"`)
     .concat(was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
+}
+
+// The private data in the lines that a hand-in adds or changes: its line and its kind, never the text.
+const INSTEAD = { secret: 'take it out, and name where it is kept', 'email address': 'write who is meant without the address', 'home path': 'write the path without the name of the user' };
+function privateGaps(card, body) {
+  const [old, now] = [card.body, body].map((b) => String(b || '').split(/\r?\n/));
+  return privateIn(body).filter((p) => now.slice(p.line - 1, p.last).some((l) => !old.includes(l)))
+    .map((p) => `line ${p.line} holds ${/^[aeiou]/.test(p.kind) ? 'an' : 'a'} ${p.kind}, and an issue can be public; remedy: ${INSTEAD[p.kind]}`);
 }
 
 function mustHaveNoGaps(gaps, state) {

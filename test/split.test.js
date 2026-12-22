@@ -78,7 +78,9 @@ test('R7.h: the agent finds what asks for the job\'s identity in no environment,
       assert.match(job.log, /Signed in \(identity\)/, name);
       const said = last(world);
       assert.match(said, /ANTHROPIC_FEDERATION_RULE_ID=fdrl_1/, 'the environment was read');
-      assert.strictEqual(/runtime-token/.test(said), shows, name);
+      // The report goes out without the value (R4.a), so the name of the variable tells whether the agent saw it.
+      assert.strictEqual(/ACTIONS_ID_TOKEN_REQUEST_TOKEN=/.test(said), shows, name);
+      assert.doesNotMatch(said, /runtime-token/, 'and no report publishes it');
     } finally { await world.close(); }
   }
 });

@@ -28,6 +28,7 @@ const versions = require('../../template/versions.js');
 const B = require('../../body.js');
 const acts = require('../../acts.js');
 const sha256 = require('../../sha256.js');
+const { clean } = require('../../private.js');
 
 const PROC = def.procedures.runner;
 
@@ -338,7 +339,8 @@ async function handInCard(ctx) {
   }
   git.drop(work);
   const giveBack = (o) => ctx.deps.release(ctx.repo, c.number, { phase: c.phase, why, owner: c.owner, ...o });
-  const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
+  // The report is a comment on the issue, and a refused card may stand in the summary: neither may hold private data.
+  const report = clean(said || ((result || {}).result || '').trim()) || 'The agent left no report.';
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);
   const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
   const tail = `${where}${costLine(result)} Run: ${ctx.runUrl}`;
@@ -357,7 +359,7 @@ async function handInCard(ctx) {
         how = 'released';
         kind = PLATFORM;
         why = `GitHub did not take the hand-in (${e.message})`;
-        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `The card #${c.number} as the agent wrote it:\n\n${body}\n\n`);
+        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `The card #${c.number} as the agent wrote it:\n\n${clean(body)}\n\n`);
       } else {
         how = 'stopped';
         why = `push refused the card: ${e.message}`;
