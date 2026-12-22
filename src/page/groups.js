@@ -146,10 +146,18 @@ function unlockOf(i, waiters) {
   const keys = new Set(waiters.get(i._key) || []);
   return { keys, n: Math.max(keys.size, (i.issue_dependencies_summary || {}).blocking || 0) };
 }
-// groups(cards, ctx): [{ key, repo, name, element, cards, unlocks }], the group whose bless unlocks most first.
-// ctx: { repos, waiters: Map of key -> Set of keys }. A group with one card would be a screen of its own: such cards
+// groups(cards, ctx): [{ key, repo, name, title, element, cards, unlocks }], the group whose bless unlocks most first.
+// ctx: { repos, waiters: Map of key -> Set of keys, all: every card the page holds }. A group with one card would be a screen of its own: such cards
 // stand together by the letters of their group (PG2, PG3, PG4: "PG"), then by their element, then ALONE to a screen.
 const ALONE = 8;
+// The plain title of a group: that of the card which has the group's code as its id; else its first card's; for cards
+// that only share a screen, their element.
+const bare = (i) => { const id = ORDER.packageId(i); return id && i.title.startsWith(id) ? i.title.slice(id.length).trim() || id : i.title; };
+function titleOf(g, all) {
+  if (g.cards.length > 1 && new Set(g.cards.map(groupOf)).size > 1) return (g.element ? g.element + ': ' : '') + g.cards.length + ' separate topics';
+  const own = all.find((i) => i._repo === g.repo && ORDER.packageId(i) === g.name);
+  return own ? bare(own) : bare(g.cards[0]) + (g.cards.length > 1 ? ' and ' + (g.cards.length - 1) + ' more' : '');
+}
 function groups(cards, ctx) {
   const plan = ORDER.planCmp(ctx.repos);
   const unlock = new Map(cards.map((i) => [i._key, unlockOf(i, ctx.waiters)]));
@@ -178,6 +186,7 @@ function groups(cards, ctx) {
     const els = [...new Set(g.cards.map(elementOf).filter(Boolean))];
     g.element = els.length <= 2 ? els.join(', ') : '';
     g.repo = g.cards[0]._repo;
+    g.title = titleOf(g, ctx.all || cards);
     // The first card may leave the group while the person works on it; the name stays.
     g.key = g.repo + ' ' + g.name;
   }

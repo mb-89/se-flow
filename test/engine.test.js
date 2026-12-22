@@ -93,7 +93,7 @@ test('R1.b: the pick rule holds only when the pull filters let the card through'
 
 test('R8.a: moves names each open move, who may make it, and whether its guard holds', () => {
   const m = engine.moves(mk(1, ['se:sent-back']), 'agent');
-  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false]]);
+  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false], ['take back', 'wait-input', false, true], ['take back', 'wait-output', false, false]]);
   assert.deepStrictEqual(engine.moves(mk(1, [], { closed: true })), []);
 });
 

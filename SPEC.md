@@ -88,7 +88,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answered, and for the requirements in `serves`. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
-- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. (UC5, UC2)
+- a. Only a person blesses, sends back, parks, drops, takes back, marks urgent, plans and backlogs. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the integrator merges the pull request once CI passes. (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
@@ -114,6 +114,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
+- k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
+  back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
+  the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
+  page goes on with what it holds. (UC5)
+- l. The person can take an answer back. An answer waits a few seconds before it goes out: an undo in that time leaves
+  no trace. After that, and as long as no worker has the card, `take back` puts it back to where it waited, with a
+  record; the answer before that record counts no more. A bless of a result goes to the integrator and has no undo after
+  those seconds. With no network, or with a refused token, the answers stay on the device, also over a restart of the
+  page, and go out once each when it is back. So does what the person has typed. (UC5)
+- m. One view (`#view=decided`) lists what the person decided on this device, what waits for them again first, then the newest, and where each card is now:
+  not sent yet, waits for a worker, for a session or for another card by its name, runs, waits for the person again,
+  merged. It lists the dropped cards and those set aside too, each with its way back. It says when the runner takes no
+  work. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.

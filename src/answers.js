@@ -33,7 +33,16 @@ function parse(comment) {
   }
 }
 
-const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c }));
+// An answer the person took back counts no more: its record and the one that takes it back leave the list together.
+function records(comments) {
+  const out = [];
+  for (const c of (comments || []).filter(trusted)) {
+    const r = parse(c);
+    if (r && r.act === 'take-back') out.pop();
+    else if (r) out.push(Object.assign(r, { c }));
+  }
+  return out;
+}
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
 module.exports = { MARK, trusted, parse, records, newest };

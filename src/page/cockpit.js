@@ -6,8 +6,13 @@
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
+const VERSIONS = require('../template/versions.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
+const REPLIES = require('./replies.js');
+const OUTBOX = require('./outbox.js');
+const { decidedView, DID } = require('./decided-view.js');
+const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
 const VERSION = require('../version.js');
@@ -15,7 +20,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', decided: 'se-flow.decided', typed: 'se-flow.typed' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -83,8 +88,8 @@ function startCockpit() {
   const LINK_REPOS = LINK_LIST && LINK_LIST.filter((r) => REPO_RE.test(r));
   const LINK_BAD = LINK_LIST ? LINK_LIST.filter((r) => !REPO_RE.test(r)) : [];
   const linkNote = () => (LINK_BAD.length ? 'The link names ' + LINK_BAD.join(', ') + ', which is no owner/name; it is left out. Fix the link: #repos=owner/name,owner/name.' : '');
-  // The view to open: MVP, unless the address names another (#view=groups, #view=queues or #view=plan).
-  const START_VIEW = ['mvp', 'groups', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
+  // The view to open: MVP, unless the address names another (#view=groups, #view=decided, #view=queues or #view=plan).
+  const START_VIEW = ['mvp', 'groups', 'decided', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
   let api = DEFAULT_API;
   let apiRefused = false;
   let pollFloorMs = 2000;
@@ -120,7 +125,7 @@ function startCockpit() {
   // The head of a queue: its name, its count and one time pill (DEC-U69).
   const QUEUES = [
     { id: 'waiting', name: 'Waiting for you',
-      parts: [{ id: 'mvps', head: 'MVPs' },
+      parts: [{ id: 'mvps', head: 'Most important' },
               { id: 'input', head: 'Design inputs: bless the plan' },
               { id: 'output', head: 'Design outputs: bless the result' },
               { id: 'parked', head: 'Parked' }] },
@@ -174,6 +179,7 @@ function startCockpit() {
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/) needs a permission the cockpit's token need not have: it is read with the repository's token (or
   // the first one) alone, and its refusal never changes which token serves the repository.
+  const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
     if (o.anon) return ghWith(path, o, null);
@@ -186,6 +192,7 @@ function startCockpit() {
     if (known) {
       try { return await ghWith(path, o, known); } catch (e) {
         if (!(e.status === 401 || e.status === 403) || rateLimited(e)) throw e;
+        if (e.status === 401) refused.add(known);
         const now = tokenMap();
         if (now[repo] === known) { delete now[repo]; setTokenMap(now); }
       }
@@ -197,11 +204,12 @@ function startCockpit() {
         if (repo) { const now = tokenMap(); if (now[repo] !== t) { now[repo] = t; setTokenMap(now); } }
         return r;
       } catch (e) {
+        if (e.status === 401) refused.add(t);
         if (rateLimited(e) || !(e.status === 401 || e.status === 403 || (repo && e.status === 404))) throw e;
         last = e;
       }
     }
-    if (repo && known && last.status === 401) last = new HttpError(403, 'the token that served it was refused, and no other fits', last.headers);
+    if (repo && known && last.status === 401 && !list.every((t) => refused.has(t))) last = new HttpError(403, 'the token that served it was refused, and no other fits', last.headers);
     last.noToken = !!repo;
     throw last;
   }
@@ -317,7 +325,7 @@ function startCockpit() {
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator);
   function repliesIn(comments) {
     const mine = personAnswers(comments).map((r) => r.c);
-    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).reverse() : [];
+    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).filter(REPLIES.speaks).reverse() : [];
   }
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
@@ -438,7 +446,7 @@ function startCockpit() {
   // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it for good goes. Returns
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
-  const listDue = (st) => !lightView() && Date.now() - (st.listAt || 0) >= LIST_MS;
+  const listDue = (st) => (!lightView() || view === 'decided') && Date.now() - (st.listAt || 0) >= LIST_MS;
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -538,6 +546,7 @@ function startCockpit() {
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
       if (late) handleError(late); else setLive();
+      outbox.pump();
     } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
     schedule();
@@ -556,7 +565,7 @@ function startCockpit() {
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
   }
   function handleError(e) {
-    if (e.status === 401) { setConn('error'); stop(); showHelp('GitHub refused the token (401). Make a new one, or check the repository.', 'token'); return; }
+    if (e.status === 401) { setConn('error'); stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
     if (e.status === 403 || e.status === 429) {
       const h = e.headers;
       let wait = 60;
@@ -576,7 +585,8 @@ function startCockpit() {
     if (e.status === 404) { setConn('error'); setBanner('Not found on GitHub: ' + e.message + '.', 'error', 'problems'); return; }
     if (e.status === -1) {
       setConn('offline');
-      setBanner('No connection to GitHub (' + e.message.replace(/^network: /, '') + '). The page tries again.', 'offline', 'browser');
+      offlineWhy = e.message.replace(/^network: /, '');
+      setBanner(offlineText(), 'offline', 'browser');
       return;
     }
     setConn('error');
@@ -759,6 +769,7 @@ function startCockpit() {
     drawSwipe();
     waiters = null;
     groupsView.render();
+    theDecided.render();
     info();
   }
   // A card that waits for the person and is in no queue: every view names it, so an empty queue never hides one.
@@ -1507,17 +1518,36 @@ function startCockpit() {
   }
 
   // ---------- Replies to the person's note ----------
+  // Leaves the footer of a session out of a rendered comment, and of a line of the tool all but the named paragraphs.
+  function forPerson(body, part) {
+    const last = body.lastElementChild;
+    if (last && /^Generated by Claude Code$/.test(last.textContent.trim())) { const rule = last.previousElementSibling; last.remove(); if (rule && rule.tagName === 'HR') rule.remove(); }
+    if (!part) return;
+    const text = (t) => t.replace(/[^\p{L}\p{N}]+/gu, '');
+    const want = part.map(text).join(' ');
+    for (const e of [...body.children]) if (!want.includes(text(e.textContent))) e.remove();
+  }
+  // What the person said last on a card, and the newest row of its versions: what a card that comes back needs first.
+  function lastSaid(k) {
+    const i = issues.get(k), cc = ccache.get(k);
+    const a = i && cc && personAnswers(cc.comments).pop();
+    if (!a) return null;
+    const t = VERSIONS.parse(i.body), row = VERSIONS.newest(t);
+    const at = t ? t.head.findIndex((h) => /^what changed$/i.test(h)) : -1;
+    return { act: a.act, text: a.text, since: row && at >= 0 ? row.cells[at] || '' : '' };
+  }
   function repliesEl(k) {
     const list = notes.get(k);
     if (!list || !list.length) return null;
     const box = el('section', { class: 'replies' });
-    box.append(el('p', { class: 'replies-head', text: 'Reply to your note (' + list.length + ', newest first)' }));
+    box.append(el('p', { class: 'replies-head', text: 'Reply to your note' + (list.length > 1 ? ' (' + list.length + ', newest first)' : '') }));
     for (const c of list) {
       const app = c.performed_via_github_app;
       const who = ((c.user && c.user.login) || 'unknown') + (app ? ' via ' + (app.slug || app.name || 'an app') : '');
       const doc = new DOMParser().parseFromString('<div id="r">' + (c.body_html || '') + '</div>', 'text/html');
       const body = el('div', { class: 'reply-body' });
       body.append(clean(doc.getElementById('r')));
+      forPerson(body, REPLIES.partOf(c.body));
       box.append(el('div', { class: 'reply' }, el('p', { class: 'reply-meta', text: who + ' · ' + new Date(c.created_at).toLocaleString() }), body));
     }
     return box;
@@ -1647,7 +1677,7 @@ function startCockpit() {
       // Groups reads the comments of the group on screen only.
       const sw = lightView();
       if (needsComments(i) && (!sw || onScreen().includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+      if ((!sw || (view === 'decided' && onScreen().includes(i._key))) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
@@ -1848,7 +1878,6 @@ function startCockpit() {
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; }
     if (!o) return;
     const n = o.issue.number;
-    const rp = repoPath(o.repo);
     const tab = tabOf(o.issue);
     const wi = SEChecks.isWorkItem(o.issue.body);
     const la = lineOpts(k, o.issue, act);
@@ -1863,14 +1892,8 @@ function startCockpit() {
       msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
       return;
     }
-    const waitLabel = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
     for (const b of buttons.children) b.disabled = true;
-    msg.textContent = 'Checking that the issue did not change…';
-    // Move the item at once to the queue of its new state; put it back if the write fails.
     const typed = ta.value;
-    let written = false;
-    // An answer ends a park: the label goes with the wait label.
-    const ov = { remove: [waitLabel, PARKED], add: [AFTER[tab][act]], done: false };
     // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
     // so the person does not scroll back up after each answer.
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
@@ -1880,48 +1903,23 @@ function startCockpit() {
     while (next && (next.hidden || next.classList.contains('q-empty'))) next = next.nextElementSibling;
     if (d0 && !next) next = qEls.working;
     if (d0) { d0.open = false; closeBubble(d0, false); }
-    overrides.set(k, ov);
-    proof.set(k, { ok: true, by: me, via: null, updated: null, comments: [] });
+    // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
+    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
+    msg.textContent = '';
+    ta.value = '';
+    if (ui) ui.gone(k, typed);
     render();
     if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
-    const putBack = (note) => {
-      overrides.delete(k);
-      proof.delete(k);
-      render();
-      if (ui) { opened.set(k, o); ui.back(k, note, typed); return; }
-      // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
-      opened.set(k, o);
-      drawPanel(k, note, typed);
-      for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
-      const d = itemEls.get(k);
-      if (d) d.open = true;
-    };
-    try {
-      // D8: read again with the ETag; write only on 304.
-      const r = await gh(rp + '/issues/' + n, { etag: o.etag, media: 'application/vnd.github.full+json' });
-      if (r.status !== 304) {
-        o.etag = r.etag; o.issue = r.data;
-        putBack('The issue changed after you opened it. Nothing was written. Read the new version below, then answer again.');
-        return;
-      }
-      // What to write comes from src/acts.js (card A3): the record comment, then the labels. write() carries it out.
-      try {
-        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: la.lines, notes: la.notes } });
-      } catch (e) { if (e.recordWritten) written = true; throw e; }
-      written = true;
-      lineState.delete(k);
-      // The answer is written: the comment text is used up.
-      if (ta.value === typed) ta.value = '';
-      if (msg.textContent.startsWith('Checking')) msg.textContent = '';
-      // The next poll confirms the new state and ends the local move.
-      ov.done = true;
-    } catch (e) {
-      putBack(written
-        ? 'Your answer comment was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.'
-        : 'Not written: ' + e.message + '. The item is back in your queue.');
-      handleError(e);
-    }
+    const r = await going;
+    if (r.ok || r.undone || r.gone) return;
+    opened.set(k, r.fresh || o);
+    if (ui) { ui.back(k, r.note, typed); return; }
+    // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
+    drawPanel(k, r.note, typed);
+    for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
+    const d = itemEls.get(k);
+    if (d) d.open = true;
   }
   // D9: the comment is the record; labels follow and are retried. All writes go through write(plan): src/page/write.js.
   const writer = WRITE.makeWriter(gh, { load: () => loadJson(KEY.writes, []), save: (list) => store(KEY.writes, list.length ? JSON.stringify(list) : null) });
@@ -1938,28 +1936,13 @@ function startCockpit() {
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
     const hadFocus = d0 && d0.contains(document.activeElement);
     if (d0) { d0.open = false; closeBubble(d0, false); }
-    const ov = on ? { remove: [], add: [PARKED], done: false } : { remove: [PARKED], add: [], done: false };
-    overrides.set(k, ov);
+    const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
     render();
     focusAfter(rowsBefore, d0, hadFocus && on);
-    const n = i.number;
-    const rp = repoPath(i._repo);
-    try {
-      await write({ rp, issue: i, act: 'park', opts: { off: !on }, retry: false });
-      ov.done = true;
-      // The label changed the issue. The copy the person reads stays the base of an answer while its body is the same.
-      const o = opened.get(k);
-      if (o) {
-        const r = await gh(rp + '/issues/' + n, { media: 'application/vnd.github.full+json' });
-        if (r.data && r.data.body === o.issue.body) { o.etag = r.etag; o.issue = r.data; }
-      }
-    } catch (e) {
-      overrides.delete(k);
-      render();
-      for (const b of buttons.children) b.disabled = false;
-      msg.textContent = 'Not written: ' + e.message + '.';
-      handleError(e);
-    }
+    const r = await going;
+    if (r.ok || r.undone) return;
+    for (const b of buttons.children) b.disabled = false;
+    msg.textContent = r.note;
   }
 
   // ---------- Swipe (CP1.13): a mode of Queues, one waiting card at a time, made for the phone ----------
@@ -1969,8 +1952,8 @@ function startCockpit() {
   let view = 'mvp';                // the first tab: the one card that matters now (CP1.16)
   const swipeOn = () => view === 'mvp';
   // The views that read the details of the cards on screen only.
-  const lightView = () => view === 'mvp' || view === 'groups';
-  const onScreen = () => (view === 'mvp' ? swKeys : groupsView.keys());
+  const lightView = () => view === 'mvp' || view === 'groups' || view === 'decided';
+  const onScreen = () => (view === 'mvp' ? swKeys : view === 'groups' ? groupsView.keys() : theDecided.keys());
   let swShown = null;              // the card the page last scrolled to the top for
   let swDeck = [];                 // the waiting items in swipe order (render)
   let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
@@ -1986,6 +1969,7 @@ function startCockpit() {
   }
   function drawSwipe() {
     if (!swipeOn()) return;
+    swShowLast();
     const order = swOrder();
     // While the first read fills the queue, the top follows the order; then it stays while the person reads.
     if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
@@ -1997,7 +1981,7 @@ function startCockpit() {
     const i = swTop && issues.get(swTop);
     const parked = !!i && labelsOf(i).includes(PARKED);
     const unparked = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)).length;
-    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : 'MVPs';
+    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : 'Matters most now:';
     $('#sw-prog').textContent = !i ? '' : (at + 1) + ' of ' + order.length + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
@@ -2021,6 +2005,7 @@ function startCockpit() {
       if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
       if (!o || !d) swEl.body.append(el('p', { class: 'meta', text: 'Loading…' }));
       else {
+        swEl.body.append(...groupsView.intro(swTop, o.issue, tab));
         swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
         if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
       }
@@ -2061,7 +2046,8 @@ function startCockpit() {
       swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
-    back(k, note, typed) { swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
+    gone(k, typed) { swGone(k, typed); },
+    back(k, note, typed) { swGone(null); swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
   };
   // The comment's speech bubble: open or closed; its tail points at the Comment button.
   function swComment(open) {
@@ -2070,6 +2056,26 @@ function startCockpit() {
     b.setAttribute('aria-expanded', String(open));
     if (open) swEl.reason.style.setProperty('--tail', Math.max(8, b.offsetLeft + b.offsetWidth / 2 - 6) + 'px');
   }
+  // The last card answered here, with its undo: the next card stands in its place at once.
+  let swLast = null;
+  function swGone(k, typed) {
+    swLast = k && { k, typed, title: issues.get(k).title };
+    swShowLast();
+  }
+  function swShowLast() {
+    const d = swLast && decided().find((x) => x.k === swLast.k);
+    $('#sw-last').hidden = !d || !canUndo(swLast.k);
+    if (d) $('#sw-last span').textContent = DID[d.act] + ': ' + swLast.title;
+  }
+  $('#sw-last button').addEventListener('click', async () => {
+    const { k, typed } = swLast;
+    const r = await undo(k);
+    if (!r.ok && !r.undone) { $('#sw-last span').textContent = r.note; return; }
+    swGone(null);
+    swTop = k;
+    drawSwipe();
+    if (typed) { swEl.text.value = typed; swComment(true); }
+  });
   function swAct(act) {
     const k = swTop;
     const i = k && issues.get(k);
@@ -2088,6 +2094,7 @@ function startCockpit() {
       if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
+      swGone(k, swEl.text.value);
       return parkItem(k, true, swEl.msg, swEl.acts);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
@@ -2136,52 +2143,134 @@ function startCockpit() {
     try { await inPool(tasks); saveSoon(); } catch (e) { handleError(e); }
     render();
   }
-  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card. The
-  // answers go out one after the other, so GitHub gets no burst of writes. Each one reads the card again first: with
-  // another text or state than on the screen, nothing is written.
-  let quickLine = Promise.resolve();
+  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card; or its
+  // undo: take-back, unpark. It goes through the outbox (src/page/outbox.js): one after the other, after a moment for the
+  // undo, and once there is a network. Each one reads the card again first: with another text or state than on the
+  // screen, nothing is written.
+  const HOLD_MS = pollFloorMs < 2000 && hash.has('hold') ? Number(hash.get('hold')) : 5000;
+  const waitLabel = (tab) => (tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input']);
+  // What an entry writes, and the labels it moves the card by.
+  function planOf(e) {
+    const opts = { text: e.text, lines: e.lines, notes: e.notes }, wait = waitLabel(e.tab);
+    const answered = (to) => ({ remove: [wait, PARKED], add: [to] });
+    return {
+      bless: () => ({ act: 'bless', opts, from: wait, ov: answered(AFTER[e.tab].bless) }),
+      'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
+      later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
+      drop: () => ({ act: 'backlog', opts: { text: e.text }, from: wait, ov: answered(LABEL['backlog']) }),
+      'take-back': () => ({ act: 'take back', opts: {}, from: e.from, ov: { remove: [e.from], add: [wait] } }),
+      unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
+    }[e.act]();
+  }
+  function move(e) {
+    overrides.set(e.k, Object.assign({ done: false }, planOf(e).ov));
+    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
+  }
+  let memory = [];
+  const outbox = OUTBOX.makeOutbox({
+    read: () => loadJson(KEY.outbox, memory),
+    write: (l) => { memory = l; store(KEY.outbox, l.length ? JSON.stringify(l) : null); },
+    hold: HOLD_MS, now: () => Date.now(), later: (f, ms) => setTimeout(f, ms), send: (e) => sendAnswer(e),
+    changed: () => { if (banner.dataset.kind === 'offline') setBanner(offlineText(), 'offline'); renderSoon(); },
+  });
+  async function sendAnswer(e) {
+    const p = planOf(e), k = e.k;
+    if (Date.now() < pausedUntil) return { wait: true };
+    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); decidedSet(k, { note }); render(); return Object.assign({ ok: false, note }, more); };
+    const rp = repoPath(e.repo);
+    try {
+      const read = await gh(rp + '/issues/' + e.number, { media: 'application/vnd.github.full+json' });
+      const now = read.data;
+      const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
+      const undo = e.act === 'take-back' || e.act === 'unpark';
+      const to = p.ov.add.find((l) => STATES.includes(l));
+      let comments = null, issue = now;
+      if (e.tried || e.act === 'take-back') comments = (await gh(rp + '/issues/' + e.number + '/comments?per_page=100&page=' + Math.max(1, Math.ceil(now.comments / 100)))).data;
+      // A try before this one was cut short after its record: only the labels are missing, or not even they.
+      const recorded = !!e.tried && comments.some((c) => { const r = ANSWERS.parse(c); return r && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; });
+      if (recorded && st.join() === to) return done();
+      if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
+      else if (now.state !== 'open' || (!undo && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+        overrides.delete(k);
+        merge(e.repo, [now]);
+        const gone = now.state !== 'open' || st.join() !== p.from;
+        return back(undo ? 'Too late to undo: a worker has it already.' : gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+      }
+      // GitHub's own clock: a record from this time on is this answer's.
+      if (!e.tried) outbox.note(e, { tried: now.updated_at });
+      await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: e.act !== 'later' && e.act !== 'unpark', recorded });
+      return done();
+    } catch (x) {
+      handleError(x);
+      // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
+      if (x.status === -1 || x.status === 401 || rateLimited(x)) return { wait: true };
+      return back(x.recordWritten ? 'Your answer was written, but the label change failed: ' + x.message + '. The page tries again at the next poll.' : 'Not written: ' + x.message + '.');
+    }
+    function done() {
+      if (e.act !== 'later' && e.act !== 'unpark') lineState.delete(k);
+      opened.delete(k);
+      const ov = overrides.get(k);
+      if (ov) ov.done = true;
+      return { ok: true };
+    }
+  }
+  function enqueue(e, title) {
+    move(e);
+    if (e.act === 'take-back' || e.act === 'unpark') decidedSet(e.k, null);
+    else decidedSet(e.k, { k: e.k, title, act: e.act, text: e.text || '', tab: e.tab, at: Date.now(), note: '' });
+    renderSoon();
+    return outbox.add(e);
+  }
   function quick(k, act, text, shown) {
     const tab = tabOf(shown);
-    const wait = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
     const la = act === 'later' || act === 'drop' ? { waits: [] } : lineOpts(k, shown, act);
     if (la.waits.length) return Promise.resolve({ ok: false, note: 'Waits for ' + la.waits.join(', ') + '.' });
-    const plan = {
-      bless: { act: 'bless', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
-      'send-back': { act: 'send back', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
-      later: { act: 'park', opts: {}, ov: { remove: [], add: [PARKED] } },
-      drop: { act: 'backlog', opts: { text }, ov: { remove: [wait, PARKED], add: [LABEL['backlog']] } },
-    }[act];
-    const ov = Object.assign({ done: false }, plan.ov);
-    overrides.set(k, ov);
-    if (act === 'bless' || act === 'send-back') proof.set(k, { ok: true, by: me, via: null, updated: null });
-    renderSoon();
-    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note) => { overrides.delete(k); proof.delete(k); render(); return { ok: false, note }; };
-    const run = async () => {
-      if (Date.now() < pausedUntil) return back('Not written: GitHub asked the page to wait. Answer again after ' + new Date(pausedUntil).toLocaleTimeString() + '.');
-      const rp = repoPath(shown._repo);
-      try {
-        const now = (await gh(rp + '/issues/' + shown.number, { media: 'application/vnd.github.full+json' })).data;
-        const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
-        if (now.state !== 'open' || now.body !== shown.body || st.join() !== wait) {
-          overrides.delete(k);
-          merge(shown._repo, [now]);
-          const gone = now.state !== 'open' || st.join() !== wait;
-          return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
-        }
-        await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
-        if (act !== 'later') lineState.delete(k);
-        opened.delete(k);
-        ov.done = true;
-        return { ok: true };
-      } catch (e) {
-        handleError(e);
-        return back(e.recordWritten ? 'Your answer was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.' : 'Not written: ' + e.message + '.');
-      }
-    };
-    const r = quickLine.then(run);
-    quickLine = r.catch(() => {});
-    return r;
+    return enqueue({ k, repo: shown._repo, number: shown.number, act, text, lines: la.lines, notes: la.notes, tab, sha: sha256(shown.body) }, shown.title);
+  }
+  // ---------- What the person decided, and its undo ----------
+  // The last decisions of this browser: [{ k, title, act, text, tab, at, note: why it was not written }], newest first.
+  const decided = () => loadJson(KEY.decided, []);
+  function decidedSet(k, d) {
+    const list = decided(), old = list.find((x) => x.k === k);
+    if (d && !d.k && !old) return;
+    store(KEY.decided, JSON.stringify((d ? [Object.assign({}, d.k ? null : old, d)] : []).concat(list.filter((x) => x.k !== k)).sort((a, b) => b.at - a.at).slice(0, 100)));
+  }
+  // The state label an undo starts from, or null: a worker has the card, or a result is on its way into main.
+  function undoFrom(k) {
+    const i = issues.get(k), s = i && stateOf(i);
+    if (!i || s.length !== 1) return null;
+    if (labelsOf(i).includes(PARKED)) return PARKED;
+    return [LABEL['input-blessed'], LABEL['sent-back'], LABEL['backlog']].includes(s[0]) ? s[0] : null;
+  }
+  const canUndo = (k) => { const e = outbox.find(k); return e && !e.tried ? e.act !== 'take-back' && e.act !== 'unpark' : !e && !!undoFrom(k); };
+  function undo(k) {
+    if (outbox.cancel(k)) { overrides.delete(k); proof.delete(k); decidedSet(k, null); render(); return Promise.resolve({ ok: true }); }
+    const i = issues.get(k), from = undoFrom(k);
+    if (!from) return Promise.resolve({ ok: false, note: 'Too late to undo: a worker has it already.' });
+    const d = decided().find((x) => x.k === k);
+    // A result sent back waits as a result again; the card says which: a result has its Implementation.
+    const tab = from === PARKED ? tabOf(i) : from !== LABEL['sent-back'] ? 'input' : d ? d.tab : SEChecks.workItem(i.body).chapters.Implementation ? 'output' : 'input';
+    const e = { k, repo: i._repo, number: i.number, act: from === PARKED ? 'unpark' : 'take-back', from, tab };
+    return enqueue(e);
+  }
+  let offlineWhy = '';
+  const offlineText = () => { const n = outbox.list().length; return 'No connection to GitHub (' + offlineWhy + ').' + (n ? ' ' + (n === 1 ? 'Your answer waits' : 'Your ' + n + ' answers wait') + ' on this device and will go out when it is back.' : ' You can go on: your answers wait here until it is back.'); };
+  // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
+  // any time: what is still in its moment goes out now, and what the person typed is kept.
+  window.addEventListener('online', () => { if (document.body.dataset.ready) schedule(0); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(true); } else if (timer) schedule(0);
+  });
+  window.addEventListener('pagehide', () => keepTyped());
+  // What the person typed and has not sent: the notes, and the answers to the lines with the text they are for.
+  const typed = loadJson(KEY.typed, { notes: [], lines: [] });
+  for (const [k, l] of typed.lines) lineState.set(k, Object.assign({ open: new Set(), body: null }, l));
+  function keepTyped() {
+    const some = (x) => Object.keys(x).length > 0;
+    const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
+    const notes = groupsView.notes();
+    store(KEY.typed, lines.length || notes.length ? JSON.stringify({ notes, lines }) : null);
   }
   // The full text of a card, in the card's own place: the ticket the other views show.
   async function groupFull(k, box) {
@@ -2197,14 +2286,22 @@ function startCockpit() {
     } catch (e) { box.textContent = 'Could not read the card: ' + e.message; handleError(e); }
   }
   const groupsView = groupView({
-    $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, canWrite: writeBlock, quick, full: groupFull, read: groupRead,
+    $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, said: lastSaid, issues: () => [...issues.values()], canWrite: writeBlock, quick, undo, canUndo, typed: typed.notes, unsent: (k) => { const e = outbox.find(k); return !!e && (Date.now() - e.at > HOLD_MS + 1500 || statusEl.dataset.conn === 'offline'); }, full: groupFull, read: groupRead,
     ready: () => document.body.dataset.ready === '1', nothing,
     deck: () => swDeck.filter((i) => !labelsOf(i).includes(PARKED)),
     parked: () => swDeck.filter((i) => labelsOf(i).includes(PARKED)).length,
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
     log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
   });
-  window.addEventListener('beforeunload', (e) => { if (groupsView.writing() || writer.pending.length) e.preventDefault(); });
+  const theDecided = decidedView({
+    $, el, decided, undo, canUndo, issue: (k) => issues.get(k), state: (i) => { const s = stateOf(i); return s.length === 1 ? s[0] : null; }, labelsOf, LABEL, PARKED, WITH_PERSON,
+    all: () => [...issues.values()].filter((i) => repos().includes(i._repo)), unsent: (k) => outbox.find(k), offline: () => statusEl.dataset.conn === 'offline',
+    blockers: (k) => ((deps.get(k) || {}).blockers || []).filter((b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; }).map((b) => b.key),
+    comments: (k) => (ccache.get(k) || {}).comments || null, planState, ready: () => document.body.dataset.ready === '1',
+    read: () => { if (!running) fillDetails(false).then(() => { render(); saveSoon(); }, handleError); },
+    show: (k) => { showView('groups'); groupsView.open(k); },
+  });
+  window.addEventListener('beforeunload', (e) => { if (writer.pending.length) e.preventDefault(); });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {
@@ -2213,11 +2310,13 @@ function startCockpit() {
     $('#view-queues').hidden = name !== 'queues';
     $('#swipe').hidden = name !== 'mvp';
     $('#groups').hidden = name !== 'groups';
+    $('#decided').hidden = name !== 'decided';
     $('#plan').hidden = name !== 'plan';
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     groupsView.render();
     renderPlan();
+    theDecided.render();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2258,6 +2357,21 @@ function startCockpit() {
     help.close();
     await start();
   });
+  // A token that has run out: a new one takes its place, and the page goes on with what it holds.
+  $('#r-save').addEventListener('click', async () => {
+    const tok = $('#r-token').value.trim();
+    if (!tok) { $('#r-err').textContent = 'Paste the new token.'; return; }
+    setTokens(tokens().filter((t) => !refused.has(t) && t !== tok).concat(tok));
+    $('#r-token').value = '';
+    $('#renew').close();
+    if (!issues.size || !document.body.dataset.ready) { await start(); return; }
+    setConn('idle');
+    try { me = (await gh('/user')).data.login; } catch (e) { handleError(e); return; }
+    saveSoon();
+    render();
+    schedule(0);
+  });
+  $('#r-help').addEventListener('click', () => { $('#renew').close(); showHelp('', 'token'); });
   function showSettings() {
     $('#s-repo').value = repos().join('\n');
     $('#s-repo').readOnly = !!LINK_REPOS;
@@ -2410,6 +2524,7 @@ function startCockpit() {
         render();
         await revalidate();
         setLive();
+        outbox.pump();
         schedule();
         return;
       }
@@ -2418,6 +2533,7 @@ function startCockpit() {
       render();
       saveSoon();
       setLive();
+      outbox.pump();
     } catch (e) {
       // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".
       partial = true;
@@ -2427,6 +2543,8 @@ function startCockpit() {
     }
     schedule();
   }
+  // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
+  outbox.list().forEach(move);
   start();
 }
 

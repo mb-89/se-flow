@@ -22,6 +22,7 @@
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
+//   take back   { role, comments }                                               the person's: the last answer counts no more
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
@@ -286,6 +287,17 @@ const ACTS = {
     steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
     return { from: card.state, to: t.to, steps };
   },
+  // The person takes the last answer back, as long as nobody works on it: the card waits again as it did.
+  'take back'(card, o) {
+    const r = answers.newest(o.comments);
+    const fits = { backlog: ['drop'], 'input-blessed': ['bless', 'bless-with-changes'], 'sent-back': ['send-back'] }[card.state];
+    if (fits && !(r && fits.includes(r.act))) throw refuse(`#${card.number} has no answer that put it into ${card.state}`, `its newest answer is ${fits.join(' or ')}`, 'answer the card anew once it waits for you');
+    const tab = (r && r.tab) || 'input';
+    const t = transition(card.state, 'take back', o.role, card.state === 'sent-back' && tab === 'output' ? 'wait-output' : 'wait-input');
+    const steps = [comment(card.number, bless.record({ tab, act: 'take-back', body: card.body })), ...relabel(card.number, [labelOf(t.to)], [labelOf(card.state)])];
+    return { from: card.state, to: t.to, steps };
+  },
+
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels } = require('./engine.js');

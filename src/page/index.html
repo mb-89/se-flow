@@ -570,6 +570,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .g-bar button { width: 44px; flex: none; font-size: 20px; line-height: 1; cursor: pointer; }
 .g-pick { flex: 1; min-width: 0; }
 .g-pick select { width: 100%; font-weight: 600; font-size: 16px; padding: 0 8px; }
+.g-title { margin: 12px 0 0; font-size: 19px; line-height: 1.25; }
+.gc-again { border-left: 3px solid var(--accent); padding-left: 12px; }
 .g-line { margin: 6px 0 0; font-size: 14px; }
 .g-keys { margin: 6px 0 0; font-size: 14px; }
 .g-keys p { margin: 6px 0; line-height: 1.9; }
@@ -609,14 +611,28 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .gc-acts button[aria-disabled="true"] { opacity: .5; }
 .gc-full { margin-top: 10px; }
 .gc-over { display: none; }
+.gc-over p { flex: 1; min-width: 0; margin: 0; }
 .gc:not([data-done=""]) { padding: 6px 14px; border-style: dashed; color: var(--muted); }
 .gc:not([data-done=""]) > * { display: none; }
-.gc:not([data-done=""]) > .gc-over { display: block; margin: 0; }
+.gc:not([data-done=""]) > .gc-over { display: flex; gap: 12px; align-items: center; margin: 0; }
+.gc-over button, .dc button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; flex: none; }
+.dc { border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; gap: 12px; align-items: center; }
+.dc > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dc p { margin: 2px 0; }
+.dc-now { font-weight: 600; }
+.dc[data-now="again"] .dc-now { color: var(--wait); }
+.dc[data-now="failed"] .dc-now { color: var(--bad); }
+#decided h2 { font-size: 17px; margin: 18px 0 0; }
+#decided .notice { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; }
 .g-foot { border-top: 1px solid var(--line); padding-top: 4px; }
 .g-foot button { min-height: 44px; font-weight: 600; text-align: left; }
 .g-foot button[data-group-act="bless"]:not(:disabled) { background: var(--ok); border-color: var(--ok); color: #fff; }
 @media (pointer: coarse) { .g-keys { display: none; } .gc:focus { outline: none; } }
 .sw-bar { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.sw-last { display: flex; gap: 12px; align-items: center; margin: 8px 0 0; color: var(--muted); }
+.sw-last[hidden] { display: none; }
+.sw-last span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sw-last button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
 .sw-top { margin: 0 0 6px; color: var(--muted); }
 .sw-top b { color: var(--fg); }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
@@ -631,8 +647,9 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 #sw-reason label { display: block; color: var(--muted); font-size: 14px; }
 #sw-reason textarea { font-size: 16px; min-height: 80px; }
 @media (max-width: 600px) {
-  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-  header .where { order: 5; flex-basis: 100%; white-space: normal; }
+  header { gap: 8px; padding: 6px 12px; }
+  header .where { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
   #tabs { padding: 6px 12px 0; }
   details.item > summary { flex-wrap: wrap; }
@@ -668,8 +685,9 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </details>
 </header>
 <nav id="tabs" role="tablist" aria-label="Views">
-  <button type="button" role="tab" data-tab="mvp" aria-selected="true">MVP</button>
+  <button type="button" role="tab" data-tab="mvp" aria-selected="true">Now</button>
   <button type="button" role="tab" data-tab="groups" aria-selected="false">Groups</button>
+  <button type="button" role="tab" data-tab="decided" aria-selected="false">Decided</button>
   <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
   <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
 </nav>
@@ -686,6 +704,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     </div>
   </div>
   <div id="swipe" hidden>
+    <p id="sw-last" class="sw-last" role="status" hidden><span></span><button type="button" data-act="undo">Undo</button></p>
     <div id="sw-bar" class="sw-bar">
       <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
       <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
@@ -709,6 +728,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <span class="g-pick"><select id="g-pick" aria-label="The group"></select></span>
       <button type="button" id="g-next" aria-label="The next group">›</button>
     </div>
+    <h2 id="g-title" class="g-title"></h2>
     <p id="g-progress" class="meta g-line" role="status"></p>
     <p id="g-what" class="meta g-line"></p>
     <details class="meta g-keys"><summary>Keys</summary><p id="g-keys"></p></details>
@@ -716,6 +736,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <div id="g-foot" class="g-foot"></div>
     <p id="g-empty" class="meta" hidden></p>
   </div>
+  <div id="decided" hidden></div>
   <div id="plan" hidden>
     <div id="plan-filters" role="group" aria-label="Show states">
       <label><input type="checkbox" value="waiting" checked> waits for you</label>
@@ -804,7 +825,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <h3>3. Serve it with GitHub Pages</h3>
     <p><b>The SE address.</b> SE publishes this page to <code>https://mb-89.github.io/SE/cockpit/</code> on each
        change in <code>main</code>. Open that address on your phone, set up the token there (chapter 1), and work
-       on the MVP tab.</p>
+       on the tab Now.</p>
     <p><b>Your own copy.</b> You can also serve the page from a GitHub repository of your own. Then you open it with an https address, also on
        your phone. The page holds no data: publishing it publishes no plan and no token.</p>
     <ol>
@@ -840,11 +861,11 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li><b>Every heading folds:</b> click a heading to fold or open it: a queue, a group in a queue (for example
           "Parked"), Blocked, Problems, and a repository in the Plan. The groups in the queues are open at each
           start; the page stores nothing about a fold.</li>
-      <li><b>Waiting for you:</b> "MVPs" comes first: the items of most value, ten by default (the setting "MVPs";
+      <li><b>Waiting for you:</b> "Most important" comes first: the items of most value, ten by default (the setting "Most important";
           0 turns the group off), design inputs and outputs mixed. The value of an item is the number of open cards
           that wait on it, directly or through other cards, by <code>blocked_by</code> in their front matter. Ties go to
-          the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer an MVP, the item of
-          next value fills the list from the bottom. An MVP is not listed again below.
+          the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer one, the item of
+          next value fills the list from the bottom. It is not listed again below.
           "Design inputs: bless the plan" holds what an agent wants to build. "Design outputs: bless the result"
           holds finished work. In an open item, the design input and the design output are each one fold group;
           the design input of a finished item, which you blessed before, is folded below the design output. "Parked" holds what you set aside. Its count is what the agents wait for, parked items included;
@@ -904,15 +925,15 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
-    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
-       That is the first card in the MVPs order over every waiting card that is not parked; the parked ones come
+    <p><b>Now</b> is the first tab, and the cockpit opens on it: it shows one card, the one that matters most now.
+       That is the first card in the order of "Most important" over every waiting card that is not parked; the parked ones come
        last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
        answers: up and down only scroll. Each button writes the same answer as the button of a queue row.
        <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
        comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
        while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
-       bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
+       bless and send back. Now reads the comments only of the card on screen and the next one, and no dependency
        links, so the phone spends little of the rate limit. <b>Queues</b> and <b>Plan</b> show everything else.</p>
     <p><b>Groups</b> shows all waiting cards of one group on one screen; the address <code>#view=groups</code> opens it.
        The group whose answers unlock most cards comes first. A card alone in its group stands with others of the same
@@ -926,6 +947,12 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        record per card. Untick a card to take it out. A card whose question waits is never in it. If a card changed
        after you read it, nothing is written for it, and its new text shows. The line at the top counts the cards that
        wait and those you answered today in this browser, and tells how long the rest takes at your pace.</p>
+    <p><b>Undo:</b> an answered card folds to one line with <b>Undo</b>. In the first five seconds nothing has left your
+       device. After that, Undo works until a worker takes the card. A blessed result goes to the integrator: it has
+       no undo after the five seconds. <b>No network:</b> go on. Your answers and notes stay on this device and go out
+       when it is back, also if you close the page and open it again. The page itself needs the network to open.</p>
+    <p><b>Decided</b> lists what you decided on this device and where each card is now. "It waits for you again" has a
+       button that opens the card. A dropped card and one you set aside have <b>Bring back</b>.</p>
   </section>
 
   <section data-chapter-body="problems" hidden>
@@ -1013,6 +1040,19 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </section>
 </dialog>
 
+<dialog id="renew" aria-labelledby="renew-title">
+  <h2 id="renew-title">GitHub refused the token</h2>
+  <p>It has run out, or it was revoked. What you typed here stays.</p>
+  <ol>
+    <li>Open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">your tokens on GitHub</a>, open the old one and tap <b>Regenerate token</b>. It keeps its repositories and its right "Issues: Read and write".</li>
+    <li>Copy the new token and paste it here.</li>
+  </ol>
+  <label for="r-token">New token</label>
+  <input id="r-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+  <p class="err" id="r-err"></p>
+  <div class="row"><button type="button" id="r-help">More help</button><button type="button" id="r-save">Go on</button></div>
+</dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
   <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
@@ -1026,7 +1066,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <button type="button" id="s-clear">Clear cache</button>
   <label for="s-workers">Workers: at most this many packages in se:build at once</label>
   <input id="s-workers" type="number" min="1" step="1">
-  <label for="s-mvps">MVPs: this many items of most value at the top of "Waiting for you" (0: none)</label>
+  <label for="s-mvps">Most important: this many items of most value at the top of "Waiting for you" (0: none)</label>
   <input id="s-mvps" type="number" min="0" step="1">
   <label for="s-iter">Iteration</label>
   <select id="s-iter"></select>
