@@ -306,7 +306,46 @@
         "person"
       ],
       "reserved": true,
-      "git": "the integrator merges the pull request once CI passes"
+      "git": "the tool merges the branch once the check is green on it with the newest base"
+    },
+    {
+      "from": "wait-output",
+      "to": "done",
+      "act": "pass",
+      "by": [
+        "tool"
+      ],
+      "guard": "needs no person",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "done",
+      "act": "merge",
+      "by": [
+        "tool"
+      ],
+      "git": "the base takes the merge the check was green on; the issue closes",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "sent-back",
+      "act": "merge fails",
+      "by": [
+        "tool"
+      ],
+      "guard": "a rework is left",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "wait-output",
+      "act": "merge waits",
+      "by": [
+        "tool"
+      ],
+      "new": true
     },
     {
       "from": "wait-output",
