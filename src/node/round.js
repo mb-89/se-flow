@@ -41,13 +41,13 @@ function pairs(text, name) {
 // The file beside the saved copy of GitHub's answers; without it the process remembers.
 const kept = new Map();
 function storeOf(repo, env) {
-  const dir = cache.folder(env);
-  const file = dir && path.join(dir, `${repo.replace('/', '__')}.round.json`);
+  const file = cache.fileOf(repo, 'round.json', env);
+  const name = repo.toLowerCase();
   return {
-    get() { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return kept.get(repo) || {}; } },
+    get() { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return kept.get(name) || {}; } },
     set(s) {
-      kept.set(repo, s);
-      if (file) try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, JSON.stringify(s)); } catch (e) { /* the process remembers */ }
+      kept.set(name, s);
+      if (file) try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(s)); } catch (e) { /* the process remembers */ }
     },
   };
 }

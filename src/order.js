@@ -69,17 +69,19 @@ function path(starts, blockersOf) {
   return seen;
 }
 
-const facts = (i, more) => ({ estimate: C.estimateOf(i.body), plan: { place: more.place, id: packageId(i), number: i.number }, ...more.facts });
+// Where a card stands in the plan; `place`: the place of its repository.
+const planOf = (i, place) => ({ place, id: packageId(i), number: i.number });
+const facts = (i, place, more) => ({ estimate: C.estimateOf(i.body), plan: planOf(i, place), ...more });
 // Of an issue as GitHub's lists give it, with its repository in `_repo`. ctx: { repos: the repositories in their order,
 // parked(i), urgent(i): on the path to an urgent card }.
 const ofIssue = (i, ctx) => {
   const links = i.issue_dependencies_summary || {};
-  return facts(i, { place: ctx.repos.indexOf(i._repo), facts: { parked: !!ctx.parked && ctx.parked(i), urgent: !!ctx.urgent && ctx.urgent(i), waits: links.blocked_by || 0, opens: links.blocking || 0, changed: i.updated_at || null } });
+  return facts(i, ctx.repos.indexOf(i._repo), { parked: !!ctx.parked && ctx.parked(i), urgent: !!ctx.urgent && ctx.urgent(i), waits: links.blocked_by || 0, opens: links.blocking || 0, changed: i.updated_at || null });
 };
 // Of a card of the plan (src/plan.js).
 const ofCard = (c, plan) => {
   const ref = c.ref || plan.key(c.number);
-  return facts(c, { place: plan.places.indexOf(c.repo || plan.home), facts: { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt } });
+  return facts(c, plan.places.indexOf(c.repo || plan.home), { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt });
 };
 
-module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, natural, byPlan };
+module.exports = { KEYS, sort, sorted, differs, path, ofIssue, ofCard, packageId, natural, planOf, byPlan };

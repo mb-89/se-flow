@@ -17,6 +17,8 @@ module.exports = {
   PACKAGE: def.github.card,
   // A waiting card the person set aside. Not a state: the agents see no change.
   PARKED: card.labelOf('parked'),
+  // The person marked it urgent: it goes first, with every open card on its path.
+  URGENT: card.labelOf('urgent'),
   // The next phase needs the person while it runs.
   WITH_PERSON: card.labelOf('with-person'),
   // The iteration: ITER + a number (SE's).

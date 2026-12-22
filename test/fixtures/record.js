@@ -8,7 +8,7 @@ const github = require('../../src/node/github.js');
 const [repo, out] = process.argv.slice(2);
 if (repo && out) {
   const into = { repo, recorded: new Date().toISOString() };
-  github.read(repo, github.recording(github.restApi(github.token()), into)).then(() => {
+  github.read(repo, github.recording(github.restApi(require('../../src/node/token.js').need()), into)).then(() => {
     fs.writeFileSync(out, JSON.stringify(into, null, 1) + '\n');
     console.log(`${out}: ${Object.keys(into.responses).length} answers`);
   }, (e) => {

@@ -3,17 +3,24 @@
 // (the project's repository, repoOf of github-write.js), through the saved copy of its answers (cache.js).
 //   cardsFor(opts)     every open card, and the plan over them
 //   cardFor(opts, x)   one card and the blockers it waits on; whole() reads the plan too, where the answer needs it
-//   gaps(src)          what a read could not get, as fields of a --json answer: unread, partial
+//   gaps(src)          what a read could not get, as fields of a --json answer: unread, partial; and the age (in s) of an
+//                      answer of the copy
 //   incomplete(src)    the same in lines for a plain answer, and how old the answer is where GitHub was not asked
-// A copy that is at most FRESH_S old answers with no question to GitHub, unless the caller asks for the cards of now
-// (`now`): what then acts by itself does. A claim and each other act read their card from GitHub anyway (act.js).
+// A copy that is at most FRESH_S old answers with no question to GitHub, unless
+//   - the caller asks for the cards of now (`now`): what then acts by itself does. A claim and each other act read their card
+//     from GitHub anyway (act.js);
+//   - this machine wrote to GitHub since that read began (cache.js), to this repository or to another one;
+//   - another token made that read: what it may read, this one may not. The next read asks the lists with this token.
 const fs = require('fs');
 const github = require('./github.js');
 const cache = require('./cache.js');
+const tokens = require('./token.js');
 const { repoOf } = require('./github-write.js');
 const { waitingIn } = require('../pull.js');
 
 const FRESH_S = 60;
+// Where the copy keeps who read it: { who: the sign of the token, gh: the sign-in of gh that gave it (token.js) }.
+const BY = 'token';
 
 function open(opts) {
   const file = opts.fixture || process.env.FLOW_FIXTURE;
@@ -24,11 +31,17 @@ function open(opts) {
   }
   const repo = repoOf(opts.repo, process.env, opts.dir).full;
   const copy = cache.open(repo);
+  const by = (copy.get(BY) || {}).data || {};
   const age = Date.now() - copy.at;
-  copy.fresh = !opts.now && age >= 0 && age <= FRESH_S * 1000;
-  // The token is asked for with the first question: an answer of the copy needs none.
-  let token;
-  const api = github.restApi(() => { token = token || github.token(); return token; }, { cache: copy });
+  const inTime = !opts.now && age >= 0 && age <= FRESH_S * 1000 && copy.at > copy.written;
+  // The same sign-in of gh gives the same token, so an answer of the copy asks gh for none: that starts a program. That this
+  // user owns the file is not enough: a session of theirs may hold a token with fewer rights in its environment.
+  const gh = tokens.inEnv() ? null : tokens.signIn();
+  let token = inTime && gh && gh === by.gh ? null : tokens.need();
+  const who = token ? tokens.signOf(token) : by.who;
+  copy.fresh = inTime && by.who === who;
+  if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh });
+  const api = github.restApi(() => { token = token || tokens.need(); return token; }, { cache: copy, who, now: opts.now });
   return { repo, api, stats: api.stats, copy, save: () => copy.save() };
 }
 
@@ -47,19 +60,26 @@ async function cardFor(opts, x) {
   if (src.copy && src.copy.fresh) {
     const all = await cardsFor(opts, src);
     const card = all.plan.card(x);
-    if (card && card.kind !== 'issue') return Object.assign(all, { card, linked: all.linked.has(card.ref), whole: async () => all });
+    if (card && card.kind !== 'issue') {
+      // What the read of one card asks and the read of all does not.
+      if (opts.as === 'runner') { await github.comments(src.repo, src.api, card); src.save(); }
+      // The answer is over the card and what it waits on: a gap elsewhere in the plan is none of it.
+      const chain = new Set([card.ref]);
+      for (const r of chain) for (const b of (all.plan.card(r) || { blockedBy: [] }).blockedBy) chain.add(b);
+      return { ...all, card, linked: all.linked.has(card.ref), unread: all.unread.filter((r) => chain.has(r)), partial: false, whole: async () => all };
+    }
     src.copy.fresh = false; // not in the plan: the copy may hold it from an earlier day
   }
   return Object.assign(await github.readCard(src.repo, src.api, x, { role: opts.as }), { whole: () => cardsFor(opts, src) });
 }
 
-const gaps = ({ partial, unread = [] }) => ({ ...(unread.length ? { unread } : {}), ...(partial ? { partial } : {}) });
+const gaps = ({ partial, unread = [], copied, age }) => ({ ...(copied ? { age } : {}), ...(unread.length ? { unread } : {}), ...(partial ? { partial } : {}) });
 
 function incomplete({ partial, unread = [], copied, age }) {
   const out = [];
   if (copied) out.push(`From the saved copy: GitHub was asked ${age} s ago.`);
   if (partial) out.push(`Not complete: the plan reaches more than ${github.FOREIGN} issues of other repositories, and the rest are not read, so the order may be wrong. Remedy: cut links between the repositories.`);
-  if (unread.length) out.push(`Not complete: could not read ${unread.join(', ')}; each counts as an open issue. Remedy: use a token that reads ${unread.length > 1 ? 'them' : 'it'}.`);
+  if (unread.length) out.push(`Not complete: could not read ${unread.join(', ')}; each counts as an open issue. Remedy: use a token that reads ${unread.length > 1 ? 'them' : 'it'}; new rights of this token count from the next full hour.`);
   return out;
 }
 

@@ -5,7 +5,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const O = require('../src/order.js');
 const pull = require('../src/pull.js');
 const card = require('../src/card.js');
 const github = require('../src/node/github.js');
@@ -33,13 +32,13 @@ const ROWS = [
 ];
 const WANT = [5, 6, 7, 2, 8, 1, 10, 3, 4, 11];
 
-// The list of the page, by number, as it asks the shared function.
+// The list of the page, by number.
 const good = (list) => list.filter((i) => card.fromIssue(i, { repo: REPO }) && !/^---\nid: A\n---\n$/.test(i.body));
 function page(list) {
   const key = (n) => `${REPO}#${n}`;
   const by = new Map(list.map((i) => [i._key, i]));
-  const urgent = O.path(list.filter((i) => has(i, 'se:urgent')).map((i) => i._key), (k) => by.get(k)._blockedBy.map(key));
-  return O.sort(good(list), (i) => O.ofIssue(i, { repos: [REPO], parked, urgent: (x) => urgent.has(x._key) })).map((i) => i.number);
+  const urgent = PAGE.path(list.filter((i) => has(i, 'se:urgent')).map((i) => i._key), (k) => by.get(k)._blockedBy.map(key));
+  return PAGE.reviewOrder(good(list), { repos: [REPO], parked, urgent: (x) => urgent.has(x._key) }).map((i) => i.number);
 }
 // What a command prints as JSON, over a recording of the issues.
 async function says(run, args, list) {
@@ -65,7 +64,7 @@ test('R3.e: one list for the page, waiting and pull --as person', async () => {
   }
 });
 
-test('R3.e: on the recorded plan of SE the page\'s own order is the one order, for all 125 cards that wait', async () => {
+test('R3.e: on the recorded plan of SE the page and the queue give the same order, for all 125 cards that wait', async () => {
   const rec = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))));
   const { plan: p } = await github.read(rec.repo, github.fixtureApi(rec));
   const all = new Map();

@@ -202,7 +202,9 @@ async function one(ctx, n) {
   const same = start && head && repo.onlyBase(start, head, repo.tip(base));
   const known = start ? (same ? start : '') : head.length === 40 ? head : '';
   if (known && repo.holds(repo.tip(base), known)) return close(`Its work is in \`${base}\` already (\`${short(known)}\`).`);
-  if (!start) return waits(`There is no branch ${branch} to merge: close the card if its work is in ${base}, or send it back.`);
+  // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
+  // round's list of what stands still (src/stands.js).
+  if (!start) { say(`#${n}: there is no branch ${branch} to merge; for the integrator: close the card if its work is in ${base}, else send it back.`); return false; }
   if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
   if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
   if (yes.act === 'bless-with-changes') {

@@ -192,6 +192,18 @@ test('R5.o: a branch that got commits after the hand-in is not what the person b
   } finally { await w.close(); }
 });
 
+test('R5.o: a blessed output with no branch is no question to the person: it keeps its yes, and the log names it for the integrator', async () => {
+  const w = await built();
+  try {
+    await w.answer(1, 'bless');
+    sh(['update-ref', '-d', 'refs/heads/work/ER1.1'], w.git);
+    const before = w.issues[1].notes.length;
+    await w.look();
+    assert.deepStrictEqual([w.at(1), w.issues[1].notes.length], ['se:output-blessed', before], w.words(1));
+    assert.match(w.log.join('\n') + w.lines.join('\n'), /#1: there is no branch work\/ER1\.1 to merge; for the integrator/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: a yes with changes goes back for the changes first; a text that changed after the yes is not merged', async () => {
   const w = await built({}, [cardOf(1), cardOf(2)]);
   try {
@@ -244,10 +256,9 @@ test('R5.o, R5.a: the tool merges nothing the person did not bless, takes a yes 
     w.rules = { refuses: 'At least 1 approving review is required.' };
     await w.answer(1, 'bless');
     await w.settle();
-    // Two builds go side by side: either opens its pull request first.
-    const [, own] = /^Pull request: (\S+)$/m.exec(w.words(1));
-    assert.ok(w.words(1).includes(`Waits for you: Merge its pull request yourself (${own}): GitHub does not let the tool do it.`), w.words(1));
-    assert.match(w.words(1), /approving review/);
+    // Two builds ran side by side, so either may have opened its pull request first; each opened one.
+    assert.deepStrictEqual([...w.pulls].sort(), ['work/ER1.1', 'work/ER1.2']);
+    assert.match(w.words(1), new RegExp(`Waits for you: Merge its pull request yourself \\(https:\\S*/${31 + w.pulls.indexOf('work/ER1.1')}\\): GitHub does not let the tool do it\\.[\\s\\S]*approving review`));
   } finally { await w.close(); }
 });
 

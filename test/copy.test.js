@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const https = require('../src/node/https.js');
 const cache = require('../src/node/cache.js');
@@ -15,25 +16,25 @@ const env = { ...process.env };
 test.afterEach(() => { https.fetch = real; process.env = { ...env }; });
 
 // A fake GitHub, and an empty folder for the copy. `run` answers what the command prints as JSON.
-function begin() {
+function begin(settings = 'depth: 2\n') {
   const h = hub();
   https.fetch = h.fetch;
   const project = tmp();
-  fs.writeFileSync(path.join(project, 'flow.yaml'), 'depth: 2\n');
+  fs.writeFileSync(path.join(project, 'flow.yaml'), settings);
   Object.assign(process.env, { GH_TOKEN: 'x', FLOW_CACHE: tmp(), FLOW_PROJECT: project, FLOW_FIXTURE: '' });
   const file = (end) => path.join(process.env.FLOW_CACHE, end);
-  const run = async ([name, ...args]) => {
+  const run = async ([name, ...args], repo = h.repo) => {
     const said = [];
     const log = console.log;
     console.log = (t) => said.push(t);
-    try { await require(`../src/commands/${name}.js`).run([...args, '--repo', h.repo]); } finally { console.log = log; }
+    try { await require(`../src/commands/${name}.js`).run([...args, '--repo', repo]); } finally { console.log = log; }
     return args.includes('--json') ? JSON.parse(said.join('\n')) : said.join('\n');
   };
   const cost = (name) => h.cost(() => run(COMMANDS[name])).then((c) => [c.counted, c.free]);
   return {
     h, run, cost, file,
     // The copy is from some minutes ago.
-    later() { const f = file('mb-89__SE.json'); const t = new Date(Date.now() - 300000); fs.utimesSync(f, t, t); },
+    later() { const f = file('mb-89__se.json'); const t = new Date(Date.now() - 300000); if (fs.existsSync(f)) fs.utimesSync(f, t, t); },
     async each(before) {
       const out = {};
       for (const name of Object.keys(COMMANDS)) { if (before) await before(name); out[name] = await cost(name); }
@@ -42,6 +43,13 @@ function begin() {
   };
 }
 const all = (a, lift = a) => ({ waiting: a, propose: a, 'propose --lift': lift, pull: a });
+const source = require('../src/node/cards-source.js');
+const write = (repo, n) => require('../src/node/github-write.js').client({ repo }).request('POST', `issues/${n}/comments`, { body: 'x' });
+// An issue of another repository.
+const far = (repo, n, labels, over = {}) => ({
+  number: n, state: 'open', title: 'elsewhere', body: '', labels: labels.map((name) => ({ name })), comments: 0, author_association: 'OWNER', updated_at: '2026-12-20T10:00:00Z',
+  repository_url: `https://api.github.com/repos/${repo}`, issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0, blocking: 1, total_blocking: 1 }, ...over,
+});
 const ready = (h) => [...h.issues.values()].filter((i) => i.state === 'open' && !i.labels.some((l) => /wait|sent|bless|build|design/.test(l.name)));
 
 test('R3.g: with no copy, a command asks 107 answers, and not one for each of the 153 blocked cards', async () => {
@@ -76,13 +84,13 @@ test('R3.g: with a copy, a change costs the page of the list it is on and the ca
 
 test('R3.g: the answer is the same from no copy, from a copy, and with no question to GitHub', async () => {
   const w = begin();
-  const bare = ({ read, ...a }) => a;
+  const bare = ({ read, age, ...a }) => a;
   for (const c of Object.values(COMMANDS)) {
     const now = bare(await w.run(c));
     assert.deepStrictEqual(bare(await w.run(c)), now);
     w.later();
     assert.deepStrictEqual(bare(await w.run(c)), now);
-    fs.rmSync(w.file('mb-89__SE.json'));
+    fs.rmSync(w.file('mb-89__se.json'));
     assert.deepStrictEqual(bare(await w.run(c)), now);
   }
 });
@@ -125,7 +133,8 @@ test('R3.g: the runner reads the cards of now, and a claim reads its card, howev
   await w.run(COMMANDS.pull);
   const { make } = require('../src/node/runner/deps.js');
   const got = await w.h.cost(() => make().read(w.h.repo));
-  assert.deepStrictEqual([got.counted, got.free], [0, 7]);
+  // The one issue that this token cannot read is asked again; nothing else counts.
+  assert.deepStrictEqual([w.h.counted, got.free], [['repos/mb-89/se-sandbox/issues/34'], 7]);
   const card = ready(w.h)[5].number;
   await w.run(COMMANDS.pull);
   w.h.label(card, 'none', 'se:wait-input');
@@ -136,9 +145,233 @@ test('R3.g: the runner reads the cards of now, and a claim reads its card, howev
 test('R3.g: after a write from this machine the next command asks GitHub', async () => {
   const w = begin();
   await w.run(COMMANDS.pull);
-  const { request } = require('../src/node/github-write.js').client({ repo: w.h.repo });
-  await request('POST', `issues/${ready(w.h)[0].number}/comments`, { body: 'x' });
+  await write(w.h.repo, ready(w.h)[0].number);
   assert.deepStrictEqual(await w.cost('pull'), [0, 7]);
+  // The merge of a pull request closes its card; it goes through the runner's own calls.
+  const gh = require('../src/node/runner/rest.js').door(w.h.repo, 'x');
+  // A process that ends in the middle of a write has said so before.
+  let said = 0;
+  const before = cache.open(w.h.repo).written;
+  w.h.meanwhile = async () => { said = cache.open(w.h.repo).written; w.h.meanwhile = null; await new Promise((r) => setTimeout(r, 5)); };
+  await gh.api('PUT', `repos/${w.h.repo}/issues/${ready(w.h)[0].number}`, {});
+  assert.ok(said > before && cache.open(w.h.repo).written > said, 'before the write, and after it');
+  assert.deepStrictEqual(await w.cost('pull'), [0, 7]);
+});
+
+// Whether `waiting` names a card: in order, or apart, for a card that a test only relabels has a broken form (R3.h).
+const names = (a, ref) => [...a.order.map((x) => x.card.ref), ...a.broken.map((x) => x.card)].some((r) => r.endsWith(ref));
+
+test('R3.g: a write of this machine during a read of another command leaves the copy of that read old', async () => {
+  for (const start of ['no copy', 'an old copy', 'a new copy']) {
+    const w = begin();
+    if (start === 'no copy') fs.rmdirSync(process.env.FLOW_CACHE);
+    else await w.run(COMMANDS.waiting);
+    if (start === 'an old copy') w.later();
+    const n = ready(w.h)[5].number;
+    const change = async () => { await write(w.h.repo, n); w.h.label(n, 'none', 'se:wait-input'); };
+    if (start === 'a new copy') {
+      // It asks nothing, but it saves once more when its comments are read.
+      const src = await source.cardsFor({ repo: w.h.repo });
+      await change();
+      src.save();
+    } else {
+      let last = '';
+      w.h.meanwhile = async (p) => { if (/dependencies/.test(p) && !last) { last = p; await change(); } };
+      await w.run(COMMANDS.waiting);
+      assert.ok(last, 'the write came after the lists');
+      w.h.meanwhile = null;
+    }
+    assert.ok(names(await w.run(COMMANDS.waiting), `#${n}`), start);
+  }
+});
+
+test('R3.g: a repository has one copy, whatever the case of its name, and a write under one name counts for the other', async () => {
+  const w = begin();
+  await w.run(COMMANDS.waiting, 'mb-89/SE');
+  const again = async (repo) => { const c = await w.h.cost(() => w.run(COMMANDS.waiting, repo)); return [c.counted, c.free]; };
+  assert.deepStrictEqual(await again('mb-89/se'), [0, 0]);
+  await write('mb-89/se', ready(w.h)[0].number);
+  assert.deepStrictEqual(await again('MB-89/SE'), [0, 7]);
+  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
+  const { storeOf } = require('../src/node/round.js');
+  storeOf('mb-89/SE').set({ told: ['x'] });
+  assert.deepStrictEqual(storeOf('mb-89/se').get(), { told: ['x'] });
+});
+
+test('R3.g: a write to another repository counts for each plan that holds a card of it', async () => {
+  const w = begin();
+  const n = ready(w.h)[3].number;
+  w.h.link(n, 7, 'o/far');
+  w.h.elsewhere.set('o/far#7', far('o/far', 7, ['se:package', 'se:wait-input']));
+  const waits = async () => names(await w.run(COMMANDS.waiting), 'o/far#7');
+  assert.strictEqual(await waits(), true);
+  w.h.elsewhere.set('o/far#7', far('o/far', 7, ['se:package', 'se:input-blessed'], { updated_at: '2026-12-21T10:00:00Z' }));
+  assert.strictEqual(await waits(), true, 'the copy answers');
+  await write('o/far', 7);
+  assert.strictEqual(await waits(), false);
+});
+
+test('R3.g: an older read that ends last replaces neither the copy nor the list of the cards that wait', () => {
+  const at = { FLOW_CACHE: tmp() };
+  const now = Date.now();
+  const [older, newer] = [cache.open('o/r', at), cache.open('o/r', at)];
+  newer.set('a', 'e', 'new');
+  newer.save(now - 1000);
+  older.set('a', 'e', 'old');
+  older.save(now - 2000);
+  const got = cache.open('o/r', at);
+  assert.deepStrictEqual([got.at, got.get('a').data], [now - 1000, 'new']);
+  cache.waiting('o/r', now - 1000, [], at);
+  cache.waiting('o/r', now - 2000, [{ card: 'o/r#1', state: 'wait-input' }], at);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(at.FLOW_CACHE, 'o__r.waiting.json'), 'utf8')).waiting, []);
+});
+
+test('R3.g: what this token cannot read is kept for this token alone, not for a read of now, and only where GitHub refused it', async () => {
+  const w = begin();
+  const unread = async (now) => { w.later(); return (await source.cardsFor({ repo: w.h.repo, now })).unread; };
+  const [there, name] = [['mb-89/se-sandbox#34'], /could not read mb-89\/se-sandbox#34/];
+  assert.deepStrictEqual(await unread(), there);
+  const readable = () => w.h.elsewhere.set(there[0], far('mb-89/se-sandbox', 34, []));
+  readable();
+  assert.deepStrictEqual(await unread(), there, 'the same token asks once an hour');
+  process.env.GH_TOKEN = 'one that reads it';
+  assert.deepStrictEqual(await unread(), []);
+  w.h.elsewhere.clear();
+  assert.deepStrictEqual(await unread(), there);
+  readable();
+  assert.deepStrictEqual(await unread(true), [], 'the runner and the round ask now');
+  // An answer that is cut off is no refusal: the same minute gives the same answer, and the next read asks again.
+  const whole = https.fetch;
+  https.fetch = async (url, init) => { const r = await whole(url, init); return /se-sandbox/.test(url) ? { ...r, status: 200, ok: true, text: async () => '{"numb' } : r; };
+  assert.deepStrictEqual(await unread(), there);
+  https.fetch = whole;
+  assert.match(await w.run(['waiting']), name);
+  assert.deepStrictEqual(await unread(), []);
+});
+
+test('R3.g: a copy answers only the token that read it; another one asks the lists, and no unchanged answer counts', async () => {
+  const w = begin();
+  await w.run(COMMANDS.waiting);
+  process.env.GH_TOKEN = 'reads-nothing';
+  w.h.refused = 'reads-nothing';
+  for (const c of Object.values(COMMANDS)) await assert.rejects(w.run(c), /answers 404/);
+  Object.assign(process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', PATH: '' });
+  await assert.rejects(w.run(COMMANDS.waiting), /no GitHub token/);
+  process.env.GH_TOKEN = 'reads-too';
+  // The issue that the first token could not read is asked: this one may read it.
+  assert.deepStrictEqual(await w.cost('waiting'), [1, 7]);
+  assert.deepStrictEqual(await w.cost('waiting'), [0, 0]);
+  const file = w.file('mb-89__se.json');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('reads-too'), 'the copy holds no token');
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('R3.g: a list without a blocker that the token was not told of is not kept for another token', async () => {
+  const w = begin();
+  const n = (await source.cardsFor({ repo: w.h.repo })).cards.find((x) => x.kind === 'card' && !x.blockedBy.length).number;
+  w.h.link(n, 7, 'o/far');
+  w.h.elsewhere.set('o/far#7', far('o/far', 7, ['se:package']));
+  // The count of the card names the blocker, and the list for the first token does not.
+  const whole = https.fetch;
+  const list = new RegExp(`issues/${n}/dependencies/blocked_by`);
+  https.fetch = async (url, init) => { const r = await whole(url, init); return list.test(url) && init.headers.Authorization === 'Bearer x' ? { ...r, status: 200, ok: true, headers: { get: () => '"short"' }, text: async () => '[]' } : r; };
+  const blockers = async () => { w.later(); return (await source.cardsFor({ repo: w.h.repo })).plan.card(n).blockedBy; };
+  assert.deepStrictEqual(await blockers(), []);
+  process.env.GH_TOKEN = 'sees-all';
+  assert.deepStrictEqual(await blockers(), ['o/far#7']);
+});
+
+test('R3.g: a file that another user put in the folder is no copy', { skip: !process.getuid }, async (t) => {
+  const w = begin();
+  await w.run(COMMANDS.waiting);
+  assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true);
+  t.mock.method(process, 'getuid', () => 54321);
+  assert.deepStrictEqual(cache.open(w.h.repo).at, 0);
+  assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false);
+});
+
+test('R3.g: a cache that fails makes no write and no read fail', async (t) => {
+  const w = begin();
+  const n = ready(w.h)[0].number;
+  const file = tmp() + '/a-file';
+  fs.writeFileSync(file, '');
+  const ok = async (what) => {
+    assert.ok(await write(w.h.repo, n), what);
+    assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false, what);
+  };
+  process.env.FLOW_CACHE = file;
+  await ok('the folder is a file');
+  process.env.FLOW_CACHE = tmp();
+  for (const text of ['null', '{"a', '[]']) { fs.writeFileSync(w.file('mb-89__se.json'), text); await ok(text); }
+  // A user id with no name has no home folder.
+  const home = t.mock.method(os, 'homedir', () => { throw new Error('uv_os_homedir returned ENOENT'); });
+  delete process.env.FLOW_CACHE;
+  delete process.env.XDG_CACHE_HOME;
+  await ok('no home');
+  assert.ok(home.mock.callCount() > 0);
+  assert.deepStrictEqual(require('../src/node/round.js').storeOf('o/none').get(), {});
+});
+
+test('R3.g: why and moves say the same from the copy as from GitHub, for each role', async () => {
+  const w = begin('depth: 9\nreview_ceiling: 999\n');
+  const { stopped, card } = require('../src/definition.js').github;
+  const [a, b, c] = ready(w.h).filter((i) => i.labels.some((l) => l.name === card)).slice(-3).map((i) => i.number);
+  // A run stopped on one; one waits on a card of another repository; one waits for the person, with nothing unread before it.
+  w.h.comments.set(a, [{ id: 1, body: `${stopped[0]}: budget`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() }]);
+  w.h.edit(a, { comments: 1 });
+  w.h.link(b, 7, 'o/far');
+  w.h.elsewhere.set('o/far#7', far('o/far', 7, [card, 'se:wait-input']));
+  w.h.label(c, 'none', 'se:wait-input');
+  const copies = process.env.FLOW_CACHE;
+  await w.run(COMMANDS.waiting);
+  for (const name of ['why', 'moves']) {
+    for (const as of ['agent', 'runner', 'person']) {
+      for (const x of [a, b, c, 'o/far#7']) {
+        const ask = [name, String(x), '--as', as, '--json'];
+        process.env.FLOW_CACHE = 'off';
+        const real = await w.run(ask);
+        process.env.FLOW_CACHE = copies;
+        fs.utimesSync(w.file('mb-89__se.json'), new Date(), new Date());
+        const { age, ...got } = await w.run(ask);
+        assert.strictEqual(typeof age, 'number', 'it is the answer of the copy');
+        assert.deepStrictEqual(got, real, ask.join(' '));
+        if (x === a && as === 'runner' && name === 'why') assert.strictEqual(got.held.id, 'box_may_take');
+      }
+    }
+  }
+});
+
+test('R3.g: each JSON answer from the copy says its age, as the contract has it, and an answer of GitHub does not', async () => {
+  const w = begin();
+  const n = String(ready(w.h)[0].number);
+  const asks = { '#Propose': ['propose', '--json'], '#Why': ['why', n, '--json'], '#Moves': ['moves', n, '--json'], '#Pull': ['pull', '--as', 'agent', '--json'], '#Pull ': ['waiting', '--json'] };
+  const ages = (r) => [r.age, r.read && r.read.age].filter((x) => x !== undefined);
+  assert.deepStrictEqual(ages(await w.run(asks['#Propose'])), []);
+  const { cueBinary, vet } = require('../contract/run.js');
+  const cue = cueBinary({ ...env });
+  const schema = path.join(__dirname, '..', 'contract', 'flow.cue');
+  const parts = fs.readFileSync(schema, 'utf8').split(/\n(?=#)/);
+  for (const [def, ask] of Object.entries(asks)) {
+    const got = await w.run(ask);
+    assert.ok(ages(got).length === 1 && Number.isInteger(ages(got)[0]), ask[0]);
+    assert.match(parts.find((p) => p.startsWith(`${def.trim()}: {`)), /\bage\??: /, def);
+    if (cue) assert.deepStrictEqual(vet(cue, schema, def.trim(), got), [], ask[0]);
+  }
+});
+
+test('R3.g: a read of now sees an exchange of blockers between two cards once they change', async () => {
+  const w = begin();
+  const read = async () => { w.later(); const { plan } = await source.cardsFor({ repo: w.h.repo, now: true }); return (n) => plan.card(n).blockedBy.map((b) => Number(b.split('#')[1])); };
+  const all = (await source.cardsFor({ repo: w.h.repo })).cards;
+  const free = all.filter((c) => c.kind === 'card' && c.repo === 'mb-89/se' && !c.blockedBy.length && !all.some((d) => d.blockedBy.includes(c.ref))).slice(-6).map((c) => c.number);
+  const [a, e, b, d, g, c] = free;
+  for (const [x, y] of [[a, b], [e, b], [d, c], [g, c]]) w.h.link(x, y);
+  const before = await read();
+  assert.deepStrictEqual([before(a), before(d)], [[b], [c]]);
+  w.h.unlink(a, b); w.h.link(a, c); w.h.unlink(d, c); w.h.link(d, b);
+  for (const n of [a, d]) w.h.edit(n, { title: 'changed' });
+  const after = await read();
+  assert.deepStrictEqual([after(a), after(d)], [[c], [b]]);
 });
 
 test('R3.g: each read of all cards writes the cards that wait for the person beside the copy, for programs that ask nobody', async () => {

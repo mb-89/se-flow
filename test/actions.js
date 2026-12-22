@@ -131,6 +131,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
     const pull = (i) => ({ number: 31 + i, head: world.pulls[i], html_url: `https://github.com/o/r/pull/${31 + i}` });
+    // As GitHub does: one open pull request for a branch.
+    if (method === 'POST' && p === 'pulls' && world.pulls.includes(body.head)) return [422, { message: `A pull request already exists for o:${body.head}.` }];
     if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
     if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`)).map(pull)];
     if (/^statuses\//.test(p)) { world.statuses.push({ sha: p.slice(9), ...body }); return [201, {}]; }

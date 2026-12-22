@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const github = require('../src/node/github.js');
+const token = require('../src/node/token.js');
 const { tmp } = require('./tmp.js');
 
 const fixture = require('./fixtures/se-shaped.json');
@@ -41,8 +42,8 @@ test('R8.b: a request the fixture does not hold, and a bad repository name, are 
 });
 
 test('the token comes from GH_TOKEN, else GITHUB_TOKEN', () => {
-  assert.strictEqual(github.token({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b' }), 'a');
-  assert.strictEqual(github.token({ GITHUB_TOKEN: 'b' }), 'b');
+  assert.strictEqual(token.tokenOf({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b' }), 'a');
+  assert.strictEqual(token.tokenOf({ GITHUB_TOKEN: 'b' }), 'b');
 });
 
 test('the recorder keeps each answer under its request', async () => {
