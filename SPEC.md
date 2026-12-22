@@ -232,7 +232,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   being worked on, what is blocked and the problems; the parked cards last. A number that is not read yet shows as "?", never as 0, and
   a count of cards that are not all read has a plus; both fill in by themselves. The list starts by rank, and sorts by each
   column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
-  nothing, filters by the values of each field and by words, and picks the columns. The device remembers all of it,
+  nothing, filters by the values of each field and by words, and picks the columns. The words are the filter language of SE and
+  obs-html: a word, `name: value` with the name of a column, and, or, not, brackets, `*` and `/pattern/`. A text that cannot be
+  read keeps the last filter that could, and one line says why. The device remembers all of it,
   and the folds. A filter only hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap
   beside the open menu only closes it. Park, a sort and a new grouping leave the page where it is. One comment box is
   open at a time. (UC5)
