@@ -7,7 +7,7 @@ const { parseArgs } = require('util');
 const settingsOf = require('../node/runner/settings.js');
 const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
-const { tokenOf } = require('../node/github-write.js');
+const { repoOf, tokenOf } = require('../node/github-write.js');
 const { sweep } = require('../node/runner/sweep.js');
 
 module.exports = {
@@ -32,6 +32,7 @@ module.exports = {
       if (!/^\d+$/.test(n)) throw new Error(`--cards holds "${n}"; expected issue numbers; remedy: pass numbers, separated by spaces`);
       return Number(n);
     });
+    if (!v.repo) v.repo = repoOf().full;
     const token = tokenOf(process.env);
     const deps = real();
     const r = await sweep({

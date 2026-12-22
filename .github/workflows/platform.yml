@@ -1,11 +1,8 @@
 # The assumptions about the platforms (SPEC R7.f; src/node/platform.js): Claude Code, the Claude API, GitHub Actions and
-# GitHub's API. A broken one fails this run, and GitHub tells the person who last changed the schedule. It opens no
-# issue and writes nothing. GitHub starts no workflow for a release of somebody else's tool, so the schedule looks
-# four times a day: `newest` tries each release of Claude Code before the runner gets it.
+# GitHub's API. It runs
+# by hand and on a change of its files, and a broken one fails the run. It opens no issue and writes nothing.
 name: platform
 on:
-  schedule:
-    - cron: '23 1,7,13,19 * * *'
   workflow_dispatch:
   # A change of the version or of a probe shows at once.
   push:

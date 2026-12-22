@@ -59,7 +59,8 @@ test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that r
     const key = plan.frontier(x.card.number) ? 'its blockers are done (output blessed)' : 'a design within the depth';
     reasons[key] = (reasons[key] || 0) + 1;
   }
-  assert.deepStrictEqual(reasons, { 'a design within the depth': 113, 'its blockers are done (output blessed)': 3, 'the person acted after the stop': 2 });
+  // One design more has design_api: false, so the runner leaves it to a session.
+  assert.deepStrictEqual(reasons, { 'a design within the depth': 112, 'its blockers are done (output blessed)': 3, 'the person acted after the stop': 2 });
   for (const [n, s] of Object.entries(se)) {
     if (s.take) assert.ok(o.order.some((x) => x.card.number === Number(n)), `SE takes #${n}, se-flow does not`);
   }

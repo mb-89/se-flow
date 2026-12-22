@@ -134,8 +134,11 @@ test('T1p implementation_trivial holds only with nothing open, no changed contra
 });
 test('T1q O2 ties each check to the unit of a 6.5 verification sentence; a sentence written on the card is refused (TR1, F56.a)', () => {
   const p = probs(edit(BODY, ' (Q5)', ''));
-  assert(has(p, 'O2', '6.5'), 'O2 without a tie: ' + p);
+  assert(has(p, 'O2', 'requirement the card serves'), 'O2 without a tie: ' + p);
   eq(probs(edit(BODY, '(Q5)', '(F56.c)')), [], 'a unit');
+  // A project names its requirements its own way: what serves names is one.
+  eq(probs(edit(edit(BODY, 'serves: [Q5]', 'serves: [R4.a]'), '(Q5)', '(R4.a)')), []);
+  assert(has(probs(edit(BODY, '(Q5)', '(R4.a)')), 'O2', 'requirement the card serves'), 'one the card does not serve ties nothing');
   const q = probs(edit(BODY, '(Q5)', '(new 6.5 sentence: every error of notes and the log carries an ID)'));
   assert(has(q, 'O2', 'verification column'), 'a new sentence on the card is refused, with the remedy: ' + q);
 });

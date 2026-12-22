@@ -82,16 +82,18 @@ function report(rows, dryRun, door) {
 // the cards (the person, 21 Dec). A sign-in the API refuses does the same, with the kind sign-in, while no batch is out.
 // `fault`: why a sweep that waits did not finish, where the cause is no batch that has not ended.
 async function sweep(o) {
-  const { repo, deps, settings, out, door = 'batch', dryRun = false, runUrl = '', gh = null, owner = ownerHere() } = o;
+  const { repo, deps, settings, out, dryRun = false, runUrl = '', gh = null, owner = ownerHere() } = o;
   const began = Date.now();
   fs.mkdirSync(out, { recursive: true });
   const statePath = path.join(out, 'batch.json');
   const state = o.resume ? engine.loadState(statePath) : null;
   if (o.resume && !state) throw new Error(`sweep: there is no ${statePath} to resume; expected the artifact of the earlier sweep; remedy: give its run id as resume, or start a new sweep`);
   if (!state && !(o.numbers || []).length) throw new Error('sweep: no cards are named; expected the cards of the batch; remedy: give them (node flow.html propose --json names them in start.sweep)');
+  // A batch goes on through the door it was sent by.
+  const door = (state && state.door) || o.door || 'batch';
   // The cards this sweep holds, { number: { phase, chapters, owner } }: in the state until they are pushed or released.
   const cards = (state && state.cards) || {};
-  if (!state) engine.saveState(statePath, { batches: [], cards });
+  if (!state) engine.saveState(statePath, { batches: [], cards, door });
   const save = () => engine.saveState(statePath, { ...engine.loadState(statePath), cards });
   const mine = Object.keys(cards).map(Number);
   await lookAtClaims(deps, repo, { dryRun, keep: mine }, (l) => console.error(`claims: ${l}`));
@@ -194,8 +196,8 @@ async function sweep(o) {
         row(item, dryRun ? 'checked' : 'pushed', first, oc);
         if (dryRun) return true;
         try {
-          // Every card update names its model (se-flow #27): the sweep's row in ## Versions.
-          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: versions.modelWord(settings.batch_model), what: first.slice(0, 160) });
+          // The sweep's own row in ## Versions.
+          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', by: cards[number].owner || `run ${runUrl}`, what: first.slice(0, 160) });
           await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, owner: cards[number].owner, bodySha: sha256(item.card.body || ''), note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
           if (e.fault) throw e;
@@ -227,7 +229,7 @@ async function sweep(o) {
   try {
     // batch_wait_min counts from the start of the sweep: its claims take their time too, and the job has one limit.
     const timed = { ...settings, batch_wait_min: settings.batch_wait_min - (Date.now() - began) / 60000 };
-    const outcomes = await engine.run(requests, check, doors(door, out, timed, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards }, done });
+    const outcomes = await engine.run(requests, check, doors(door, out, timed, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards, door }, done });
     for (const oc of outcomes) if (oc.error.startsWith('waiting')) { waiting = true; fault = ''; row(byRid[oc.id], 'waiting', oc.error, oc); }
   } catch (e) {
     end = apiClosed(e.message, e.status);
@@ -253,51 +255,38 @@ async function sweep(o) {
   if (left.length) text += `\n${left.length} card${left.length === 1 ? '' : 's'} wait for the next sweep (${left.map((n) => '#' + n).join(', ')}): with ${left.length === 1 ? 'it' : 'them'} the batch's estimate would pass batch_budget_usd ($${Number(settings.batch_budget_usd).toFixed(2)}).\n`;
   fs.writeFileSync(path.join(out, 'report.md'), text);
   const closed = list.find((r) => r.result === API_CLOSED);
-  return { rows: list, waiting, fault, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
+  return { rows: list, door, waiting, fault, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
 }
 
-// A sweep and the start of the one that goes on: `next(numbers)` starts it for the cards that wait. For a batch that has
-// not ended it starts each time: the API ends a batch within a day. After a fault it starts once, and the state says so
-// (`again`); where that one ends on a fault too, somebody has to look at the cause.
-// The list door waits for a session, not for a batch: no sweep starts by itself.
-async function sweepOn(o, next) {
-  const file = path.join(o.out, 'batch.json');
-  const byHand = 'start flow-sweep with resume set to the id of this run';
-  const names = (cards) => cards.map((n) => `#${n}`).join(', ');
-  // Whether the sweep that goes on after a fault is started.
-  const once = async (cards) => {
-    const state = engine.loadState(file);
-    if (state.again) return false;
-    engine.saveState(file, { ...state, again: true });
-    return next(cards).then(() => true, () => false);
-  };
-  const failed = (why, cards, started, cause) => new Error(`${why}; the answers of ${names(cards)} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : `remedy: end the cause, then ${byHand}`}`, { cause });
+// A sweep as a run makes it. What waits stays claimed, and its state is in the artifact of the run: the next round of the
+// integrator starts a sweep that goes on with it (tries.js batchOf). After a fault the run ends red, so the round sees it.
+async function sweepOn(o) {
+  const kept = (why, cards, cause) => new Error(`${why}; the answers of ${cards.map((n) => `#${n}`).join(', ')} are kept in the artifact of this run; a round goes on with them, once after a fault; remedy: end the cause, or start flow-sweep with resume set to the id of this run`, { cause });
   let r;
   try {
     r = await sweep(o);
   } catch (e) {
-    const cards = Object.keys((engine.loadState(file) || {}).cards || {}).map(Number);
-    if (!cards.length) throw e;
-    throw failed(e.message, cards, await once(cards), e);
+    const cards = Object.keys((engine.loadState(path.join(o.out, 'batch.json')) || {}).cards || {}).map(Number);
+    throw cards.length ? kept(e.message, cards, e) : e;
   }
-  if (!r.waiting || o.door === 'list') return r;
-  const waiting = r.rows.filter((x) => x.result === 'waiting').map((x) => x.number);
-  if (r.fault) {
-    if (!(await once(waiting))) throw failed(r.fault, waiting, false);
-    return r;
-  }
-  try { await next(waiting); } catch (e) {
-    throw new Error(`the sweep that goes on with ${names(waiting)} did not start (${e.message}); their answers are kept in the artifact of this run; remedy: ${byHand}`, { cause: e });
-  }
+  if (r.waiting && r.fault && r.door !== 'list') throw kept(r.fault, r.rows.filter((x) => x.result === 'waiting').map((x) => x.number));
   return r;
 }
 
-// The state of the sweep to resume: the artifact of its run, into `out`.
-function fetchState(repo, id, out, { run = spawnSync, wait } = {}) {
+// The state of the sweep to resume, into `out`: the artifact of its run. A run that failed before it had the state left none, so
+// `ids` names the runs before it too, the newest first, and the first artifact counts.
+function fetchState(repo, ids, out, { run = spawnSync, wait } = {}) {
   return again(async () => {
-    fs.rmSync(out, { recursive: true, force: true });
-    const r = run('gh', ['run', 'download', id, '--repo', repo, '--name', 'sweep', '--dir', out], { stdio: 'inherit', timeout: 600000 });
-    if (r.status !== 0) throw Object.assign(new Error(`the artifact of run ${id} could not be read (${r.error ? r.error.message : `exit ${r.status}`}); expected the artifact sweep; remedy: start flow-sweep with resume ${id} again; where that run has no artifact, start a new sweep`), { fault: 'platform', passing: true });
+    let why = '';
+    for (const id of ids.split(' ')) {
+      fs.rmSync(out, { recursive: true, force: true });
+      const r = run('gh', ['run', 'download', id, '--repo', repo, '--name', 'sweep', '--dir', out], { stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8', timeout: 600000 });
+      if (r.status === 0) return;
+      why = why || `the artifact of run ${id} could not be read (${r.error ? r.error.message : String(r.stderr || '').trim() || `exit ${r.status}`})`;
+      // Any other fault may pass, and an older state lacks what the newest has.
+      if (!/no (valid|artifact)/i.test(r.stderr || '')) break;
+    }
+    throw Object.assign(new Error(`${why}; expected the artifact sweep; remedy: start flow-sweep with resume ${ids} again; where no run has an artifact, start a new sweep`), { fault: 'platform', passing: true });
   }, { wait });
 }
 

@@ -1,5 +1,5 @@
 // The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues
-// (card A3's gate), and the look that starts what is ready (next.js). They are thin and stable (the person, 21 Dec: an
+// (card A3's gate), and the merge. They are thin and stable (the person, 21 Dec: an
 // update of se-flow needs no change in the repositories): each takes flow.html from se-flow's dev file and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the
@@ -11,18 +11,11 @@ const { FILES, COMMITS } = require('./result.js');
 const { IDENTITY } = require('./event.js');
 
 // se-flow's dev file (PLAN.md "Hosting"), and where a job keeps it: outside the project's checkout.
-const DEV_URL = 'https://mb-89.github.io/se-flow/dev/';
+const { DEV_URL, WORKFLOWS } = require('../../parts.js');
 const FLOW = '.flow-tool/flow.html';
 
-const WORKFLOWS = {
-  runner: { file: 'flow-runner.yml', name: 'flow-runner' },
-  sweep: { file: 'flow-sweep.yml', name: 'flow-sweep' },
-  gate: { file: 'flow-gate.yml', name: 'flow-gate' },
-  next: { file: 'flow-next.yml', name: 'flow-next' },
-};
-
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
-const RETIRED = ['flow-doorbell.yml'];
+const RETIRED = ['flow-doorbell.yml', 'flow-next.yml'];
 
 const HEAD = (what) => `# ${what}
 # Written by \`node flow.html setup\`, the same for every project. It stays as it is: every rule, step and setting lives
@@ -36,13 +29,16 @@ const LIFT = `      lift:
         type: boolean
 `;
 
+// The repository variable FLOW_HTML_URL names another file, to try a version in one project: who may set it decides what runs.
 const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: \${{ vars.FLOW_HTML_URL || '${DEV_URL}' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "${DEV_URL}"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
 `;
 
@@ -107,26 +103,7 @@ const TREE = `      - uses: actions/checkout@v5
           persist-credentials: false
 `;
 
-// The end of a run asks for the next look (next.js): its own job, so a run that dies asks too. GitHub starts a workflow
-// for a dispatch by a workflow's token (platform.js, dispatch-by-token).
-const NEXT = (after) => `  next:
-    needs: ${after}
-    if: \${{ always() && !inputs.dry_run }}
-    permissions:
-      actions: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    steps:
-      - name: Look for what is next
-        env:
-          GH_TOKEN: \${{ github.token }}
-        run: |
-          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\\"ref\\":\\"$GITHUB_REF_NAME\\"}" \\
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/${WORKFLOWS.next.file}/dispatches"
-`;
-
-// A run that writes nothing says so in its name: it counts against no card (next.js).
+// A run that writes nothing says so in its name: it counts against no card (tries.js).
 const DRY = "\${{ inputs.dry_run && ' dry run' || '' }}";
 
 function runner() {
@@ -234,14 +211,13 @@ ${CLAIM}      RESULT: ${RESULT}
         with:
           name: ${RESULT}
           path: ${RESULT}
-${TREE}${FETCH}${step('hand-in', `${TOKEN}${VARS}`)}
-${NEXT('hand-in')}`;
+${TREE}${FETCH}${step('hand-in', `${TOKEN}${VARS}`)}`;
 }
 
 function sweep() {
   return `${HEAD('The batch sweep of se-flow (SPEC R7.d): the cards that are not urgent, in one batch at half the price.')}
 name: ${WORKFLOWS.sweep.name}
-run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}${DRY}"
+run-name: "${WORKFLOWS.sweep.name} \${{ inputs.cards }}\${{ inputs.door == 'list' && ' list' || '' }}${DRY}"
 
 on:
   workflow_dispatch:
@@ -257,7 +233,7 @@ on:
         type: choice
         options: [batch, standard, list]
       resume:
-        description: "The id of the run whose batch is still out (its artifact holds batch.json); empty: a new sweep"
+        description: "The id of the run whose batch is still out (its artifact holds batch.json), or several, the newest first; empty: a new sweep"
         required: false
         type: string
       dry_run:
@@ -267,7 +243,7 @@ on:
         type: boolean
 ${LIFT}
 permissions:
-  actions: write
+  actions: read
   contents: read
   issues: write
   id-token: write
@@ -299,20 +275,19 @@ ${TOKEN}${VARS}${signIn()}        run: node "$FLOW" run --job sweep
           name: sweep
           path: \${{ runner.temp }}/sweep
           if-no-files-found: ignore
-${NEXT('sweep')}`;
+`;
 }
 
 function gate() {
-  return `${HEAD('The events of the issues: the gate on card writes from outside, and the look for work a card made ready.')}
+  return `${HEAD('The gate on card writes from outside: it judges a card when it changes, and starts nothing.')}
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
 name: ${WORKFLOWS.gate.name}
 
 on:
   issues:
-    types: [opened, edited, labeled, unlabeled, closed, reopened]
+    types: [opened, edited, labeled]
 
 permissions:
-  actions: write
   contents: read
   issues: write
 
@@ -340,45 +315,44 @@ ${TOKEN}${VARS}        run: node "$FLOW" run --job events
 `;
 }
 
-function next() {
-  return `${HEAD('The look of se-flow for what is next (SPEC R7.g): ends the claims of ended runs, and starts what is ready.')}
-# The end of each run and the events of the issues start it. The schedule is the last net: GitHub may run it late or
-# never, so nothing leans on it but a claim or a card in a repository where nothing else happens.
-name: ${WORKFLOWS.next.name}
+// The one job that writes on the base branch. It has the rights for that and no more, it runs no agent and no code of the
+// project, and no job of an agent has a right it has (SPEC R5.o, R7.h).
+function merge() {
+  return `${HEAD('The merge of se-flow (SPEC R5.o): each blessed output goes into the base, once the check is green on the merge.')}
+# The round of the integrator starts it, or a person.
+name: ${WORKFLOWS.merge.name}
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '23 * * * *'
 
-permissions:
-  actions: write
-  contents: read
-  issues: write
+permissions: {}
 
-# One look at a time. GitHub keeps one waiting and drops the others: the one that waits sees all they would have seen.
+# One merge at a time. GitHub keeps one look waiting and drops the others: the one that waits sees all they would have seen.
 concurrency:
-  group: ${WORKFLOWS.next.name}
+  group: ${WORKFLOWS.merge.name}
   cancel-in-progress: false
 
 env:
   FLOW: ${FLOW}
-  FLOW_PROJECT: .
+  FLOW_PROJECT: tree
 
 jobs:
-  next:
+  merge:
+    # actions: start the check, and read how it ended. contents: the branch of the card, and the merge. issues: the card.
+    # pull-requests: find the one of the card. statuses: say on the commit that its check was green.
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: read
+      statuses: write
     runs-on: ubuntu-latest
-    # A look waits up to an hour for room (runs_per_hour).
-    timeout-minutes: 90
+    timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-${FETCH}      # The look asks only whether there is a key.
-      - name: Look
+${TREE}${FETCH}      - name: Merge
         env:
-${TOKEN}${VARS}${signIn(" && 'set'")}        run: node "$FLOW" run --job next
+${TOKEN}${VARS}        run: node "$FLOW" run --job merge
 `;
 }
 
-module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, next, DEV_URL, FLOW };
+module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, merge, DEV_URL, FLOW };

@@ -9,7 +9,7 @@ module.exports = {
   met: [],
   needs: [],
   metadata: [
-    { key: 'blocked_by', label: 'Depends on', required: true },
+    { key: 'blocked_by', label: 'Depends on', required: false },
     { key: 'template_version', label: 'Template version', required: false },
   ],
   chapters: [],

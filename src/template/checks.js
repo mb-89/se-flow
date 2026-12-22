@@ -236,7 +236,7 @@ function whyNotProblems(p, w) {
 }
 const TRUE = (v) => String(v).trim().toLowerCase() === 'true';
 const FACET_REMEDY = 'else add one to the verification column of the trace the project keeps';
-const O2_UNTIED = 'row O2: tie each test to a 6.5 unit of a facet in serves (such as F56.c), not a sentence on the card; ' + FACET_REMEDY;
+const O2_UNTIED = 'row O2: tie each test to a requirement the card serves (such as F56.c or R4.a), not a sentence on the card; ' + FACET_REMEDY;
 // The trace (SE's TR1): `serves` names facets with a sentence in the trace; O2 names only their units. trace is
 // { facets: { <unit>: <sentence> } }, given by the project (SE: ch6/i2/trace65.json). With no trace, nothing is judged.
 function traceProblems(body, trace) {
@@ -297,7 +297,7 @@ function workItemProblems(body, st) {
           else if (q.flag && w.front[q.flag] != null && w.front[q.flag] !== '' && (r.met === 'yes') !== TRUE(w.front[q.flag])) out.push('row ' + r.id + ' says ' + r.met + ', but the front matter has ' + q.flag + ': ' + w.front[q.flag] + '; make them agree');
         }
         // O2 holds for every card, version 1 too (21 Dec): the exemption hid 133 untied rows from the person.
-        if (r.id === 'O2' && r.met !== 'n/a' && r.evidence.trim() && (!UNIT.test(r.evidence) || NEW_SENTENCE.test(r.evidence))) out.push(O2_UNTIED);
+        if (r.id === 'O2' && r.met !== 'n/a' && r.evidence.trim() && (!(UNIT.test(r.evidence) || listOf(w.front.serves).some((u) => r.evidence.includes(u))) || NEW_SENTENCE.test(r.evidence))) out.push(O2_UNTIED);
       } else if (!r.evidence.trim()) out.push('row ' + r.id + ' has no answer');
     }
     const lists = def.points || [];

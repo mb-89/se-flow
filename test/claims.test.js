@@ -185,13 +185,14 @@ test('R3.f: a stranger\'s comment claims nothing', async () => {
   assert.strictEqual(gh.labels(5), 'se:design se:runner');
 });
 
-test('R3.f: a sweep\'s claims stay while another sweep may go on with its batch; the sweep that starts keeps only its own', async () => {
+test('R3.f: a sweep\'s claims stay while another sweep goes on with its batch; the sweep that starts keeps its own', async () => {
   const sweep = { status: 'completed', conclusion: 'success', path: '.github/workflows/flow-sweep.yml' };
   const gh = github([[1, []], [2, []]], { 21: sweep });
   for (const n of [1, 2]) await gh.doors(run(21)).claim('o/r', n, {});
-  gh.sweeps = [{ id: 22, status: 'queued' }, { id: 21, status: 'completed' }];
-  assert.match((await gh.doors(run(99)).watchdog('o/r'))[0], /the sweep 22 may go on with its batch/);
+  gh.sweeps = [{ id: 22, name: 'flow-sweep 1 2', status: 'queued' }, { id: 21, name: 'flow-sweep 1 2', status: 'completed', conclusion: 'success' }];
+  assert.match((await gh.doors(run(99)).watchdog('o/r'))[0], /the sweep 22 goes on with its batch/);
   assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  gh.sweeps = [{ id: 22, name: 'flow-sweep 2', status: 'in_progress' }, { id: 21, name: 'flow-sweep 1 2', status: 'completed', conclusion: 'cancelled' }];
   await gh.doors(run(22)).watchdog('o/r', { keep: [2] });
   assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['', 'se:design se:runner']);
 });
@@ -365,10 +366,10 @@ function claude(answer) {
 }
 const S = { ...require('../src/node/runner/settings.js').load({}), batch_wait_min: 0 };
 const good = CARD.replace(/\n*$/, '\n');
-const sweep = (gh, id, client, o, next = null) => require('../src/node/runner/sweep.js')[next ? 'sweepOn' : 'sweep']({
+const sweep = (gh, id, client, o, how = 'sweep') => require('../src/node/runner/sweep.js')[how]({
   repo: 'o/r', deps: gh.doors(run(id)), settings: S, door: 'batch', clientImpl: client, sleep: async () => {}, owner: `run:${id}/1`, runUrl: `R${id}`,
   gh: { comments: async (n) => gh.comments.get(n) }, ...o,
-}, next);
+});
 
 test('R7.d: a run that dies between two rounds loses no answer: the state names the batch that holds each open item', async () => {
   const file = path.join(tmp(), 'batch.json');
@@ -394,26 +395,46 @@ test('R7.d: a card is pushed when its answer passes; the sweep that dies after k
   await assert.rejects(sweep(gh, 31, api, { numbers: [1, 2], out }), /a fault of the tool/);
   assert.deepStrictEqual([gh.labels(1), gh.labels(2)], ['se:wait-input', 'se:design se:runner'], 'the first round\'s good answer is on the card');
   assert.deepStrictEqual(Object.keys(batch.loadState(path.join(out, 'batch.json')).cards), ['2']);
-  // Another run looked in between: the dead sweep's claim ended. The answer still counts.
-  await gh.doors(run(99)).watchdog('o/r');
-  assert.strictEqual(gh.labels(2), '');
+  // Another run looks in between: the claim stays, so nobody pays for the card again.
+  gh.sweeps = [{ id: 31, status: 'completed', conclusion: 'failure', name: 'flow-sweep 1 2', created_at: '2026-12-21T10:00:00Z' }];
+  assert.match((await gh.doors(run(99)).watchdog('o/r')).join(), /#2: held by run:31\/1; its batch is out, and a round goes on with run 31/);
+  assert.strictEqual(gh.labels(2), 'se:design se:runner');
   api.create = null;
   const r = await sweep(gh, 32, api, { resume: true, out });
   assert.deepStrictEqual(r.rows.map((x) => [x.number, x.result, x.rounds]), [[2, 'pushed', 2]]);
   assert.strictEqual(gh.labels(2), 'se:wait-input');
-  assert.deepStrictEqual(batch.loadState(path.join(out, 'batch.json')), { cards: {}, batches: [] });
+  assert.deepStrictEqual(batch.loadState(path.join(out, 'batch.json')), { cards: {}, batches: [], door: 'batch' });
 });
 
-test('R7.d: a sweep that dies starts the one that goes on, once; the second one says how', async () => {
+test('R7.d: a sweep that dies starts nothing: it ends red, and says where the answers are', async () => {
   const gh = github([[1, []]]);
-  const out = tmp();
-  const started = [];
-  const next = async (cards) => { started.push(cards); };
   const api = claude(() => '');
   api.create = () => { throw new Error('a fault of the tool'); };
-  await assert.rejects(sweep(gh, 31, api, { numbers: [1], out }, next), /a fault of the tool; the answers of #1 are kept .*is started/);
-  await assert.rejects(sweep(gh, 32, api, { resume: true, out }, next), /remedy: end the cause, then start flow-sweep with resume/);
-  assert.deepStrictEqual(started, [[1]]);
+  await assert.rejects(sweep(gh, 31, api, { numbers: [1], out: tmp() }, 'sweepOn'), /a fault of the tool; the answers of #1 are kept in the artifact of this run; a round goes on with them, once after a fault; remedy: .*resume/);
+});
+
+test('R7.d: a batch goes on until its answers are there; two faults in a row, or a cancel of a person, end it', () => {
+  const { batchOf } = require('../src/node/runner/tries.js');
+  const r = (id, cards, conclusion, status = 'completed') => ({ id, name: `flow-sweep ${cards}`, status, conclusion, created_at: new Date(Date.UTC(2026, 11, 1, id)).toISOString() });
+  const of = (...sweeps) => batchOf(sweeps, 31, 2);
+  assert.deepStrictEqual(of(r(31, '1 2', 'success')), { resume: [31] }, 'its batch had not ended');
+  assert.deepStrictEqual(of(r(32, '2', 'failure'), r(31, '1 2', 'success')), { resume: [32, 31] }, 'the newest that has the state');
+  assert.deepStrictEqual(of(r(33, '1 9', 'success'), r(31, '1 2', 'failure')), { resume: [31] }, 'a batch without the card says nothing of it');
+  assert.deepStrictEqual(of(r(32, '2', null, 'queued'), r(31, '1 2', 'failure')), { live: 32 });
+  assert.deepStrictEqual(of(r(32, '2', 'failure'), r(31, '1 2', 'failure')), {});
+  assert.deepStrictEqual(of(r(31, '1 2', 'cancelled')), {});
+  assert.deepStrictEqual(of(r(31, '1 2 list', 'success')), {}, 'a list waits for a session');
+  assert.deepStrictEqual(of(...Array.from({ length: 21 }, (_, i) => r(31 + i, '2', 'success'))), {}, 'it does not go on for ever');
+  assert.deepStrictEqual(of(), {});
+});
+
+test('R7.d: the state of the newest run counts; a run that left none passes the word to the one before', async () => {
+  const { fetchState } = require('../src/node/runner/sweep.js');
+  const asked = [];
+  const gone = { status: 1, stderr: 'no valid artifacts found to download' };
+  await fetchState('o/r', '32 31', tmp(), { wait: async () => {}, run: (c, a) => { asked.push(a[2]); return a[2] === '32' ? gone : { status: 0 }; } });
+  assert.deepStrictEqual(asked, ['32', '31']);
+  await assert.rejects(fetchState('o/r', '32 31', tmp(), { wait: async () => {}, run: (c, a) => { assert.strictEqual(a[2], '32', 'a fault that may pass takes no older state'); return { status: 1, stderr: 'timeout' }; } }), /run 32 .*timeout/);
 });
 
 test('R7.d: a resumed sweep leaves a card somebody else has claimed since', async () => {
@@ -422,6 +443,7 @@ test('R7.d: a resumed sweep leaves a card somebody else has claimed since', asyn
   const api = claude(() => `<card>\n${good}</card>`);
   api.create = () => { throw new Error('dies'); };
   await assert.rejects(sweep(gh, 31, api, { numbers: [2], out }), /dies/);
+  gh.sweeps = [{ id: 31, name: 'flow-sweep 2', status: 'completed', conclusion: 'cancelled' }];
   await gh.doors(run(99)).watchdog('o/r');
   gh.as = { user: { login: 'person' }, author_association: 'OWNER' };
   await gh.act(2, 'pull', { role: 'agent' }, session('abc'));
@@ -445,13 +467,8 @@ test('R7.d: a state of the version before names no owner: a session that holds t
   assert.deepStrictEqual([gh.labels(1), gh.labels(2), api.creates], ['se:wait-input', 'se:design', 0]);
 });
 
-test('R7.d: a list that waits for a session starts no sweep; a start that fails names the run to resume', async () => {
-  const started = [];
-  const r = await sweep(github([[1, []]]), 31, null, { numbers: [1], out: tmp(), door: 'list' }, async (cards) => { started.push(cards); });
-  assert.deepStrictEqual([r.waiting, started], [true, []]);
-  const api = claude(() => '');
-  api.messages.batches.retrieve = async () => ({ processing_status: 'in_progress' });
-  await assert.rejects(sweep(github([[1, []]]), 31, api, { numbers: [1], out: tmp() }, async () => { throw lost(); }), /goes on with #1 did not start .*remedy: start flow-sweep with resume/);
+test('R7.d: a list that waits for a session is no fault', async () => {
+  assert.strictEqual((await sweep(github([[1, []]]), 31, null, { numbers: [1], out: tmp(), door: 'list' }, 'sweepOn')).waiting, true);
 });
 
 test('R7.d: the artifact of the sweep to resume is asked for again when the connection is lost', async () => {
@@ -486,41 +503,30 @@ test('R7.d: GitHub down at the push keeps the card and its answer; the next swee
   assert.deepStrictEqual([next.rows[0].result, next.waiting, api.creates, gh.labels(1)], ['pushed', false, 1, 'se:wait-input']);
 });
 
-// Sweeps that go on by themselves, each from the state of the one before, until none starts: how many, and the last error.
-async function onAndOn(gh, api, o) {
-  const out = tmp();
-  let starts = 0;
-  let error = null;
-  for (let go = true, id = 31; go && id < 41; id += 1) {
-    go = false;
-    await sweep(gh, id, api, { ...(id === 31 ? { numbers: [1] } : { resume: true }), out, ...o }, async () => { go = true; starts += 1; }).catch((e) => { error = e; });
-  }
-  return { starts, error, out };
-}
-
-test('R7.d: a hand-in GitHub does not take starts one more sweep by itself, not one after the other; at the full price it is paid once', async () => {
+test('R7.d: a hand-in GitHub does not take ends the run red; the one that goes on pays nothing, at the full price too', async () => {
   for (const door of ['batch', 'standard']) {
     const gh = github([[1, []]]);
     gh.down = (m) => m === 'PATCH';
     const api = claude(() => `<card>\n${good}</card>`);
     let paid = 0;
     api.messages.create = async () => { paid += 1; return { content: [{ type: 'text', text: `<card>\n${good}</card>` }], usage }; };
-    const r = await onAndOn(gh, api, { door });
-    assert.deepStrictEqual([r.starts, paid + api.creates], [1, 1], door);
-    assert.match(r.error.message, /GitHub gave no answer.*#1 .*kept in the artifact.*remedy: end the cause, then start flow-sweep with resume/, door);
+    const out = tmp();
+    await assert.rejects(sweep(gh, 31, api, { numbers: [1], out, door }, 'sweepOn'), /GitHub gave no answer.*#1 .*kept in the artifact/, door);
     gh.down = () => false;
-    await sweep(gh, 50, api, { resume: true, out: r.out, door });
+    await sweep(gh, 50, api, { resume: true, out, door }, 'sweepOn');
     assert.deepStrictEqual([gh.labels(1), paid + api.creates], ['se:wait-input', 1], door);
   }
 });
 
-test('R7.d: a batch that has not ended is no fault: a sweep goes on with it each time', async () => {
+test('R7.d: a batch that has not ended is no fault: its run ends green, and the next one goes on with it and pays nothing', async () => {
   const api = claude(() => `<card>\n${good}</card>`);
   let asked = 0;
-  api.messages.batches.retrieve = async (id) => { asked += 1; return asked < 5 ? { processing_status: 'in_progress' } : api.made.find((b) => b.id === id); };
+  api.messages.batches.retrieve = async (id) => { asked += 1; return asked < 3 ? { processing_status: 'in_progress' } : api.made.find((b) => b.id === id); };
   const gh = github([[1, []]]);
-  const r = await onAndOn(gh, api, {});
-  assert.deepStrictEqual([r.starts, r.error, gh.labels(1)], [4, null, 'se:wait-input']);
+  const out = tmp();
+  assert.strictEqual((await sweep(gh, 31, api, { numbers: [1], out }, 'sweepOn')).waiting, true);
+  for (let id = 32; gh.labels(1) !== 'se:wait-input' && id < 40; id += 1) await sweep(gh, id, api, { resume: true, out }, 'sweepOn');
+  assert.deepStrictEqual([gh.labels(1), api.creates], ['se:wait-input', 1]);
 });
 
 test('R7.e, R7.g: a batch the API refuses for the sign-in gives its cards back as sign-in; one that is out is kept', async () => {
@@ -528,13 +534,13 @@ test('R7.e, R7.g: a batch the API refuses for the sign-in gives its cards back a
   const gh = github([[1, []]]);
   const api = claude(() => '');
   api.create = refuse;
-  await sweep(gh, 31, api, { numbers: [1], out: tmp() }, async () => { throw new Error('no sweep goes on'); });
+  await sweep(gh, 31, api, { numbers: [1], out: tmp() });
   assert.strictEqual(gh.labels(1), '');
   assert.match(gh.comments.get(1).pop().body, /^Released by the runner \(sign-in\): the API refused the sign-in .*Run: R31\n\n<!-- flow:release \{"kind":"sign-in"\}/s);
   const paid = claude(() => '');
   paid.messages.batches.retrieve = async () => refuse();
   const out = tmp();
-  await assert.rejects(sweep(github([[1, []]]), 31, paid, { numbers: [1], out }, async () => {}), /answers 401/);
+  await assert.rejects(sweep(github([[1, []]]), 31, paid, { numbers: [1], out }), /answers 401/);
   assert.strictEqual(batch.loadState(path.join(out, 'batch.json')).batches.length, 1);
 });
 

@@ -3,9 +3,10 @@
   "roles": {
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
-    "loop-runner": "an agent in a session told to run the loop",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
-    "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: when the bell rings, once an hour, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no card itself",
+    "loop-runner": "the older name of the dispatcher",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; it does one round when it is woken: the round picks the work and decides the box of each card, a run or a session; it works no card itself",
+    "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -306,7 +307,52 @@
         "person"
       ],
       "reserved": true,
-      "git": "the integrator merges the pull request once CI passes"
+      "git": "the tool merges the branch once the check is green on it with the newest base"
+    },
+    {
+      "from": "wait-output",
+      "to": "done",
+      "act": "pass",
+      "by": [
+        "tool"
+      ],
+      "guard": "needs no person",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "done",
+      "act": "merge",
+      "by": [
+        "tool"
+      ],
+      "git": "the pull request is merged at the commit the check was green on; the issue closes",
+      "new": true
+    },
+    {
+      "from": [
+        "done",
+        "wait-output"
+      ],
+      "to": "sent-back",
+      "act": "merge fails",
+      "by": [
+        "tool"
+      ],
+      "guard": "a rework is left",
+      "new": true
+    },
+    {
+      "from": [
+        "done",
+        "wait-output"
+      ],
+      "to": "wait-output",
+      "act": "merge waits",
+      "by": [
+        "tool"
+      ],
+      "new": true
     },
     {
       "from": "wait-output",
@@ -556,19 +602,19 @@
     {
       "id": "max_workers",
       "value": 3,
-      "does": "How many worker sessions the loop runner keeps going at once, and how many runs of the runner the tool starts by itself beside each other.",
+      "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner beside them.",
       "new": true
     },
     {
       "id": "integrators_per_repo",
       "value": 1,
-      "does": "How many integrator sessions the loop runner keeps for each repository with open cards on the plan.",
+      "does": "How many integrator sessions the dispatcher keeps for each repository with open cards on the plan.",
       "new": true
     },
     {
-      "id": "integrator_check_min",
-      "value": 45,
-      "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
+      "id": "claim_silent_min",
+      "value": 90,
+      "does": "Minutes without a change on a card that a session holds, before the round asks the integrator to look whether that session still lives.",
       "new": true
     },
     {
@@ -684,99 +730,64 @@
         ]
       ]
     },
-    "loop-runner": {
+    "dispatcher": {
       "nodes": [
         {
-          "id": "s",
-          "label": "run the loop",
-          "kind": "end"
-        },
-        {
-          "id": "has_integrator",
-          "label": "Enough integrators (integrators_per_repo) for each repository with open cards on the plan, the urgent path included? Found in the session list by their title",
-          "kind": "decision",
+          "id": "started",
+          "label": "Started by the person: the one agent they talk to",
+          "kind": "end",
           "new": true
         },
         {
-          "id": "start_integrator",
-          "label": "Start them where too few run: cloud sessions titled integrator <owner>/<name>, tagged integrator",
+          "id": "talk",
+          "label": "The person comes first: answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
           "new": true
         },
         {
-          "id": "free_slot",
-          "label": "Fewer workers than max_workers?",
-          "kind": "decision"
-        },
-        {
-          "id": "pull",
-          "label": "pull --as agent, in each repository with work",
+          "id": "bell",
+          "label": "Only when the person asks for the bell: make it, one scheduled task that writes to this session every hour. Nothing else starts by itself",
           "new": true
         },
         {
-          "id": "got_card",
-          "label": "A card?",
-          "kind": "decision"
-        },
-        {
-          "id": "start_worker",
-          "label": "Start a worker session with the card, its chapters and the model pull names",
+          "id": "work",
+          "label": "The bell rings, or the person says look: which repositories have work for an agent?",
           "new": true
         },
         {
-          "id": "wait",
-          "label": "Wait: a worker hands in or ends"
+          "id": "wake",
+          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees",
+          "new": true
+        },
+        {
+          "id": "sleep",
+          "label": "Tell the person in one line what you started or replaced, else nothing, and end your turn, so you are free",
+          "new": true
         }
       ],
       "edges": [
         [
-          "s",
-          "has_integrator"
+          "started",
+          "talk"
         ],
         [
-          "has_integrator",
-          "start_integrator",
-          "no"
+          "talk",
+          "bell"
         ],
         [
-          "start_integrator",
-          "free_slot"
+          "bell",
+          "work"
         ],
         [
-          "has_integrator",
-          "free_slot",
-          "yes"
+          "work",
+          "wake"
         ],
         [
-          "free_slot",
-          "pull",
-          "yes"
+          "wake",
+          "sleep"
         ],
         [
-          "free_slot",
-          "wait",
-          "no"
-        ],
-        [
-          "pull",
-          "got_card"
-        ],
-        [
-          "got_card",
-          "start_worker",
-          "yes"
-        ],
-        [
-          "got_card",
-          "wait",
-          "no"
-        ],
-        [
-          "start_worker",
-          "free_slot"
-        ],
-        [
-          "wait",
-          "free_slot"
+          "sleep",
+          "talk"
         ]
       ]
     },
@@ -801,7 +812,7 @@
         },
         {
           "id": "sign",
-          "label": "Message the integrator at once: claimed, and your model",
+          "label": "Message the integrator at once: claimed",
           "new": true
         },
         {
@@ -853,18 +864,13 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the person in the Claude app, with the integrator agent: a cloud session with the repository as its source",
+          "label": "Started by the dispatcher, or by the person in the Claude app: a cloud session with the repository as its only source",
           "kind": "end",
           "new": true
         },
         {
-          "id": "title",
-          "label": "Title the session integrator <owner>/<name> and tag it integrator",
-          "new": true
-        },
-        {
           "id": "twin",
-          "label": "More running sessions with the same title than integrators_per_repo?",
+          "label": "More living sessions with the same title than integrators_per_repo, without the one you replace?",
           "kind": "decision",
           "new": true
         },
@@ -874,65 +880,40 @@
           "new": true
         },
         {
-          "id": "wake",
-          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now",
-          "new": true
-        },
-        {
-          "id": "look",
-          "label": "Look: the claims whose owner has ended, the runs you started, the cards changed since the last look, and what the tool proposes",
-          "new": true
-        },
-        {
-          "id": "api",
-          "label": "Did the API open or close since the last look?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "tell",
-          "label": "Tell the person once: the API takes no work now, or takes work again",
-          "new": true
-        },
-        {
-          "id": "act",
-          "label": "Act: merge blessed outputs once CI passes; take the cards sent back twice, a stop, a failure or an escalation; subscribe to each new pull request of a card",
+          "id": "round",
+          "label": "Ask for the round: it does all that needs no session, and answers with a short list",
           "new": true
         },
         {
           "id": "start",
-          "label": "Start what the tool proposes: its sessions, its sweep, its probe, and the cards of either box, split evenly",
+          "label": "Start each worker of the list, as it stands there",
           "new": true
         },
         {
-          "id": "check",
-          "label": "The start check: within start_check_min, each worker you started runs, or you know why not",
+          "id": "look",
+          "label": "Look at each session of the list: does it live?",
           "new": true
         },
         {
-          "id": "idle",
-          "label": "Nothing to do? No card waits for a worker, no worker runs, no pull request is open",
+          "id": "tell",
+          "label": "Tell the person each line of the list",
+          "new": true
+        },
+        {
+          "id": "again",
+          "label": "Did you start a session, or find one that has ended? Then ask for the round once more, and tell it",
           "kind": "decision",
           "new": true
         },
         {
-          "id": "quiet",
-          "label": "Say so in one line",
-          "new": true
-        },
-        {
           "id": "sleep",
-          "label": "Sleep until the wake, a worker's message, or an event of a subscribed pull request. Never end yourself and make no scheduled task: the person closes you",
+          "label": "End your turn, in one line. The dispatcher's message or a worker's report starts the next round. Set no wake, make no scheduled task and never end yourself: the person closes you",
           "new": true
         }
       ],
       "edges": [
         [
           "started",
-          "title"
-        ],
-        [
-          "title",
           "twin"
         ],
         [
@@ -942,60 +923,38 @@
         ],
         [
           "twin",
-          "wake",
+          "round",
           "no"
         ],
         [
-          "wake",
-          "look"
-        ],
-        [
-          "look",
-          "api"
-        ],
-        [
-          "api",
-          "tell",
-          "yes"
-        ],
-        [
-          "api",
-          "act",
-          "no"
-        ],
-        [
-          "tell",
-          "act"
-        ],
-        [
-          "act",
+          "round",
           "start"
         ],
         [
           "start",
-          "check"
+          "look"
         ],
         [
-          "check",
-          "idle"
+          "look",
+          "tell"
         ],
         [
-          "idle",
-          "quiet",
+          "tell",
+          "again"
+        ],
+        [
+          "again",
+          "round",
           "yes"
         ],
         [
-          "idle",
+          "again",
           "sleep",
           "no"
         ],
         [
-          "quiet",
-          "sleep"
-        ],
-        [
           "sleep",
-          "wake"
+          "round"
         ]
       ]
     },
@@ -1003,7 +962,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started for one card, by the integrator or by the look for work (flow-next): the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
+          "label": "Started for one card, by the integrator's round or by a person: the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
           "kind": "end",
           "new": true
         },
@@ -1042,7 +1001,7 @@
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The end of the run asks for the next look. The integrator reads the outcome (watch) and the card's comment",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
           "new": true
         }
       ],
@@ -1096,7 +1055,7 @@
     {
       "cmd": "how <role>",
       "who": "everyone",
-      "says": "The role's steps, from this definition: what a worker, the loop runner, the integrator or the person does.",
+      "says": "The role's steps, from this definition: what the dispatcher, the integrator, a worker or the person does.",
       "json": true
     },
     {
@@ -1118,6 +1077,13 @@
       "json": true
     },
     {
+      "cmd": "waiting",
+      "who": "person, dispatcher, integrator",
+      "says": "What waits for the person, most valuable first: each card's questions, then the choices the worker made. It only lists; the answers are the person's.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "claim <card>",
       "who": "agent",
       "says": "A worker session claims its card once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
@@ -1128,6 +1094,20 @@
       "cmd": "release <card>",
       "who": "agent, integrator, person",
       "says": "Ends a claim the tool cannot judge: your own when you stop, or with --owner that of a session you know has ended. A claim of a run that lives stays.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "end-dead-claims",
+      "who": "integrator, person",
+      "says": "One look at the claims: ends those of runs that GitHub says have ended, so their cards go back to the queue, and names those it cannot judge, such as a session's.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "round",
+      "who": "integrator",
+      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, starts the merge of blessed outputs, decides for each ready card between a run, the batch and a session, starts the runs, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
       "json": true,
       "new": true
     },
@@ -1161,24 +1141,28 @@
     {
       "cmd": "bless <card>",
       "who": "person",
+      "reserved": true,
       "says": "Blesses what waits for the person; with --text, with changes. The comment is the record.",
       "json": true
     },
     {
       "cmd": "send-back <card>",
       "who": "person",
+      "reserved": true,
       "says": "Sends back what waits for the person, with --text and the reason.",
       "json": true
     },
     {
       "cmd": "park <card>",
       "who": "person",
+      "reserved": true,
       "says": "Parks a card that waits for the person, or unparks it with --off.",
       "json": true
     },
     {
       "cmd": "urgent <card>",
       "who": "person",
+      "reserved": true,
       "says": "Marks a card urgent, or takes the mark off with --off.",
       "json": true
     },
@@ -1256,6 +1240,40 @@
       "says": "Answers requests as JSON lines on standard input and output, one request per line, with the same answers as --json. A project's loader runs it.",
       "json": false,
       "new": true
+    },
+    {
+      "cmd": "mcp",
+      "who": "tool",
+      "says": "The tool as an MCP server on standard input and output: a project's .mcp.json names it, and its agents call the commands as tools. The person's acts are no tools there.",
+      "json": false,
+      "new": true
     }
-  ]
+  ],
+  "tools": {
+    "dispatcher": [
+      "how",
+      "waiting",
+      "new",
+      "settings"
+    ],
+    "integrator": [
+      "how",
+      "round",
+      "watch",
+      "settings"
+    ],
+    "agent": [
+      "how",
+      "pull",
+      "claim",
+      "template",
+      "check",
+      "moves",
+      "why",
+      "push",
+      "release",
+      "new",
+      "settings"
+    ]
+  }
 }

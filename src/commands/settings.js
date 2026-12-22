@@ -6,6 +6,7 @@ const { all } = require('../settings.js');
 
 module.exports = {
   name: 'settings',
+  tool: { input: {}, args: () => [] },
   run(argv) {
     const o = args.parse(argv, ['dir', 'json'], ['json']);
     const s = project.effective(o.dir);

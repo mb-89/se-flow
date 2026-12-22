@@ -6,7 +6,6 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const toolfile = require('../src/node/toolfile.js');
-const setup = require('../src/node/runner/setup.js');
 const roles = require('../src/roles.js');
 const { FILE } = require('../src/manifest.js');
 const settings = require('../src/settings.js').defaults();
@@ -43,7 +42,7 @@ test('R9.e: setup --write puts the file that runs into the project, with its ver
   assert.strictEqual(run().status, 'ok');
   // The project's file is the whole tool.
   const how = spawnSync(process.execPath, [FILE, 'how', 'agent'], { cwd: root, encoding: 'utf8' });
-  assert.match(how.stdout, /as node \.flow\/flow\.html <command>/);
+  assert.match(how.stdout, /mcp__flow__claim: node \.flow\/flow\.html claim <n>/);
   const own = spawnSync(process.execPath, [FILE, 'setup', '--repo', 'o/r', '--json'], { cwd: root, encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
   assert.match(JSON.parse(own.stdout).steps.find((s) => s.id === 'tool').says.join(' '), /It is the one that runs, so setup cannot say whether there is a newer one/);
 });
@@ -86,17 +85,10 @@ test('R9.e: a .gitignore that leaves the file out is named, for then no session 
   assert.strictEqual(p.look(false).status, 'ok', 'the remedy works');
 });
 
-test('R9.e: the worker and the integrator run the project\'s file and download none; setup names an agent file that does', async () => {
+test('R9.e: the worker and the integrator run the project\'s file and download none', () => {
   for (const role of ['agent', 'integrator']) {
     const text = roles.text(roles.how(role, settings, 'o/r'));
-    assert.ok(text.includes(`node ${FILE} <command>`), role);
+    assert.match(text, /The flow is the MCP server flow of the project's \.mcp\.json: call its tools .* and download no file/, role);
     assert.doesNotMatch(text, /\/tmp\/flow\.html|curl/, role);
   }
-  const root = tmp();
-  fs.mkdirSync(path.join(root, '.claude', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.claude', 'agents', 'integrator.md'), `node ${FILE} how integrator`);
-  fs.writeFileSync(path.join(root, '.claude', 'agents', 'worker.md'), 'curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/\nnode /tmp/flow.html how agent');
-  const says = (await setup.walk({ root, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions').says;
-  assert.ok(says.some((l) => /worker\.md takes the tool from elsewhere .*expected node \.flow\/flow\.html how agent/.test(l)));
-  assert.ok(!says.some((l) => /integrator\.md takes the tool/.test(l)));
 });

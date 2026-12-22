@@ -5,14 +5,14 @@
 const crypto = require('crypto');
 const args = require('../node/cli-args.js');
 const github = require('../node/github.js');
+const { repoOf } = require('../node/github-write.js');
 const project = require('../node/project.js');
 const runnerSettings = require('../node/runner/settings.js');
 const rest = require('../node/runner/rest.js');
 const w = require('../node/runner/watch.js');
 
 function common(o) {
-  const repo = o.repo || process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error('no repository named; expected --repo <owner/name> or GITHUB_REPOSITORY; remedy: add --repo <owner/name>');
+  const repo = repoOf(o.repo, process.env, o.dir).full;
   const settings = runnerSettings.load(process.env, project.load(o.dir).values);
   const within = o.within == null ? settings.start_check_min : Number(o.within);
   if (!(within >= 0)) throw new Error(`--within is "${o.within}"; expected minutes; remedy: --within 3, or leave it out for start_check_min`);
@@ -27,6 +27,7 @@ function say(o, r) {
 
 const watch = {
   name: 'watch',
+  tool: { input: { run: { type: 'string', description: 'The id of the run, or its ask, as start gave it.', sample: '<run or ask>' } }, needs: ['run'], args: (i) => ['--run', i.run] },
   async run(argv) {
     const o = args.parse(argv, ['run', 'repo', 'dir', 'within', 'json'], ['json']);
     if (!o.run || o.run === true) throw new Error('no run named; expected --run <run id or ask>; remedy: give the id or the ask of the start');

@@ -1,0 +1,152 @@
+// What a project needs for its three agents (SPEC R9.f, R9.g): the dispatcher, the integrator and the workers. `setup` says
+// what is missing, and `setup --write` writes it:
+//   .mcp.json               the flow tool as an MCP server (src/commands/mcp.js)
+//   .claude/agents/*.md     one file for each agent; it only starts its role, `how` holds the procedure
+//   .claude/settings.json   allow rules for the tools the roles' texts name, one by one; deny rules for the person's acts
+//   DRAFT                   the work model in the person's words, for them to read, correct and put into CLAUDE.md
+// It merges: a key it did not write stays, and a file it cannot read or did not write is left and named.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const def = require('../definition.js');
+const roles = require('../roles.js');
+const tools = require('./tools.js');
+const { ignored } = require('./toolfile.js');
+const { FILE, SERVER, toolName } = require('../manifest.js');
+
+const MCP = '.mcp.json';
+const SETTINGS = '.claude/settings.json';
+const DRAFT = '.flow/work-model-draft.md';
+const HEADING = '## Who works here';
+
+// Claude Code fills the variable, or takes the folder it was started in.
+const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'] };
+
+// The tools a role's text names: what it needs, and nothing else.
+const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
+const flowTools = () => tools.list().map((t) => toolName(t.command));
+const sessionTools = () => named(...Object.keys(roles.STOPS)).filter((t) => !t.startsWith(toolName('')));
+
+// The rules (Claude Code's pages, permission-modes: a rule that names a tool counts in Auto mode, a wildcard on an
+// interpreter is dropped). The deny rules stop the command as an agent usually writes it, and the tool refuses it too
+// (act.js roleOf); neither is a wall around the program.
+const allow = () => [...sessionTools(), ...flowTools()];
+const deny = () => def.commands.filter((c) => c.reserved).map((c) => `Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`);
+// Rules that setup once asked for, and that Auto mode drops.
+const DROPPED = ['Bash(node:*)', 'Bash(npm:*)', 'Bash(node /tmp/flow.html:*)', 'Bash(sh RUNME.cmd:*)', 'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)'];
+// Rules that setup once asked for, and that let more through than the three agents need.
+const WIDE = ['Bash(git:*)', 'Bash(gh api:*)'];
+
+const BY = '<!-- Written by se-flow (setup --write). It only starts the role: change the procedure in se-flow, not here. --' + '>';
+// `as`: the role in flow.json. The server keeps the agent to that role's tools (src/commands/mcp.js): a session that another one
+// starts reads this file as a text, so a list of tools in it would hold nobody.
+const AGENTS = {
+  dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself.' },
+  integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until the person closes you.' },
+  worker: { as: 'agent', says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
+};
+function agentFile(name) {
+  const a = AGENTS[name];
+  return `---\nname: ${name}\ndescription: ${a.says}\n${a.model ? `model: ${a.model}\n` : ''}---\n\n${BY}\n\n${a.text}\n\nCall ${toolName('how')} with role ${a.as} and follow it. It is the one source of your steps.\nThe session has no such tool? Say so in one sentence, and stop: the project needs se-flow's setup.\n`;
+}
+
+// The statement is the person's, so setup writes a draft beside the project's texts and never into CLAUDE.md: Claude Code
+// gives CLAUDE.md to the check of Auto mode as the word of the project's owner (auto-mode-config).
+const WORK_MODEL = `Draft. Written by se-flow for the owner of this project. It counts only once you have read it, corrected it, and put it into CLAUDE.md yourself (from the heading on).
+
+${HEADING}
+
+I start one agent, the dispatcher. That is the one I talk to, and it always stays free. For every repository with work it
+starts one integrator, as a session of its own, so I see it. The integrator keeps the loop running over its repository.
+The work of the loop is done by worker agents, which the integrator starts.
+
+- The dispatcher, by itself: starts one integrator for each repository with work, wakes it where there is work,
+  when the bell rings or I say so, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
+- The integrator, by itself: starts workers and runs for the cards the flow tool names, ends dead claims, and has the tool merge the
+  outputs that have my yes, or that the rule accepts, once their checks are green. It sets no wake of its own.
+- A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.
+- Nothing runs by itself but the bell, once an hour, and that only when I asked for it.
+- Only I bless, send back, park, mark urgent, plan a card out of the backlog, and answer the questions on a card. No agent
+  does it for me or answers in my place.
+- When a call of an agent is refused, it tells me once, in one sentence, and goes on with the rest.
+`;
+
+const at = (root, rel) => path.join(root, rel);
+const read = (root, rel) => { try { return fs.readFileSync(at(root, rel), 'utf8'); } catch (e) { return null; } };
+function put(root, rel, text) {
+  fs.mkdirSync(path.dirname(at(root, rel)), { recursive: true });
+  fs.writeFileSync(at(root, rel), text);
+}
+const isMap = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+// The step of the agents: { status, says }.
+function look({ root, write = false }) {
+  const says = [];
+  let [open, wrote] = [false, false];
+  const left = (text) => { open = true; says.push(text); };
+  // One file: its text now and the one it needs; `what` says the change.
+  const change = (rel, text, what) => {
+    if (write) { put(root, rel, text); wrote = true; says.push(`${rel}: written (${what}). Commit it.`); } else left(`${rel}: setup --write ${what}.`);
+  };
+  // A JSON file with `edit` applied to it: `edit` answers what it did, or nothing.
+  const merge = (rel, edit) => {
+    const text = read(root, rel);
+    let now = {};
+    if (text !== null) try { now = JSON.parse(text); } catch (e) { now = null; }
+    if (!isMap(now)) return left(`${rel} is no JSON map, so setup leaves it; remedy: correct the file, then run setup again.`);
+    const what = edit(now);
+    if (what) change(rel, `${JSON.stringify(now, null, 2)}\n`, what);
+    return undefined;
+  };
+
+  merge(MCP, (now) => {
+    const all = now.mcpServers === undefined ? (now.mcpServers = {}) : now.mcpServers;
+    if (!isMap(all)) { left(`${MCP}: mcpServers is no map, so setup leaves it; remedy: correct the file.`); return ''; }
+    const mine = all[SERVER];
+    if (mine && mine.command === ENTRY.command && JSON.stringify(mine.args) === JSON.stringify(ENTRY.args)) return '';
+    if (mine) { left(`${MCP} has another server named ${SERVER}, so setup leaves it; remedy: give that one another name, or set its command to ${JSON.stringify(ENTRY)}.`); return ''; }
+    all[SERVER] = ENTRY;
+    return `names the flow tool as the MCP server ${SERVER}`;
+  });
+
+  for (const name of Object.keys(AGENTS)) {
+    const rel = `.claude/agents/${name}.md`;
+    const now = read(root, rel);
+    if (now === agentFile(name)) continue;
+    if (now !== null && !now.includes(BY)) left(`${rel} is not setup's, so setup leaves it; remedy: look what it does beyond starting its role, then remove it and run setup --write.`);
+    else change(rel, agentFile(name), now === null ? `starts the ${name}` : 'brings it up to date');
+  }
+
+  merge(SETTINGS, (now) => {
+    const p = now.permissions === undefined ? (now.permissions = {}) : now.permissions;
+    if (!isMap(p) || ['allow', 'deny'].some((k) => p[k] !== undefined && !Array.isArray(p[k]))) { left(`${SETTINGS}: its permissions are no lists of rules, so setup leaves it; remedy: correct the file.`); return ''; }
+    const had = p.allow || [];
+    const gone = had.filter((r) => DROPPED.includes(r));
+    const more = allow().filter((r) => !had.includes(r));
+    const no = deny().filter((r) => !(p.deny || []).includes(r));
+    const wide = had.filter((r) => WIDE.includes(r));
+    if (wide.length) says.push(`${SETTINGS} allows ${wide.join(', ')}: any write with your sign-in, a comment in your name or a forced push too, and no check looks at it. The agents need neither rule. You decide: setup leaves them.`);
+    if (!gone.length && !more.length && !no.length) return '';
+    Object.assign(p, { allow: had.filter((r) => !gone.includes(r)).concat(more), deny: (p.deny || []).concat(no) });
+    return [more.length && `allows ${more.join(', ')}`, no.length && `denies ${no.join(', ')}`, gone.length && `takes out ${gone.join(', ')}, which does nothing in Auto mode`].filter(Boolean).join('; ');
+  });
+
+  const out = [MCP, SETTINGS, '.claude/agents/worker.md'].filter((f) => ignored(root, f));
+  if (out.length) left(`Git leaves ${out.join(', ')} out (.gitignore), so no session gets it; remedy: take it out of .gitignore.`);
+  if (!open && !wrote) says.push(`The server, the agent files and the rules are in place.`);
+  return { status: open ? 'todo' : wrote ? 'wrote' : 'ok', says };
+}
+
+// The step of the work model: the person's to end.
+function lookAtModel({ root, write = false }) {
+  if ((read(root, 'CLAUDE.md') || '').split('\n').includes(HEADING)) return { status: 'ok', says: [`CLAUDE.md says who works here ("${HEADING}").`] };
+  const says = [];
+  if (read(root, DRAFT) === null && write) { put(root, DRAFT, WORK_MODEL); says.push(`${DRAFT}: written.`); }
+  says.push(read(root, DRAFT) === null ? `setup --write puts a draft at ${DRAFT}: who starts whom, and what each agent may do by itself.` : `${DRAFT} is a draft of who starts whom, and what each agent may do by itself.`,
+    `It is your statement, and the check of Auto mode reads it as yours: read it, correct it, and put it into CLAUDE.md yourself under "${HEADING}"; setup does not.`);
+  return { status: 'todo', says };
+}
+
+const files = () => [MCP, SETTINGS, ...Object.keys(AGENTS).map((n) => `.claude/agents/${n}.md`), DRAFT];
+
+module.exports = { look, lookAtModel, allow, deny, agentFile, files, DRAFT, HEADING, DROPPED, WIDE };

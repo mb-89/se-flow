@@ -45,9 +45,9 @@ function verdict(result, problems, budget) {
 }
 
 // The cost line of a report.
-function costLine(result, model) {
+function costLine(result) {
   if (!result || result.cost_usd === undefined || result.cost_usd === null) return 'Cost: not reported.';
-  return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns, ${result.minutes ?? '?'} min, model \`${result.model || model}\`.`;
+  return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns, ${result.minutes ?? '?'} min.`;
 }
 
 module.exports = { verdict, costLine, apiClosed, PLATFORM, RELEASES };

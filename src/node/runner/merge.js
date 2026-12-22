@@ -1,0 +1,336 @@
+// The merge of the blessed outputs, with no integrator (SPEC R5.c, R5.o): the job of the workflow flow-merge. One look
+// takes the cards whose output has its yes, one after the other, until none is left:
+//   0. an output with no yes gets the tool's, where the one rule accepts it (src/merge.js judge), or goes back to a worker: the rule reads the difference;
+//   1. the newest base is merged into the card's branch here, by git;
+//   2. the check (runner_check) runs on exactly that commit;
+//   3. green: its pull request is merged, for that commit alone. Where the base has moved, it starts again at 1. A rule of
+//      the base that asks for a pull request or for the check holds for the tool as for everybody. Then the card closes;
+//   4. a yes with changes goes back for the changes. A conflict or a red check: the card goes back for rework with the reason, at most TRIES times; then it waits for
+//      the person (src/merge.js).
+// The job runs no code of the project and no agent: it reads commits as data. What GitHub does not answer changes nothing,
+// and the next round tries again.
+const def = require('../../definition.js');
+const acts = require('../../acts.js');
+const merge = require('../../merge.js');
+const answers = require('../../answers.js');
+const bless = require('../../template/bless.js');
+const { fromIssue, unmarked } = require('../../card.js');
+const { again } = require('../door.js');
+const { WORKFLOWS } = require('./workflows.js');
+const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
+
+const state = (id) => def.states.find((s) => s.id === id);
+const DONE = state('done').labels;
+const WAITS = state('wait-output').labels;
+// How often one card starts again because the base moved, before the next round takes it.
+const MOVES = 5;
+// More changed files than this are not judged one by one.
+const MOST_FILES = 300;
+const POLL_S = 20;
+const CHECK_MIN = 120;
+// A look takes no new card after this long: GitHub ends a job after six hours.
+const LOOK_MIN = 200;
+
+const plain = (x) => String(x).replace(/[^\w./:'() -]+/g, '?').slice(0, 300);
+const short = (sha) => sha.slice(0, 7);
+// The label of a card that waits for its rework.
+const REWORK = def.states.find((s) => s.id === 'sent-back').labels[0];
+const labels = (i) => (i.labels || []).map((l) => l.name || l);
+const isDone = (i) => labels(i).some((l) => DONE.includes(l));
+
+// The open cards that may have a merge coming: those with the yes, and those that wait and may need none.
+async function candidates(gh, repo) {
+  const lists = await Promise.all([...DONE, ...WAITS].map((l) => gh.api('GET', `repos/${repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${l}`)}&per_page=100`)));
+  const by = new Map(lists.flat().filter((i) => i && !i.pull_request).map((i) => [i.number, i]));
+  return [...by.values()].filter((i) => isDone(i) || (WAITS.some((l) => labels(i).includes(l)) && !labels(i).includes(def.marks.parked.label)));
+}
+
+// ---------- git ----------
+
+function repository(ctx) {
+  const env = withToken(ctx.token);
+  const target = `https://github.com/${ctx.repo}.git`;
+  const run = (args, more = {}) => git(args, { cwd: ctx.tree, ...more });
+  // A call to GitHub; what GitHub refuses is an answer, anything else the platform's fault.
+  const remote = (args) => again(async () => {
+    try { return run(args, { env }); } catch (e) { throw /rejected/.test(e.message) ? e : Object.assign(e, { fault: 'platform', passing: true }); }
+  }, { wait: ctx.wait });
+  const at = (ref) => { try { return run(['rev-parse', '-q', '--verify', `${ref}^{commit}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+  return {
+    fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', target, '+refs/heads/*:refs/remotes/origin/*']),
+    tip: (branch) => at(`refs/remotes/origin/${branch}`),
+    holds: (commit, inside) => { try { run(['merge-base', '--is-ancestor', inside, commit]); return true; } catch (e) { if (e.fault) throw e; return false; } },
+    // `into` with `from` merged into it: { commit } or { conflicts: [files] }.
+    merge: (into, from, message) => {
+      let tree;
+      try { tree = run(['merge-tree', '--write-tree', '--name-only', '--no-messages', into, from]); } catch (e) {
+        if (e.status !== 1) throw e;
+        return { conflicts: [...new Set(e.out.split('\n').slice(1).filter(Boolean))] };
+      }
+      return { commit: run(['-c', `user.name=${BOT}`, '-c', `user.email=${BOT_EMAIL}`, 'commit-tree', tree, '-p', into, '-p', from, '-m', message]) };
+    },
+    push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
+    first: (commit) => at(`${commit}^1`),
+    // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
+    onlyBase: (tip, head, base) => {
+      let c = tip;
+      for (let i = 0; i < 50 && !c.startsWith(head); i += 1) {
+        const [, into, from, more] = run(['rev-list', '--parents', '-n1', c]).split(' ');
+        if (!from || more) return false;
+        try { run(['merge-base', '--is-ancestor', from, base]); } catch (e) { if (e.fault) throw e; return false; }
+        let tree;
+        try { tree = run(['merge-tree', '--write-tree', '--no-messages', into, from]); } catch (e) { if (e.fault) throw e; return false; }
+        if (tree !== run(['rev-parse', `${c}^{tree}`])) return false;
+        c = into;
+      }
+      return c.startsWith(head);
+    },
+    // What `head` changes since it left the base: the files as src/merge.js `visible` reads them.
+    difference: (base, head) => {
+      const began = run(['merge-base', base, head]);
+      const names = run(['diff', '--name-only', '--no-renames', '-z', began, head]).split('\0').filter(Boolean);
+      if (names.length > MOST_FILES) return [{ file: `${names.length} files`, text: '', whole: '' }];
+      const show = (c, f) => { try { return run(['show', `${c}:${f}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+      return names.map((file) => ({
+        file,
+        text: run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '-U0', began, head, '--', file]).split('\n').slice(1).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).join('\n'),
+        whole: `${show(began, file)}\n${show(head, file)}`,
+      }));
+    },
+  };
+}
+
+// ---------- the check ----------
+
+// Runs the check on a branch, and waits for it: { green, url, passed, failed }: the jobs that were green, and those that were
+// not. `green` null: GitHub gave no verdict on this commit.
+async function check(ctx, branch, commit) {
+  const { gh, settings } = ctx;
+  const answer = await gh.dispatch(settings.runner_check, branch, {});
+  let id = answer && answer.workflow_run_id;
+  const until = ctx.now() + CHECK_MIN * 60000;
+  for (;;) {
+    let r = null;
+    try {
+      r = id ? await gh.run(id) : (await gh.runs(settings.runner_check, 50)).find((x) => x.head_sha === commit) || null;
+    } catch (e) { if (!e.passing) throw e; }
+    if (r) id = r.id;
+    if (r && r.status === 'completed') {
+      const other = r.head_sha && r.head_sha !== commit;
+      const green = other ? null : r.conclusion === 'success' ? true : r.conclusion === 'failure' ? false : null;
+      const jobs = await gh.jobs(r.id);
+      const failed = green === false ? jobs.filter((j) => j.conclusion === 'failure').map((j) => `${j.name}: ${(j.steps || []).filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ') || 'failed'}`) : [];
+      return { green, url: r.html_url || '', failed: failed.map(plain), passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : r.conclusion };
+    }
+    if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], said: `no end after ${CHECK_MIN} min` };
+    await ctx.sleep(POLL_S * 1000);
+  }
+}
+
+// ---------- one card ----------
+
+const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
+const act = (ctx, card, name, o) => acts.perform(acts.steps(card, name, o).steps, ctx.request);
+
+// The label events of a card, oldest first.
+async function events(ctx, n) {
+  const out = [];
+  for (let page = 1; ; page += 1) {
+    const got = (await ctx.gh.api('GET', `repos/${ctx.repo}/issues/${n}/events?per_page=100&page=${page}`)) || [];
+    out.push(...got);
+    if (got.length < 100) return out;
+  }
+}
+
+// One card: true where something has changed on it.
+async function one(ctx, n) {
+  const { gh, settings, say } = ctx;
+  const base = settings.runner_base;
+  const repo = ctx.git;
+  let card = await read(ctx, n);
+  const branch = acts.branchOf(card);
+  await repo.fetch();
+  if (card.state === 'wait-output') {
+    if (card.marks.parked) return false;
+    const head = merge.handedHead(card.comments);
+    const tip = repo.tip(branch);
+    const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
+    const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
+    const got = merge.judge(card, { files, visible: settings.visible, branch: !!tip, marked });
+    const o = { unmark: marked === 'tool' };
+    if (got.to === 'wait') { ctx.quiet(`#${n}: waits for the person: ${files ? got.why : got.why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
+    if (got.to === 'back') {
+      // Each rework is a paid run: a project's old cards go back a few at a time, and a later round takes the next ones.
+      const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
+      if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
+      say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, say in that row what stands in the way: the person reads it then.` });
+      return !ctx.dryRun;
+    }
+    if (got.to === 'ask') {
+      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, after a worker had it once more: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: 'A worker had it once more, and a check of it is still not green. Bless it as it is, or send it back with a word on how to go on.', detail: got.why, head: tip || head });
+      return !ctx.dryRun;
+    }
+    const names = files.map((f) => `- \`${plain(f.file)}\``);
+    const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
+    const own = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
+    const text = `Accepted by the rule: nothing visible changed. The person blessed its design, its checks are green, and it changes only these files:\n\n${some(names)}${own}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+    if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: nothing visible changed (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
+    await act(ctx, card, 'pass', { ...o, text });
+    say(`#${n}: accepted by the rule: nothing visible changed.`);
+    card = await read(ctx, n);
+  }
+  if (!card.open || card.state !== 'done') return false;
+
+  const waits = async (text, o = {}) => {
+    say(`#${n}: waits for the person. ${text}`);
+    if (!ctx.dryRun) await act(ctx, card, 'merge waits', { text, ...o });
+    return true;
+  };
+  const yes = answers.newest(card.comments);
+  if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
+  if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
+
+  const start = repo.tip(branch);
+  const head = merge.blessedHead(card.comments);
+  const close = async (text) => {
+    say(`#${n}: ${text}`);
+    if (!ctx.dryRun) await act(ctx, card, 'merge', { text });
+    return true;
+  };
+  const same = start && head && repo.onlyBase(start, head, repo.tip(base));
+  const known = start ? (same ? start : '') : head.length === 40 ? head : '';
+  if (known && repo.holds(repo.tip(base), known)) return close(`Its work is in \`${base}\` already (\`${short(known)}\`).`);
+  if (!start) return waits(`There is no branch ${branch} to merge: close the card if its work is in ${base}, or send it back.`);
+  if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
+  if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
+  if (yes.act === 'bless-with-changes') {
+    say(`#${n}: blessed with changes; back for them.`);
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The person blessed this output with changes. Make them, and hand it in again:\n\n${yes.text.split('\n').map((l) => `> ${l}`).join('\n')}` });
+    return true;
+  }
+  if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
+  const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
+  if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
+
+  let tip = start;
+  // A merge that did not go: rework while one is left, else the person.
+  const failed = async (what, detail) => {
+    if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
+    say(`#${n}: ${what}; back for rework.`);
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}` });
+    return true;
+  };
+  const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });
+
+  for (let i = 0; i < MOVES; i += 1) {
+    const from = repo.tip(base);
+    if (!from) throw new Error(`the repository has no branch ${base}; expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
+    if (!repo.holds(tip, from)) {
+      const m = repo.merge(tip, from, `Merge ${base} into ${branch}`);
+      if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`);
+      if (!ctx.dryRun) {
+        try { await repo.push(m.commit, branch); } catch (e) { if (e.fault) throw e; return byHand(e); }
+        tip = m.commit;
+      }
+    }
+    if (ctx.dryRun) { say(`#${n}: a real look would check it with ${base} merged in, and merge it.`); return false; }
+    let c;
+    try { c = await check(ctx, branch, tip); } catch (e) {
+      if (![403, 404, 422].includes(e.status)) throw e;
+      return byHand(e, `The check is \`${settings.runner_check}\`. `);
+    }
+    if (c.green === null) { say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`); return false; }
+    if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` merged in is red: ${c.url}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}`);
+    await repo.fetch();
+    if (repo.tip(base) !== from) { say(`#${n}: ${base} moved while the check ran; again with the newest.`); continue; }
+    // The person may have written, or the branch moved, while the check ran.
+    const now = await read(ctx, n);
+    if (!now.open || now.state !== 'done' || ((answers.newest(now.comments) || {}).c || {}).id !== yes.c.id || repo.tip(branch) !== tip) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
+    let done;
+    try {
+      // GitHub does not count the check of a run that was started by hand toward a rule of the branch: its page asks to
+      // report the result as a status (platform.js, check-as-status). Only jobs that were green on this commit are named.
+      for (const context of c.passed) await gh.api('POST', `repos/${ctx.repo}/statuses/${tip}`, { state: 'success', context, target_url: c.url, description: 'green on this commit, run by flow-merge' });
+      // A title may hold words that would close another issue.
+      done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: 'merge', commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.` });
+    } catch (e) {
+      if (!e.status || e.status >= 500 || e.opens != null) throw e;
+      await repo.fetch();
+      if (repo.holds(repo.tip(base), tip)) return close(`Its work is in \`${base}\` already (\`${short(tip)}\`).`);
+      if (repo.tip(base) !== from) { say(`#${n}: ${base} moved at the last moment; again with the newest.`); continue; }
+      return byHand(e, `The check is green: ${c.url}. `);
+    }
+    await repo.fetch();
+    let late = '';
+    if (repo.first(done.sha) !== from) {
+      // Without the rule "up to date before merging", GitHub takes a merge into a base that has just moved.
+      late = ` \`${base}\` moved in the same moment, so the check runs once more on \`${base}\`.`;
+      await gh.dispatch(settings.runner_check, base, {}).catch((e) => say(`the check of ${base} did not start (${e.message.split(';')[0]}).`));
+    }
+    await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${late}`);
+    for (const wf of String(settings.after_merge || '').split(/[\s,]+/).filter(Boolean)) {
+      await gh.dispatch(wf, base).catch((e) => say(`${wf} did not start after the merge (${e.message.split(';')[0]}).`));
+    }
+    return true;
+  }
+  say(`#${n}: ${base} moved ${MOVES} times while the check ran; the next round tries again.`);
+  return false;
+}
+
+// ---------- the look ----------
+
+// ctx: { repo, tree, token, gh, settings, request, say, dryRun, wait, sleep, now }. Answers { changed, failed }.
+async function look(o) {
+  const ctx = { now: () => Date.now(), sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }), quiet: () => {}, ...o };
+  ctx.git = repository(ctx);
+  const out = { changed: 0, failed: 0 };
+  if (ctx.settings.merge !== 'on') { ctx.say('The setting merge is off: the tool merges nothing.'); return out; }
+  const began = ctx.now();
+  const seen = new Set();
+  for (;;) {
+    const all = (await candidates(ctx.gh, ctx.repo)).filter((i) => !seen.has(i.number));
+    const free = all.filter((i) => !((i.issue_dependencies_summary || {}).blocked_by > 0));
+    if (!free.length) {
+      for (const i of all) ctx.say(`#${i.number}: waits until what it depends on is merged.`);
+      if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
+      return out;
+    }
+    if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next round.`); return out; }
+    const urgent = (i) => labels(i).includes(def.marks.urgent.label);
+    // The card that most others wait for comes first.
+    const opens = (i) => (i.issue_dependencies_summary || {}).blocking || 0;
+    const next = free.sort((a, b) => urgent(b) - urgent(a) || opens(b) - opens(a) || String(a.updated_at).localeCompare(String(b.updated_at)) || a.number - b.number)[0].number;
+    seen.add(next);
+    try { if (await one(ctx, next)) out.changed += 1; } catch (e) {
+      out.failed += 1;
+      ctx.say(`#${next}: left as it is, ${e.message}`);
+    }
+  }
+}
+
+const HOUR = 3600000;
+const at = (x) => Date.parse(x.created_at || '') || 0;
+// The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
+// card has changed since the last one.
+async function start({ gh, repo, ref, settings, say, dryRun }, now) {
+  if (settings.merge !== 'on') return;
+  const cards = await candidates(gh, repo);
+  if (!cards.length) return;
+  const all = cards.map((i) => `#${i.number}`).join(', ');
+  try {
+    const runs = await gh.runs(WORKFLOWS.merge.file, 5);
+    // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
+    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    const last = Math.max(0, ...runs.map(at));
+    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return; }
+    if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);
+    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+  } catch (e) {
+    if (![403, 404].includes(e.status)) throw e;
+    say(`${all} wait for a merge, and ${WORKFLOWS.merge.name} cannot start (${e.message}); expected ${WORKFLOWS.merge.file} in the project; remedy: node flow.html setup --write`);
+  }
+}
+
+module.exports = { look, start, candidates, isDone };

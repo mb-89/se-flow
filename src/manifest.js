@@ -9,6 +9,10 @@ const LOADER = 1;
 // Where a project keeps the file for its sessions (src/node/toolfile.js writes and checks it).
 const FILE = '.flow/flow.html';
 
+// The tool as an MCP server (SPEC R8.d): its name in .mcp.json, and the full name of a command's tool there.
+const SERVER = 'flow';
+const toolName = (command) => `mcp__${SERVER}__${command.replace(/-/g, '_')}`;
+
 function make(version, name) {
   return {
     name: name || 'se-flow',
@@ -20,4 +24,4 @@ function make(version, name) {
   };
 }
 
-module.exports = { make, LOADER, FILE };
+module.exports = { make, LOADER, FILE, SERVER, toolName };

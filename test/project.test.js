@@ -111,9 +111,9 @@ test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when i
 
 test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hands its event to it; no setting is in a file', () => {
   assert.strictEqual(workflows.DEV_URL, 'https://mb-89.github.io/se-flow/dev/');
-  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), next: workflows.next() };
+  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), merge: workflows.merge() };
   for (const [name, text] of Object.entries(texts)) {
-    const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
+    const fetches = text.split(`FROM: \${{ vars.FLOW_HTML_URL || '${workflows.DEV_URL}' }}`).length - 1;
     assert.strictEqual(fetches, name === 'runner' ? 3 : 1, `${name}: each job fetches the file; the one that asks for the next look needs none`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
     assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
@@ -137,7 +137,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   }
   assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
   assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
-  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Start the integrator in claude\.ai\/code/);
+  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Then start the dispatcher in the Claude app/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);
   const file = (await setup.walk({ root: lacking, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
@@ -145,7 +145,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
 
-test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each only starts its role\'s how; no relay, no doorbell', async () => {
+test('R9.d: setup checks the integrator\'s and the worker\'s agent files: one it did not write is named and stays; no relay, no doorbell', async () => {
   const dir = seProject([]);
   fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'integrator.md'), 'You are the integrator. Integrate as you see fit.');
@@ -153,9 +153,8 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each o
   const sessions = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions');
   const said = sessions.says.join(' ');
   assert.strictEqual(sessions.status, 'todo');
-  assert.match(said, /\.claude\/agents\/integrator\.md does not run how integrator/);
-  assert.doesNotMatch(said, /worker\.md/);
-  assert.match(said, /the agent integrator, on Opus, effort high, in Auto mode/);
+  for (const n of ['integrator', 'worker']) assert.match(said, new RegExp(`agents/${n}\\.md is not setup's`));
+  assert.match(said, /the agent dispatcher, in Auto mode/);
   assert.ok(!/relay|API trigger|FLOW_INTEGRATOR_FIRE/.test(said), 'no relay and no doorbell');
 });
 

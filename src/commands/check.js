@@ -1,6 +1,7 @@
 // `check <file> | --issue <n>`: the page's own item checks on one card, before anyone writes it (SPEC R2.a, R4.a).
 //
 //   node flow.html check <file> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json]
+//   node flow.html check <file> --card <n> [--repo <owner/name>] [--json]
 //   node flow.html check --issue <n> [--repo <owner/name>] [--trace <file>] [--json]
 //
 // <file>: the issue as it will be after the write, as GitHub's issue JSON (title, state, labels, body); or a list of
@@ -9,12 +10,15 @@
 // --was: the body before this hand-in; with it, the check names the points the hand-in dropped, as push does.
 // --issue reads the issue and its comments from GitHub (the token as every command finds it). --trace: a trace file, see
 // src/template/checks.js; without it, the project's (the setting trace).
+// --card: the file is the new text of that card: everything that push would refuse, from the same function
+// (src/acts.js refusals).
 // Exit 0: no problem. Exit 1: problems, one per line; do not write. Exit 2: bad input.
 'use strict';
 const C = require('../template/checks.js');
 const kept = require('../template/kept.js');
+const { CARD, FILE } = require('../node/cli-args.js');
 
-const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json] | check --issue <n> [--repo <owner/name>]';
+const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
 
 function parse(args) {
   const o = { files: [] };
@@ -30,6 +34,7 @@ function parse(args) {
     else if (a === '--was') o.was = val();
     else if (a === '--trace') o.trace = val();
     else if (a === '--issue') o.issue = val();
+    else if (a === '--card') o.card = val();
     else if (a === '--repo') o.repo = val();
     else if (a.startsWith('--')) throw new Error('unknown option ' + a + '; remedy: ' + USAGE);
     else o.files.push(a);
@@ -70,13 +75,30 @@ async function inputs(o) {
   return [[v, comments]];
 }
 
+// The problems of a hand-in: the file against the card on GitHub, as push looks at it.
+async function handIn(o) {
+  const acts = require('../acts.js');
+  const n = Number(String(o.card).replace(/^#/, ''));
+  if (!Number.isInteger(n) || n <= 0 || o.files.length !== 1) throw new Error('--card takes one file and a card number; remedy: ' + USAGE);
+  const { request } = require('../node/github-write.js').client({ repo: o.repo });
+  const card = acts.cardOf(await request('GET', `issues/${n}`));
+  const { to } = acts.transition(card.state, 'push', 'agent');
+  return { number: n, title: card.title, problems: acts.refusals(card, readText(require('fs'), o.files[0]), to, { comments: await require('../node/act.js').comments(request, n) }) };
+}
+
 module.exports = {
   name: 'check',
+  tool: {
+    input: { file: FILE, card: { ...CARD, description: 'The number of the card the text is for: then the answer is everything that push would refuse. Leave it out for a new card.' } },
+    needs: ['file'],
+    args: (i) => [i.file, ...(i.card ? ['--card', i.card] : ['--state', 'backlog'])],
+  },
   async run(args) {
-    let o, list, was, trace = null;
+    let o, list, was, hand, trace = null;
     try {
       o = parse(args);
-      list = await inputs(o);
+      if (o.card != null) hand = await handIn(o);
+      else list = await inputs(o);
       if (o.was) was = { body: readText(require('fs'), o.was) };
       // --trace, else the project's trace (the setting trace), else none.
       trace = o.trace ? JSON.parse(require('fs').readFileSync(o.trace, 'utf8')) : require('../node/project.js').trace();
@@ -84,8 +106,8 @@ module.exports = {
       console.error('flow: check: ' + e.message);
       return 2;
     }
-    const one = list.length === 1;
-    const results = list.map(([issue, comments]) => {
+    const one = hand || list.length === 1;
+    const results = hand ? [hand] : list.map(([issue, comments]) => {
       const out = C.problems(issue, comments, trace).slice();
       if (was) out.push(...kept.gaps(was, issue.body, { comments }));
       const st = C.stateIdsOf(issue)[0];

@@ -52,6 +52,7 @@ function need(mods, name, file, card) {
 
 const { WORKFLOWS } = require('./workflows.js');
 const { pool } = require('../github.js');
+const { batchOf } = require('./tries.js');
 
 const TARGET = { design: 'wait-input', build: 'wait-output' };
 
@@ -160,12 +161,11 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
     },
 
     // Whether the owner of a claim has ended: { ended: true | false | null, why, sweep }. A run: GitHub knows. A batch
-    // outlives the run that sent it: while another sweep waits or runs, it may be the one that goes on with it. Null:
+    // outlives the run that sent it: the claims stay until a sweep that a round starts has fetched the answers. Null:
     // the tool cannot know (a session, a person, a GitHub that gives no answer).
-    async ended(repo, owner, me = act().ownerHere(env)) {
+    async ended(repo, owner, { card, rq = door(repo).request, me = act().ownerHere(env) } = {}) {
       const run = claimOwner.runOf(owner);
       if (!run) return { ended: null, why: owner ? 'the tool cannot ask a session' : 'its claim names no owner' };
-      const { request: rq } = door(repo);
       let r;
       try { r = await rq('GET', `actions/runs/${run.id}`); } catch (e) {
         return e.status === 404 ? { ended: true, why: `run ${run.id} is gone` } : { ended: null, why: e.message };
@@ -174,10 +174,11 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       if (r.status !== 'completed') return { ended: false, why: `run ${run.id} is ${r.status}` };
       const sweep = String(r.path || '').includes(WORKFLOWS.sweep.file);
       if (sweep) {
+        const all = ((await rq('GET', `actions/workflows/${WORKFLOWS.sweep.file}/runs?per_page=100`)) || {}).workflow_runs || [];
         const mine = (claimOwner.runOf(me) || {}).id;
-        const going = ((await rq('GET', `actions/workflows/${WORKFLOWS.sweep.file}/runs?per_page=20`)) || {}).workflow_runs || [];
-        const next = going.find((x) => x.status !== 'completed' && String(x.id) !== mine);
-        if (next) return { ended: false, why: `the sweep ${next.id} may go on with its batch`, sweep };
+        const { live, resume } = batchOf(all.some((x) => String(x.id) === run.id) ? all : [...all, { ...r, id: run.id }], run.id, card);
+        if (live && String(live) !== mine) return { ended: false, why: `the sweep ${live} goes on with its batch`, sweep };
+        if (resume) return { ended: false, why: `its batch is out, and a round goes on with run ${resume[0]}`, sweep };
       }
       return { ended: true, why: `run ${run.id} has ended (${r.conclusion})`, sweep };
     },
@@ -194,12 +195,13 @@ function make({ mods = modules(), request = null, env = process.env } = {}) {
       let ended = false;
       const cards = got.cards.filter((c) => engine.held(c) && !keep.includes(c.number) && (!c.repo || c.repo === repo.toLowerCase()));
       const notes = await pool(cards, 8, (c) => act().comments(rq, c.number));
-      const known = new Map();
+      // Each run is asked for once, however many cards it holds.
+      const asked = new Map();
+      const once = (m, p) => { if (!asked.has(p)) asked.set(p, rq(m, p)); return asked.get(p); };
       const lines = [];
       for (const [i, c] of cards.entries()) {
         const owner = claimOwner.ownerOf(notes[i]);
-        if (!known.has(owner)) known.set(owner, await self.ended(repo, owner).catch((e) => ({ ended: null, why: e.message })));
-        const { ended: over, why, sweep } = known.get(owner);
+        const { ended: over, why, sweep } = await self.ended(repo, owner, { card: c.number, rq: once }).catch((e) => ({ ended: null, why: e.message }));
         const name = owner || 'none';
         if (over === false) { lines.push(`#${c.number}: held by ${name}; ${why}`); continue; }
         if (over === null) { lines.push(`#${c.number}: held by ${name}; ${why}. When it has ended: node flow.html release ${c.number} --owner ${name}`); continue; }

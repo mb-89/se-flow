@@ -84,6 +84,7 @@ async function answer(line) {
 module.exports = {
   name: 'serve',
   answer,
+  caught,
   async run(args) {
     if (args.length) throw new Error(`serve takes no arguments, got ${args.join(' ')}; expected requests on standard input; remedy: node flow.html serve, then one JSON request per line`);
     const write = process.stdout.write.bind(process.stdout);

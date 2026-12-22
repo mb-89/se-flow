@@ -138,7 +138,7 @@ test('R4.d: a refused push leaves its points on the card, once, and the push aft
   assert.strictEqual((await push(design(OPS + ASK))).to, 'wait-input');
   // A push refused only for its Versions row leaves its points too.
   comments.length = 0;
-  await assert.rejects(act.run(7, 'push', { role: 'agent', body: design(OPS + ASK) }, { request: gh.request, repo: gh.repo }), /names no model/);
+  await assert.rejects(act.run(7, 'push', { role: 'agent', body: design(OPS + ASK) }, { request: gh.request, repo: gh.repo }), /no "## Versions" table/);
   assert.match(comments[0].body, /\| OP1 \|/);
 });
 

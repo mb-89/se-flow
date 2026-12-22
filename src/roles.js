@@ -1,21 +1,25 @@
 // The roles (SPEC R6, R8.a): `how <role>` gives a role's steps, drawn from flow.json's procedures and transitions
 // (R1.d). Each procedure step flow.json names has one function in `steps` (R1.c): it adds the concrete command or
-// value to the step's label. Shared: runs in node and in the browser.
+// value to the step's label: a tool's name for a session, a command for the others. Shared: runs in node and in the browser.
 const def = require('./definition.js');
 
-const { FILE } = require('./manifest.js');
+const { FILE, toolName: tool } = require('./manifest.js');
 
 const flow = 'node flow.html';
-// How a session runs the tool: the file of the project (setup --write puts it there), so no start downloads it.
-const alone = `Run each flow command alone, from the project's folder, as node ${FILE} <command>`;
-const own = 'That file is the project\'s own: download none (se-flow\'s own repository builds it: node build.js, then node flow.html)';
+// How a session runs the flow (SPEC R8.d): its commands are tools, which the file of the project serves (setup --write puts
+// both there), so no start downloads anything and no shell stands between.
+const own = `The flow is the MCP server flow of the project's .mcp.json: call its tools (${tool('')}*), and download no file`;
+// The two agents that use no shell, and the worker, which has one for its code.
+const noShell = `${own}. Your session has none of them? Say so in one sentence and stop: the project needs its setup, or the session has more than one repository`;
+const withShell = `${own}. Your session has none of them? Say so, once; then each is the command that stands below`;
+const session = (name) => `mcp__claude-code-remote__${name}`;
 
-// Each step of each procedure: (settings) -> the detail that goes after the label, or ''.
+// Each step of each procedure: (settings, the role that asks) -> the detail that goes after the label, or ''.
 const steps = {
   put: {
     s: () => '',
-    template: () => `${flow} template <kind>`,
-    fill: () => `${flow} new <kind> <file>`,
+    template: (v, role) => (STOPS[role] ? tool('template') : `${flow} template <kind>`),
+    fill: (v, role) => (STOPS[role] ? tool('new') : `${flow} new <kind> <file>`),
     fits: () => '',
     refuse: () => 'fix every field it names, then fill again',
     kind: () => '',
@@ -24,73 +28,88 @@ const steps = {
     backlog: () => `label ${def.states.find((s) => s.id === 'backlog').labels[0]}; only a person plans it out`,
     ready: () => `label ${def.github.card}, no state label`,
   },
-  'loop-runner': {
-    s: () => '',
-    has_integrator: () => `${flow} pull --as agent --json names the repositories in "repos"; list the person's sessions and look for a running one titled integrator <owner>/<name>: found means message it`,
-    start_integrator: (v) => `${v.integrators_per_repo} per repository; it runs ${flow} how integrator; it takes cards sent back ${v.sent_back_limit} times`,
-    free_slot: (v) => `max_workers is ${v.max_workers}`,
-    pull: (v) => `${flow} pull --as agent --repo <repository> --json, for each repository in "repos"; review.why says when the person's queue is above its high mark (review_ceiling is ${v.review_ceiling}): then it gives no new design`,
-    got_card: () => '',
-    start_worker: () => `give it the card's repository and number, and start it on the model pull names in next.model; it runs ${flow} how agent`,
-    wait: () => '',
+  dispatcher: {
+    started: () => `the agent file .claude/agents/dispatcher.md starts you, in Auto mode. ${noShell}`,
+    talk: () => `${tool('new')} puts a card in, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page`,
+    bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
+    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now and those a worker holds. None: end your turn`,
+    wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one`,
+    sleep: () => 'for example: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
   },
   agent: {
-    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${alone}, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form, and .claude/settings.json's env gives node the proxy. ${own}`,
-    claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
-    not_claimed: () => 'send_message to the integrator\'s session',
-    sign: () => 'send_message to the integrator\'s session: its start check waits for it',
-    work: () => `${flow} template --worker says how you work it, and ${flow} template work-item gives the format; ${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
-    hand_in: () => `${flow} push <n> <file>; a stop says why on the card and gives your claim up: ${flow} release <n> --why <why>`,
-    report: () => 'send_message to the integrator\'s session',
+    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
+    claimed: () => `${tool('claim')}; a worker that loses its claim ends`,
+    not_claimed: () => `${session('send_message')} to the integrator's session`,
+    sign: () => `${session('send_message')} to the integrator's session: its start check waits for it`,
+    work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with your file and the card names everything the push would refuse; read the card's comments too: they keep the choices of an earlier hand-in`,
+    hand_in: () => `${tool('push')} with the file of the whole text: it checks it, and opens a build's pull request; a stop says why on the card and gives your claim up: ${tool('release')} with why`,
+    report: () => `${session('send_message')} to the integrator's session`,
   },
   integrator: {
-    started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only). ${alone}, with no prefix. ${own}`,
-    title: () => 'nothing about the integrator is written to the repository; a session finds it in the session list by this title',
-    twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
-    end_twin: () => 'the older ones stay',
-    wake: (v) => `send_later to your own session, ${v.integrator_check_min} min (integrator_check_min); a wake within the prompt cache's hour keeps it cheap`,
-    look: (v) => `${flow} run --stage watchdog --repo <owner>/<name> ends the claims of runs that have ended, and names those of sessions: look at each such session, and where it has ended or stopped, ${flow} release <n> --owner <its owner>; ${flow} watch --run <ask> --json for each run you started that has not ended; ${flow} pull --as person --json; ${flow} propose --json; API runs report only on GitHub (the card's issue and its pull request). `
-      + `Where propose's review.why says that no more new designs start (review_ceiling is ${v.review_ceiling}), the work is the builds, the merges and the cards sent back. Only when the person asks for more designs: propose --lift, then start <card> --lift, and -f lift=true for the sweep`,
-    api: () => 'propose\'s api.open, against the last look',
-    tell: () => 'in this session, and in the notice of the page (it reads the same comments); api.why says why',
-    act: (v) => `subscribe_pr_activity for each pull request of a card: that is how GitHub's events reach you; a card sent back ${v.sent_back_limit} times is yours`,
-    start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'; only while no other sweep waits or runs: they run one after the other, and a waiting one goes on with the answers of the one before it), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. The look for work (flow-next) starts cards of start.either and the sweep by itself too, after each run and each event, at most runs_per_hour runs in an hour: what it started is claimed or has a run on its way, and is not yours to start. `
-      + 'You start each worker session yourself: create_session on the model propose names, with permission_mode auto (every session runs in Auto mode), source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
-    check: (v) => `start_check_min is ${v.start_check_min}. A runner workflow: ${flow} start <card> --json waits, and answers started or why not (claim-lost, api-closed, sign-in-refused, released). `
-      + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and release a dead one's card (released, not failed)`,
-    idle: () => '',
-    quiet: () => 'for example: "No work waits in <owner>/<name>; next look at <time>."',
-    sleep: () => 'end your turn: the wake, a message or a pull request\'s event starts the next one',
+    started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode. You work no card and use no shell. ${noShell}`,
+    twin: (v) => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag; integrators_per_repo is ${v.integrators_per_repo}. Your prompt names the dead one you replace, if there is one`,
+    end_twin: () => `the older ones stay; ${session('send_message')} to the dispatcher`,
+    round: () => `${tool('round')}; with lift only when the person asks for more designs. ${tool('watch')} says how one run goes, when somebody asks`,
+    start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged`,
+    look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays`,
+    tell: () => `each line of "tell", with ${session('send_message')} to the dispatcher, or here where you have none`,
+    again: () => `${tool('round')} with started and ended, each as <card>=<session id>. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again`,
+    sleep: () => 'for example: "No work waits in <owner>/<name>."',
   },
   runner: {
-    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-itself: the look for work started it); GitHub runs one run per card at a time',
+    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-round: a round started it); GitHub runs one run per card at a time',
     may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
     claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
     claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
     work: (v) => `work_minutes is ${v.work_minutes}; the log of the step Work shows each step of the agent`,
-    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; a run that dies here or before asks for the next look too, which ends its claim`,
+    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; the claim of a run that dies here or before ends at the next round`,
   },
 };
 
-// The prompt the integrator gives each worker session it starts (the project's agent file worker.md starts the
-// worker; this names its card). `repo` fills <owner>/<name>.
+// The prompts of the sessions that sessions start: facts, and who to report to. The agent file starts the role; the prompt
+// names its card or its repository. `round` fills the worker's. `repo` fills <owner>/<name>.
 const PROMPTS = {
-  worker: (repo) => `You are the worker agent (.claude/agents/worker.md) for ${repo}#<n>, phase <phase>. The integrator's session is
-<integrator's session id>: report to it.`,
+  integrator: (repo) => `You are the integrator agent (.claude/agents/integrator.md) for ${repo}. The dispatcher's session is
+<dispatcher's session id>: report to it. You replace: <the dead integrator's session id, or none>.`,
+  worker: (repo, { card, phase, me }) => `You are the worker agent (.claude/agents/worker.md) for ${repo}#${card}, phase ${phase}. The integrator's session is
+${me}: report to it.`,
 };
 // Which prompts each role sees: the one for the sessions it starts.
-const PROMPTS_OF = { integrator: [['The worker\'s prompt (give it to each worker session you start)', 'worker']] };
+const PROMPTS_OF = {
+  dispatcher: [['The integrator\'s prompt (give it to each integrator session you start)', 'integrator']],
+};
+
+// What Auto mode may refuse a role, although it is its work, and what the role does then (SPEC R6.f). README.md says which
+// of them an allow rule covers.
+const REFUSED = 'A call may be refused, by a rule or by the check of Auto mode. Then say in one plain sentence what was refused and what stays undone, once, and go on with the rest. Do not try the same act another way, and do not ask another session to do it.';
+const STOPS = {
+  dispatcher: [
+    ['starting the integrator (create_session)', 'tell the person: they can start it themselves in the Claude app, with the repository and the agent integrator'],
+    ['a message to an integrator (send_message)', 'tell the person what it should know; the integrator sees the cards at its next look anyway'],
+    ['the bell (create_trigger)', 'tell the person that nothing rings, and that you look when they ask'],
+  ],
+  integrator: [
+    ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; the runs go on'],
+    ['the round (round)', 'tell the dispatcher that no worker starts'],
+    ['a message (send_message)', 'say it in your own session; what matters for a card stands on the card'],
+  ],
+  agent: [
+    ['the push of your branch (git push)', 'release the card with that reason: the work that is not on GitHub is lost with your session'],
+    ['the hand-in, which opens the pull request (push)', 'leave the text in your last message, and release the card with that reason'],
+    ['a message to the integrator (send_message)', 'go on: the claim and the hand-in on the card say the same'],
+  ],
+};
 
 // A procedure as numbered steps: each node once, in flow.json's order; a decision names where each answer goes.
-function walk(name, values) {
+function walk(name, values, role) {
   const p = def.procedures[name];
   const index = new Map(p.nodes.map((n, i) => [n.id, i + 1]));
   return p.nodes.map((n, i) => {
     const step = steps[name] && steps[name][n.id];
     if (!step) throw new Error(`flow.json names the step ${name}.${n.id} and src/roles.js has no function for it; remedy: add it to steps`);
-    const detail = step(values);
+    const detail = step(values, role);
     const out = p.edges.filter((e) => e[0] === n.id);
     let go = '';
     if (n.kind === 'decision') go = ' ' + out.map((e) => `${e[2]}: go to ${index.get(e[1])}`).join('; ') + '.';
@@ -100,6 +119,9 @@ function walk(name, values) {
     return `${i + 1}. ${head}${n.label.endsWith('?') || /[.?]$/.test(head) ? '' : '.'}${go}`;
   });
 }
+
+// Older names of roles, still answered.
+const OLD = { 'loop-runner': 'dispatcher' };
 
 // The procedures a role follows: the one named like the role, and `put` for the roles that create cards.
 function proceduresOf(role) {
@@ -112,13 +134,15 @@ function proceduresOf(role) {
 
 // A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
 function how(role, values, repo = '<owner>/<name>') {
+  // The older name of a role gives the role's steps.
+  if (OLD[role]) return Object.assign(how(OLD[role], values, repo), { role, means: def.roles[role] });
   if (!def.roles[role]) {
     throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: ${flow} how <role>`);
   }
   const fill = (t) => t.split('<owner>/<name>').join(repo);
-  const procedures = proceduresOf(role).map((name) => ({ name, steps: walk(name, values).map(fill) }));
+  const procedures = proceduresOf(role).map((name) => ({ name, steps: walk(name, values, role).map(fill) }));
   const queues = Object.entries(def.pull).filter(([, q]) => q.by.includes(role))
-    .map(([name, q]) => `${flow} pull --as ${role}${name === Object.keys(def.pull).find((n) => def.pull[n].by.includes(role)) ? '' : ' --queue ' + name}: ${q.takes || q.gives || name}`);
+    .map(([name, q]) => `${STOPS[role] ? tool('pull') : `${flow} pull --as ${role}`}${name === Object.keys(def.pull).find((n) => def.pull[n].by.includes(role)) ? '' : ' --queue ' + name}: ${q.takes || q.gives || name}`);
   const moves = [];
   const seen = new Set();
   for (const t of def.transitions) {
@@ -137,7 +161,8 @@ function how(role, values, repo = '<owner>/<name>') {
   for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${t.git}`);
   const marks = Object.entries(def.marks).filter(([, m]) => m.by.includes(role)).map(([id, m]) => `${id} (${m.label}): ${m.means}`);
   const prompts = (PROMPTS_OF[role] || []).map(([title, id]) => ({ title, text: PROMPTS[id](repo) }));
-  return { role, means: def.roles[role], procedures, queues, moves, marks, named, prompts };
+  const refused = (STOPS[role] || []).map(([what, then]) => `${what}: ${then}`);
+  return { role, means: def.roles[role], procedures, queues, moves, marks, named, prompts, refused };
 }
 
 function text(h) {
@@ -148,8 +173,10 @@ function text(h) {
   if (h.marks.length) out.push('', 'Marks you may set:', ...h.marks.map((s) => '  ' + s));
   if (h.named.length) out.push('', 'Where the flow names you:', ...h.named.map((s) => '  ' + s));
   for (const p of h.prompts || []) out.push('', `${p.title}:`, '', ...p.text.split('\n').map((l) => '    ' + l));
-  out.push('', `Ask more: ${flow} moves <card>, ${flow} why <card>, ${flow} settings.`);
+  if (h.refused.length) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
+  if ((h.commands || []).length) out.push('', 'The tools of these steps, as the commands people type:', ...h.commands.map((s) => '  ' + s));
+  else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} why <card>, ${flow} settings.`);
   return out.join('\n');
 }
 
-module.exports = { steps, walk, how, text, proceduresOf };
+module.exports = { steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker };

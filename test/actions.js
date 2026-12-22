@@ -37,7 +37,7 @@ function keys(lines, n) {
   }
   return out;
 }
-const map = (k, n) => Object.fromEntries(Object.entries(k ? keys(k.lines, n) : {}).map(([a, b]) => [a, b.value === '|' ? b.lines.map((l) => l.slice(n + 2)).join('\n').trim() : b.value.replace(/^(["'])(.*)\1$/, '$2')]));
+const map = (k, n) => Object.fromEntries(Object.entries(k ? keys(k.lines, n) : {}).map(([a, b]) => [a, b.value === '|' ? b.lines.filter((l) => !l.trim() || l.search(/\S/) >= n + 2).map((l) => l.slice(n + 2)).join('\n').trim() : b.value.replace(/^(["'])(.*)\1$/, '$2')]));
 function stepsOf(k) {
   const out = [];
   for (const l of k ? k.lines : []) {
@@ -62,8 +62,13 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^statuses/, 'statuses']];
+const names = (i) => i.labels.map((l) => l.name);
 
+
+// It keeps the runs of its workflows (`runs`), the ones that wait to start (`queue`: { file, ref, inputs, run }), and the pull requests.
+// `check(ref, sha)` gives the conclusion of a run of check.yml, which ends at once. `shift` moves its clock, and the clock of
+// each program of a run.
 // { issues: { <n>: issue with `notes` }, git: the bare repository, tokens: { <token>: permissions }, calls, refused }.
 async function github({ issues = {}, files = {}, branches = {} } = {}) {
   const git = tmp();
@@ -78,23 +83,79 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   commit({ 'README.md': 'the project\n', ...files }, 'base');
   for (const [name, own] of Object.entries(branches)) { sh(['checkout', '-q', '-b', name, 'main'], seed); commit(own, `the start of ${name}`); }
   sh(['push', '-q', git, '--all'], seed);
-  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } } };
+  const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };
+  const now = () => new Date(Date.now() + world.shift).toISOString();
+  const quiet = (...args) => { const r = spawnSync('git', args, { cwd: git, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : ''; };
+  const summary = (i) => ({ blocked_by: (i.blockedBy || []).filter((n) => issues[n].state === 'open').length, blocking: Object.values(issues).filter((x) => x.state === 'open' && (x.blockedBy || []).includes(i.number)).length });
+  const seen = (i) => ({ ...i, comments: i.notes.length, issue_dependencies_summary: summary(i) });
+  // A run starts to wait; a check ends at once.
+  world.dispatch = (file, ref, inputs = {}) => {
+    const card = inputs.card ? ` #${inputs.card} ${inputs.ask || ''}` : '';
+    const run = { id: 7000 + world.runs.length, name: file.replace('.yml', ''), display_title: file.replace('.yml', '') + card, path: `.github/workflows/${file}`, status: 'queued', conclusion: null, run_attempt: 1, created_at: now(), html_url: `https://github.com/o/r/actions/runs/${7000 + world.runs.length}` };
+    world.runs.unshift(run);
+    if (file === 'check.yml') {
+      Object.assign(run, { head_sha: world.tip(ref), status: 'completed', conclusion: world.check(ref, world.tip(ref)) });
+      world.checks.push({ ref, sha: run.head_sha, conclusion: run.conclusion });
+    } else world.queue.push({ file, ref, inputs, run });
+    return run;
+  };
   const answer = (method, p, body) => {
+    if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes) : []];
+    const act = /^actions\/(?:workflows\/([\w-]+\.yml)\/(dispatches|runs)|runs\/(\d+)(\/jobs)?)/.exec(p);
+    if (act) {
+      if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
+      if (act[2]) return [200, { workflow_runs: world.runs.filter((r) => r.path.endsWith(`/${act[1]}`)) }];
+      const r = world.runs.find((x) => String(x.id) === act[3]);
+      return act[4] ? [200, { jobs: [{ name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
+    }
+    const part = /^git\/(ref|refs|commits)(?:\/(?:heads\/)?(.*))?$/.exec(p);
+    if (part && world.plumbing) {
+      const [, what, name] = part;
+      if (what === 'ref') { const sha = quiet('rev-parse', '-q', '--verify', `refs/heads/${name}`); return sha ? [200, { object: { sha } }] : [404, { message: 'Not Found' }]; }
+      if (what === 'commits' && method === 'GET') return [200, { tree: { sha: quiet('rev-parse', `${name}^{tree}`) } }];
+      if (what === 'commits') return [201, { sha: sh(['commit-tree', body.tree, ...body.parents.flatMap((x) => ['-p', x]), '-m', body.message], git) }];
+      sh(['update-ref', method === 'POST' ? body.ref : `refs/heads/${name}`, body.sha], git);
+      return [200, {}];
+    }
+    if (/^commits\?sha=/.test(p) && world.plumbing) return [200, quiet('log', '-z', '--format=%B', decodeURIComponent(/sha=([^&]*)/.exec(p)[1])).split('\0').map((message) => ({ commit: { message } }))];
     const one = /^issues\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^?]+))?)?/.exec(p);
     if (one) {
       const i = issues[one[1]];
       if (!i) return [404, { message: 'Not Found' }];
-      if (method === 'GET') return [200, one[2] === 'comments' ? i.notes : one[2] ? [] : { ...i, comments: i.notes.length }];
-      if (one[2] === 'comments') i.notes.push({ id: i.notes.length + 1, body: body.body, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
-      else if (one[2] === 'labels' && method === 'POST') i.labels.push(...body.labels.map((name) => ({ name })));
+      if (method === 'GET' && one[2] === 'dependencies') return [200, Object.values(issues).filter((x) => (/blocked_by/.test(one[3]) ? (i.blockedBy || []).includes(x.number) : (x.blockedBy || []).includes(i.number))).map((x) => ({ number: x.number, state: x.state, repository_url: 'https://api.github.com/repos/o/r' }))];
+      if (method === 'GET') return [200, one[2] === 'comments' ? i.notes : one[2] ? [] : seen(i)];
+      i.updated_at = now();
+      if (one[2] === 'comments') i.notes.push({ id: i.notes.length + 1, body: body.body, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: now() });
+      else if (one[2] === 'labels' && method === 'POST') i.labels.push(...body.labels.filter((name) => !names(i).includes(name)).map((name) => ({ name })));
       else if (one[2] === 'labels') i.labels = i.labels.filter((l) => l.name !== decodeURIComponent(one[3]));
       else Object.assign(i, body);
       return [200, {}];
     }
-    if (/^issues\?/.test(p)) return [200, /package/.test(p) ? Object.values(issues).map((i) => ({ ...i, comments: i.notes.length })) : []];
+    if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
     const branch = /^branches\/(.*)/.exec(p);
-    if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1] }] : [404, { message: 'Branch not found' }];
-    if (method === 'POST' && p === 'pulls') return [201, { number: 31, html_url: 'https://github.com/o/r/pull/31' }];
+    if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
+    const pull = (i) => ({ number: 31 + i, head: world.pulls[i], html_url: `https://github.com/o/r/pull/${31 + i}` });
+    if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
+    if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`)).map(pull)];
+    if (/^statuses\//.test(p)) { world.statuses.push({ sha: p.slice(9), ...body }); return [201, {}]; }
+    // The merge of a pull request. `rules` stands for a rule of main: { check, strict }. The check of a run that was started by hand
+    // does not count for it (GitHub's page "Troubleshooting required status checks"), a status does.
+    const into = /^pulls\/(\d+)\/merge$/.exec(p);
+    if (into) {
+      const head = world.pulls[into[1] - 31];
+      const tip = world.tip(head);
+      if (world.onMerge) world.onMerge(head);
+      const main = world.tip('main');
+      if (body.sha !== tip) return [409, { message: 'Head branch was modified. Review and try the merge again.' }];
+      if (world.rules && world.rules.refuses) return [405, { message: world.rules.refuses }];
+      if (world.rules && !world.statuses.some((s) => s.sha === tip && s.state === 'success' && s.context === world.rules.check)) return [405, { message: `Required status check "${world.rules.check}" is expected.` }];
+      const base = quiet('merge-base', main, tip);
+      if (world.rules && world.rules.strict && base !== main) return [405, { message: 'The head branch is not up to date with the base branch.' }];
+      const tree = quiet('merge-tree', '--write-tree', main, tip).split('\n')[0];
+      const sha = sh(['commit-tree', tree, '-p', main, '-p', tip, '-m', `${body.commit_title}\n\n${body.commit_message}`], git);
+      sh(['update-ref', 'refs/heads/main', sha], git);
+      return [200, { sha, merged: true }];
+    }
     return [200, []];
   };
   const server = http.createServer((req, res) => {
@@ -107,6 +168,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (host === 'identity') { say([200, { value: 'jwt' }]); return; }
       const p = req.url.replace('/repos/o/r/', '');
       const token = String(req.headers.authorization || '').replace(/^\w+ /, '');
+      // Every token reads the repository itself.
+      if (req.url === '/repos/o/r') { say([200, { default_branch: 'main' }]); return; }
       const need = RIGHTS.find(([re]) => re.test(p))[1];
       const has = (world.tokens[token] || {})[need];
       world.calls.push(`${req.method} ${p}`);
@@ -129,9 +192,9 @@ const script = (file, text) => fs.writeFileSync(file, text, { mode: 0o755 });
 
 // Runs the text. o: { world, inputs, secrets, vars, agent: the shell text of the agent's work ($OUT is its out folder),
 // lost: (artifact) => whether its download fails, dies: (job, step) => whether the machine of the job is lost before that step, only: the jobs to run, given: the
-// results of an earlier attempt }. Answers { jobs: { <id>: { result, outputs, steps, log } }, artifacts, looks }.
+// results of an earlier attempt, beside: other runs go on, so what changes in git may be theirs }. Answers { jobs: { <id>: { result, outputs, steps, log } }, artifacts, looks }.
 async function runFlow(text, o) {
-  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, lost = () => false, attempt = 1, given = { jobs: {}, artifacts: {} }, only = null } = o;
+  const { world, inputs = {}, secrets = { ANTHROPIC_API_KEY: 'sk-key' }, vars = {}, agent = 'true', dies = () => false, lost = () => false, attempt = 1, event = null, runId = '1234567', beside = false, given = { jobs: {}, artifacts: {} }, only = null } = o;
   const flow = parse(text);
   const bin = tmp();
   const looks = path.join(bin, 'looks');
@@ -139,12 +202,12 @@ async function runFlow(text, o) {
   script(path.join(bin, 'npm'), '#!/bin/bash\nexit 1\n');
   // The agent acknowledges first (one word); its work is the second call.
   script(path.join(bin, 'claude'), `#!/bin/bash\n[ "$1" = --version ] && { echo '${CLAUDE_CODE.version} (Claude Code)'; exit; }\nif [ "$2" != 'Answer with the one word: ready' ]; then export OUT="$PWD/.flow-runner/out"\n${agent}\nfi\necho '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"total_cost_usd":0.1,"duration_ms":1,"result":"ready"}'\n`);
-  script(path.join(bin, 'shim.js'), `const http = require('http');\nrequire('https').request = (u, init, done) => { const url = new URL(u); return http.request({ host: '127.0.0.1', port: ${world.port}, path: url.pathname + url.search, method: init.method, headers: { ...init.headers, 'x-host': url.host } }, done); };\n`);
-  fs.writeFileSync(path.join(bin, 'event.json'), JSON.stringify({ inputs }));
+  script(path.join(bin, 'shim.js'), `const http = require('http');\n${world.shift ? `const D = Date; global.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + ${world.shift}); } static now() { return D.now() + ${world.shift}; } };\n` : ''}require('https').request = (u, init, done) => { const url = new URL(u); return http.request({ host: '127.0.0.1', port: ${world.port}, path: url.pathname + url.search, method: init.method, headers: { ...init.headers, 'x-host': url.host } }, done); };\n`);
+  fs.writeFileSync(path.join(bin, 'event.json'), JSON.stringify(event ? event.payload : { inputs }));
   const run = { jobs: { ...given.jobs }, artifacts: { ...given.artifacts } };
   for (const [id, job] of Object.entries(flow.jobs)) {
     if (only && !only.includes(id)) continue;
-    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `ghs_${id}${attempt}` }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
+    const at = { always: () => true, needs: Object.fromEntries(job.needs.map((n) => [n, run.jobs[n]])), inputs, secrets, vars, github: { token: `${beside ? 'beside' : 'ghs'}_${id}${attempt}${beside ? `_${runId}` : ''}`, event: event ? event.payload : {} }, runner: {}, steps: new Proxy({}, { get: (all, k) => all[k] || { outputs: {} } }), toJSON: JSON.stringify };
     const value = (x, more) => String(x).replace(/\$\{\{(.*?)\}\}/g, (m, e) => { const all = { ...at, ...more }; const v = new Function(...Object.keys(all), `return (${e});`)(...Object.values(all)); return v == null || v === false ? '' : v; });
     const texts = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, value(v)]));
     const good = job.needs.every((n) => run.jobs[n].result === 'success');
@@ -157,7 +220,7 @@ async function runFlow(text, o) {
     const files = Object.fromEntries(['GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'].map((k) => [k, path.join(machine, k)]));
     const env = {
       PATH: `${bin}:${process.env.PATH}`, HOME: machine, RUNNER_TEMP: machine, TMPDIR: machine, FLOW_CACHE: 'off', NODE_OPTIONS: `--require ${path.join(bin, 'shim.js')}`,
-      GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '1234567', GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_API_URL: 'https://api.github.com', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: path.join(bin, 'event.json'), ...files,
+      GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: String(runId), GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_API_URL: 'https://api.github.com', GITHUB_EVENT_NAME: event ? event.name : 'workflow_dispatch', GITHUB_EVENT_PATH: path.join(bin, 'event.json'), ...files,
       ...(job.permissions['id-token'] === 'write' ? { ACTIONS_ID_TOKEN_REQUEST_URL: 'https://identity/token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'runtime-token' } : {}),
     };
     const own = {};
@@ -202,7 +265,7 @@ async function runFlow(text, o) {
     for (const p of fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
       try { if (fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes(`HOME=${machine}`)) process.kill(Number(p), 'SIGKILL'); } catch (e) { /* gone, or not ours */ }
     }
-    if (job.permissions.contents !== 'write' && sh(['for-each-ref'], world.git) !== before) throw new Error(`the job ${id} pushed, and its permissions do not let it`);
+    if (!beside && job.permissions.contents !== 'write' && sh(['for-each-ref'], world.git) !== before) throw new Error(`the job ${id} pushed, and its permissions do not let it`);
     got.outputs = texts(job.outputs);
     run.jobs[id] = got;
   }
@@ -210,4 +273,4 @@ async function runFlow(text, o) {
   return run;
 }
 
-module.exports = { parse, github, runFlow, sh, tmp };
+module.exports = { parse, names, github, runFlow, sh, tmp };

@@ -5,16 +5,11 @@ const { parseArgs } = require('util');
 const { spawnSync } = require('child_process');
 const setup = require('../node/runner/setup.js');
 const rest = require('../node/runner/rest.js');
+const { repoOf } = require('../node/github-write.js');
 
 function gitOut(args, cwd) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   return r.status === 0 ? r.stdout.trim() : '';
-}
-
-// owner/name from a GitHub remote address.
-function repoOf(url) {
-  const m = /github\.com[/:]([\w.-]+\/[\w.-]+?)(\.git)?$/.exec(url || '');
-  return m ? m[1] : '';
 }
 
 module.exports = {
@@ -30,7 +25,8 @@ module.exports = {
       },
     });
     const root = path.resolve(v.root || gitOut(['rev-parse', '--show-toplevel'], process.cwd()) || process.cwd());
-    const repo = v.repo || process.env.GITHUB_REPOSITORY || repoOf(gitOut(['remote', 'get-url', 'origin'], root));
+    let repo = '';
+    try { repo = repoOf(v.repo, process.env, root).full; } catch (e) { if (v.repo) throw e; }
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
     const gh = repo && token ? rest.door(repo, token) : null;
     const tool = path.resolve(process.argv[1] || '');

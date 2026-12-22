@@ -96,13 +96,13 @@ const MARKUP = `
 <p class="note">Change a weight and the order changes here. The review queue works the same way, with its own terms: <span id="f-review"></span>.</p></div>
 </div>
 
-<h2>5. The loop runner</h2>
-<div class="scroll"><figure><svg id="f-loop" role="img" aria-label="What an agent told to run the loop does: one integrator, worker sessions kept busy, the person's queue kept full"></svg></figure></div>
-<p class="note">An agent told "run the loop" asks <code>how loop-runner</code> and gets these steps. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
+<h2>5. The dispatcher and the integrators</h2>
+<div class="scroll"><figure><svg id="f-loop" role="img" aria-label="What the dispatcher does: it answers the person, and keeps one living integrator for each repository with work"></svg></figure></div>
+<p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). The bell, one hourly task that the person asks for, is all that rings. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
 <h2>6. The runner on GitHub</h2>
 <div class="scroll"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
-<p class="note">A run works one card. The integrator starts it, or the look for work: the end of each run and each event that makes a card ready ask for one, and it starts at most <code>runs_per_hour</code> runs in an hour. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
+<p class="note">A run works one card. The integrator's round starts it, or a person. Nothing else does. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
 
 <h2>7. Where Git comes in</h2>
 <div class="scroll"><figure><svg id="f-git" role="img" aria-label="The transitions that touch Git: the branch at the build claim, the pull request at the build push, the merge at the output bless"></svg></figure></div>
@@ -271,8 +271,8 @@ function drawAll() {
   pe.push({from: prev, to: 'wo', lines: ['yes']}, {from: 'wo', to: 'wc'}, {from: 'wc', to: 'wg'});
   draw('f-pull', pn, pe, 'TB');
 
-  // 4 and 5. The loop runner and the runner workflow.
-  draw('f-loop', ...proc('loop-runner', 26), 'TB');
+  // 4 and 5. The dispatcher and the runner workflow.
+  draw('f-loop', ...proc('dispatcher', 26), 'TB');
   draw('f-runner', ...proc('runner', 24), 'TB');
 
   // 6. Where Git comes in.

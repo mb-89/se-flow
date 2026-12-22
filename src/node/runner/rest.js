@@ -47,6 +47,13 @@ function door(repo, token, { fetchImpl, wait } = {}) {
     },
     addLabel: (name, color, description) => api('POST', `${r}/labels`, { name, color, description }),
     variables: async () => ((await api('GET', `${r}/actions/variables?per_page=100`)) || {}).variables || [],
+    // Whether the API box has a sign-in: true, false, or null where the token may not read the names.
+    async signedIn() {
+      try {
+        const names = new Set([...(await this.variables()), ...(await this.secrets())].map((x) => x.name));
+        return names.has('ANTHROPIC_API_KEY') || (names.has('ANTHROPIC_FEDERATION_RULE_ID') && names.has('ANTHROPIC_ORGANIZATION_ID'));
+      } catch (e) { if (e.passing) throw e; return null; }
+    },
     secrets: async () => ((await api('GET', `${r}/actions/secrets?per_page=100`)) || {}).secrets || [],
   };
 }

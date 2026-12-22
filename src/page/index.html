@@ -129,18 +129,17 @@ The body is the work item's document in Markdown. It starts with the versions li
 ```
 ## Versions
 
-| Version | Date | Event | Model | What changed |
+| Version | Date | Event | By | What changed |
 |---|---|---|---|---|
-| v1 | 2026-12-14 | Initial version | opus | Design input written. |
-| v2 | 2026-12-15 | Changed after send-back | opus | One tab instead of two. |
-| v3 | 2026-12-16 | Design implemented | sonnet | Built; the Design output section is new. |
+| v1 | 2026-12-14 | Initial version | person | Design input written. |
+| v2 | 2026-12-15 | Changed after send-back | session:session_x | One tab instead of two. |
+| v3 | 2026-12-16 | Design implemented | run:7/1 | Built; the Design output section is new. |
 ```
 
 - It comes first in the body, before everything else (after the front matter).
-- Five columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, Model, What changed.
-- Model: the model that wrote the version: `haiku`, `sonnet`, `opus`, a `claude-…` model id, or `person`.
-  `node flow.html push` refuses a changed body whose newest row is not new or names no model; the runner fills in its
-  own row. An older table without the column stays readable; the next push adds the column.
+- Five columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, By, What changed.
+- By: who made the version, as the claim names it. Leave it empty: `node flow.html push` fills it. It refuses a changed
+  body whose newest row is not new. An older table without the column stays readable; the next push adds the column.
 - One short sentence per row in "What changed".
 - Three events: `Initial version` (the first design input), `Changed after send-back` (a rework), `Design
   implemented` (the build; the Design output section is new).
@@ -381,15 +380,43 @@ Files changed, test results and findings for later items.
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 header h1 { font-size: 17px; margin: 0; }
-header .where { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header .spacer { flex: 1; }
 header .version { color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
 header .version[data-newer] { color: var(--accent); text-decoration: underline; cursor: pointer; }
-.conn { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; }
-.conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-.conn[data-state="ok"]::before { background: var(--ok); }
-.conn[data-state="error"]::before { background: var(--bad); }
-.conn[data-state="empty"]::before, .conn[data-state="warn"]::before { background: var(--warn); }
+#where { font-size: 14px; margin-right: auto; }
+#where > summary { list-style: none; cursor: pointer; display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; white-space: nowrap; }
+#where > summary::-webkit-details-marker { display: none; }
+#where > summary::after { content: '\25BE' / ''; color: var(--muted); }
+.light { color: var(--muted); white-space: nowrap; }
+.light[data-dot="ok"] { color: var(--ok); }
+.light[data-dot="warn"] { color: var(--warn); }
+.light[data-dot="error"] { color: var(--bad); }
+.where-body { position: absolute; left: 8px; top: 100%; width: min(460px, calc(100vw - 16px)); max-height: 75vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+.conns { list-style: none; margin: 0; padding: 0; }
+.conn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.conn .why { display: block; color: var(--muted); }
+.where-body button { font: inherit; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; }
+.where-body .conn a { display: inline-block; padding: 8px 0; color: var(--accent); }
+.where-body .said { margin: 10px 0; color: var(--muted); }
+.where-body .said:empty { display: none; }
+.conns + .said:empty + button { margin-top: 12px; }
+#lost ul { margin: 0; padding: 0; list-style: none; }
+#lost pre { white-space: pre-wrap; margin: 4px 0 8px; font: inherit; color: var(--muted); }
+#lost > button { min-height: 40px; }
+#a-steps { list-style: none; margin: 0; padding: 0; }
+#a-steps details { border-top: 1px solid var(--line); }
+#a-steps summary { cursor: pointer; min-height: 44px; display: flex; gap: 8px; align-items: center; font-weight: 600; list-style: none; }
+#a-steps summary::-webkit-details-marker { display: none; }
+#a-steps .sign { width: 1.2em; text-align: center; color: var(--muted); }
+#a-steps .word { margin-left: auto; font-weight: 400; color: var(--muted); }
+#a-steps [data-done="true"] .sign { color: var(--ok); }
+#a-steps [data-done="false"] .sign { color: var(--warn); }
+#a-steps details > div { padding: 0 0 12px; overflow-wrap: anywhere; }
+#a-steps p { margin: 0 0 8px; }
+#a-steps a { display: inline-block; padding: 8px 16px 8px 0; color: var(--accent); }
+#a-steps pre { white-space: pre-wrap; max-height: 12em; overflow-y: auto; margin: 4px 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 14px; }
+#a-steps button, #adding .row button { min-height: 40px; }
+#a-steps input { margin: 4px 0 8px; }
 #menu { position: relative; }
 #menu > summary { list-style: none; cursor: pointer; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; }
 #menu > summary::-webkit-details-marker { display: none; }
@@ -473,7 +500,7 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 #tabs { display: flex; gap: 4px; max-width: 980px; margin: 0 auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); }
 #tabs button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 6px 12px; cursor: pointer; }
 #tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
-#banner button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+#banner button, .repo-error button, #sw-needs button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 #plan-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 10px; }
 #plan-filters label { display: inline-flex; gap: 4px; align-items: center; }
 .plan-list { border: 1px solid var(--line); border-radius: 8px; }
@@ -488,7 +515,6 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 .plan-row[data-cat="problem"] .state { color: var(--bad); }
 details.item .repo { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
-.repo-error button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
 details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
 #agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
@@ -628,6 +654,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .sw-last button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
 .sw-top { margin: 0 0 6px; color: var(--muted); }
 .sw-top b { color: var(--fg); }
+#sw-needs { margin: 8px 0 0; }
+#sw-needs button { min-height: 40px; }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .sw-card { position: relative; }
 .sw-card[hidden] { display: none; }
@@ -643,7 +671,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   #tabs { gap: 0; padding: 6px 4px 0; }
   #tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 2px; font-size: clamp(14px, 4vw, 16px); overflow: hidden; text-overflow: clip; }
   header { gap: 8px; padding: 6px 12px; }
-  header .where { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  #where > summary { padding: 4px 8px; }
   header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
   details.item > summary { flex-wrap: wrap; }
@@ -665,7 +693,14 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 <body data-conn="idle" data-polls="0">
 <header>
   <a id="version" class="version"></a>
-  <span class="where" id="where"></span>
+  <details id="where">
+    <summary>Repos</summary>
+    <div class="where-body">
+      <ul class="conns"></ul>
+      <p class="said" role="status"></p>
+      <button type="button" data-act="add"><b aria-hidden="true">+</b> Add a repository</button>
+    </div>
+  </details>
   <span class="spacer"></span>
   <details id="menu">
     <summary>Menu</summary>
@@ -686,10 +721,12 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 </nav>
 <main>
   <div id="banner" role="status"></div>
+  <div id="lost" class="repo-error" role="alert" hidden><ul></ul><button type="button">Reload</button></div>
   <div id="repo-errors"></div>
   <p id="not-shown" class="repo-error" role="status" hidden></p>
   <div id="view-queues">
     <div id="q-list">
+      <details id="needs-list" class="side-list" open hidden><summary>Stands still without you <span class="count">0</span></summary><ul id="needs"></ul></details>
       <div id="queues"></div>
       <details id="blocked-list" class="side-list"><summary>Blocked <span class="count">0</span></summary><ul id="blocked"></ul></details>
       <details id="problems-list" class="side-list"><summary>Problems <span class="count">0</span></summary><ul id="problems"></ul></details>
@@ -698,6 +735,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   </div>
   <div id="swipe" hidden>
     <p id="sw-last" class="sw-last" role="status" hidden><span></span><button type="button" data-act="undo">Undo</button></p>
+    <p id="sw-needs" class="sw-top" hidden><button type="button"></button></p>
     <div id="sw-bar" class="sw-bar">
       <p id="sw-front" class="sw-top"></p>
       <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
@@ -839,15 +877,16 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <section data-chapter-body="queues" hidden>
     <h3>4. The queues, the plan and the buttons</h3>
     <ul>
-      <li><b>The lights at the top:</b> one light per repository and chapter, and no other. Green: GitHub
-          answered. Grey: the page asks. Red: an error. Yellow: the repository has no SE packages, or GitHub asked
-          the page to wait, or the page cannot reach GitHub. Point at a light to read why. On a reload, the saved
-          state shows at once; the lights stay grey until GitHub has confirmed it.
+      <li><b>The repositories at the top:</b> how many there are, and a light. Click it: each has a row with its light,
+          one sentence that says why, and what repairs it. Green (●): all in place. Yellow (▲): it works, and something
+          is missing or stands still. Red (■): the page cannot read or write it, or GitHub does not answer. Grey (○): not
+          asked yet; on a reload, the saved state shows at once, and the lights stay grey until GitHub has confirmed it.
+          <b>Remove</b> takes a repository off the list and keeps its token. <b>+</b> adds one.
           Then the queues fill one item at a time: first "Waiting for you", then "Being worked on", then the
           Buffer. An empty queue shows its count 0 and nothing else.</li>
       <li><b>The head of a queue:</b> its count and one time pill, for example "12 · 3 h 20 min". The time is in
           minutes, hours and minutes, or days and hours.</li>
-      <li><b>The version</b> at the left of the lights: the version of this file. An asterisk (*) means a newer se-flow is
+      <li><b>The version</b> at the left of the repositories: the version of this file. An asterisk (*) means a newer se-flow is
           released; click the version to open its release, then take the new file. A question mark (?) means the page could not
           compare itself with Git; point at it for the reason.</li>
       <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
@@ -890,7 +929,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           days and hours, so the sum can differ from the rows by under an hour. The factor comes from the file
           <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
       <li><b>Plan</b> (the tab at the top): every open package of the iteration that is not done, in plan order, with its state.
-          Tick the states you want to see.</li>
+          Tick the states you want to see. A dropped card stands there as <b>backlog</b>: <b>Plan it again</b>
+          makes it ready, and a worker designs it again.</li>
     </ul>
     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
        Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
@@ -936,7 +976,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        A card with no question says so, and names the sentence to check first: a guess from the card's own words.
        Say <b>Yes</b> or <b>No</b> to each question; Bless waits for a yes to each question,
        not for the choices. A note goes with Bless or Send back.
-       <b>Later</b> parks the card. <b>Drop</b> puts a design into the backlog, where no worker starts it.
+       <b>Later</b> parks the card. <b>Drop</b> puts a design into the backlog, where no worker starts it;
+       <b>Plan it again</b> in <b>Plan</b> brings it back.
        <b>Full text</b> opens the whole card in its place. The button after the last card blesses the cards it names, one
        record per card. Untick a card to take it out. A card whose question waits is never in it. If a card changed
        after you read it, nothing is written for it, and its new text shows. The line at the top counts the cards that
@@ -961,8 +1002,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           token does not cover it. Only that repository stops; the others still work (chapter 6).</li>
       <li><b>owner/name: GitHub refused the access (403):</b> the token covers the repository, but without
           "Issues: Read and write". Only that repository stops.</li>
-      <li><b>A yellow light, "No SE packages in owner/name":</b> the repository has no issue with the label
-          <code>se:package</code>. Most often the repository setting is wrong. Open <b>Settings</b> in the menu.</li>
+      <li><b>A yellow light, "It has no card of the flow":</b> the repository has no issue with the label
+          <code>se:package</code>. Most often the name is wrong: remove it from the list at the top, and add the right one.</li>
       <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
       <li><b>Problems</b> (the folded list below the queues; click its heading to open it) names the issue and what is wrong:
         <ul>
@@ -984,11 +1025,11 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
        their items in one set of queues. Each item names its repository; the Plan tab has one group per repository.</p>
     <ul>
-      <li>Give the repositories one per line, as <code>owner/name</code>: in the first-use form, or in
-          <b>Settings</b> in the menu.</li>
-      <li>Or let the link name them: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
-          never leaves the browser. Such a link shows those repositories and leaves your stored list as it is; a
-          link without it shows your stored list.</li>
+      <li>The list is at the top of the page: <b>+</b> adds a repository, and shows what the flow needs there, step by step, with a link for each;
+          <b>Remove</b> takes one off. It stays on this
+          device.</li>
+      <li>A link can add some: <code>…/dev/#repos=owner/name,owner/name</code>. The part after <code>#</code>
+          never leaves the browser. The link does not bring back one that you removed; <b>+</b> does.</li>
       <li>One token covers all of them: in chapter 1, choose <b>All repositories</b>, or select each repository.
           Each needs <b>Issues: Read and write</b>.</li>
       <li>The page asks each repository with its own ETag, every 10 seconds (a setting). With several
@@ -1045,13 +1086,20 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <div class="row"><button type="button" id="r-help">More help</button><button type="button" id="r-save">Go on</button></div>
 </dialog>
 
+<dialog id="adding" aria-labelledby="adding-title">
+  <h2 id="adding-title">Add a repository</h2>
+  <label for="a-repo">Repository</label>
+  <input id="a-repo" data-dictate="off" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/name">
+  <p class="err" id="a-err" role="alert"></p>
+  <div class="row"><button type="button" id="a-add">Add</button></div>
+  <p id="a-said" role="status"></p>
+  <ol id="a-steps" hidden></ol>
+  <div class="row"><button type="button" id="a-again">Look again</button><button type="button" data-action="close">Close</button></div>
+</dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
   <p class="meta">Kept in this browser's local storage. The token is set in the help.</p>
-  <label for="s-repo">Repositories (one owner/name per line)</label>
-  <textarea id="s-repo" data-dictate="off" rows="4" autocomplete="off" spellcheck="false"></textarea>
-  <p class="meta" id="s-repo-link" hidden>The link names these repositories (#repos=). Open the page without it to use your stored list.</p>
-  <p class="err" id="s-err"></p>
   <h3>Tokens</h3>
   <p class="meta">Each token by its last four characters, with the repositories it serves. The page finds that itself. Add a token in the help.</p>
   <div id="s-tokens"></div>

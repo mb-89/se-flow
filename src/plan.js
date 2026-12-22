@@ -17,9 +17,14 @@ function build(cards, opts) {
   const keyOf = (c) => c.ref || R.make(c.repo || home, c.number);
   const by = new Map(cards.map((c) => [keyOf(c), c]));
   const k = (x) => (typeof x === 'string' && by.has(x) ? x : R.ref(x, home));
-  // A dependency is done when its card is closed or in the end state, or it is a met milestone. A ref not among the
-  // cards is an open issue that is no card (card.blockedBy holds open blockers only): it is not done.
-  const done = (r) => {
+  // A dependency is done when its card is merged, so closed, or it is a milestone with all it depends on done. A ref not
+  // among the cards is an open issue that is no card (card.blockedBy holds open blockers only): it is not done.
+  const done = (r, seen = []) => {
+    const c = by.get(r);
+    return !!c && (!c.open || (c.kind === 'milestone' && !seen.includes(r) && c.blockedBy.every((d) => done(d, [...seen, r]))));
+  };
+  // Nobody works on it any more, though its merge may still come: this counts how far out a design is, and what is left.
+  const settled = (r) => {
     const c = by.get(r);
     return !!c && (!c.open || (c.kind === 'card' && c.state === doneState) || (c.kind === 'milestone' && met(r)));
   };
@@ -37,14 +42,15 @@ function build(cards, opts) {
     const m = by.get(r);
     const ok = !m.open || m.blockedBy.every((d) => {
       const c = by.get(d);
-      return c && c.kind === 'milestone' ? met(d, seen) : done(d);
+      return c && c.kind === 'milestone' ? met(d, seen) : settled(d);
     });
     metMemo.set(r, ok);
     return ok;
   }
 
   // The open dependencies of a card that are not done.
-  const open = (r) => ((by.get(r) || {}).blockedBy || []).filter((d) => !done(d));
+  const unmerged = (r) => ((by.get(r) || {}).blockedBy || []).filter((d) => !done(d));
+  const open = (r) => unmerged(r).filter((d) => !settled(d));
 
   // Every open, not-done dependency, directly or through others, in any repository.
   function upstream(r) {
@@ -61,7 +67,7 @@ function build(cards, opts) {
     while (todo.length) {
       const c = by.get(todo.pop());
       for (const w of c ? c.blocking : []) {
-        if (seen.has(w) || w === r || done(w)) continue;
+        if (seen.has(w) || w === r || settled(w)) continue;
         seen.add(w);
         todo.push(w);
       }
@@ -134,7 +140,7 @@ function build(cards, opts) {
     key: k,
     card: (x) => by.get(k(x)),
     done: (x) => done(k(x)),
-    openDeps: (x) => open(k(x)),
+    openDeps: (x) => unmerged(k(x)),
     upstream: (x) => upstream(k(x)),
     behind: (x) => behind(k(x)),
     depth: (x) => depth(k(x)),

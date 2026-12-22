@@ -1,5 +1,5 @@
 // One run of the runner (SPEC R7, UC7; PLAN.md "How the work runs", step 4). The integrator or the
-// look for work (next.js) starts a run for one card (the inputs card and ask); the run takes that card or none, and
+// round of the integrator starts a run for one card (the inputs card and ask); the run takes that card or none, and
 // picks no other. It walks flow.json's procedure `runner`: each node is one function in the table `steps`, keyed by the node's id
 // (SPEC R1.c), and each decision answers the label of its edge.
 //
@@ -174,19 +174,14 @@ const steps = {
   hand_in: (ctx) => handInCard(ctx),
 };
 
-// The model a run names in its Versions row: the one the agent reported, where it is a model's name; else the one the
-// runner started it on.
-function modelOfRun(result, c) {
-  const said = versions.modelWord(result && result.model);
-  return versions.MODEL.test(said) ? said : versions.modelWord(c.model);
-}
-
 async function claim(ctx, entry) {
   const { card, phase } = entry;
   const c = {
     number: card.number, title: card.title || '', labels: card.labels || [], phase, chapters: entry.chapters || [],
     model: modelOf(card, phase), base: ctx.settings.runner_base, branch: entry.branch || acts.branchOf(card), runUrl: ctx.runUrl, owner: ownerHere(), bodySha: sha256(card.body || ''),
   };
+  // A run that the tool started gets at most what the day has left (money.js).
+  if (ctx.byItself && ctx.gh) c.budget = Math.min(ctx.settings.runner_budget_usd, Math.max(1, (await require('./money.js').day(ctx.gh.api, ctx.repo, ctx.settings.day_budget_usd, Date.now())).left));
   ctx.claim = c;
   const line = `#${c.number} ${c.title} (${phase}) on the API, model ${c.model}`;
   if (ctx.dryRun) { ctx.say(`Dry run: a real run would claim ${line}. Nothing is written.`); return; }
@@ -262,7 +257,7 @@ async function work(ctx, spawnImpl) {
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
   const report = await agent.work({
     prompt: read(path.join(inOf(ctx), 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
-    effort: ctx.settings.runner_effort, budget: ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
+    effort: ctx.settings.runner_effort, budget: c.budget || ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
     log: ctx.log, spawnImpl,
   });
   // The agent may have taken the folder away.
@@ -298,7 +293,7 @@ async function handInCard(ctx) {
   if (!ctx.given) pack(ctx);
   else if (!ctx.left && !fs.existsSync(path.join(ctx.result, 'result.json'))) {
     // One rule ends the claim of a run that died (deps.js watchdog): the look that the end of this run asks for.
-    const why = `the job of the agent ended without a result, so the next look ends the claim of #${c.number}`;
+    const why = `the job of the agent ended without a result, so the next round ends the claim of #${c.number}`;
     ctx.say(`Nothing to hand in: ${why}.`);
     sign(ctx, 'released', why);
     return 1;
@@ -324,10 +319,12 @@ async function handInCard(ctx) {
     else if (!work.held) problems.unshift(`the branch does not hold the base it started from (${String(c.baseCommit).slice(0, 7)}): get up to date first, then build`);
   }
   const stop = ctx.given ? ctx.stop : results.stop(read(stopFile(ctx)));
-  let { how, why, kind } = stop ? { how: 'released', ...stop } : verdict(result, problems, ctx.settings.runner_budget_usd);
+  let { how, why, kind } = stop ? { how: 'released', ...stop } : verdict(result, problems, c.budget || ctx.settings.runner_budget_usd);
   // Only a sign-in or a setup may say of the API or the project that no card can go on. Where the agent's job says so, the
   // next run finds out at its sign-in.
   if (ctx.given && !stop && how === 'released') kind = PLATFORM;
+  // The day had less left than a run may cost: no fault of the card.
+  if (kind === 'budget' && c.budget < ctx.settings.runner_budget_usd) { how = 'released'; why = `the day had $${c.budget.toFixed(2)} left for this run (day_budget_usd), and the work needs more`; }
   // Commits the runner does not push need a session or the person: no higher model changes that.
   if (work.wrong) refusedPush = true;
   else if (work.committed) {
@@ -343,15 +340,15 @@ async function handInCard(ctx) {
   const report = said || ((result || {}).result || '').trim() || 'The agent left no report.';
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);
   const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
-  const tail = `${where}${costLine(result, c.model)} Run: ${ctx.runUrl}`;
+  const tail = `${where}${costLine(result)} Run: ${ctx.runUrl}`;
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
-      // Every card update names its model (se-flow #27): the runner's row in ## Versions.
+      // The runner's own row in ## Versions.
       const was = ctx.given ? (await ctx.gh.issue(c.number)).body || '' : read(path.join(inOf(ctx), 'card.md'));
-      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', model: modelOfRun(result, c), what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
+      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', by: c.owner || `run ${ctx.runUrl}`, what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, owner: c.owner, bodySha: c.bodySha, branch: pushed || nothing ? c.branch : undefined, note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
-      ctx.say(`#${c.number} handed in (${c.phase}). ${tail}`);
+      ctx.say(`#${c.number} handed in (${c.phase}) on ${(result || {}).model || c.model}. ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);
     } catch (e) {
       if (e.fault) {
@@ -370,7 +367,7 @@ async function handInCard(ctx) {
   why = unmarked(why);
   const up = how === 'stopped' && !refusedPush ? higher(c.model) : null;
   if (up) {
-    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The run used \`${c.model}\`; the next run takes the card on \`${TIERS[up]}\` (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
+    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `escalated to ${up}`, why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
   }

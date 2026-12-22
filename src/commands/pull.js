@@ -4,6 +4,7 @@ const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
+const engine = require('../engine.js');
 const github = require('../node/github.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
@@ -58,6 +59,7 @@ function entry(x) {
 
 module.exports = {
   name: 'pull',
+  tool: { input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' } }, args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : [])] },
   settle,
   async run(argv) {
     const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift']);
@@ -81,6 +83,12 @@ module.exports = {
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
+    // Where an agent has work: the cards it may take now and those a worker holds (the dispatcher's look).
+    if (o.as === 'person') {
+      answer.work = {};
+      const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
+      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
+    }
     Object.assign(answer, source.gaps(src));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);

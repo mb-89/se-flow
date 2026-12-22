@@ -7,6 +7,7 @@ const pull = require('../pull.js');
 
 module.exports = {
   name: 'why',
+  tool: { input: { card: args.CARD }, needs: ['card'], args: (i) => [i.card] },
   async run(argv) {
     const o = args.parse(argv, ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'deeper'], ['json', 'deeper']);
     const n = args.number(o._[0]);

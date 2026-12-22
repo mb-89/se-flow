@@ -38,6 +38,9 @@ test('R3.a: pull --all gives the whole queue; an agent and the person get their 
   const review = json('pull', '--as', 'person', '--fixture', fixture, '--all');
   assert.deepStrictEqual(review.order.map((x) => x.card.number), [221, 206, 207]);
   assert.strictEqual(review.waiting, 3);
+  assert.deepStrictEqual(Object.keys(review.work), ['mb-89/se'], 'where an agent has work');
+  assert.ok(review.work['mb-89/se'] >= all.order.length);
+  assert.strictEqual(all.work, undefined);
 });
 
 test('R8.a: moves names the open moves, who may make each, and whether the guard holds', () => {
@@ -55,13 +58,14 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
   assert.strictEqual(json('why', '201', '--as', 'runner', '--fixture', fixture).key, 'score');
 });
 
-test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the settings in them', () => {
-  const r = flow('how', 'loop-runner');
+test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.json, with the settings in them', () => {
+  const r = flow('how', 'dispatcher');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Start them where too few run: cloud sessions titled integrator <owner>\/<name>/);
-  assert.match(r.stdout, /max_workers is 3/);
-  assert.match(r.stdout, /review_ceiling is 10/);
-  assert.match(r.stdout, /node flow.html pull --as agent --json/);
+  assert.match(r.stdout, /Where none lives, start one, as a session of its own that the person sees/);
+  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(flow('how', role).stdout, /\bnode \S|flow\.html/, 'they use no shell');
+  // The older name of the dispatcher gives the same steps.
+  const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];
+  assert.deepStrictEqual([old.role, old.procedures], ['loop-runner', now.procedures]);
   for (const role of Object.keys(require('../flow.json').roles)) assert.strictEqual(flow('how', role).status, 0, role);
   const agent = json('how', 'agent');
   assert.deepStrictEqual(agent.procedures.map((p) => p.name), ['agent', 'put']);
@@ -82,7 +86,7 @@ test('R8.b: a command that refuses says the cause, the expectation and the remed
     [['moves', 'x', '--fixture', fixture], /"x" is no card number/],
     [['moves', '999', '--fixture', fixture], /#999 is no card or milestone of mb-89\/se; .*remedy: check the number/],
     [['how', 'boss'], /no role "boss"/],
-    [['pull', '--as', 'agent'], /no repository named.*remedy: add --repo/],
+    [['pull', '--as', 'agent', '--dir', require('node:os').tmpdir()], /no repository: .*remedy: give --repo/],
   ]) {
     const r = flow(...args);
     assert.strictEqual(r.status, 1, args.join(' '));

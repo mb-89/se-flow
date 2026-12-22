@@ -5,6 +5,7 @@ const def = require('./definition.js');
 const card = require('./card.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
+const merge = require('./merge.js');
 
 // The transitions, one per source state ("from" may be a list).
 const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) => Object.assign({}, t, { from })));
@@ -49,6 +50,8 @@ const guards = {
     return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
   },
   'output fits, checks pass': (c, ctx) => checked(ctx, 'fits', c, 'wait-output') || checked(ctx, 'checksPass', c, 'wait-output'),
+  'needs no person': (c) => (c.comments ? merge.judge(c).why || null : 'its comments are not read; remedy: read the card with its comments'),
+  'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, card A1's checks of the card in its state.
   'its own checks fail': (c, ctx) => {
@@ -66,10 +69,12 @@ function guardOf(t) {
 
 const describe = (t) => `${t.act} (${t.from} -> ${t.to}, by ${t.by.join(', ')}${t.guard ? `; guard: ${t.guard}` : ''})`;
 
+// The transitions from where a card stands; a merged card, which is closed, has none.
+const listed = (c) => (c && !c.open ? [] : transitions.filter((t) => t.from === (c ? c.state : 'new')));
+
 // The moves from a card's state: each listed transition, whether `role` may make it, and whether its guard holds.
 function moves(c, role, ctx) {
-  const from = c ? c.state : 'new';
-  return transitions.filter((t) => t.from === from).map((t) => {
+  return listed(c).map((t) => {
     const why = guardOf(t)(c || {}, ctx);
     return {
       act: t.act, from: t.from, to: t.to, by: t.by.slice(), guard: t.guard || null, git: t.git || null,
@@ -89,8 +94,8 @@ function refuse(cause, expected, remedy) {
 // checks of writers.
 function act(c, actName, role, ctx) {
   const from = c ? c.state : 'new';
-  const here = transitions.filter((t) => t.from === from);
-  const listed = here.map(describe);
+  const here = listed(c);
+  const names = here.map(describe);
   const name = c ? `#${c.number}` : 'a new card';
   if (from == null) {
     throw refuse(`${name} is in no state: its labels name ${c.labels.filter((l) => def.states.some((s) => s.labels.includes(l))).join(' and ')}`,
@@ -99,12 +104,12 @@ function act(c, actName, role, ctx) {
   const same = here.filter((t) => t.act === actName);
   if (!same.length) {
     throw refuse(`${name} is ${from}, and flow.json lists no move "${actName}" from there`,
-      listed.length ? `one of the listed moves: ${listed.join('; ')}` : 'none: it is at the end', `node flow.html moves ${c ? c.number : ''}`.trim());
+      names.length ? `one of the listed moves: ${names.join('; ')}` : 'none: it is at the end', `node flow.html moves ${c ? c.number : ''}`.trim());
   }
   const mine = same.filter((t) => t.by.includes(role));
   if (!mine.length) {
     throw refuse(`${name}: the move "${actName}" from ${from} is not the ${role}'s`, `a role of ${[...new Set(same.flatMap((t) => t.by))].join(', ')}`,
-      'ask one of them; the listed moves are ' + listed.join('; '));
+      'ask one of them; the listed moves are ' + names.join('; '));
   }
   const why = [];
   for (const t of mine) {

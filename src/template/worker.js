@@ -30,7 +30,10 @@ which guidance you follow (\`guidance\`).
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`
    says \`Met: <item>; <item>. Missing: <item>; <item>.\`
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
-5. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
+5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed. Write
+   no model name anywhere on the card: a session may not.
+6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
+7. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 
 ## What the person decides

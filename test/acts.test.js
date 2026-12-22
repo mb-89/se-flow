@@ -35,7 +35,7 @@ test('R1.b: a move flow.json does not list is refused, and the refusal names the
 });
 
 test('R1.b: an unknown act is refused with the acts there are', () => {
-  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'merge', person), /no act "merge".*the acts are .*bless.*remedy:/);
+  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'conjure', person), /no act "conjure".*the acts are .*bless.*remedy:/);
 });
 
 // ---------- R2.a, R2.b: putting work in ----------
@@ -79,7 +79,7 @@ test('R2.b: a card linked into a plan is ready, and the milestone depends on it'
 
 test('R2.c: a milestone has no content; it depends on each card it names', async () => {
   const ms = '---\ntemplate: milestone\nblocked_by: ["#4", "#5"]\n---\n# M1 The first iteration\n';
-  assert.deepStrictEqual(template.gaps('---\ntemplate: milestone\n---\n# M1\n', 'backlog'), ['metadata blocked_by (Depends on) is missing in the front matter']);
+  assert.deepStrictEqual(template.gaps('---\ntemplate: milestone\n---\n# M1\n', 'backlog'), [], 'one that is made before its cards names none');
   const gh = fake({ 'POST issues': { id: 9060, number: 60 }, 'GET issues/4': issue(4, []), 'GET issues/5': issue(5, []) });
   await run(gh, null, 'create', { body: ms, role: 'person' });
   assert.deepStrictEqual(gh.writes().slice(1), [
@@ -401,7 +401,7 @@ test('R5.a: the newest readable record counts; a broken one is skipped', () => {
 test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a claim and an answer', async () => {
   const braces = '${process.env.HOME}, {repo.owner}/{repo.name} and {user.name}';
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
-  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', model: 'person', what: 'x' });
+  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', by: 'person', what: 'x' });
   await run(gh, 7, 'push', { body: design, role: 'agent' });
   assert.strictEqual(gh.writes()[0].body.body, design);
   // The claim of a build commits the blessed text.

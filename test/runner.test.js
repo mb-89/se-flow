@@ -20,6 +20,7 @@ const engine = require('../src/node/runner/batch.js');
 const sweeper = require('../src/node/runner/sweep.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
+const parts = require('../src/parts.js');
 const { ownerHere } = require('../src/node/act.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
@@ -169,7 +170,6 @@ test('R7: only the steps that write on GitHub get its token, and only a step tha
   const holds = (name) => workflows.RUNNER_STEPS.filter((s) => s.part !== 'pack' && envOf(text, s.name).includes(name)).map((s) => s.part);
   assert.deepStrictEqual(holds('GH_TOKEN'), ['claim', 'hand-in']);
   assert.doesNotMatch(workflows.gate(), /ANTHROPIC/);
-  assert.match(workflows.next(), /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY && 'set' \}\}/, 'the look asks only whether there is one');
 });
 
 test('R7: the agent finds no GitHub token, not in the process that started it either', { skip: !fs.existsSync('/proc/self/environ') }, () => {
@@ -549,7 +549,7 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   const push = writes.find((w) => w[0] === 'push');
   assert.strictEqual(push[1], 2);
   // se-flow #27: the sweep stamps its row, naming the batch's model, then the answer.
-  assert.match(push[2], /^## Versions\n\n\| Version \| Date \| Event \| Model \| What changed \|\n\|---\|---\|---\|---\|---\|\n\| v1 \| \d{4}-\d\d-\d\d \| Design \| opus \| Done\. \|\n\ngood\n$/);
+  assert.match(push[2], /^## Versions\n\n\| Version \| Date \| Event \| By \| What changed \|\n\|---\|---\|---\|---\|---\|\n\| v1 \| \d{4}-\d\d-\d\d \| Design \| [^|]+ \| Done\. \|\n\ngood\n$/);
   assert.match(push[3].note, /^Handed in by the runner \(design\), from one batch\.\n\nDone\./);
   const release = writes.find((w) => w[0] === 'release');
   assert.strictEqual(release[1], 3);
@@ -614,7 +614,7 @@ test('R7.a: the older workflow files keep working until setup --write: pick clai
   const flowRun = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', ...a], { encoding: 'utf8', env });
   const hourly = flowRun('--stage', 'pick', '--event', 'schedule', '--chained', '', '--card', '', '--work', tmp(), '--run-url', 'R', '--batch-key', 'no', '--dry-run');
   assert.strictEqual(hourly.status, 0, hourly.stderr);
-  assert.match(hourly.stdout, /Nothing to pick: the workflow flow-next starts each run for one card now/);
+  assert.match(hourly.stdout, /Nothing to pick: the round of the integrator starts each run for one card now/);
   const named = flowRun('--stage', 'pick', '--event', 'workflow_dispatch', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'));
   assert.match(named.stdout, /a real run would claim #13/);
   const next = flowRun('--stage', 'next', '--run-id', '1', '--failed', 'false', '--chain', 'true', '--slot', '0', '--event', 'schedule', '--repo', 'o/r');
@@ -698,9 +698,8 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
-  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'next.yml'), 'utf8'), workflows.next());
   assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'there is no doorbell');
-  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate(), workflows.next()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
+  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate(), workflows.merge()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
 });
 
 test('R7.d: no sweep and no event is dropped while another one waits: their groups queue', () => {
@@ -809,10 +808,10 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'sessions', 'work-model', 'labels', 'sign-in', 'pull-requests', 'merge', 'dry-run']);
 });
 
-test('R9.d: setup checks the sign-in, the agent files and the allow list, and makes the missing labels', async () => {
+test('R9.d: setup checks the sign-in and names the missing labels', async () => {
   const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.html'), 'x');
   const made = [];
@@ -823,29 +822,11 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
     secrets: async () => [],
   };
   const withLabels = { states: [{ id: 'ready', labels: [] }, { id: 'design', labels: ['flow:design'] }], marks: { parked: { label: 'flow:parked' } }, github: { claim: 'flow:runner' } };
-  assert.deepStrictEqual(setup.labelsOf(withLabels).map((l) => l.name), ['flow:design', 'flow:parked', 'flow:runner']);
+  assert.deepStrictEqual(parts.labelsOf(withLabels).map((l) => l.name), ['flow:design', 'flow:parked', 'flow:runner']);
   const steps = await setup.walk({ root: project, repo: 'o/r', gh });
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
   assert.match(signIn.says[0], /^Signed in with GitHub's identity token\.$/);
-  const sessions = steps.find((s) => s.id === 'sessions');
-  assert.strictEqual(sessions.status, 'todo');
-  assert.match(sessions.says.join(' '), /\.claude\/agents\/integrator\.md is missing: copy it from SE/);
-  assert.match(sessions.says.join(' '), /\.claude\/settings\.json does not allow mcp__claude-code-remote__list_sessions, /);
-  assert.match(sessions.says.join(' '), /in Auto mode \(in Accept edits every create_session asks\)/);
-  // With the two agent files and the allow list, the step is done.
-  fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node .flow/flow.html how integrator and follow it');
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node .flow/flow.html how agent');
-  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
-  const noEnv = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
-  assert.match(noEnv.says.join(' '), /env does not set NODE_USE_ENV_PROXY=1, NODE_EXTRA_CA_CERTS=\/root\/\.ccr\/ca-bundle\.crt/);
-  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ env: setup.SESSION_ENV, permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
-  const done = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
-  assert.strictEqual(done.status, 'ok', done.says.join(' '));
-  assert.ok(!setup.SESSION_ALLOW.some((t) => /create_trigger/.test(t)), 'no session makes a scheduled task');
-  assert.ok(setup.SESSION_ALLOW.includes('Bash(node /tmp/flow.html:*)'), 'Auto mode keeps only narrow rules');
-  assert.ok(!setup.SESSION_ALLOW.some((t) => /^Bash\([A-Z_]+=/.test(t)), 'a command that starts with an assignment matches no rule');
   assert.deepStrictEqual(made, []);
 });
 

@@ -30,4 +30,9 @@ function number(text) {
   throw new Error(`"${t}" is no card number; expected a number like 12 or #12, or owner/name#12; remedy: name the card's issue number`);
 }
 
-module.exports = { parse, number };
+// What several tools take (src/node/tools.js): `sample` stands for the value in a printed command.
+const CARD = { type: 'string', description: 'The number of the card\'s issue, like 12.', sample: '<n>' };
+const FILE = { type: 'string', format: 'path', description: 'The path of a file of the project or of the temp folder, with the whole text.', sample: '<file>' };
+const LIFT = { type: 'boolean', description: 'Leaves the high mark of the person\'s queue (review_ceiling) out, once. Only when the person asks for more designs.' };
+
+module.exports = { parse, number, CARD, FILE, LIFT };

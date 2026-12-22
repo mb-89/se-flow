@@ -55,9 +55,9 @@ for (const [what, attack] of Object.entries(ATTACKS)) {
 test('R7.h: the job of the agent has no right to write on GitHub, and no other job runs an agent', () => {
   const { jobs } = parse(workflows.runner());
   const partsOf = (job) => job.steps.flatMap((s) => (/--step ([\w-]+)/.exec(s.run || '') || []).slice(1));
-  assert.deepStrictEqual(Object.fromEntries(Object.entries(jobs).map(([id, j]) => [id, partsOf(j)])), { claim: ['claim'], work: ['sign-in', 'ack', 'work', 'pack'], 'hand-in': ['hand-in'], next: [] });
+  assert.deepStrictEqual(Object.fromEntries(Object.entries(jobs).map(([id, j]) => [id, partsOf(j)])), { claim: ['claim'], work: ['sign-in', 'ack', 'work', 'pack'], 'hand-in': ['hand-in'] });
   assert.deepStrictEqual(jobs.work.permissions, { contents: 'read', 'id-token': 'write' }, 'id-token opens nothing on GitHub');
-  for (const id of ['claim', 'hand-in', 'next']) {
+  for (const id of ['claim', 'hand-in']) {
     assert.ok(!('id-token' in jobs[id].permissions), id);
     assert.doesNotMatch(JSON.stringify(jobs[id].steps), /secrets\.ANTHROPIC_API_KEY \}/, `${id} gets no key`);
   }
@@ -84,15 +84,15 @@ test('R7.h: the agent finds what asks for the job\'s identity in no environment,
 
 // ---------- a run, from its start to its end ----------
 
-test('R7.h, R7.g: a design goes through the three jobs with only the rights each names, and the end asks for the next look', async () => {
+test('R7.h, R7.g: a design goes through the three jobs with only the rights each names, and starts nothing at its end', async () => {
   const world = await design();
   try {
     const run = await start(workflows.runner(), world, { agent: CARD });
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'success', 'success', 'success']);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'success', 'success']);
     assert.deepStrictEqual(world.refused, []);
     assert.deepStrictEqual(labels(world), ['se:package', 'se:wait-input']);
     assert.match(last(world), /^Handed in by the runner \(design\)\.\n\nThe work is done\./);
-    assert.strictEqual(run.looks, 1);
+    assert.strictEqual(run.looks, 0, 'no run starts another');
   } finally { await world.close(); }
 });
 
@@ -117,19 +117,19 @@ test('R7.h: a dry run ends with the claim\'s job, and writes nothing', async () 
   const world = await design();
   try {
     const run = await start(workflows.runner(), world, { inputs: { card: '7', dry_run: true } });
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'skipped', 'skipped', 'skipped']);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'skipped', 'skipped']);
     assert.match(run.jobs.claim.log, /a real run would claim #7/);
     assert.deepStrictEqual(world.calls.filter((c) => !c.startsWith('GET')), []);
   } finally { await world.close(); }
 });
 
-test('R7.h, R7.b: a card the runner may not take starts no agent, and the look is asked for', async () => {
+test('R7.h, R7.b: a card the runner may not take starts no agent and no other run', async () => {
   const world = await design();
   world.issues[7].labels.push({ name: 'se:design' });
   try {
     const run = await start(workflows.runner(), world);
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['failure', 'skipped', 'skipped', 'success']);
-    assert.strictEqual(run.looks, 1);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['failure', 'skipped', 'skipped']);
+    assert.strictEqual(run.looks, 0, 'no run starts another');
   } finally { await world.close(); }
 });
 
@@ -138,13 +138,13 @@ test('R7.h, R7.e: an API that takes no work releases the card in the hand-in', a
   world.api = { status: 400, body: { error: { message: 'Your credit balance is too low' } } };
   try {
     const run = await start(workflows.runner(), world);
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'failure', 'success', 'success']);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'failure', 'success']);
     assert.ok(last(world).startsWith(def.github.api_closed), last(world));
     assert.deepStrictEqual(labels(world), ['se:package']);
   } finally { await world.close(); }
 });
 
-test('R7.h, R3.f: an agent whose step is stopped gives the card back; a machine that is lost leaves the claim to the next look', async () => {
+test('R7.h, R3.f: an agent whose step is stopped gives the card back; a machine that is lost leaves the claim to the next round', async () => {
   const stopped = await design();
   try {
     // A cancelled run stops the step Work; the steps and the job that always run go on.
@@ -155,10 +155,10 @@ test('R7.h, R3.f: an agent whose step is stopped gives the card back; a machine 
   const lost = await design();
   try {
     const run = await start(workflows.runner(), lost, { dies: (job, step) => job === 'work' && step === 'Pack' });
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'failure', 'failure', 'success']);
-    assert.match(run.jobs['hand-in'].log, /title=released::the job of the agent ended without a result, so the next look ends the claim of #7/);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['success', 'failure', 'failure']);
+    assert.match(run.jobs['hand-in'].log, /title=released::the job of the agent ended without a result, so the next round ends the claim of #7/);
     assert.deepStrictEqual(labels(lost), ['se:design', 'se:package', def.github.claim].sort(), 'one rule ends the claim of a dead run (deps.js watchdog)');
-    assert.strictEqual(run.looks, 1);
+    assert.strictEqual(run.looks, 0, 'no run starts another');
   } finally { await lost.close(); }
 });
 
@@ -528,7 +528,7 @@ test('R7.h: a workflow file that is newer than the tool ends before the claim', 
   const world = await design();
   try {
     const run = await start(workflows.runner().replace(/--workflow-file \d+/, '--workflow-file 99'), world, { agent: CARD });
-    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['failure', 'skipped', 'skipped', 'success']);
+    assert.deepStrictEqual(Object.values(run.jobs).map((j) => j.result), ['failure', 'skipped', 'skipped']);
     assert.match(run.jobs.claim.log, /the workflow file is of version 99, and this flow\.html knows them up to \d+; .*remedy: /);
     assert.deepStrictEqual(world.calls.filter((c) => !c.startsWith('GET')), []);
   } finally { await world.close(); }

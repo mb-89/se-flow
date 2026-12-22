@@ -60,9 +60,11 @@ jobs:
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
       - name: Claim
         id: claim
@@ -110,9 +112,11 @@ jobs:
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
       - uses: actions/download-artifact@v7
         with:
@@ -202,9 +206,11 @@ jobs:
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
       - name: Hand in
         id: hand-in
@@ -212,19 +218,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VARS: ${{ toJSON(vars) }}
         run: node "$FLOW" run --job runner --step hand-in
-
-  next:
-    needs: hand-in
-    if: ${{ always() && !inputs.dry_run }}
-    permissions:
-      actions: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    steps:
-      - name: Look for what is next
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"

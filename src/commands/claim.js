@@ -2,10 +2,12 @@
 // as the runner's claim makes it. The card's state moves to design or build; a build gets its branch work/<id>. The
 // integrator never claims for a worker; a worker that loses its claim ends.
 const act = require('../node/act.js');
+const { CARD } = require('../node/cli-args.js');
 const project = require('../node/project.js');
 
 module.exports = {
   name: 'claim',
+  tool: { writes: 'the claim of this session on the card (a comment and its labels), and for a build the branch work/<id>', input: { card: CARD }, needs: ['card'], args: (i) => [i.card, '--as', 'agent'] },
   async run(args) {
     const a = act.parse(args, { as: 'role', repo: 'owner/name', base: 'branch', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);

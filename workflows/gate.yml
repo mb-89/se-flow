@@ -1,4 +1,4 @@
-# The events of the issues: the gate on card writes from outside, and the look for work a card made ready.
+# The gate on card writes from outside: it judges a card when it changes, and starts nothing.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
@@ -6,10 +6,9 @@ name: flow-gate
 
 on:
   issues:
-    types: [opened, edited, labeled, unlabeled, closed, reopened]
+    types: [opened, edited, labeled]
 
 permissions:
-  actions: write
   contents: read
   issues: write
 
@@ -34,9 +33,11 @@ jobs:
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
+        env:
+          FROM: ${{ vars.FLOW_HTML_URL || 'https://mb-89.github.io/se-flow/dev/' }}
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          curl -fsSL --proto '=https' --retry 3 -o "$FLOW" "$FROM"
           node "$FLOW" help > /dev/null
       - name: The event
         id: event
