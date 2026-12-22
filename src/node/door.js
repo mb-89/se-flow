@@ -7,7 +7,7 @@
 // A caller that sees fault 'platform' neither moves the card forward nor marks it.
 'use strict';
 const https = require('./https.js');
-const { stale } = require('./cache.js');
+const { stale, count } = require('./cache.js');
 
 // The version of GitHub's REST API every call names (src/node/platform.js watches its end).
 const GITHUB_VERSION = '2022-11-28';
@@ -107,7 +107,7 @@ function send(who, url, init = {}, { fetchImpl = https.fetch, once = init.method
 // GitHub's REST API: api(method, path, body) -> the parsed answer; `path` has no leading slash. `token` is the text, or
 // a function that gives it. `cache` (get, set) makes each GET conditional; `keep` { mark, holds? }: a saved answer with the same
 // mark, for which holds(answer) is true, is given with no request. Where `cache.fresh` is true, the mark
-// alone decides, and a saved answer of a call without `keep` is given too. `api.saved(path, keep)` gives such an answer or null, and never asks; `api.save(path, data, mark)`
+// alone decides, and a saved answer of a call without `keep` is given too; where `cache.spared` is true, each saved answer is. `api.saved(path, keep)` gives such an answer or null, and never asks; `api.save(path, data, mark)`
 // keeps what other answers told. `api.stats` counts the requests, the ones answered from the saved copy (304), and the time.
 // A label is safe to repeat: it is there once. A Git commit no branch names yet is safe too. A comment is not: readers
 // count them (a send back, a release), so a lost one is looked for first, among those of the last minutes.
@@ -122,7 +122,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   function held(path, keep) {
     const saved = cache && cache.get(path);
     if (!saved) return null;
-    const good = keep ? saved.mark === keep.mark && (cache.fresh || !keep.holds || keep.holds(saved.data)) : cache.fresh;
+    const good = keep ? saved.mark === keep.mark && (cache.fresh || !keep.holds || keep.holds(saved.data)) || cache.spared : cache.fresh;
     return good ? saved.data : null;
   }
   async function api(method, path, body, keep) {
@@ -142,6 +142,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     try {
       const r = await send(`GitHub (${method} ${path})`, `${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
         { fetchImpl: counted, once: method === 'POST' && !REPEATS.test(path), made: written, wait, say });
+      if (r.headers.get('x-ratelimit-resource') !== 'search') count(r.headers.get('x-ratelimit-used'), r.headers.get('x-ratelimit-reset'), env);
       if (r.status === 304 && saved) {
         stats.notModified += 1;
         if (keep && saved.mark !== keep.mark) cache.set(path, saved.etag, saved.data, keep.mark);

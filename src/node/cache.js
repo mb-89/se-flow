@@ -119,10 +119,27 @@ function stale(env) {
   }
 }
 
+// How many questions of GitHub's hour are used, as the last answers said: { used, reset } (reset in ms), or null when that hour
+// is over. All that work with the sign-in of one person count together: their page and each session. The file is written
+// again after some more, so that a read of many cards does not write it each time.
+const STEP = 25;
+const usageFile = (env) => { const dir = folder(env); return dir && path.join(dir, 'usage.json'); };
+function usage(env) {
+  try { const u = JSON.parse(fs.readFileSync(usageFile(env), 'utf8')); return u.reset > Date.now() && u.used >= 0 ? u : null; } catch (e) { return null; }
+}
+let last = { used: 0, reset: 0 };
+function count(used, resetS, env) {
+  const now = { used: Number(used), reset: Number(resetS) * 1000 };
+  if (!(now.used > 0 && now.reset > 0) || !usageFile(env)) return;
+  if (now.reset === last.reset && Math.abs(now.used - last.used) < STEP) return;
+  last = now;
+  try { const tmp = `${usageFile(env)}.${process.pid}.tmp`; fs.mkdirSync(path.dirname(tmp), { recursive: true }); fs.writeFileSync(tmp, JSON.stringify(now)); fs.renameSync(tmp, usageFile(env)); } catch (e) { /* nobody spares then */ }
+}
+
 // The cards that wait for the person, for other programs: [{ card: ref, state }], as they were at the time `at`.
 function waiting(repo, at, cards, env) {
   const file = fileOf(repo, 'waiting.json', env);
   try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards }), at); } catch (e) { /* the readers see the time of the last one */ }
 }
 
-module.exports = { open, folder, fileOf, stale, waiting };
+module.exports = { open, folder, fileOf, stale, waiting, usage, count };

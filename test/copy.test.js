@@ -403,3 +403,36 @@ test('R3.g: the copy keeps what each command used today or yesterday, and drops 
   t.mock.timers.setTime(Date.UTC(2030, 0, 3, 12));
   assert.deepStrictEqual(use('a'), ['a']);
 });
+
+test('R3.g: once 4,000 questions of the hour are used, a session reads the copy and says so; what acts, and a person, still ask', async () => {
+  const w = begin();
+  process.env.CLAUDE_CODE_REMOTE_SESSION_ID = 'cse_a';
+  delete process.env.GITHUB_ACTIONS;
+  const hour = (used, minutes = 20) => Object.assign(w.h, { used, reset: Math.round(Date.now() / 1000) + minutes * 60 });
+  const asked = async (f) => { const c = await w.h.cost(f); return c.counted + c.free; };
+  hour(3900);
+  await w.run(COMMANDS.waiting);
+  w.later();
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'below the mark it asks what changed');
+  hour(4100);
+  w.later();
+  await w.run(COMMANDS.waiting);
+  w.later();
+  let answer;
+  assert.strictEqual(await asked(async () => { answer = await w.run(COMMANDS.waiting); }), 0);
+  assert.match(answer.spared, /^4100 questions to GitHub are used in this hour, for the person's page and all sessions together: .*brought up to date after \d\d:\d\d UTC\.$/);
+  assert.ok(answer.read.age >= 300, String(answer.read.age));
+  assert.match(await w.run(['pull', '--as', 'agent']), /4100 questions to GitHub are used/);
+  assert.ok(await asked(() => source.cardsFor({ repo: w.h.repo, now: true })) > 0, 'a round, a claim, a run');
+  w.later();
+  const mine = process.env.CLAUDE_CODE_REMOTE_SESSION_ID;
+  for (const k of ['CLAUDE_CODE_REMOTE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID']) delete process.env[k];
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'the person\'s own terminal');
+  process.env.CLAUDE_CODE_REMOTE_SESSION_ID = mine;
+  await write(w.h.repo, ready(w.h)[0].number);
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'what this machine wrote itself, it reads');
+  // The hour is over: the count of the last one says nothing.
+  fs.writeFileSync(w.file('usage.json'), JSON.stringify({ used: 4900, reset: Date.now() - 1000 }));
+  w.later();
+  assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0);
+});

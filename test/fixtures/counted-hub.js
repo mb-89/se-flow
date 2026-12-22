@@ -1,7 +1,7 @@
 // A GitHub for the counts (copy.test.js): the recorded plan of about 290 open cards, with ETags as GitHub gives them.
 // `counted` holds each answer that costs a call of the quota; a 304 costs none. `edit` changes a card as a person or a
 // worker does. `elsewhere` holds issues of other repositories, by their ref. A token that `refused` names reads nothing.
-// `meanwhile(path)` runs before each answer. It takes the place of `fetch` in src/node/https.js, so the commands run whole. Never the network.
+// `used` and `reset`: what each answer says of the hour. `meanwhile(path)` runs before each answer. It takes the place of `fetch` in src/node/https.js, so the commands run whole. Never the network.
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
@@ -52,7 +52,7 @@ function hub() {
   }
 
   const self = {
-    repo: recorded.repo, issues, comments, elsewhere, counted: [], free: 0, refused: '', meanwhile: null,
+    repo: recorded.repo, issues, comments, elsewhere, counted: [], free: 0, used: 0, reset: 0, refused: '', meanwhile: null,
     async fetch(target, init) {
       const url = new URL(target);
       if (self.meanwhile) await self.meanwhile(url.pathname);
@@ -62,7 +62,7 @@ function hub() {
       const same = (init.headers || {})['If-None-Match'] === etag;
       if (same) self.free += 1;
       else self.counted.push(url.pathname.slice(1).replace(`${home}/`, '') + (url.searchParams.get('page') > 1 ? ` page ${url.searchParams.get('page')}` : ''));
-      return { status: !found ? 404 : same ? 304 : 200, ok: !!found && !same, headers: { get: (h) => (h === 'etag' ? etag : null) }, text: async () => (same ? '' : text) };
+      return { status: !found ? 404 : same ? 304 : 200, ok: !!found && !same, headers: { get: (h) => ({ etag, 'x-ratelimit-used': self.used, 'x-ratelimit-reset': self.reset }[h] || null) }, text: async () => (same ? '' : text) };
     },
     // A card changes now: its fields, and its time.
     edit(n, over) { issues.set(n, { ...issues.get(n), updated_at: new Date().toISOString(), ...over }); },

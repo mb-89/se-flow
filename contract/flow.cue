@@ -135,6 +135,8 @@ package flow
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -176,6 +178,8 @@ package flow
 	}
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -219,6 +223,8 @@ package flow
 	}]
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -235,6 +241,8 @@ package flow
 	key?: string
 	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 

@@ -84,6 +84,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   the session and tells `round` that it has ended, and a worker that stops releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
 - g. A command that only reads answers from the saved copy of GitHub's answers, and asks GitHub only for what changed. A
   copy of the last minute answers alone, and the answer says its age. The runner, a claim and each other act ask GitHub.
+  GitHub counts the questions of the person's page and of all their sessions together. Once 4,000 are used in an hour, a
+  session's reads answer from the copy until the hour is over, and the answer says so: the rest is the person's.
   Each read of all cards also writes the cards that wait for the person, with the time, into a small file beside the
   copy: another program shows them from there and never asks GitHub. (UC3, UC5)
 - h. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
