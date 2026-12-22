@@ -63,7 +63,7 @@ async function open(browser, fake, o = {}) {
   const errors = [];
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
-  // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
+  // Most tests work in the list; o.view: 'mvp' or 'plan', or null for the page's own first view.
   const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto((o.site ? o.site.url : PAGE_URL) + hash);
   return { ctx, page, outside, errors };
@@ -77,8 +77,18 @@ async function comment(page, n, text) {
   if (!(await page.isVisible('[data-item="' + n + '"] .bubble'))) await page.click('[data-item="' + n + '"] > summary button[data-act="comment"]');
   await page.fill('[data-item="' + n + '"] .bubble .answer-text', text);
 }
+// One attribute of a card, from its opened row (SPEC R5.s); a folded row is folded again.
+async function attr(page, n, name) {
+  const row = '[data-item="' + n + '"]';
+  const was = await page.$eval(row, (d) => { const o = d.open; d.open = true; return o; });
+  await page.waitForSelector(row + ' > .attrs dt', { state: 'attached', timeout: 3000 });
+  const v = await page.$eval(row + ' > .attrs', (l, k) => { const t = [...l.querySelectorAll('dt')].find((x) => x.textContent === k); return t ? t.nextElementSibling.textContent : ''; }, name);
+  if (!was) await page.$eval(row, (d) => { d.open = false; });
+  return v;
+}
+const PROBLEM = '[data-queue="problem"] ';
 async function openItem(page, n) {
-  await page.click('[data-item="' + n + '"] > summary');
+  await page.click('[data-item="' + n + '"] > summary > .fold-btn');
   await page.waitForSelector('[data-item="' + n + '"] .panel[data-loaded="1"]', { timeout: 5000 });
 }
 
@@ -156,8 +166,7 @@ test('T3 three queues with counts; done, blocked and others not shown', async (b
   eq(await page.getAttribute('#footer', 'data-blocked'), '1', 'blocked count');
   await page.click('[data-queue="buffer"] > summary');
   eq(await page.$eval('[data-queue="buffer"]', (d) => d.open), false, 'buffer collapses');
-  const w = await page.textContent('[data-item="3"]');
-  assert(w.includes('worker-a'), 'working item names its assignee');
+  eq(await attr(page, 3, 'Held by'), 'worker-a', 'working item names its assignee');
 });
 
 test('T4 a waiting item shows exactly its summary, the link and two buttons', async (b, fake) => {
@@ -169,7 +178,7 @@ test('T4 a waiting item shows exactly its summary, the link and two buttons', as
   const s4 = await page.textContent('[data-item="4"] .summary');
   assert(s4.includes('one thing') && s4.includes('Risk'), 'input summary shown');
   assert(!s4.includes('Technical text'), 'nothing beyond the summary');
-  eq(await page.getAttribute('[data-item="4"] > summary > a.num', 'href'), 'https://github.com/acme/proj/issues/4', 'the number links to the issue');
+  eq(await page.getAttribute('[data-item="4"] > .attrs a.num', 'href'), 'https://github.com/acme/proj/issues/4', 'the number links to the issue');
   eq(await page.$('[data-item="4"] a.full'), null, 'no separate link to the full text');
   eq(JSON.stringify(await page.$$eval('[data-item="4"] button[data-act]', (bs) => bs.map((x) => x.dataset.act))), '["bless","send-back","park","comment"]', 'one bless button, send back, park and comment');
   assert((await page.textContent('[data-item="4"] button[data-act="bless"]')).includes('Bless'), 'input says Bless');
@@ -311,11 +320,12 @@ test('T13 any answer counts; the page shows who wrote it and through which app',
   const { page } = await open(b, fake);
   await ready(page);
   eq(JSON.stringify(await items(page, 'buffer')), '[30,31,32]', 'every readable answer counts');
-  assert((await page.textContent('[data-item="30"]')).includes('by pat-person') && !(await page.textContent('[data-item="30"]')).includes('via'), 'author shown');
-  assert((await page.textContent('[data-item="31"]')).includes('by pat-person via claude'), 'app shown');
-  assert((await page.textContent('[data-item="32"]')).includes('by helper[bot]'), 'bot shown');
-  assert((await page.textContent('#problems [data-problem-item="33"]')).includes('state se:sent-back does not fit the newest answer comment'), '#33 listed');
-  assert((await page.textContent('#problems [data-problem-item="34"]')).includes('state se:input-blessed has no answer comment'), '#34 listed');
+  eq(await attr(page, 30, 'Answered by'), 'pat-person', 'author shown');
+  eq(await attr(page, 31, 'Answered by'), 'pat-person via claude', 'app shown');
+  eq(await attr(page, 32, 'Answered by'), 'helper[bot]', 'bot shown');
+  eq(JSON.stringify(await items(page, 'problem')), '[33,34]', 'the problems');
+  assert((await attr(page, 33, 'Problem')).includes('state se:sent-back does not fit the newest answer comment'), '#33 listed');
+  assert((await attr(page, 34, 'Problem')).includes('state se:input-blessed has no answer comment'), '#34 listed');
 });
 
 test('T14 a bot token can answer; the answer shows as the bot\'s', async (b, fake) => {
@@ -328,7 +338,7 @@ test('T14 a bot token can answer; the answer shows as the bot\'s', async (b, fak
   await page.click('[data-item="4"] button[data-act="bless"]');
   await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 5000, 'blessed');
   await until(async () => (await items(page, 'buffer')).includes(4), 5000, 'in the buffer');
-  await until(async () => (await page.textContent('[data-item="4"]')).includes('by agent[bot] via claude'), 5000, 'shown as the bot\'s, via the app, once a poll confirms it');
+  await until(async () => (await attr(page, 4, 'Answered by')) === 'agent[bot] via claude', 5000, 'shown as the bot\'s, via the app, once a poll confirms it');
 });
 
 test('T15 any account: a colleague with their own token answers, and it counts as theirs', async (b, fake) => {
@@ -341,7 +351,7 @@ test('T15 any account: a colleague with their own token answers, and it counts a
   await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 5000, 'blessed');
   eq(fake.issues.get(4).comments[0].user.login, 'colleague', 'written as the colleague');
   await until(async () => (await items(page, 'buffer')).includes(4), 5000, 'in the buffer');
-  assert((await page.textContent('[data-item="4"]')).includes('by colleague'), 'shown as the colleague\'s answer');
+  eq(await attr(page, 4, 'Answered by'), 'colleague', 'shown as the colleague\'s answer');
 });
 
 // Visible text smaller than 14 px, and sideways scroll (DEC-U45).
@@ -507,7 +517,6 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   const keys = async (q) => page.$$eval('[data-queue="' + q + '"] [data-key]', (els) => els.map((e) => e.dataset.key));
   eq(JSON.stringify(await keys('waiting')), '["acme/proj#4","acme/obs#1","acme/proj#7"]', 'one waiting queue over both: inputs, then outputs');
   assert((await keys('buffer')).includes('acme/obs#2'), 'other repository in the buffer');
-  assert((await page.textContent('[data-key="acme/obs#1"]')).includes('acme/obs'), 'row names its repository');
   assert((await page.textContent('#repo-errors [data-repo="acme/gone"]')).includes('not found'), 'gone repository named');
   assert((await page.textContent('#repo-errors [data-repo="acme/locked"]')).includes('403'), 'locked repository named');
   eq((await page.$$('#repo-errors [data-repo]')).length, 2, 'only the failed repositories');
@@ -515,6 +524,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   // Answer in the other repository: the write goes there.
   await page.click('[data-key="acme/obs#1"] > summary');
   await page.waitForSelector('[data-key="acme/obs#1"] .panel[data-loaded="1"]');
+  assert((await page.textContent('[data-key="acme/obs#1"] > .attrs')).includes('acme/obs'), 'the opened row names its repository');
   await page.click('[data-key="acme/obs#1"] button[data-act="bless"]');
   await until(() => fake.issuesOf('acme/obs').get(1).labels.includes('se:input-blessed'), 5000, 'blessed in acme/obs');
   eq(fake.issues.get(1).comments.length, 0, 'nothing written to acme/proj #1');
@@ -601,7 +611,7 @@ test('T24 an answer moves the item at once, before any poll; a failed write puts
   await until(async () => (await items(page, 'buffer')).includes(4), 5000, 'moved to the buffer at once');
   eq(fake.issues.get(4).comments.length, 0, 'moved before the write');
   assert(!(await items(page, 'waiting')).includes(4), 'left the waiting queue');
-  assert(!(await page.$('#problems [data-problem-item="4"]')), 'not a problem while the write runs');
+  assert(!(await page.$(PROBLEM + '[data-item="4"]')), 'not a problem while the write runs');
   go();
   await until(() => fake.issues.get(4).labels.includes('se:input-blessed'), 10000, 'write done');
   // Bless an output: it leaves at once (done is not shown).
@@ -709,8 +719,7 @@ test('T27 only se:wait-input and se:wait-output wait for the person, also betwee
     };
     await swap('se:input-blessed', 'se:build', 'buffer', 'working');
     await swap('se:build', 'se:wait-output', 'buffer', 'waiting');
-    const tag = await page.textContent('[data-item="' + n + '"] .tag');
-    assert(!tag.includes('building'), 'the waiting item does not say building: ' + tag);
+    eq(await attr(page, n, 'State'), 'waits for you: output', 'the waiting item does not say building');
     await ctx.close();
   }
 });
@@ -742,11 +751,9 @@ test('T29 design outputs are apart from design inputs: their own part, the desig
   const part = async (name) => page.$$eval('[data-queue="waiting"] [data-part="' + name + '"] [data-item]', (els) => els.map((e) => Number(e.dataset.item)));
   eq(JSON.stringify(await part('input')), '[4]', 'design inputs part');
   eq(JSON.stringify(await part('output')), '[7]', 'built part');
-  assert((await page.textContent('[data-queue="waiting"] [data-part="input"] .part-head')).includes('Design inputs: bless the plan'), 'input heading');
-  assert((await page.textContent('[data-queue="waiting"] [data-part="output"] .part-head')).includes('Design outputs: bless the result'), 'output heading');
-  eq((await page.textContent('[data-item="7"] .tag')).trim(), '30 min', 'no state word under its part heading: only its time');
+  assert((await page.textContent('[data-queue="waiting"] [data-part="input"] > summary .name')).includes('Design inputs: bless the plan'), 'input heading');
+  assert((await page.textContent('[data-queue="waiting"] [data-part="output"] > summary .name')).includes('Design outputs: bless the result'), 'output heading');
   await openItem(page, 7);
-  assert((await page.textContent('[data-item="7"] .panel .meta')).includes('Design output: bless the result'), 'panel says design output');
   eq(await page.$eval('[data-item="7"] .ticket', (t) => t.firstElementChild.dataset.section), 'Design output', 'design output first');
   eq(await page.$eval('[data-item="7"] details.fold[data-section="Design input"] > summary', (x) => x.textContent), 'Design input (blessed before)', 'blessed input folded below');
   // One part empty: it hides; the other stays.
@@ -762,9 +769,9 @@ test('T30 blessed items wait in plan order, the first is next', async (b, fake) 
   await ready(page);
   const part = async (name) => page.$$eval('[data-queue="buffer"] [data-part="' + name + '"] [data-item]', (els) => els.map((e) => Number(e.dataset.item)));
   eq(JSON.stringify(await part('blessed')), '[6,5,4]', 'blessed in plan order');
-  assert((await page.textContent('[data-item="6"] .tag')).includes('next'), 'first is next');
-  assert(!(await page.textContent('[data-item="5"] .tag')).includes('next'), 'only the first');
-  eq((await page.textContent('[data-queue="buffer"] [data-part="blessed"] .part-head')).trim(), 'Blessed, waiting for a free worker', 'no building n of m (DEC-U69)');
+  eq(await attr(page, 6, 'State'), 'input blessed · next', 'first is next');
+  eq(await attr(page, 5, 'State'), 'input blessed', 'only the first');
+  eq((await page.textContent('[data-queue="buffer"] [data-part="blessed"] > summary .name')).trim(), 'Blessed, waiting for a free worker', 'no building n of m (DEC-U69)');
   eq(JSON.stringify(await part('ready')), '[7]', 'ready part');
   // The setting "Workers" did nothing: the limit of the runs is max_workers of the project's settings.
   eq(await page.$('#s-workers'), null, 'no worker limit in the settings');
@@ -777,7 +784,6 @@ test('T31a a card with more than 100 comments shows each new reply, and reads th
   fake.add({ number: 60, title: 'AA1 Long talk', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: many });
   const { page } = await open(b, fake, { storage: NO_MVPS });
   await ready(page);
-  await until(async () => (await page.textContent('[data-item="60"] .tag')).includes('reply'), 3000, 'the replies after the answer on the second page');
   await openItem(page, 60);
   const newest = async () => (await page.$$eval('[data-item="60"] .replies .reply-body', (els) => els.map((e) => e.textContent.trim())))[0];
   eq(await newest(), 'Remark 229.', 'the newest reply');
@@ -885,9 +891,6 @@ test('T31 agent replies after the person\'s answer show at the top of the item, 
     { body: 'Some note.' }, { body: answer('input', 'send-back', INPUT_BODY) + '\n\nNo.' } ] });
   const { page } = await open(b, fake);
   await ready(page);
-  assert((await page.textContent('[data-item="60"] .tag')).includes('reply'), 'queue marks the reply');
-  assert(!(await page.textContent('[data-item="61"] .tag')).includes('reply'), 'no reply after the newest answer');
-  assert(!(await page.textContent('[data-item="4"] .tag')).includes('reply'), 'no reply without any answer');
   await openItem(page, 60);
   const head = await page.textContent('[data-item="60"] .replies .replies-head');
   eq(head, 'Answer to: Why two tabs?', 'the head names the note');
@@ -913,18 +916,16 @@ function built(fake, n, title, est, realMin, labels, state) {
 }
 
 const CAL = (rows) => '# Agents: do not read this file.\nbuilds:\n' + rows.map(([e, r], k) => '  - item: acme/proj#' + (100 + k) + '\n    estimate_min: ' + e + '\n    real_min: ' + r + '\n').join('');
-test('T32 estimates: calibrated silently from the file in Git; one time per queue; no text about it', async (b, fake) => {
+test('T32 estimates: calibrated silently from the file in Git; no text about it', async (b, fake) => {
   fake.files.set('acme/proj@:.se/calibration.yaml', CAL([[30, 60], [20, 20], [10, 30]]));
   fake.add({ number: 4, title: 'BB1.1 Building', labels: ['se:package', 'se:iter-2', 'se:build'], body: FM(30), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 20 * 60e3) }] });
   for (const [n, t, e] of [[6, 'CC1.1 Small', 15], [7, 'CC1.2 Big', 45]])
     fake.add({ number: n, title: t, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: FM(e), comments: [{ body: answer('input', 'bless', FM(e)) }] });
   const { page, ctx } = await open(b, fake, { poll: 300 });
   await ready(page);
-  // Factor 2.0 (the median of 2, 1 and 3). #4 shows 60 min; #6 30 min, #7 90 min; each header sums its rows (CP1.9).
-  await until(async () => (await page.textContent('[data-item="6"] .tag')).includes('30 min'), 5000, 'factor');
-  assert((await page.textContent('[data-item="7"] .tag')).includes('1 h 30 min'), 'item: hours and minutes');
-  eq(await page.textContent('[data-queue="working"] .qtime'), '1 h', 'being worked on: the sum of its rows');
-  eq(await page.textContent('[data-queue="buffer"] .qtime'), '2 h', 'buffer: the sum of its rows');
+  // Factor 2.0 (the median of 2, 1 and 3). #6 shows 30 min, #7 90 min (CP1.9).
+  await until(async () => (await attr(page, 6, 'Time')) === '30 min', 5000, 'factor');
+  assert((await attr(page, 7, 'Time')) === '1 h 30 min', 'item: hours and minutes');
   const view = await page.textContent('#view-queues');
   assert(!/without estimate|alibrat|target|left|workers/i.test(view), 'no detail text: ' + view.slice(0, 300));
   eq(fake.log.filter((r) => r.method !== 'GET').length, 0, 'nothing written to GitHub');
@@ -932,7 +933,7 @@ test('T32 estimates: calibrated silently from the file in Git; one time per queu
   const reads = fake.eventReads;
   await page.reload();
   await ready(page);
-  await until(async () => (await page.textContent('[data-item="6"] .tag')).includes('30 min'), 5000, 'factor after reload');
+  await until(async () => (await attr(page, 6, 'Time')) === '30 min', 5000, 'factor after reload');
   eq((fake.eventReads || 0) - (reads || 0), 0, 'no events read for the times');
   // No target anywhere: not in the settings, not in the help.
   await page.click('#menu > summary');
@@ -947,7 +948,7 @@ test('T33 not calibrated yet below 3 entries in the file: factor 1', async (b, f
   fake.add({ number: 6, title: 'CC1.1 Small', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: FM(15), comments: [{ body: answer('input', 'bless', FM(15)) }] });
   const { page } = await open(b, fake);
   await ready(page);
-  await until(async () => (await page.textContent('[data-item="6"] .tag')).includes('15 min'), 5000, 'factor 1');
+  await until(async () => (await attr(page, 6, 'Time')) === '15 min', 5000, 'factor 1');
   assert(!/alibrat/i.test(await page.textContent('#view-queues')), 'no calibration text');
 });
 
@@ -998,7 +999,7 @@ test('T106 se-flow #27: a version row names its author, from the column By, or M
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T35 flow tags: BUFnn frees packages, DEPnn counts all that depend; two digits; read only where needed', async (b, fake) => {
+test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn and DEPnn in the plan; read only where needed', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Root', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
   fake.add({ number: 2, title: 'AA2 Second', labels: ['se:package', 'se:iter-2'], blockedBy: [1] });
   fake.add({ number: 3, title: 'AA3 Third', labels: ['se:package', 'se:iter-2'], blockedBy: [1, 2] });
@@ -1010,9 +1011,11 @@ test('T35 flow tags: BUFnn frees packages, DEPnn counts all that depend; two dig
   const { page } = await open(b, fake, { poll: 150, storage: { 'se-flow.repos': 'acme/proj\nacme/other' } });
   await ready(page);
   const tags = async (sel) => (await page.textContent(sel + ' .flow')).replace(/\s+/g, ' ').trim();
-  await until(async () => (await tags('[data-key="acme/proj#1"]')) === 'BUF02 DEP04', 5000, 'tags of #1: ' + await tags('[data-key="acme/proj#1"]').catch(() => ''));
-  eq(await tags('[data-key="acme/other#1"]'), 'BUF01 DEP01', 'cross-repository');
+  const both = async (q) => (await attr(page, q, 'Buffer')) + ' ' + (await attr(page, q, 'Dependencies'));
+  await until(async () => (await both('1"][data-repo="acme/proj')) === '2 4', 5000, 'the attributes of #1');
+  eq(await both('1"][data-repo="acme/other'), '1 1', 'cross-repository');
   await page.click('#tabs [data-tab="plan"]');
+  eq(await tags('#plan [data-key="acme/proj#1"]'), 'BUF02 DEP04', 'plan: #1');
   eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
   eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
   assert(await page.$eval('#plan [data-key="acme/proj#2"] .buf', (x) => x.classList.contains('zero')), 'zero dimmed');
@@ -1140,7 +1143,7 @@ test('T38 a row that moves to another queue by a poll arrives folded', async (b,
   await openItem(page, 2);
   assert(await page.$('[data-item="2"] .panel .ticket'), 'ticket shown');
   assert(await page.$('[data-item="2"] button[data-act="bless"]'), 'bless button shown: ' + (await page.textContent('[data-item="2"] .panel')).slice(0, 300));
-  assert(!(await page.textContent('[data-item="2"] .panel')).includes('State: designing'), 'no stale state line');
+  eq(await attr(page, 2, 'State'), 'waits for you: design input', 'no stale state');
 });
 
 // The detail requests of one start: comments, links and events, with the issue number.
@@ -1236,7 +1239,7 @@ test('T41 an error part-way: what loaded stays with the error; the next poll rea
   const pend = Number(await page.getAttribute('#footer', 'data-pending'));
   assert(pend >= 1, 'the items not read yet are counted');
   assert((await page.textContent('#footer-text')).includes('Not read yet: ' + pend), 'and named');
-  assert(!(await page.textContent('#problems')).includes('#8'), 'not shown as a problem');
+  eq(await page.$(PROBLEM + '[data-item]'), null, 'not shown as a problem');
   fail = false;
   await until(async () => (await items(page, 'buffer')).includes(8), 5000, 'read by the next poll');
   await ready(page);
@@ -1269,7 +1272,7 @@ test('T42 the help has a close X at its top right that stays while the help scro
   assert(!(await page.$('#help[open]')), 'Escape closes');
 });
 
-test('T43 blocked items are not in the buffer or its time; an empty queue shows no time', async (b, fake) => {
+test('T43 blocked items and items without an estimate are not in the buffer', async (b, fake) => {
   // Factor 1 (no finished builds). Builds: AA1 60, AA2 30. The build's age does not count (CP1.9).
   fake.add({ number: 1, title: 'AA1 Build one', labels: ['se:package', 'se:iter-2', 'se:build'], body: FM(60), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 20 * 60e3) }] });
   fake.add({ number: 2, title: 'AA2 Build two', labels: ['se:package', 'se:iter-2', 'se:build'], body: FM(30), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now()) }] });
@@ -1279,21 +1282,18 @@ test('T43 blocked items are not in the buffer or its time; an empty queue shows 
   // CC6 has no estimate: a problem, not in a queue (DEC-U68).
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  // CC2 and CC4 have an open blocker: under Blocked, not in the buffer and not in its time (DEC-U70). 30 + 20 + 40.
-  await until(async () => (await page.textContent('[data-queue="buffer"] .qtime')) === '1 h 30 min', 5000, 'buffer time: ' + await page.textContent('[data-queue="buffer"] .qtime'));
-  eq(await page.textContent('[data-queue="working"] .qtime'), '1 h 30 min', 'the sum of the builds');
+  // CC2 and CC4 have an open blocker: under Blocked, not in the buffer (DEC-U70).
+  eq(JSON.stringify(await items(page, 'buffer')), '[11,13,15]', 'the buffer');
   assert(!/without estimate/.test(await page.textContent('#view-queues')), 'no text about the item without estimate');
-  eq(await page.$('[data-queue] [data-item="16"]'), null, 'not in a queue');
-  assert((await page.textContent('#problems')).includes('has no estimate_min'), 'a problem instead');
+  eq(JSON.stringify(await items(page, 'problem')), '[16]', 'a problem instead');
+  assert((await attr(page, 16, 'Problem')).includes('has no estimate_min'), 'its reason');
   eq(await page.getAttribute('#footer', 'data-blocked'), '2', 'CC2 and CC4 blocked');
-  // An empty queue shows no time.
   for (const n of [1, 2]) fake.change(n, (i) => { i.state = 'closed'; });
   for (const n of [11, 12, 13, 14, 15, 16]) fake.change(n, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
   await page.click('#menu > summary');
   await page.click('#menu [data-action="refresh"]');
   await ready(page);
   eq(await count(page, 'buffer'), 0, 'buffer empty');
-  eq(await page.textContent('[data-queue="buffer"] .qtime'), '', 'no time for an empty buffer');
 });
 
 // ---------- CP1.3: park, numbers-only heads, writer check ----------
@@ -1318,8 +1318,7 @@ test('T54 the design output: only the heading "## Design output" is read, and th
   await openItem(page, 1);
   assert((await page.textContent('[data-item="1"] .panel')).includes('No summary: this design output'), 'old heading not read: ' + (await page.textContent('[data-item="1"] .panel')).slice(0, 120));
   await openItem(page, 2);
-  const panel = await page.textContent('[data-item="2"] .panel');
-  assert(panel.includes('Design output: bless the result'), 'says design output');
+  eq(await attr(page, 2, 'State'), 'waits for you: output', 'says output');
   await page.click('[data-item="2"] button[data-act="bless"]');
   await until(() => fake.issues.get(2).comments.length === 1, 3000, 'accepted');
   const c = fake.issues.get(2).comments[0].body;
@@ -1334,7 +1333,7 @@ test('T44 park: a waiting item goes to Parked by a label, and back; no comment; 
   await ready(page);
   const part = async (name) => page.$$eval('[data-queue="waiting"] [data-part="' + name + '"] [data-item]', (els) => els.map((e) => Number(e.dataset.item)));
   eq(JSON.stringify(await part('parked')), '[3]', 'the label from another device parks it here too');
-  eq((await page.textContent('[data-queue="waiting"] [data-part="parked"] .part-head')).trim(), 'Parked', 'a part named Parked');
+  eq((await page.textContent('[data-queue="waiting"] [data-part="parked"] > summary .name')).trim(), 'Parked', 'a part named Parked');
   eq(await count(page, 'waiting'), 3, 'the agents still wait for a parked item');
   await openItem(page, 1);
   const acts = await page.$$eval('[data-item="1"] .buttons button', (bs) => bs.map((x) => x.dataset.act));
@@ -1362,21 +1361,19 @@ test('T44 park: a waiting item goes to Parked by a label, and back; no comment; 
   await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:parked'), 3000, 'blessed and unparked');
 });
 
-test('T45 queue heads: a count and one time pill; no "building n of m"; minutes, hours and minutes, days and hours', async (b, fake) => {
+test('T45 a queue head is its name and its count; the time of a card is in its opened row: minutes, hours and minutes, days and hours', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 In', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(45) });
   fake.add({ number: 2, title: 'AA2 Out', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUT_EST(155) });
   fake.add({ number: 3, title: 'BB1 Build', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(40), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now()) }] });
   fake.add({ number: 4, title: 'CC1 Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(3000), comments: [{ body: answer('input', 'bless', EST(3000)) }] });
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  await until(async () => (await page.textContent('[data-queue="buffer"] .qtime')) === '2 d 2 h', 5000, 'days and hours: ' + await page.textContent('[data-queue="buffer"] .qtime'));
-  eq(await page.textContent('[data-queue="waiting"] .qtime'), '3 h 20 min', 'waiting: the sum, hours and minutes');
-  eq(await page.textContent('[data-queue="working"] .qtime'), '40 min', 'minutes');
+  await until(async () => (await count(page, 'buffer')) === 1, 5000, 'the blessed card');
+  eq(JSON.stringify([await attr(page, 3, 'Time'), await attr(page, 2, 'Time'), await attr(page, 4, 'Time')]), '["40 min","2 h 35 min","2 d 2 h"]', 'times');
   const head = await page.$eval('[data-queue="waiting"] > summary', (s) => s.innerText.replace(/\s+/g, ' ').trim());
-  eq(head, 'Waiting for you 2 · 3 h 20 min', 'numbers only');
-  eq((await page.textContent('[data-queue="buffer"] [data-part="blessed"] .part-head')).trim(), 'Blessed, waiting for a free worker', 'no building n of m');
+  eq(head, 'Waiting for you 2', 'its name and its count');
+  eq((await page.textContent('[data-queue="buffer"] [data-part="blessed"] > summary .name')).trim(), 'Blessed, waiting for a free worker', 'no building n of m');
   assert(!/about/.test(await page.textContent('#view-queues')), 'no "about"');
-  eq((await page.textContent('[data-item="3"] .tag')).includes('40 min'), true, 'a row shows its own time');
 });
 
 test('T46 an open item without estimate_min is a problem, never zero minutes; done and accepted items are not checked', async (b, fake) => {
@@ -1388,12 +1385,10 @@ test('T46 an open item without estimate_min is a problem, never zero minutes; do
   fake.add({ number: 6, title: 'AA6 Merged, no estimate', state: 'closed', body: '' });
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  const probs = await page.$$eval('#problems li', (ls) => ls.map((l) => Number(l.dataset.problemItem) + ': ' + l.textContent));
-  eq(JSON.stringify(probs.map((x) => parseInt(x, 10))), '[1,2,3]', 'three problems: ' + JSON.stringify(probs));
-  assert(probs.every((x) => x.includes('has no estimate_min')), 'named: ' + probs[0]);
+  eq(JSON.stringify(await items(page, 'problem')), '[1,2,3]', 'three problems');
+  for (const n of [1, 2, 3]) assert((await attr(page, n, 'Problem')).includes('has no estimate_min'), 'named: ' + n);
   eq(JSON.stringify(await items(page, 'buffer')), '[4]', 'only the item with an estimate in a queue');
   eq(await count(page, 'waiting'), 0, 'the input without an estimate is not offered');
-  eq(await page.textContent('[data-queue="working"] .qtime'), '', 'never counted as zero minutes');
   assert(!fake.log.some((r) => /\/issues\/(5|6)\//.test(r.path)), 'nothing read about accepted or done items');
 });
 
@@ -1432,7 +1427,7 @@ test('T47 writer check: check.cjs runs the page\'s own item checks on one issue;
   fake.issues.get(8).labels.push('se:build');
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  const pageBad = new Set(await page.$$eval('#problems li', (ls) => ls.map((l) => Number(l.dataset.problemItem))));
+  const pageBad = new Set(await items(page, 'problem'));
   for (const i of fake.issues.values()) {
     if (i.state !== 'open' || !i.labels.includes('se:package') || !i.labels.includes('se:iter-2') || i.labels.includes('se:accepted')) continue;
     const res = runCheck([put('i.json', { number: i.number, title: i.title, state: i.state, labels: i.labels.map((name) => ({ name })), body: i.body }), put('c.json', i.comments)]);
@@ -1479,14 +1474,14 @@ test('T49 the calibration comes from .se/calibration.yaml in Git; nothing measur
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   // Factor 2: the median of 2, 1 and 3.
-  await until(async () => (await page.textContent('[data-item="6"] .tag')).includes('30 min'), 5000, 'factor from the file: ' + await page.textContent('[data-item="6"] .tag'));
+  await until(async () => (await attr(page, 6, 'Time')) === '30 min', 5000, 'factor from the file: ' + await attr(page, 6, 'Time'));
   eq(fake.eventReads || 0, 0, 'no build measured from events');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.builds')), null, 'no calibration in the browser');
   // Below three entries: factor 1.
   fake.files.set('acme/proj@:.se/calibration.yaml', cal([[30, 60]]));
   await page.click('#menu > summary');
   await page.click('#menu [data-action="refresh"]');
-  await until(async () => (await page.textContent('[data-item="6"] .tag')).includes('15 min'), 5000, 'factor 1');
+  await until(async () => (await attr(page, 6, 'Time')) === '15 min', 5000, 'factor 1');
   // se-flow: the check of SE's own .se/calibration.yaml stays in SE.
 });
 
@@ -1503,7 +1498,7 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
   for (const n of [1, 2, 3]) eq(await page.$('[data-item="' + n + '"]'), null, '#' + n + ' not in a queue');
   eq(JSON.stringify(await items(page, 'buffer')), '[4]', 'only the open work');
   eq(await count(page, 'waiting'), 0, 'nothing waits');
-  eq((await page.textContent('#problems')).trim(), '', 'no problem');
+  eq(await count(page, 'problem'), 0, 'no problem');
   assert(!fake.log.some((r) => r.path.endsWith('/issues/comments')), 'no read of comments for accepted items');
   await page.click('#tabs [data-tab="plan"]');
   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
@@ -1520,43 +1515,29 @@ async function inBacklog(b, fake, o) {
   return r;
 }
 
-test('T56 Blocked and Problems: own lists with a count, folded at each start, opened with a click (CP1.4)', async (b, fake) => {
+test('T56 Blocked and Problems: a header with a count, folded until the person opens it, and a row per card (CP1.4)', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 13, title: 'Two states', labels: ['se:package', 'se:iter-2', 'se:design', 'se:build'] });
   fake.add({ number: 14, title: 'Also blocked', blocked_by: 2 });
   const { page } = await open(b, fake, { poll: 150 });
   await ready(page);
-  const fold = async (id) => page.$eval('#' + id, (d) => ({ tag: d.tagName, open: d.open, count: d.querySelector(':scope > summary .count').textContent.trim(), head: d.querySelector(':scope > summary').textContent.trim() }));
-  await until(async () => (await fold('blocked-list')).count === '2', 5000, 'blocked count 2');
-  let bl = await fold('blocked-list'), pr = await fold('problems-list');
-  eq(bl.tag, 'DETAILS', 'Blocked is a fold');
-  eq(pr.tag, 'DETAILS', 'Problems is a fold');
-  assert(bl.head.startsWith('Blocked'), 'Blocked heading: ' + bl.head);
-  assert(pr.head.startsWith('Problems'), 'Problems heading: ' + pr.head);
-  eq(pr.count, '1', 'problems count');
-  eq(bl.open, false, 'Blocked starts folded');
-  eq(pr.open, false, 'Problems starts folded');
-  eq(await page.isVisible('#blocked-list [data-blocked-item="2"]'), false, 'a blocked row is hidden while folded');
-  eq(await page.isVisible('#problems [data-problem-item="13"]'), false, 'a problem row is hidden while folded');
-  await page.click('#blocked-list > summary');
-  await page.click('#problems-list > summary');
-  await page.waitForSelector('#blocked-list [data-blocked-item="2"]', { state: 'visible' });
-  eq(JSON.stringify(await page.$$eval('#blocked-list [data-blocked-item]', (e) => e.map((x) => Number(x.dataset.blockedItem)))), '[2,14]', 'the blocked items, in plan order');
-  assert((await page.textContent('#blocked-list [data-blocked-item="2"]')).includes('Blocked one'), 'a row names its item');
-  eq(await page.getAttribute('#blocked-list [data-blocked-item="2"] a', 'href'), 'https://github.com/acme/proj/issues/2', 'a row links to its issue');
-  assert(await page.isVisible('#problems [data-problem-item="13"]'), 'the problem row shows when open');
-  // A poll keeps them open; the next start folds them again: the page stores nothing about the fold.
+  await until(async () => (await count(page, 'blocked')) === 2, 5000, 'blocked count 2');
+  eq(await count(page, 'problem'), 1, 'problems count');
+  const isOpen = (q) => page.$eval('[data-queue="' + q + '"]', (d) => d.open);
+  for (const [q, n] of [['blocked', 2], ['problem', 13]]) {
+    eq(await isOpen(q), false, q + ' starts folded');
+    eq(await page.isVisible('[data-item="' + n + '"]'), false, 'its rows are hidden');
+    await page.click('[data-queue="' + q + '"] > summary');
+    await page.waitForSelector('[data-item="' + n + '"]', { state: 'visible' });
+  }
+  eq(JSON.stringify(await items(page, 'blocked')), '[2,14]', 'the blocked items, in plan order');
+  eq(await page.textContent('[data-item="2"] .title'), 'Blocked one', 'a row names its item');
+  eq(await attr(page, 2, 'State'), 'blocked (1 open)', 'its open blockers');
+  eq(await page.getAttribute('[data-item="2"] > .attrs a.num', 'href'), 'https://github.com/acme/proj/issues/2', 'its link');
+  eq(await attr(page, 13, 'Problem'), 'two state labels: design, build; remedy: keep one state label', 'what is wrong');
   const p0 = await polls(page);
   await until(async () => (await polls(page)) >= p0 + 2, 5000, 'polls');
-  eq((await fold('blocked-list')).open, true, 'a poll keeps Blocked open');
-  eq((await fold('problems-list')).open, true, 'a poll keeps Problems open');
-  const keys = await page.evaluate(() => Object.keys(localStorage).join(' '));
-  assert(!/fold|blocked|problem|open/i.test(keys), 'nothing stored about the fold: ' + keys);
-  await page.reload();
-  await ready(page);
-  eq((await fold('blocked-list')).open, false, 'Blocked folded after a new start');
-  eq((await fold('problems-list')).open, false, 'Problems folded after a new start');
-  eq((await fold('blocked-list')).count, '2', 'count shown while folded');
+  for (const q of ['blocked', 'problem']) eq(await isOpen(q), true, 'a poll keeps it open: ' + q);
 });
 
 test('T51 done is out of sight: no closed issue is read; no Done count', async (b, fake) => {
@@ -1782,13 +1763,13 @@ test('T62 every heading of the queues folds and opens on a click: Parked, Design
   for (const [q, pt, name, n] of heads) {
     const g = '[data-queue="' + q + '"] details.part[data-part="' + pt + '"]';
     assert(await page.$(g), name + ' is a fold group');
-    eq((await page.textContent(g + ' > summary.part-head')).trim(), name, name + ' heading');
+    eq((await page.textContent(g + ' > summary .name')).trim(), name, name + ' heading');
     eq(await page.$eval(g, (d) => d.open), true, name + ' open at the start');
     await page.click(g + ' > summary');
     eq(await page.$eval(g, (d) => d.open), false, name + ': a click folds it');
     assert(!(await page.isVisible('[data-item="' + n + '"]')), name + ': its rows hide');
   }
-  // A poll keeps a folded group folded; the fold is not stored.
+  // A poll keeps a folded group folded.
   const p0 = await polls(page);
   await until(async () => (await polls(page)) >= p0 + 2, 3000, 'two polls');
   eq(await page.$eval('details.part[data-part="parked"]', (d) => d.open), false, 'a poll keeps the group folded');
@@ -1892,7 +1873,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
   await until(async () => (await polls(page)) >= 2, 5000, 'polls');
   for (const [n] of cases) eq(await page.$('[data-item="' + n + '"]'), null, '#' + n + ' is done: not shown');
   eq(JSON.stringify(await items(page, 'buffer')), '[8]', 'only the open work');
-  eq((await page.textContent('#problems')).trim(), '', 'no problem');
+  eq(await count(page, 'problem'), 0, 'no problem');
   await page.click('#tabs [data-tab="plan"]');
   eq(JSON.stringify(await planRows(page)), '[8]', 'the plan shows no done item');
   // check.cjs: the same verdict for each.
@@ -1909,51 +1890,17 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
   }
 });
 
-test('T67 queue time is the sum of its rows (CP1.9)', async (b, fake) => {
-  blessed(fake, 1, 30); blessed(fake, 2, 60); blessed(fake, 3, 90);
+test('T67 the time of a card is its estimate times the calibration, rounded to 5 minutes, and follows a Refresh (CP1.9)', async (b, fake) => {
+  blessed(fake, 1, 30); blessed(fake, 2, 60); blessed(fake, 3, 32); blessed(fake, 4, 33);
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  await until(async () => (await qtime(page, 'buffer')) === '3 h', 5000, 'header: ' + await qtime(page, 'buffer'));
-  eq(JSON.stringify([await tagOf(page, 1), await tagOf(page, 2), await tagOf(page, 3)]), '["30 min","1 h","1 h 30 min"]', 'rows');
-});
-
-test('T68 rows and header follow the calibration together, with no page reload (CP1.9)', async (b, fake) => {
-  blessed(fake, 1, 30); blessed(fake, 2, 60); blessed(fake, 3, 90);
-  const { page } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  await until(async () => (await qtime(page, 'buffer')) === '3 h', 5000, 'factor 1: ' + await qtime(page, 'buffer'));
+  const times = async () => JSON.stringify([await attr(page, 1, 'Time'), await attr(page, 2, 'Time'), await attr(page, 3, 'Time'), await attr(page, 4, 'Time')]);
+  eq(await times(), '["30 min","1 h","30 min","35 min"]', 'factor 1');
   // The page reads the file at each start and Refresh, as before (CP1.x).
   fake.files.set('acme/proj@:.se/calibration.yaml', CAL([[30, 60], [20, 40], [10, 20]]));
   await page.click('#menu > summary');
   await page.click('#menu [data-action="refresh"]');
-  await until(async () => (await qtime(page, 'buffer')) === '6 h', 5000, 'factor 2: ' + await qtime(page, 'buffer'));
-  eq(JSON.stringify([await tagOf(page, 1), await tagOf(page, 2), await tagOf(page, 3)]), '["1 h","2 h","3 h"]', 'rows');
-});
-
-test('T69 "Being worked on" counts design and build rows (CP1.9)', async (b, fake) => {
-  fake.add({ number: 1, title: 'AA1 Design', labels: ['se:package', 'se:iter-2', 'se:design'], body: EST(20) });
-  fake.add({ number: 2, title: 'AA2 Build', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(40), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 30 * 60e3) }] });
-  const { page } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  await until(async () => (await qtime(page, 'working')) === '1 h', 5000, 'header: ' + await qtime(page, 'working'));
-  eq(JSON.stringify([await tagOf(page, 1), await tagOf(page, 2)]), '["20 min","40 min"]', 'rows');
-});
-
-test('T70 rows under "Waiting for you" show their time (CP1.9)', async (b, fake) => {
-  fake.add({ number: 1, title: 'AA1 In', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: IN_EST(45) });
-  fake.add({ number: 2, title: 'AA2 Out', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUT_EST(155) });
-  const { page } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  await until(async () => (await qtime(page, 'waiting')) === '3 h 20 min', 5000, 'header: ' + await qtime(page, 'waiting'));
-  eq(JSON.stringify([await tagOf(page, 1), await tagOf(page, 2)]), '["45 min","2 h 35 min"]', 'rows');
-});
-
-test('T71 the header sums the rounded rows (CP1.9)', async (b, fake) => {
-  blessed(fake, 1, 32); blessed(fake, 2, 33);
-  const { page } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  await until(async () => (await qtime(page, 'buffer')) === '1 h 5 min', 5000, 'header: ' + await qtime(page, 'buffer'));
-  eq(JSON.stringify([await tagOf(page, 1), await tagOf(page, 2)]), '["30 min","35 min"]', 'rows');
+  await until(async () => (await page.$('[data-item="1"]')) && (await times()) === '["1 h","2 h","1 h 5 min","1 h 5 min"]', 5000, 'factor 2');
 });
 
 // ---------- The work item template (PS2.10) ----------
@@ -1972,8 +1919,8 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   const { page, errors } = await open(b, fake, { poll: 60000 });
   await ready(page);
   await until(() => page.$('details.queue[data-queue="waiting"] [data-item="1"]'), 5000, 'the traced card waits');
-  await until(async () => (await page.textContent('#problems [data-problem-item="2"]').catch(() => '')).includes('serves DEC-U81'), 5000, 'the untraced card is a problem');
-  eq(await page.$('[data-queue] [data-item="2"]'), null, 'the untraced card is in no queue');
+  await until(() => page.$(PROBLEM + '[data-item="2"]'), 5000, 'the untraced card is a problem');
+  assert((await attr(page, 2, 'Problem')).includes('serves DEC-U81'), 'its reason');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
@@ -2021,7 +1968,7 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   await until(() => page.$eval('[data-item="1"] details.chapter[data-chapter="Design"] > summary', (s) => { const y = s.getBoundingClientRect().top; return y >= 0 && y < 60; }), 3000, 'the link scrolls to the Design header');
   await page.setViewportSize({ width: 1280, height: 720 });
   // The item's number links to the issue on GitHub; no separate link to the full text.
-  eq(await page.getAttribute('[data-item="1"] > summary > a.num', 'href'), 'https://github.com/acme/proj/issues/1', 'the number links to the issue');
+  eq(await page.getAttribute('[data-item="1"] > .attrs a.num', 'href'), 'https://github.com/acme/proj/issues/1', 'the number links to the issue');
   eq(await page.$('[data-item="1"] a.full'), null, 'no link "Read the full work item"');
   // A line folds open to its details.
   await page.click('[data-item="1"] details.ln[data-line="M1"] > summary .fold-btn');
@@ -2158,7 +2105,7 @@ test('T75 MVPs: the ten waiting items of most value, inputs and outputs mixed; t
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   eq(JSON.stringify(await partItems(page, 'mvps')), '[12,3,11,10,6,2,1,4,7,8]', 'the ten of most value, in order');
-  eq((await page.textContent('[data-queue="waiting"] [data-part="mvps"] .part-head')).trim(), 'MVPs', 'the head');
+  eq((await page.textContent('[data-queue="waiting"] [data-part="mvps"] > summary .name')).trim(), 'MVPs', 'the head');
   const help = await page.textContent('#help [data-chapter-body="queues"]');
   assert(help.includes('MVPs') && help.includes('GitHub') && help.includes('estimate_min') && help.includes('longer wait'), 'the help states the formula');
   // The number is a setting: 3 shows three.
@@ -2181,7 +2128,7 @@ test('T77 the parts of "Waiting for you": MVPs, Design inputs, Design outputs, P
   seedValues(fake);
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  const parts = await page.$$eval('[data-queue="waiting"] details.part', (ds) => ds.map((d) => d.dataset.part + ':' + d.querySelector('.part-head').textContent.trim()));
+  const parts = await page.$$eval('[data-queue="waiting"] details.part', (ds) => ds.map((d) => d.dataset.part + ':' + d.querySelector(':scope > summary .name').textContent.trim()));
   eq(JSON.stringify(parts), JSON.stringify(['mvps:MVPs', 'input:Design inputs: bless the plan', 'output:Design outputs: bless the result', 'parked:Parked']), 'the order of the parts');
   eq(JSON.stringify(await partItems(page, 'input')), '[5,9]', 'the inputs below');
   eq(JSON.stringify(await partItems(page, 'output')), '[]', 'no output below');
@@ -2197,8 +2144,8 @@ test('T78 output rows are white like the others, not green (CP1.12)', async (b, 
   await ready(page);
   const colour = (sel) => page.$eval(sel, (e) => getComputedStyle(e).color + '|' + getComputedStyle(e).backgroundColor);
   const ok = await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--ok)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; });
-  const inHead = await colour('[data-queue="waiting"] [data-part="input"] .part-head');
-  const outHead = await colour('[data-queue="waiting"] [data-part="output"] .part-head');
+  const inHead = await colour('[data-queue="waiting"] [data-part="input"] > summary .name');
+  const outHead = await colour('[data-queue="waiting"] [data-part="output"] > summary .name');
   eq(outHead, inHead, 'the output head looks like the input head');
   eq(await colour('[data-item="2"] > summary'), await colour('[data-item="1"] > summary'), 'an output row looks like an input row');
   assert(!outHead.startsWith(ok + '|') && !(await colour('[data-item="2"] .title')).startsWith(ok + '|'), 'nothing green');
@@ -2245,21 +2192,21 @@ test('T79 MVP is the first tab and the cockpit opens on it at every size: one ca
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
   eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false"]', 'MVP is the first tab, and open; no Groups');
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","Queues","Plan"]', 'its name says what it is');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","List","Plan"]', 'its name says what it is');
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
-  eq(await page.isVisible('#view-queues'), false, 'Queues is behind its tab');
+  eq(await page.isVisible('#view-queues'), false, 'the list is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
   eq(await swCard(page), 12, 'the card of most value first');
   eq(await swDeck(page), '12,3,11,10,6,2,1,4,7,8,9,5,13', 'every waiting card by value, the parked one last');
   eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll at 390 px');
   eq(errors.length, 0, 'page errors ' + errors.join(' '));
   await phoneCheck(page, 'mvp');
-  // A wide screen opens on MVP too, also after a reload from Queues: nothing to choose.
+  // A wide screen opens on MVP too, also after a reload from the list: nothing to choose.
   const { page: wide } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 800 }, view: null });
   await ready(wide);
   eq(await wide.getAttribute('#tabs [data-tab="mvp"]', 'aria-selected'), 'true', 'a wide screen opens on MVP');
   await wide.click('#tabs [data-tab="queues"]');
-  eq(await wide.isVisible('#view-queues'), true, 'Queues shows the list');
+  eq(await wide.isVisible('#view-queues'), true, 'List shows it');
   await wide.reload();
   await ready(wide);
   eq(await wide.getAttribute('#tabs [data-tab="mvp"]', 'aria-selected'), 'true', 'and the page opens on MVP again');
@@ -2379,7 +2326,7 @@ test('T85 MVP reads comments only for the card on screen and the next one, no de
   const nums = (rs) => [...new Set(rs.map((r) => Number(r.path.split('/')[5])))].sort((x, y) => x - y);
   eq(JSON.stringify(nums(fake.requests((r) => r.method === 'GET' && r.path.endsWith('/comments')))), '[3,12]', 'comments of the card on screen and the next one');
   eq(fake.requests((r) => r.path.includes('/dependencies/')).length, 0, 'no dependency links');
-  // Queues reads the rest when it opens.
+  // The list reads the rest when it opens.
   await page.click('#tabs [data-tab="queues"]');
   await until(() => fake.requests((r) => r.path.endsWith('/31/comments')).length > 0, 5000, 'the list reads the comments it needs');
   await page.click('#tabs [data-tab="mvp"]');
@@ -2424,6 +2371,9 @@ test('T86 on a touch screen: a finger sideways, up or down answers nothing; up a
   eq(fake.log.filter((r) => r.method !== 'GET').length, 0, 'no finger move writes anything, also up at the end of the text');
   eq(await swCard(page), 1, 'the card stays');
   eq(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'auto', 'the page leaves every move to the browser');
+  // A tap on a page that still coasts only stops it: the browser sends no click.
+  const y = () => page.evaluate(() => window.scrollY);
+  await until(async () => { const a = await y(); await new Promise((r) => setTimeout(r, 200)); return a === await y(); }, 5000, 'the page rests');
   await page.tap('#sw-acts [data-act="park"]');
   await until(() => fake.issues.get(1).labels.includes('se:parked'), 5000, 'a tap on Park parks');
   eq(JSON.stringify(errors), '[]', 'no page errors');
@@ -2645,7 +2595,7 @@ function seedCards(fake) {
   fake.add({ number: 3, title: 'ER1.6 Broken', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY.replace(/## Design[\s\S]*$/, '').replace('## Overview', '## Overvue') });
   fake.add({ number: 4, title: 'Ready one' });
 }
-const queuesNow = (page) => page.evaluate(() => ({ waiting: [...document.querySelectorAll('[data-queue="waiting"] [data-item]')].map((e) => Number(e.dataset.item)).sort(), problems: [...document.querySelectorAll('#problems [data-problem-item]')].map((e) => Number(e.dataset.problemItem)).sort() }));
+const queuesNow = (page) => page.evaluate(() => ({ waiting: [...document.querySelectorAll('[data-queue="waiting"] [data-item]')].map((e) => Number(e.dataset.item)).sort(), problems: [...document.querySelectorAll('[data-queue="problem"] [data-item]')].map((e) => Number(e.dataset.item)).sort() }));
 // The requests that are no ETag ask: a read that costs rate.
 const unconditional = (fake, n0) => fake.log.slice(n0).filter((r) => r.method === 'GET' && !r.inm && r.path !== '/user' && !r.path.endsWith('/rate_limit'));
 const savedState = (page) => page.evaluate(() => new Promise((ok) => {
@@ -2736,7 +2686,7 @@ test('T98 a card of template version 1 is checked by the version 1 checks, one o
   await until(async () => (await queuesNow(page)).waiting.includes(1), 5000, 'the version 1 card waits');
   const q = await queuesNow(page);
   eq(JSON.stringify(q), '{"waiting":[1],"problems":[2]}', 'version 1 checks accept the old table; version 2 checks do not');
-  assert((await page.textContent('#problems [data-problem-item="2"]')).includes('version 1'), 'the problem names the version');
+  assert((await attr(page, 2, 'Problem')).includes('version 1'), 'the problem names the version');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
@@ -2760,9 +2710,6 @@ test('T99 the saved state holds whole bodies in IndexedDB, and a restart draws t
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-// ---------- CP1.9: queue times add up to their rows ----------
-const tagOf = async (page, n) => (await page.textContent('[data-item="' + n + '"] .tag')).split(' · ').pop();
-const qtime = (page, q) => page.textContent('[data-queue="' + q + '"] .qtime');
 const blessed = (fake, n, est) => fake.add({ number: n, title: 'CC' + n + ' Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(est), comments: [{ body: answer('input', 'bless', EST(est)) }] });
 // ---------- Only yellow and red lines in the list (CP1.15) ----------
 // The lines shown in the list, and the grey ones behind their count.
@@ -2828,8 +2775,8 @@ const ASKS = WI_BODY.replace('| #2772 |', '| |');                               
 const WAITS = ['se:package', 'se:iter-2', 'se:wait-input'];
 const card = (n, body = CALM, comments) => ({ number: n, title: 'TPL1.' + n + ' Card', labels: WAITS, body, comments });
 const act = (n, a) => '[data-item="' + n + '"] > summary button[data-act="' + a + '"]';
-// Three cards in Queues; the rows of `read` are open, so an answer needs no more read.
-async function inQueues(b, fake, o = {}, read = []) {
+// Three cards in the list; the rows of `read` are open, so an answer needs no more read.
+async function inList(b, fake, o = {}, read = []) {
   for (const n of [1, 2, 3]) fake.add(card(n, n === 3 ? ASKS : CALM));
   const r = await open(b, fake, Object.assign({ poll: 60000 }, o));
   await ready(r.page);
@@ -2842,7 +2789,7 @@ const writes = (fake) => fake.log.filter((r) => r.method !== 'GET');
 const otherOP1 = (x) => x.replace(/\| OP1 \| .*/, '| OP1 | Delete the user data on upgrade. | Old data blocks it. | decision | Delete it or keep it. | Delete it. | |');
 
 test('R5.g: a yes is for the text it was given to: a question that changed has no answer, in any view', async (b, fake) => {
-  const { page } = await inQueues(b, fake, { poll: 200 }, [3]);
+  const { page } = await inList(b, fake, { poll: 200 }, [3]);
   for (const id of ['OP1', 'D4']) await page.click(lineBtn(3, id, 'bless'));
   const pressed = () => page.$$eval('[data-item="3"] .ln [aria-pressed="true"]', (xs) => xs.map((x) => x.closest('.ln').dataset.line).join());
   eq((await pressed()).split(',').sort().join(), 'D4,OP1', 'both have a yes');
@@ -2875,7 +2822,7 @@ test('R5.g: Park in MVP keeps the typed comment for the card, and gives it to no
 });
 
 test('R5.g: a write that fails puts the card back with the reason and the note', async (b, fake) => {
-  const { page } = await inQueues(b, fake, {}, [1]);
+  const { page } = await inList(b, fake, {}, [1]);
   await comment(page, 1, 'My note.');
   fake.failWrite = { status: 500, body: { message: 'boom' } };
   await page.click(act(1, 'bless'));
@@ -2886,7 +2833,7 @@ test('R5.g: a write that fails puts the card back with the reason and the note',
 });
 
 test('R5.g: a card whose labels GitHub refuses holds back no other card, and the page goes on reading', async (b, fake) => {
-  const { page } = await inQueues(b, fake, { poll: 200 });
+  const { page } = await inList(b, fake, { poll: 200 });
   let refuse = true;
   fake.failFn = (r) => (refuse && r.method === 'POST' && /issues\/2\/labels$/.test(r.path) ? { status: 403, body: { message: 'Issue is locked' } } : null);
   for (const n of [2, 1]) await page.click(act(n, 'bless'));
@@ -2917,8 +2864,6 @@ test('R5.k: only an agent\'s answer to a note of the person shows, folded, under
   for (const n of [1, 2, 3]) await openItem(page, n);
   eq(JSON.stringify(await page.$$eval('.replies', (es) => es.map((e) => e.closest('[data-item]').dataset.item + (e.open ? ' open ' : ' folded ') + e.querySelector('summary').textContent + ' > ' + [...e.querySelectorAll('.reply-body')].map((x) => x.textContent.trim()).join('/')))),
     '["1 folded Answer to: Why do we need this? > The release check reads it."]', 'one answer, with no footer; a bless with no note has none');
-  assert((await page.textContent('[data-item="1"] .tag')).includes('reply'), 'the mark in the queue');
-  for (const n of [2, 3]) assert(!(await page.textContent('[data-item="' + n + '"] .tag')).includes('reply'), 'no mark: ' + n);
   await page.click('#tabs [data-tab="mvp"]');
   await until(async () => (await page.textContent('#sw-body')).includes('Answer to: Why do we need this?'), 3000, 'in MVP too');
 });
@@ -2981,7 +2926,7 @@ test('R5.l: with no network the answers wait on the phone, also over a restart, 
 
 test('R5.l: the network goes after the record and before the label: the label follows', async (b, fake) => {
   const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inQueues(b, fake, { site }, [1]);
+  const { page, ctx } = await inList(b, fake, { site }, [1]);
   fake.failFn = (r) => { if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) { ctx.setOffline(true); } return null; };
   await page.click(act(1, 'bless'));
   await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the record');
@@ -2998,7 +2943,7 @@ test('R5.l: the network goes after the record and before the label: the label fo
 
 test('R5.l: GitHub took the whole answer, its last word got lost, and a worker has the card since: the page writes nothing more', async (b, fake) => {
   const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inQueues(b, fake, { site }, [1]);
+  const { page, ctx } = await inList(b, fake, { site }, [1]);
   // The last request reaches GitHub, and its answer does not reach the page.
   await ctx.route('**/issues/1/labels/**', async (r) => { await r.fetch(); await r.abort(); });
   await page.click(act(1, 'bless'));
@@ -3016,7 +2961,7 @@ test('R5.l: GitHub took the whole answer, its last word got lost, and a worker h
 
 test('R5.l: a card that changed somewhere else gets nothing written: the answer is thrown away, and one short sentence says so, once', async (b, fake) => {
   const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inQueues(b, fake, { site }, [1, 3]);
+  const { page, ctx } = await inList(b, fake, { site }, [1, 3]);
   // Another tab, or a worker, was first: once with the state, once with the text.
   await ctx.setOffline(true);
   await comment(page, 3, 'Why do we need this?');
@@ -3041,7 +2986,7 @@ test('R5.l: a card that changed somewhere else gets nothing written: the answer 
 
 test('R5.l: an answer that another tab has sent is not sent again, and a card that waits again shows in both tabs', async (b, fake) => {
   const site = await hosted({ noWorker: true });
-  const { page, ctx } = await inQueues(b, fake, { poll: 200, site }, [1]);
+  const { page, ctx } = await inList(b, fake, { poll: 200, site }, [1]);
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   await ctx.setOffline(true);
   await page.click(act(1, 'bless'));
@@ -3058,7 +3003,7 @@ test('R5.l: an answer that another tab has sent is not sent again, and a card th
 });
 
 test('R5.l: a token that runs out in the middle loses no answer', async (b, fake) => {
-  const { page } = await inQueues(b, fake, {}, [1]);
+  const { page } = await inList(b, fake, {}, [1]);
   const old = fake.tokens[TOKEN];
   delete fake.tokens[TOKEN];
   await page.click(act(1, 'bless'));
@@ -3071,7 +3016,7 @@ test('R5.l: a token that runs out in the middle loses no answer', async (b, fake
 });
 
 // ---------- The front (SPEC R5.m) ----------
-test('R5.m: MVP and Queues show the cards with no open blocker first, those that open most before the others, and no text says so', async (b, fake) => {
+test('R5.m: MVP and the list show the cards with no open blocker first, those that open most before the others, and no text says so', async (b, fake) => {
   const add = (n, title, blockedBy, labels = WAITS) => fake.add({ number: n, title, labels, body: CALM.replace('blocked_by: ["#2773"]', 'blocked_by: ["#1"]'), blockedBy });
   add(1, 'TPL1.1 Opens nothing'); add(2, 'TPL1.2 Opens two'); add(3, 'TPL1.3 Behind', [2]); add(4, 'TPL1.4 Opens one');
   add(5, 'TPL1.5 Behind too', [2, 4], ['se:package', 'se:iter-2']);
@@ -3079,7 +3024,7 @@ test('R5.m: MVP and Queues show the cards with no open blocker first, those that
   eq(await swDeck(page), '2,4,1,3', 'by GitHub\'s links, whatever the text of a card says');
   assert(!/front|later|waits for|unlock/i.test(await page.innerText('body')), 'no word of it: ' + await page.innerText('body'));
   await page.click('#tabs [data-tab="queues"]');
-  eq(JSON.stringify(await partItems(page, 'mvps')), '[2,4,1,3]', 'the same order in Queues');
+  eq(JSON.stringify(await partItems(page, 'mvps')), '[2,4,1,3]', 'the same order in the list');
   assert(!/front|later/i.test(await page.innerText('#queues')), 'and no word of it');
 });
 
@@ -3095,7 +3040,7 @@ test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down
       while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (walk.currentNode.data.trim() && e.checkVisibility() && !e.closest('#sw-card, script, style')) out.push(walk.currentNode.data.trim()); }
       return out;
     });
-    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|Queues|Plan|Send back|Park|Comment|Bless', 'the page around the card');
+    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|List|Plan|Send back|Park|Comment|Bless', 'the page around the card');
     eq((await page.$$('#sw-card')).length, 1, 'one card');
     const t = await page.innerText('#sw-card');
     assert(t.startsWith('acme/proj #1 · Design: bless the plan\n') && !/blessed it before|newest version:|the plan:|you get/i.test(t), 'the card has its head and its text only: ' + t.slice(0, 300));
@@ -3363,7 +3308,7 @@ test('R5.r: the steps on a phone: no sideways scroll, big buttons', async (b, fa
 });
 
 test('R5.q: a token that may read and not write turns the light red', async (b, fake) => {
-  const { page } = await inQueues(b, fake, { poll: 150 }, [1]);
+  const { page } = await inList(b, fake, { poll: 150 }, [1]);
   fake.failFn = (r) => (r.method === 'POST' ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
   await page.click(act(1, 'bless'));
   await until(async () => (await page.textContent('#where .conn')).includes('The token may read it, not write.'), 5000, 'the reason: ' + await page.textContent('#where .conn'));
@@ -3641,6 +3586,149 @@ test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every 
   // Back to the queues: the page starts afresh, without the docs.
   await page.click('#docs-back');
   await page.waitForFunction(() => !document.querySelector('#docs'), null, { timeout: 5000 });
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+// ---------- The list is a table (SPEC R5.s), a test per sentence of the owner's words of 22 Dec ----------
+// Five waiting cards of three groups, one card in work, one ready, one blocked.
+function seedTable(fake) {
+  const w = (n, title, body, more) => fake.add(Object.assign({ number: n, title, labels: ['se:package', 'se:iter-2', 'se:wait-input'], body }, more));
+  w(1, 'TPL2 Second', INPUT_BODY.replace('id: CP9', 'id: TPL2'));
+  w(2, 'ER1.4 Error IDs', WI_BODY, { labels: ['se:package', 'se:iter-2', 'se:wait-output'] });
+  w(3, 'TPL10 Tenth', INPUT_BODY.replace('id: CP9', 'id: TPL10\ngroup: Forms'));
+  w(4, 'No id at all', INPUT_BODY.replace('id: CP9\n', ''));
+  w(5, 'TPL2.1 Below the second', INPUT_BODY.replace('id: CP9', 'id: TPL2.1'));
+  fake.add({ number: 6, title: 'ER1.6 In work', labels: ['se:package', 'se:iter-2', 'se:build'], assignee: 'worker-a' });
+  fake.add({ number: 7, title: 'ER1.7 Ready' });
+  fake.add({ number: 8, title: 'ER1.8 Behind', blockedBy: [2] });
+}
+const inTable = async (b, fake, o) => { seedTable(fake); const r = await open(b, fake, Object.assign({ poll: 60000, storage: NO_MVPS }, o)); await ready(r.page); await until(async () => (await r.page.textContent('[data-item="2"] .flow')).trim(), 5000, 'the shares'); return r; };
+const listed = async (page, q = 'waiting') => JSON.stringify(await items(page, q));
+const groupsOf = (page) => page.$$eval('.list-values button', (bs) => bs.map((x) => [...x.children].map((c) => c.textContent).join(' ')));
+
+test('R5.s: "the list becomes tables with collapsible headers": one line of column heads, and each header folds its rows', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  eq((await page.$$('#queues .list-head')).length, 1, 'one line of heads');
+  eq(JSON.stringify(await page.$$eval('.list-head [data-sort] > :first-child', (l) => l.map((x) => x.textContent))), '["Ticket","%","Group"]', 'the columns');
+  eq(JSON.stringify(await page.$$eval('#queues > details.queue > summary .name', (l) => l.map((x) => x.textContent))), '["Waiting for you","Being worked on","Buffer","Blocked","Problems"]', 'the headers');
+  for (const [head, n] of [['[data-queue="working"]', 6], ['[data-part="output"]', 2]]) {
+    await page.click(head + ' > summary');
+    eq(await page.isVisible('[data-item="' + n + '"]'), false, head + ' folds');
+    await page.click(head + ' > summary');
+    eq(await page.isVisible('[data-item="' + n + '"]'), true, head + ' opens');
+  }
+  // The cells of a row stand under their heads.
+  const left = (sel) => page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left));
+  for (const [col, cell] of [['shares', '.flow'], ['group', '.group']]) eq(await left('[data-item="2"] ' + cell), await left('.list-col[data-col="' + col + '"]'), col);
+});
+
+test('R5.s: "one of the columns is going to be groups", "groups are attributes of the tickets": from the front matter, else from the ID', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const group = (n) => page.textContent('[data-item="' + n + '"] .group');
+  eq(JSON.stringify([await group(1), await group(2), await group(3), await group(4), await group(5), await group(8)]), '["TPL2","ER1","Forms","","TPL2","ER1"]', 'the groups');
+});
+
+test('R5.s: "we can sort by groups": a tap goes up, the next down, the third takes the list\'s own order again', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const own = await listed(page);
+  const tap = async (key) => { await page.click('[data-sort="' + key + '"]'); return listed(page); };
+  const part = async () => JSON.stringify(await page.$$eval('[data-part="input"] [data-item]', (l) => l.map((x) => x.querySelector('.group').textContent)));
+  await tap('group');
+  eq(await part(), '["Forms","TPL2","TPL2",""]', 'up; no group comes last');
+  eq(await page.getAttribute('[data-sort="group"]', 'aria-label'), 'Group, sorted ascending', 'said to a reader of the screen');
+  await tap('group');
+  eq(await part(), '["TPL2","TPL2","Forms",""]', 'down; no group still last');
+  eq(await tap('group'), own, 'the own order');
+});
+
+test('R5.s: "or filter by groups": the funnel lists the groups with their counts; the picked ones stay, in every header', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const own = await listed(page);
+  await page.click('.list-filter');
+  eq(JSON.stringify(await groupsOf(page)), '["ER1 4","Forms 1","TPL2 2"]', 'the groups');
+  await page.click('.list-values [data-value="TPL2"]');
+  eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,5]', 'only the group');
+  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[][][]', 'in every header');
+  await page.click('.list-values [data-value="ER1"]');
+  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[6][7][8]', 'a second group joins');
+  await page.keyboard.press('Escape');
+  await page.click('.list-clear');
+  eq(await listed(page), own, 'all again');
+  eq(await page.isVisible('.list-clear'), false, 'nothing left to clear');
+});
+
+test('R5.s: "when we don\'t expand it, we only show the buttons and the percentages and the group"', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const text = (n) => page.$eval('[data-item="' + n + '"]', (d) => d.innerText.replace(/\s+/g, ' ').trim());
+  eq(await text(2), 'ER1.4 Error IDs 0% 50% 50% ER1 Bless Send back Park Comment', 'a card that waits');
+  eq((await text(6)).replace(/ Comment$/, ''), 'ER1.6 In work ER1', 'a card in work');
+});
+
+test('R5.s: "we would show all the attributes when we expand it"', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  await openItem(page, 2);
+  eq(JSON.stringify(await page.$$eval('[data-item="2"] > .attrs dt', (l) => l.map((x) => x.textContent))), '["State","Issue","Repository","Time","Buffer","Dependencies","Last change"]', 'the attributes');
+  eq(await attr(page, 2, 'Buffer') + await attr(page, 2, 'Dependencies'), '11', 'what waits on it');
+  eq(await attr(page, 6, 'Held by'), 'worker-a', 'who holds it');
+});
+
+test('R5.s: "the dependencies and buffer size are built into the order": with no sort, the card that others wait for comes first', async (b, fake) => {
+  const mk = (n, more) => fake.add(Object.assign({ number: n, title: 'AA' + n + ' Card', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY }, more));
+  mk(1); mk(2); mk(3);
+  fake.add({ number: 4, title: 'AA4 Behind', blockedBy: [3] });
+  fake.add({ number: 5, title: 'AA5 Behind', blockedBy: [3] });
+  fake.add({ number: 6, title: 'AA6 Behind', blockedBy: [2] });
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await listed(page)) === '[3,2,1]', 5000, 'the order');
+  assert(!/BUF|DEP/.test(await page.innerText('#queues')), 'and no text says so');
+});
+
+test('R5.s: "the time and the repo are not really relevant": no folded row and no header shows them', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 1, title: 'OB1 Other', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await inTable(b, fake, { storage: { 'se-flow.mvps': '0', 'se-flow.repos': 'acme/proj\nacme/obs' } });
+  const t = await page.innerText('#queues');
+  assert(!/acme|\d ?(min|h)\b/.test(t), 'neither a repository nor a time: ' + t);
+});
+
+test('R5.s: "we don\'t want queues and groups": the tabs are MVP, List and Plan', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (l) => l.map((x) => x.textContent))), '["MVP","List","Plan"]', 'the tabs');
+});
+
+test('R5.s: the device keeps the folds, the sort and the filter; a poll changes none of them', async (b, fake) => {
+  const { page } = await inTable(b, fake, { poll: 150 });
+  await page.click('[data-queue="buffer"] > summary');
+  await page.click('[data-queue="blocked"] > summary');
+  await page.click('[data-sort="group"]');
+  await page.click('.list-filter');
+  await page.click('.list-values [data-value="ER1"]');
+  await page.click('.list-values [data-value="Forms"]');
+  await page.keyboard.press('Escape');
+  const now = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('#queues > details.queue')].map((d) => [d.dataset.queue, d.open, [...d.querySelectorAll('[data-item]')].map((x) => x.dataset.item).join()]).concat(document.querySelector('[data-sort="group"]').dataset.dir)));
+  const before = await now();
+  eq(before, '[["waiting",true,"3,2"],["working",true,"6"],["buffer",false,"7"],["blocked",true,"8"],["problem",false,""],"asc"]', 'what was picked');
+  const p0 = await polls(page);
+  await until(async () => (await polls(page)) >= p0 + 2, 5000, 'polls');
+  eq(await now(), before, 'after two polls');
+  await page.reload();
+  await ready(page);
+  await until(async () => (await now()) === before, 5000, 'after a reload: ' + await now());
+});
+
+test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thumb hits each head and button', async (b, fake) => {
+  for (let n = 1; n <= 250; n++) fake.add({ number: n, title: 'GR' + (n % 40) + '.' + n + ' A card with a title that is long enough for a second line on a phone', labels: ['se:package', 'se:iter-2'].concat(n % 5 ? ['se:wait-input'] : []), body: n % 2 ? WI_BODY : INPUT_BODY });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true });
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
+  await phoneCheck(page, 'the list');
+  const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 40).slice(0, 5));
+  eq(JSON.stringify(await small()), '[]', 'at least 40 px high');
+  await page.tap('.list-filter');
+  await phoneCheck(page, 'the groups');
+  eq(JSON.stringify(await small()), '[]', 'the groups too');
+  await page.tap('.list-values [data-value="GR7"]');
+  await page.tap('.list-filter');
+  eq((await items(page, 'waiting')).every((n) => n % 40 === 7), true, 'the filter');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 

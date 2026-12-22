@@ -13,6 +13,11 @@ function packageId(i) {
   const id = String(B.front(i.body).fields.id || '');
   return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
 }
+// The group of a card (SPEC R5.s): `group` of its front matter, else its id; the part before the first dot. '' without one.
+function groupOf(i) {
+  const g = String(B.front(i.body).fields.group || '').trim() || packageId(i) || '';
+  return g.split('.')[0];
+}
 function natural(a, b) {
   const ta = a.match(/\d+|\D+/g) || [], tb = b.match(/\d+|\D+/g) || [];
   for (let k = 0; k < Math.min(ta.length, tb.length); k++) {
@@ -55,4 +60,4 @@ function reviewOrder(cards, ctx) {
   return C.swipeOrder(cards, ctx.parked || (() => false), layers);
 }
 
-module.exports = { packageId, natural, planCmp, mvpOrder, reviewOrder };
+module.exports = { packageId, groupOf, natural, planCmp, mvpOrder, reviewOrder };

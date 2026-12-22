@@ -105,7 +105,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
   GitHub again for cards that have not changed. (UC5, UC2)
-- e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, Queues and
+- e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List and
   Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
   drop-down of the repositories, the menu and the buttons, and no other text. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
@@ -175,6 +175,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
+- s. The list is one table. Its headers fold: what waits for the person, what is being worked on, the buffer, what is
+  blocked, and the problems. A folded row shows the title, the shares of green, yellow and red, the group and the
+  buttons. The opened row shows every other attribute, and the card. The group is an attribute of the card: `group` in
+  its front matter, else its ID up to the first dot. The list sorts by each column and filters by group. With no sort it
+  keeps the order of m. The device remembers the folds, the sort and the filter. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
