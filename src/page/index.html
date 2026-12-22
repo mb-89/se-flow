@@ -649,11 +649,12 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 #sw-reason label { display: block; color: var(--muted); font-size: 14px; }
 #sw-reason textarea { font-size: 16px; min-height: 80px; }
 @media (max-width: 600px) {
+  #tabs { gap: 0; padding: 6px 4px 0; }
+  #tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 2px; font-size: clamp(14px, 4vw, 16px); overflow: hidden; text-overflow: clip; }
   header { gap: 8px; padding: 6px 12px; }
   header .where { flex: 1 1 auto; min-width: 0; white-space: normal; }
   header .spacer { display: none; }
   main { padding: 8px 12px 32px; }
-  #tabs { padding: 6px 12px 0; }
   details.item > summary { flex-wrap: wrap; }
   details.item .title { min-width: 10em; }
   details.item .tag, details.item .repo { white-space: normal; }

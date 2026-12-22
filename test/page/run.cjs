@@ -772,7 +772,7 @@ test('T30 worker limit in the settings; blessed items wait in plan order, the fi
 });
 
 test('T31a a card with more than 100 comments shows each new reply, and reads the pages in between', async (b, fake) => {
-  const many = Array.from({ length: 230 }, (_, k) => ({ body: 'Claimed by run ' + k + '.', user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE' }));
+  const many = Array.from({ length: 230 }, (_, k) => ({ body: 'Remark ' + k + '.', user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE' }));
   many[150] = { body: answer('input', 'send-back', INPUT_BODY) };
   fake.add({ number: 60, title: 'AA1 Long talk', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: many });
   const { page } = await open(b, fake, { storage: NO_MVPS });
@@ -780,7 +780,7 @@ test('T31a a card with more than 100 comments shows each new reply, and reads th
   await until(async () => (await page.textContent('[data-item="60"] .tag')).includes('reply'), 3000, 'the replies after the answer on the second page');
   await openItem(page, 60);
   const newest = async () => (await page.$$eval('[data-item="60"] .replies .reply-body', (els) => els.map((e) => e.textContent.trim())))[0];
-  eq(await newest(), 'Claimed by run 229.', 'the newest reply');
+  eq(await newest(), 'Remark 229.', 'the newest reply');
   fake.change(60, (i) => { i.comments.push(fake.mkComment({ body: 'The new reply.' })); });
   // The row the person reads stays as it is; opened again, it has the new reply.
   const again = async () => { for (let k = 0; k < 2; k++) await page.click('[data-item="60"] .fold-btn'); return (await newest()) === 'The new reply.'; };
@@ -3324,6 +3324,74 @@ test('R5.l: the network goes after the record and before the label: the label fo
   await page.reload();
   await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels follow');
   eq(fake.issues.get(1).comments.length, 1, 'one record');
+});
+
+test('R5.l: a take back whose record got out and whose labels did not is finished, once', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => !fake.issues.get(1).labels.includes('se:wait-input'), 5000, 'blessed');
+  await until(() => page.isVisible(gc(1) + ' [data-act="undo"]'), 3000, 'the undo');
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 3000, 'sent');
+  // The connection is gone right after the record.
+  await ctx.route('**/issues/1/labels**', (r) => r.abort());
+  await page.click(gc(1) + ' [data-act="undo"]');
+  await until(() => fake.issues.get(1).comments.length === 2, 5000, 'the record');
+  await page.waitForTimeout(300);
+  eq((await stored(page, 'se-flow.outbox')).length + ' ' + (await stored(page, 'se-flow.writes')).length, '1 0', 'the outbox alone holds it');
+  await ctx.unroute('**/issues/1/labels**');
+  await page.reload();
+  await until(() => fake.issues.get(1).labels.includes('se:wait-input') && !fake.issues.get(1).labels.includes('se:input-blessed'), 8000, 'it waits again');
+  await page.waitForTimeout(400);
+  eq(fake.issues.get(1).comments.map((c) => marker(c).act).join(), 'bless,take-back', 'one record each');
+});
+
+test('R5.l: the page dies between the record and the label with both its memories full: one record, one end', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  // Both memories as they stand at that moment.
+  let held, first;
+  fake.delayFn = (r) => (!first && r.method === 'POST' && /issues\/1\/labels$/.test(r.path) ? new Promise((go) => { first = r; held = go; }) : 0);
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => held, 5000, 'at the label');
+  eq((await stored(page, 'se-flow.outbox')).length + ' ' + (await stored(page, 'se-flow.writes')).length, '1 1', 'both hold it');
+  // That one request comes to nothing.
+  fake.failFn = (r) => (r === first ? { status: 500 } : null);
+  const reload = page.reload();
+  await page.waitForTimeout(100);
+  held(); await reload;
+  fake.delayFn = null; fake.failFn = null;
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed') && !fake.issues.get(1).labels.includes('se:wait-input'), 8000, 'the labels');
+  await page.waitForTimeout(500);
+  eq(fake.issues.get(1).comments.length, 1, 'one record');
+  eq((await stored(page, 'se-flow.outbox')).length + ' ' + (await stored(page, 'se-flow.writes')).length, '0 0', 'nothing is left');
+});
+
+test('R5.l: an answer that waited for the network gives way to a newer one from another device', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx } = await inGroups(b, fake);
+  fake.failFn = (r) => { if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) ctx.setOffline(true); return null; };
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the record');
+  fake.failFn = null;
+  await page.waitForTimeout(300);
+  fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: require('../../src/template/bless.js').record({ tab: 'input', act: 'take-back', body: i.body }) })); });
+  await ctx.setOffline(false);
+  await page.reload();
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'settled');
+  await page.waitForTimeout(300);
+  assert(!fake.issues.get(1).labels.includes('se:input-blessed'), 'the older bless sets no label');
+  eq(fake.issues.get(1).comments.length, 2, 'and writes nothing more');
+});
+
+test('R5.k: the tabs fit a narrow phone, whatever its font', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { viewport: { width: 320, height: 640 }, touch: true });
+  await phoneCheck(page, '320 px');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: '#tabs { letter-spacing: 1px; }' });
+  await phoneCheck(page, 'a wider font');
+  eq(await page.$$eval('#tabs button', (bs) => bs.filter((x) => x.getBoundingClientRect().right > window.innerWidth).length), 0, 'each tab in sight');
 });
 
 test('R5.l: a token that runs out in the middle loses no answer', async (b, fake) => {

@@ -346,12 +346,12 @@ function mark(card, id, o) {
 }
 
 // The card in the state the act starts from: a move that was cut between its two labels goes on from the first one.
-function standing(card, act) {
+function standing(card, act, comments) {
   if (card.state || card.kind !== 'card' || !ACTS_OF_MOVES.has(act)) return card;
   const engine = require('./engine.js');
   const t = engine.cutMoves(card).find((x) => x.act === act);
   if (t) return { ...card, state: t.from, cut: true };
-  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card));
+  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card, comments));
 }
 // The moves; an act of the tool alone finds its state itself.
 const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r === 'tool')).map((t) => t.act));
@@ -360,7 +360,7 @@ function steps(card, act, opts = {}) {
   const f = ACTS[act];
   if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
   if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
-  return f(act === 'create' ? card : standing(card, act), opts);
+  return f(act === 'create' ? card : standing(card, act, opts.comments), opts);
 }
 
 // ---------- running the steps ----------

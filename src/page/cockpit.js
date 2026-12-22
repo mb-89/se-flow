@@ -2197,15 +2197,19 @@ function startCockpit() {
       const undo = e.act === 'take-back' || e.act === 'unpark';
       const to = p.ov.add.find((l) => STATES.includes(l));
       let comments = null, issue = now;
-      if (e.tried || e.act === 'take-back') comments = (await gh(rp + '/issues/' + e.number + '/comments?per_page=100&page=' + Math.max(1, Math.ceil(now.comments / 100)))).data;
+      if (e.tried || e.act === 'take-back') comments = await commentsOf(Object.assign({}, now, { _key: k, _repo: e.repo }), true);
       // A try before this one was cut short after its record: only the labels are missing, or not even they.
-      const recorded = !!e.tried && comments.some((c) => { const r = ANSWERS.parse(c); return r && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; });
+      const ours = e.tried ? comments.filter((c) => { const r = ANSWERS.parse(c); return r && !r.bad && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; }).pop() : null;
+      // A newer record from another device wins over it.
+      const over = !!ours && ANSWERS.last(comments).c !== ours, recorded = !!ours && !over;
+      // The act reads the comments as they were before its own record.
+      if (recorded) comments = comments.filter((c) => c !== ours);
       if (recorded && st.join() === to) return done();
       if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
-      else if (now.state !== 'open' || (!undo && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+      else if (over || now.state !== 'open' || (!undo && sha256(now.body) !== e.sha) || st.join() !== p.from) {
         overrides.delete(k);
         merge(e.repo, [now]);
-        const gone = now.state !== 'open' || st.join() !== p.from;
+        const gone = over || now.state !== 'open' || st.join() !== p.from;
         return back(undo ? 'Too late to undo: a worker has it already.' : gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       // GitHub's own clock: a record from this time on is this answer's.
@@ -2215,7 +2219,8 @@ function startCockpit() {
     } catch (x) {
       handleError(x);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
-      if (x.status === -1 || x.status === 401 || rateLimited(x)) return { wait: true };
+      // The outbox alone holds it then; with any other refusal of a label, the writer alone does (write.js).
+      if (x.status === -1 || x.status === 401 || rateLimited(x)) { writer.forget(rp, e.number); return { wait: true }; }
       return back(x.recordWritten ? 'Your answer was written, but the label change failed: ' + x.message + '. The page tries again at the next poll.' : 'Not written: ' + x.message + '.');
     }
     function done() {
@@ -2327,7 +2332,6 @@ function startCockpit() {
     read: () => { if (!running) fillDetails(false).then(() => { render(); saveSoon(); }, handleError); },
     show: (k) => { showView('groups'); groupsView.open(k); },
   });
-  window.addEventListener('beforeunload', (e) => { if (writer.pending.length) e.preventDefault(); });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {
@@ -2570,7 +2574,8 @@ function startCockpit() {
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
-  outbox.list().forEach(move);
+  // An answer both memories hold is the outbox's.
+  for (const e of outbox.list()) { move(e); writer.forget(repoPath(e.repo), e.number); }
   start();
 }
 

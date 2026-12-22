@@ -18,14 +18,18 @@ test('R5.g: a poll that retries while an answer is written leaves out no label s
 // A GitHub whose writes on the labels of a card fail while `down` holds its number.
 const github = () => {
   const calls = [];
+  const records = [];
   const down = new Set();
   const gh = async (path, o) => {
     const n = Number(path.split('/')[5]);
+    // What a retry looks at first: the card, and its newest record.
+    if (o.method === 'GET') return { data: /comments/.test(path) ? records.filter((r) => r.n === n) : { ...issue(n, ['se:wait-input']), comments: 1 } };
+    if (/comments$/.test(path)) records.push({ n, body: o.body.body, author_association: 'OWNER', user: { login: 'person' } });
     if (/labels/.test(path) && down.has(n)) { calls.push(`${o.method} #${n} labels failed`); throw new Error('no label right on #' + n); }
     calls.push(`${o.method} #${n} ${/comments$/.test(path) ? 'comment' : o.body ? o.body.labels.join() : decodeURIComponent(path.split('/').pop())}`);
     return { data: {} };
   };
-  return { calls, down, w: makeWriter(gh) };
+  return { calls, down, records, w: makeWriter(gh) };
 };
 const plan = (n, act, opts) => ({ rp: '/repos/o/r', issue: issue(n, ['se:wait-input']), act, opts: opts || {} });
 const done = (n) => [`POST #${n} comment`, `POST #${n} se:input-blessed`, `DELETE #${n} se:wait-input`];
@@ -61,14 +65,15 @@ test('R5.g: the same answer again writes no second record; another one takes the
 });
 
 // A page that dies (a phone ends it, the connection is gone) and the one opened after it: the same store, another writer.
-const twice = async (now, dies) => {
+const twice = async (now, dies, since = []) => {
   const store = [];
   const keep = { load: () => JSON.parse(store[0] || '[]'), save: (list) => { store[0] = JSON.stringify(list); } };
-  const first = makeWriter(async (path, o) => { if (dies(path, o)) throw new Error('gone'); return { data: {} }; }, keep);
+  const said = [];
+  const first = makeWriter(async (path, o) => { if (dies(path, o)) throw new Error('gone'); if (/comments$/.test(path)) said.push({ body: o.body.body, author_association: 'OWNER', user: { login: 'person' } }); return { data: {} }; }, keep);
   await assert.rejects(first.write(plan(3, 'bless')), /gone/);
   const calls = [];
   const next = makeWriter(async (path, o) => {
-    if (o.method === 'GET') return { data: now };
+    if (o.method === 'GET') return { data: /comments/.test(path) ? said.concat(since) : { ...now, comments: said.length + since.length } };
     calls.push(`${o.method} ${decodeURIComponent(path.split('/').pop())}${o.body ? ' ' + o.body.labels.join() : ''}`);
     return { data: {} };
   }, keep);
@@ -98,4 +103,30 @@ test('R5.g: a card set aside while its answer is queued stays with the person', 
   await w.write({ ...plan(3, 'park'), retry: false });
   await w.retry();
   assert.deepStrictEqual(calls, ['DELETE #3 se:input-blessed', 'POST #3 se:parked']);
+});
+
+test('R5.l: labels left over from an answer never go on a card where a newer record stands: a take back wins', async () => {
+  const bless = require('../src/template/bless.js');
+  const newer = { body: bless.record({ tab: 'input', act: 'take-back', body: issue(3, []).body }), author_association: 'OWNER', user: { login: 'person' } };
+  assert.deepStrictEqual(await twice(issue(3, ['se:wait-input']), (p) => /labels$/.test(p), [newer]), []);
+  // The page that wrote the answer looks too before it tries again: another device may have answered since.
+  const { calls, down, records, w } = github();
+  down.add(3);
+  await assert.rejects(w.write(plan(3, 'bless')), /on #3/);
+  records.push({ n: 3, ...newer });
+  down.clear();
+  calls.length = 0;
+  await w.retry();
+  assert.deepStrictEqual([calls, w.pending], [[], []]);
+});
+
+test('R5.l: an answer that another part of the page finishes is forgotten here', async () => {
+  const { calls, down, w } = github();
+  down.add(3);
+  await assert.rejects(w.write(plan(3, 'bless')), /on #3/);
+  w.forget('/repos/o/r', 3);
+  down.clear();
+  calls.length = 0;
+  await w.retry();
+  assert.deepStrictEqual([calls, w.pending], [[], []]);
 });

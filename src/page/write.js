@@ -10,6 +10,7 @@
 // may end the page between two steps, and the page that opens next goes on, on a card that is as it was. A refusal of acts.steps throws before anything is written.
 'use strict';
 const ACTS = require('../acts.js');
+const ANSWERS = require('../answers.js');
 const def = require('../definition.js');
 const { labelsOf } = require('../card.js');
 const sha256 = require('../sha256.js');
@@ -20,14 +21,25 @@ const isRecord = (s) => !!s && s.method === 'POST' && /(^|\/)comments$/.test(s.p
 
 function makeWriter(gh, keep = { load: () => [], save: () => {} }) {
   // { rp, n, steps: those not done yet, record: its comment, adds: the labels it sets, from: the label of the state it
-  // answers, sha: of the text it answers, late: left by an earlier page, error }
+  // answers, sha: of the text it answers, late: a try before this one failed, or an earlier page left it; error }
   const pending = keep.load().map((x) => ({ ...x, late: true }));
   const save = () => keep.save(pending.map(({ rp, n, steps, record, adds, from, sha }) => ({ rp, n, steps, record, adds, from, sha })));
-  // Whether the card is still where the answer of an earlier page left it.
+  const same = (a, b) => String(a || '').replace(/\r\n/g, '\n').trim() === String(b || '').replace(/\r\n/g, '\n').trim();
+  // The newest record on a card, read from the last page of its comments back.
+  async function lastRecord(x, count) {
+    for (let p = Math.max(1, Math.ceil(count / 100)); p > 0; p--) {
+      const r = ANSWERS.last((await gh(x.rp + '/issues/' + x.n + '/comments?per_page=100&page=' + p, { method: 'GET' })).data);
+      if (r) return r.c.body;
+    }
+    return '';
+  }
+  // Whether the card is still where the answer left it, with the same text, and no newer record stands on it: another
+  // device may have answered since, or taken the answer back.
   async function stands(x) {
     const i = (await gh(x.rp + '/issues/' + x.n, { method: 'GET' })).data;
     const at = labelsOf(i).filter((l) => STATE_LABELS.includes(l));
-    return i.state === 'open' && at.includes(x.from) && at.every((l) => l === x.from || x.adds.includes(l)) && sha256(i.body || '') === x.sha;
+    return i.state === 'open' && at.includes(x.from) && at.every((l) => l === x.from || x.adds.includes(l)) && sha256(i.body || '') === x.sha
+      && (!x.record || same(await lastRecord(x, i.comments), x.record));
   }
   // acts' request: a path below repos/<owner>/<name>/, through the page's gh().
   const requestFor = (rp) => async (method, path, body) => (await gh(rp + '/' + path, { method, body })).data;
@@ -50,11 +62,13 @@ function makeWriter(gh, keep = { load: () => [], save: () => {} }) {
           save();
         }
         drop(x);
-      } catch (e) { x.error = e; failed = failed || e; }
+      } catch (e) { x.error = e; x.late = true; failed = failed || e; }
     }
     if (failed) throw failed;
   }
   const drop = (x) => { if (pending.includes(x)) { pending.splice(pending.indexOf(x), 1); save(); } };
+  // Leaves an answer to another part of the page (the outbox): this one tries it no more.
+  const forget = (rp, n) => { for (const x of pending.filter((y) => y.rp === rp && y.n === n)) drop(x); };
   // Runs the queue until x is done or has failed.
   async function finish(x) {
     x.error = null;
@@ -87,7 +101,7 @@ function makeWriter(gh, keep = { load: () => [], save: () => {} }) {
     }
     return r;
   }
-  return { write, retry, pending };
+  return { write, retry, forget, pending };
 }
 
 module.exports = { makeWriter };

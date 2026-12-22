@@ -122,7 +122,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   no trace. After that, and as long as no worker has the card, `take back` puts it back to where it waited, with a
   record; the answer before that record counts no more. A bless of a result goes to the integrator and has no undo after
   those seconds. With no network, or with a refused token, the answers stay on the device, also over a restart of the
-  page, and go out once each when it is back. So does what the person has typed. (UC5)
+  page, and go out once each when it is back. So does what the person has typed. An answer that was cut short is
+  finished later by one part of the page only, and only while its own record is the newest on the card: a newer answer
+  or a take back from another device wins. (UC5)
 - m. One view (`#view=decided`) lists what the person decided on this device, what waits for them again first, then the newest, and where each card is now:
   not sent yet, waits for a worker, for a session or for another card by its name, runs, waits for the person again,
   merged. It lists the dropped cards and those set aside too, each with its way back. It says when the runner takes no

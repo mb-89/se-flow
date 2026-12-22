@@ -8,6 +8,7 @@
 //                      { bad: true } where its line cannot be read, or { integrator: true, tab, act, text }
 //   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`
 //   newest(comments)   the newest of them that can be read, or null
+//   last(comments)     the newest record as it was written, also a take back, or null
 'use strict';
 const { github: gh } = require('./definition.js');
 
@@ -45,4 +46,7 @@ function records(comments) {
 }
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, trusted, parse, records, newest };
+// The newest record as it was written, also one that takes an answer back: what the card heard last.
+const last = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c })).pop() || null;
+
+module.exports = { MARK, trusted, parse, records, newest, last };

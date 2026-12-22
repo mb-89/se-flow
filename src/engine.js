@@ -129,8 +129,12 @@ function cutMoves(c) {
   const both = def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).map((s) => s.id);
   return transitions.filter((t) => t.from !== t.to && both.includes(t.from) && both.includes(t.to) && !t.by.every((r) => r === 'tool'));
 }
-const cutText = (c) => {
-  const acts = [...new Set(cutMoves(c).map((t) => t.act))];
+// The record of a move comes before its labels, so the newest one says whether a take back was cut or the answer before
+// it. With the comments not read (null), both are named.
+const cutText = (c, comments = c.comments) => {
+  const last = comments && require('./answers.js').last(comments);
+  const back = !!last && last.act === 'take-back';
+  const acts = [...new Set(cutMoves(c).map((t) => t.act))].filter((a, i, all) => !comments || all.length < 2 || (a === 'take back') === back);
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
