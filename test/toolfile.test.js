@@ -96,11 +96,22 @@ test('R6.e: the tool that runs is old where the base holds another one; any othe
   assert.deepStrictEqual(ask(p.file, "[{ name: 'flow.html', sha: 'x' }]"), [false, []], 'it is not the file of the project');
 });
 
+test('R9.d: a build names itself, so two builds of one version are told apart, in help, the manifest and the sentence of a job', () => {
+  const { build } = toolfile.about(fs.readFileSync(HTML, 'utf8'));
+  assert.match(build, /^[0-9a-f]{10}$/);
+  const run = (cmd) => spawnSync(process.execPath, [HTML, cmd], { encoding: 'utf8' }).stdout;
+  assert.ok(run('help').startsWith(`se-flow 0.1.0, build ${build}:`), run('help').slice(0, 80));
+  assert.strictEqual(JSON.parse(run('manifest')).build, build);
+  const other = fs.readFileSync(HTML, 'utf8').replace(`"build":"${build}"`, '"build":"0123456789"');
+  const p = project(fs.readFileSync(HTML, 'utf8'), other);
+  assert.ok(toolfile.differ(p.root, p.file).includes(`(build ${build}) than the sessions, which run ${FILE} of the project (build 0123456789)`));
+});
+
 test('R9.d: a job says that it runs another tool than the sessions of the project', () => {
   const says = (jobs, sessions) => { const p = project(jobs, sessions); return toolfile.differ(p.root, p.file); };
   assert.strictEqual(says(page('0.1.0', D1), page('0.1.0', D1)), '');
   assert.strictEqual(says(page('0.1.0', D1), null), '', 'setup names a project without the file');
-  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html than the sessions.*remedy: .*FLOW_HTML_URL/);
+  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*FLOW_HTML_URL/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D2)), /run an older/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D1, 'x')), /run another/);
 });

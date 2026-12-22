@@ -4,9 +4,9 @@ const def = require('../definition.js');
 module.exports = {
   name: 'help',
   run() {
-    const { version } = require('../version.js');
+    const { version, build } = require('../version.js');
     const built = new Set(require('./index.js').map((c) => c.name));
-    const lines = [`se-flow ${version}: node flow.html <command>`, ''];
+    const lines = [`se-flow ${version}, build ${build}: node flow.html <command>`, ''];
     for (const c of def.commands) {
       const name = c.cmd.split(' ')[0];
       lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);

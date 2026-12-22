@@ -27,7 +27,7 @@ test('R8.d: the server shakes hands, lists its tools, and answers what it does n
   assert.strictEqual(by.hello.result.protocolVersion, '2025-06-18', 'a version it knows is taken');
   assert.notStrictEqual(by[4].result.protocolVersion, '1999-01-01', 'else it names its own');
   assert.deepStrictEqual(by.hello.result.capabilities, { tools: { listChanged: true } });
-  assert.strictEqual(by.hello.result.serverInfo.version, require('../package.json').version);
+  assert.match(by.hello.result.serverInfo.version, new RegExp(`^${require('../package.json').version}\\+[0-9a-f]{10}$`), 'which build answers');
   assert.deepStrictEqual(by[1].result, {});
   assert.strictEqual(by[3].error.code, -32601);
   assert.strictEqual(by.null.error.code, -32700);

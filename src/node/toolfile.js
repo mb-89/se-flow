@@ -7,21 +7,22 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { FILE } = require('../manifest.js');
 
-// What a file says of itself: { version, built }, or null where it is no flow.html. The manifest block holds the
+// What a file says of itself: { version, build, built }, or null where it is no flow.html. The manifest block holds the
 // version; `built` is the time of the commit it was built from ('' where the build knew none, or the file is from
 // before the mark).
 function about(text) {
   const m = /<script type="application\/json" id="flow-manifest">(.*?)<\/script>/.exec(text || '');
   if (!m) return null;
   try {
-    return { version: JSON.parse(m[1]).version, built: (/<meta name="flow-built" content="([^"]*)">/.exec(text) || [])[1] || '' };
+    const { version, build = '' } = JSON.parse(m[1]);
+    return { version, build, built: (/<meta name="flow-built" content="([^"]*)">/.exec(text) || [])[1] || '' };
   } catch (e) {
     return null;
   }
 }
 
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return ''; } };
-const name = (a) => `version ${a.version}${a.built ? `, built from the commit of ${a.built}` : ''}`;
+const name = (a) => `version ${a.version}${a.build ? `, build ${a.build}` : ''}${a.built ? `, built from the commit of ${a.built}` : ''}`;
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // The file in the project against the one that runs: 'same', 'older', 'newer', or 'other' where neither the version nor
@@ -60,13 +61,13 @@ async function isOld({ api, save }, repo, ref, root) {
   } catch (e) { return false; }
 }
 
-// What a job says where its tool is not the one that the sessions of the project run, or ''. No version stands in it: it is one
-// fact, said once, however often the dev file moves on.
+// What a job says where its tool is not the one that the sessions of the project run, or ''. It names both builds.
 function differ(root, running) {
   const [jobs, sessions] = [read(running), read(path.join(root, FILE))];
   if (!about(jobs) || !about(sessions) || jobs === sessions) return '';
+  const of = (text) => { const a = about(text); return a.build ? `build ${a.build}` : `version ${a.version}, with no build named`; };
   const is = { newer: 'a newer', older: 'an older', other: 'another' }[compare(about(jobs), about(sessions))];
-  return `The jobs of the workflows run ${is} flow.html than the sessions, which run ${FILE} of the project; remedy: node flow.html setup --write with the file of the jobs, or let the repository variable FLOW_HTML_URL name the file of the sessions.`;
+  return `The jobs of the workflows run ${is} flow.html (${of(jobs)}) than the sessions, which run ${FILE} of the project (${of(sessions)}); remedy: node flow.html setup --write with the file of the jobs, or let the repository variable FLOW_HTML_URL name the file of the sessions.`;
 }
 
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).
@@ -120,4 +121,4 @@ function asRun(text, file = process.argv[1], cwd = process.cwd()) {
   return String(text).split('node flow.html').join(`node ${/\s/.test(at) ? `"${at}"` : at}`);
 }
 
-module.exports = { differ, running, isOld, about, compare, look, ignored, asRun };
+module.exports = { about, differ, running, isOld, about, compare, look, ignored, asRun };

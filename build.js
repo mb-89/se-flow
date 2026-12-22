@@ -27,6 +27,7 @@ function walk(dir) {
   });
 }
 
+// `id`: which build this is, a hash over everything the file is made of; two files with one id are the same.
 function bundle() {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const files = walk(src).concat([path.join(root, 'flow.json')]);
@@ -36,9 +37,11 @@ function bundle() {
     if (f.endsWith('.json')) code = 'module.exports = ' + code.trim() + ';';
     return [id.replace(/^\.\/\.\.\//, '../'), code];
   });
-  mods.push(['./version.js', 'module.exports = ' + JSON.stringify({ name: pkg.name, version: pkg.version }) + ';']);
+  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8');
+  const id = require('crypto').createHash('sha256').update(JSON.stringify([mods, page, pkg.version, builtFrom()])).digest('hex').slice(0, 10);
+  mods.push(['./version.js', 'module.exports = ' + JSON.stringify({ name: pkg.name, version: pkg.version, build: id }) + ';']);
   const table = mods.map(([id, code]) => JSON.stringify(id) + ': function (module, exports, require) {\n' + code + '\n}').join(',\n');
-  return `(function (sources, host) {
+  const code = `(function (sources, host) {
   'use strict';
   const cache = {};
   const norm = (p) => { const out = []; for (const s of p.split('/')) { if (s === '..') { if (out.length && out[out.length - 1] !== '..') out.pop(); else out.push('..'); } else if (s !== '.' && s !== '') out.push(s); } return out.join('/'); };
@@ -61,6 +64,7 @@ function bundle() {
 ${table}
 }, typeof require === 'function' ? require : (n) => { throw new Error('flow: ' + n + ' is only there in node'); });
 `;
+  return { code, id };
 }
 
 // The time of the commit the file is built from, in UTC, or '' outside a Git checkout: two builds of one version differ by
@@ -72,7 +76,7 @@ function builtFrom() {
 
 // max: the limit, MAX_BYTES unless a test gives a smaller one.
 function build(max = MAX_BYTES) {
-  const code = bundle();
+  const { code, id } = bundle();
   for (const bad of ['-->', '--!>']) {
     if (code.includes(bad)) throw new Error(`build: the bundle holds "${bad}"; remedy: write it as "--" + ">" in the source`);
   }
@@ -80,7 +84,7 @@ function build(max = MAX_BYTES) {
   const loader = "<script>document.addEventListener('DOMContentLoaded',function(){var s='*'+'/';var c=[].slice.call(document.childNodes).reverse().filter(function(n){return n.nodeType===8&&n.data.indexOf(s)===0;})[0];if(c)(new Function(c.data.slice(2)))();});</script>";
   // The manifest block of the loader contract (card B1): a loader reads it without running the file.
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const manifest = require('./src/manifest.js').make(pkg.version, pkg.name);
+  const manifest = require('./src/manifest.js').make(pkg.version, pkg.name, id);
   const block = '<script type="application/json" id="flow-manifest">' + JSON.stringify(manifest).replace(/</g, '\\u003c') + '</script>';
   const mark = `<meta name="flow-built" content="${builtFrom()}">`;
   const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', mark + '\n' + block + '\n' + loader);

@@ -49,8 +49,8 @@ async function answer(m, at = {}) {
   const p = m.params || {};
   if (m.method === 'ping') return ok({});
   if (m.method === 'initialize') {
-    const { name, version } = require('../version.js');
-    return ok({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: { listChanged: true } }, serverInfo: { name, version }, instructions: HOW });
+    const { name, version, build } = require('../version.js');
+    return ok({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: { listChanged: true } }, serverInfo: { name, version: `${version}+${build}` }, instructions: HOW });
   }
   if (m.method === 'tools/list') return ok({ tools: tools.list({ role: at.role, repo: repoHere() }).map(({ command, ...t }) => t) });
   if (m.method === 'tools/call') {
