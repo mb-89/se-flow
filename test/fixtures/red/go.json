@@ -1,0 +1,50 @@
+{"Action": "start", "Package": "x/a"}
+{"Action": "run", "Package": "x/a", "Test": "TestCheck"}
+{"Action": "output", "Package": "x/a", "Test": "TestCheck", "Output": "=== RUN   TestCheck\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestCheck", "Output": "    a_test.go:9: got 1, want 2\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestCheck", "Output": "--- FAIL: TestCheck (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestCheck"}
+{"Action": "run", "Package": "x/a", "Test": "TestPass"}
+{"Action": "output", "Package": "x/a", "Test": "TestPass", "Output": "=== RUN   TestPass\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestPass", "Output": "--- PASS: TestPass (0.00s)\n"}
+{"Action": "pass", "Package": "x/a", "Test": "TestPass"}
+{"Action": "run", "Package": "x/a", "Test": "TestSkip"}
+{"Action": "output", "Package": "x/a", "Test": "TestSkip", "Output": "=== RUN   TestSkip\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSkip", "Output": "    a_test.go:11: later\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSkip", "Output": "--- SKIP: TestSkip (0.00s)\n"}
+{"Action": "skip", "Package": "x/a", "Test": "TestSkip"}
+{"Action": "run", "Package": "x/a", "Test": "TestMissing"}
+{"Action": "output", "Package": "x/a", "Test": "TestMissing", "Output": "=== RUN   TestMissing\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestMissing", "Output": "    a_test.go:12: open nope.txt: no such file or directory\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestMissing", "Output": "--- FAIL: TestMissing (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestMissing"}
+{"Action": "run", "Package": "x/a", "Test": "TestProgram"}
+{"Action": "output", "Package": "x/a", "Test": "TestProgram", "Output": "=== RUN   TestProgram\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestProgram", "Output": "    a_test.go:13: exec: \"no-such-program\": executable file not found in $PATH\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestProgram", "Output": "--- FAIL: TestProgram (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestProgram"}
+{"Action": "run", "Package": "x/a", "Test": "TestSub/good"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub/good", "Output": "=== RUN   TestSub/good\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub/good", "Output": "--- PASS: TestSub/good (0.00s)\n"}
+{"Action": "pass", "Package": "x/a", "Test": "TestSub/good"}
+{"Action": "run", "Package": "x/a", "Test": "TestSub/bad"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub/bad", "Output": "=== RUN   TestSub/bad\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub/bad", "Output": "    a_test.go:14: no\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub/bad", "Output": "--- FAIL: TestSub/bad (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestSub/bad"}
+{"Action": "run", "Package": "x/a", "Test": "TestSub"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub", "Output": "=== RUN   TestSub\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSub", "Output": "--- FAIL: TestSub (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestSub"}
+{"Action": "run", "Package": "x/a", "Test": "TestSilent"}
+{"Action": "output", "Package": "x/a", "Test": "TestSilent", "Output": "=== RUN   TestSilent\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestSilent", "Output": "--- FAIL: TestSilent (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestSilent"}
+{"Action": "run", "Package": "x/a", "Test": "TestHelper"}
+{"Action": "output", "Package": "x/a", "Test": "TestHelper", "Output": "=== RUN   TestHelper\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestHelper", "Output": "    help.go:4: no\n"}
+{"Action": "output", "Package": "x/a", "Test": "TestHelper", "Output": "--- FAIL: TestHelper (0.00s)\n"}
+{"Action": "fail", "Package": "x/a", "Test": "TestHelper"}
+{"Action": "output", "Package": "x/a", "Output": "FAIL\n"}
+{"Action": "output", "Package": "x/a", "Output": "FAIL\tx/a\t0.010s\n"}
+{"Action": "fail", "Package": "x/a"}

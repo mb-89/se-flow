@@ -119,6 +119,24 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
   names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
   answered, and for the requirements in `serves`. (UC4, UC5)
+- e. The tests fail first. Where the setting `red_tests` is on, a design brings its new tests as code blocks. The first line of a
+  block says what it is: `<language> <path>` is a new file at that path, `diff` a patch, and any other block is only shown. `red <file>`
+  runs them before anything is built, in a worktree of the base outside the checkout, with a time limit and no token, and the worktree goes
+  also after an error. Go, Node and Python have a row each that says how a failure reads. Only a failure at the test's own check
+  counts: a test that passes, is skipped, does not build, crashes, runs out of time, misses a file or a program, or fails in a way that nobody can
+  tell is refused by its name. A test of several parts is red where a part fails at its own check and none fails otherwise. In a file that a patch changes, a test that
+  reads the same before and after the patch does not count. At least one test must be red. A design with no test is refused, unless a row of its Choices starts with "No new test"
+  and says why. The hand-in asks it, never a card that waits or is blessed. `push` runs the tests before it writes; in a run the job of the agent
+  runs them at its end, and the hand-in reads the answer as data: they never run in a job that may write on GitHub. A build's hand-in runs those of the blessed
+  design again, where the branch began: one that was never red needs a deviation that names its file. (UC4, UC7)
+- f. A build stays inside its design. `push` reads what the branch changed from GitHub's comparison with the base, for a session and a run alike, and refuses with every
+  problem at once: a file that no entry of `where` holds (a renamed file counts with both names; an entry may start with its repository
+  and end with a note, and one of another repository allows nothing here); a test file of the Design that the branch has not as it was blessed (of a
+  patch, each line it adds is still there); and a file of the setting `contracts` in which a block changed that D2 does not name in backticks. A
+  block begins at the left margin and goes by the quoted name of its first line, else by the word it begins with; comments do not count. The way around each is
+  one: a row of Deviations that names the file in backticks and says why, which the refusal prints ready to fill. At 300 files, the
+  most that GitHub names, a deviation says "more than 300 files". Then `push` writes `### Changes` as the first part of the Implementation, a line
+  for each file with the lines added and removed. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
@@ -309,6 +327,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   call. A call that was cut may come again with the same words: no run starts twice, no worker is named twice, and what nobody heard is said again. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
+- h. Two builds that change the same file are named before both run. `round` looks at the open cards whose design is blessed or whose build runs. For each file that
+  two of them name in `where`, while neither waits for the other, directly or through others, it says one sentence, once. A folder does not count, nor does a file of the
+  setting `shared_files`, in which parts only register themselves. Where both builds could start in one round, the first one starts and the second one waits for a later round. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
 - a. A run works one card. It takes that card or none, and picks no other. The integrator's round starts it, or a person by
