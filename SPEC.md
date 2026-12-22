@@ -258,6 +258,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - u. A release is written from Git (22 Dec). Where the build of a card changes something a person sees (`visible`, as in o), the message of its merge
   ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`, for a merge commit and a squash alike. Another build has none. It stands in the last
   paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
+- v. A bless forwards a fix to a later issue: a line `forward to #12: <fix>` in its text, on the page and in the command `bless`. The fix becomes
+  an open point of the Design of that issue, or an entry of its `inherited` where it has no Design yet, and says which issue it came from. Nothing
+  else of the plan changes, and a bless with only such lines is a plain bless. The named issue is an open work item that waits for the blessed
+  one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
+  line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
