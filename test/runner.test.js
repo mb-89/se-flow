@@ -722,6 +722,33 @@ test('R7: the runner workflow keeps SE\'s job limit; the agent\'s limit is the t
   assert.strictEqual(killed, 'SIGTERM');
 });
 
+// The program `text` (a Node script) in the place of Claude Code, under the deadline of `minutes`.
+const program = (text, minutes = 1) => {
+  const file = path.join(tmp(), 'claude.js');
+  fs.writeFileSync(file, text);
+  const started = Date.now();
+  return agent.work({ prompt: 'p', tree: '.', model: 'm', budget: 1, settings: 'off', grace: 200,
+    spawnImpl: require('../src/node/runner/event.js').withDeadline(minutes, (cmd, args, opts) => require('node:child_process').spawn(process.execPath, [file], opts), 200) }).then((r) => ({ ...r, ms: Date.now() - started }));
+};
+const RESULT = "JSON.stringify({ type: 'result', subtype: 'success', result: 'Done. \u00fc\u20ac' }) + '\\n'";
+
+test('R7.e: an agent that ended counts as ended while a program it left still holds its output', async () => {
+  const r = await program(`require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true }).unref(); process.stdout.write(${RESULT});`);
+  assert.deepStrictEqual([r.ended, r.result], [true, 'Done. \u00fc\u20ac']);
+  assert.ok(r.ms < 6000, `${r.ms} ms`);
+});
+
+test('R7.e: an agent that does not end at its time limit is ended', async () => {
+  const r = await program("process.on('SIGTERM', () => {}); setTimeout(() => {}, 8000);", 0.01);
+  assert.deepStrictEqual([r.ended, r.out_of_time], [false, true]);
+  assert.ok(r.ms < 6000, `${r.ms} ms`);
+});
+
+test('R7.e: a sign cut in two between two parts of the agent\'s output stays one sign', async () => {
+  const r = await program(`const b = Buffer.from(${RESULT}); const i = b.indexOf(0xe2) + 1; process.stdout.write(b.subarray(0, i)); setTimeout(() => process.stdout.write(b.subarray(i)), 100);`);
+  assert.strictEqual(r.result, 'Done. \u00fc\u20ac');
+});
+
 test('R7: the job signs in as the workflow did: the identity token from GitHub into a file, renewed; a key moves aside for the batch', async () => {
   const event = require('../src/node/runner/event.js');
   const env = { ANTHROPIC_FEDERATION_RULE_ID: 'r', ANTHROPIC_ORGANIZATION_ID: 'o', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://gh/token?x=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'req', ANTHROPIC_API_KEY: 'k', VARS: '{"FLOW_RUNNER_BASE":"develop","ANTHROPIC_WORKSPACE_ID":"w"}' };
