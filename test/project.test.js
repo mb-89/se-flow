@@ -12,7 +12,6 @@ const settings = require('../src/settings.js');
 const project = require('../src/node/project.js');
 const runnerSettings = require('../src/node/runner/settings.js');
 const runner = require('../src/node/runner/run.js');
-const { verdict } = require('../src/node/runner/verdict.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const template = require('../src/template/index.js');
@@ -95,7 +94,6 @@ test('R7: agent_setup runs as sh <checkout>/<script> <checkout> before the agent
   assert.strictEqual(runner.agentSetup({ settings: { agent_setup: '' } }, () => { throw new Error('ran'); }), null, 'unset: nothing runs');
   const why = runner.agentSetup(ctx, () => ({ status: 3 }));
   assert.match(why, /agent_setup tools\/cloud-setup.sh failed \(exit 3\); remedy:/);
-  assert.deepStrictEqual(verdict({ ended: false, setup: why }, [], 100), { how: 'released', kind: 'setup', why });
 });
 
 test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when it fails: the card goes back (setup)', async () => {
@@ -105,22 +103,22 @@ test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when i
   const lines = [];
   const ctx = { work, tree: tmp(), settings: { agent_setup: 'setup.sh' }, say: (t) => lines.push(t), setupImpl: () => ({ status: 1 }), installImpl: () => '', ackImpl: () => { throw new Error('the agent must not run'); } };
   assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
-  const result = JSON.parse(fs.readFileSync(path.join(work, 'out', 'result.json'), 'utf8'));
-  assert.strictEqual(result.released.kind, 'setup');
-  assert.match(result.released.why, /setup\.sh failed/);
+  const stop = JSON.parse(fs.readFileSync(path.join(work, 'stop.json'), 'utf8'));
+  assert.strictEqual(stop.kind, 'setup');
+  assert.match(stop.why, /setup\.sh failed/);
   assert.strictEqual(ctx.state.state, 'released');
 });
 
 test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hands its event to it; no setting is in a file', () => {
   assert.strictEqual(workflows.DEV_URL, 'https://mb-89.github.io/se-flow/dev/');
-  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate() };
+  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), next: workflows.next() };
   for (const [name, text] of Object.entries(texts)) {
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
-    assert.strictEqual(fetches, 1, `${name}: its job fetches the file`);
+    assert.strictEqual(fetches, name === 'runner' ? 3 : 1, `${name}: each job fetches the file; the one that asks for the next look needs none`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);
     assert.doesNotMatch(text, /FLOW_[A-Z_]+: \$\{\{ vars\./, `${name}: no setting has a line of its own`);
     assert.doesNotMatch(text, /--stage /, `${name}: the steps are the tool's`);
-    assert.strictEqual(text.split('run: node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length : 1, `${name}: one call per step: the runner's parts, or the job`);
+    assert.strictEqual(text.split('node "$FLOW" run --job').length - 1, name === 'runner' ? workflows.RUNNER_STEPS.length : 1, `${name}: one call per step: the runner's parts, or the job`);
   }
   assert.match(texts.runner, /FLOW_PROJECT: tree/);
 });
@@ -151,7 +149,7 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each o
   const dir = seProject([]);
   fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'integrator.md'), 'You are the integrator. Integrate as you see fit.');
-  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'worker.md'), 'node /tmp/flow.html how agent');
+  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'worker.md'), 'node .flow/flow.html how agent');
   const sessions = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions');
   const said = sessions.says.join(' ');
   assert.strictEqual(sessions.status, 'todo');

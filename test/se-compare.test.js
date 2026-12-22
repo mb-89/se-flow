@@ -14,6 +14,7 @@ const settings = require('../src/settings.js');
 const fixture = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))).toString('utf8'));
 const se = require('./fixtures/se-recorded-verdicts.json');
 const values = settings.resolve(null).values;
+// SE's runner had no high mark of the person's queue: the comparison leaves ours out.
 
 async function load() {
   const asked = [];
@@ -38,7 +39,7 @@ test('R3.a: SE\'s 285 cards are read with one request per page of the listing, a
 
 test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that run ahead within the depth', async () => {
   const { plan } = await load();
-  const o = pull.order({ role: 'runner', plan, settings: values });
+  const o = pull.order({ role: 'runner', plan, settings: values, lift: true });
   const reasons = {};
   for (const x of o.order) {
     const s = se[x.card.number];
@@ -66,7 +67,7 @@ test('R3.b: the runner takes no card SE\'s runner leaves, but for designs that r
 
 test('R3.b: the cards SE\'s runner skips for a park or with-person, the runner skips too', async () => {
   const { plan } = await load();
-  const opts = { role: 'runner', plan, settings: values };
+  const opts = { role: 'runner', plan, settings: values, lift: true };
   for (const [n, s] of Object.entries(se)) {
     if (s.why === 'parked') assert.ok(pull.why(Number(n), opts).held, '#' + n);
     if (s.why === 'with-person') assert.strictEqual(pull.why(Number(n), opts).held.id, 'box_may_take', '#' + n);
@@ -76,7 +77,7 @@ test('R3.b: the cards SE\'s runner skips for a park or with-person, the runner s
 test('R3.d: the first card: SE\'s runner finds none, the runner takes #2447, a design one step out with 13 cards behind it', async () => {
   const { plan } = await load();
   assert.strictEqual(Object.values(se).filter((s) => s.take).length, 0);
-  const r = pull.pull({ role: 'runner', plan, settings: values });
+  const r = pull.pull({ role: 'runner', plan, settings: values, lift: true });
   assert.strictEqual(r.next.card.number, 2447);
   assert.deepStrictEqual([plan.depth(2447), plan.behind(2447).length, plan.card(2447).blockedBy], [1, 13, ['mb-89/se#2446']]);
   assert.strictEqual(plan.card(2446).state, 'wait-input');
@@ -84,8 +85,18 @@ test('R3.d: the first card: SE\'s runner finds none, the runner takes #2447, a d
   // its stop, first; then #2797, sent back after its stop; then 3 designs whose blockers are output blessed (done by
   // flow.json's states, an open blocker for SE).
   const seOrder = settings.resolve({ depth: 0, order: { work: { build: 100 } } }, 'SE').values;
-  const strict = pull.order({ role: 'runner', plan, settings: seOrder });
+  const strict = pull.order({ role: 'runner', plan, settings: seOrder, lift: true });
   const strictOrder = strict.order.map((x) => x.card.number);
   assert.deepStrictEqual(strictOrder.slice(0, 2), [2503, 2797]);
   assert.deepStrictEqual(strictOrder.slice(2).sort(), [2832, 2833, 2834]);
+});
+
+test('R6.d: on SE\'s recorded plan 125 cards wait for the person: the high mark holds the 124 new designs back, and 7 cards go', async () => {
+  const { plan } = await load();
+  const { propose } = require('../src/node/runner/propose.js');
+  const all = propose({ plan, settings: values, lift: true });
+  assert.deepStrictEqual([all.cards.length, all.review.held, all.review.why], [131, 0, '']);
+  const now = propose({ plan, settings: values });
+  assert.deepStrictEqual([now.review.waiting, now.review.held, now.cards.length], [125, 124, 7]);
+  assert.deepStrictEqual(now.cards.filter((x) => x.phase === 'design').map((x) => plan.card(x.ref).state), Array(5).fill('sent-back'));
 });

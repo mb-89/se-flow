@@ -5,7 +5,7 @@
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
     "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
-    "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
+    "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -27,7 +27,7 @@
     {
       "id": "design",
       "label": "Design",
-      "note": "claimed: a lease",
+      "note": "claimed",
       "labels": [
         "se:design"
       ]
@@ -51,7 +51,7 @@
     {
       "id": "build",
       "label": "Build",
-      "note": "claimed: a lease",
+      "note": "claimed",
       "labels": [
         "se:build"
       ]
@@ -113,7 +113,7 @@
     }
   },
   "github": {
-    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is the claim label and a comment; the watchdog marks a claim suspect, and a claim still suspect at its next pass has ended. A comment by a trusted writer that starts with one of the stop words says a run stopped on the card: the runner leaves it to a session.",
+    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is its state, design or build, and a comment that names its owner: a run of a workflow or a session; a runner's claim has the claim label too. A claim ends with its owner. The suspect label is of an earlier version: a pull, a push and a release take it off. A comment by a trusted writer that starts with one of the stop words says a run stopped on the card: the runner leaves it to a session.",
     "card": "se:package",
     "milestone": "se:milestone",
     "claim": "se:runner",
@@ -165,7 +165,10 @@
       "new": true
     },
     {
-      "from": "ready",
+      "from": [
+        "ready",
+        "wait-input"
+      ],
       "to": "backlog",
       "act": "backlog",
       "by": [
@@ -194,6 +197,16 @@
         "person"
       ],
       "guard": "design fits"
+    },
+    {
+      "from": "design",
+      "to": "sent-back",
+      "act": "lease ends",
+      "by": [
+        "tool"
+      ],
+      "guard": "it was sent back",
+      "new": true
     },
     {
       "from": "design",
@@ -269,6 +282,16 @@
     },
     {
       "from": "build",
+      "to": "sent-back",
+      "act": "lease ends",
+      "by": [
+        "tool"
+      ],
+      "guard": "it was sent back",
+      "new": true
+    },
+    {
+      "from": "build",
       "to": "input-blessed",
       "act": "lease ends",
       "by": [
@@ -331,7 +354,7 @@
         },
         {
           "id": "no_lease",
-          "label": "nobody holds a lease on it"
+          "label": "nobody holds a claim on it"
         },
         {
           "id": "no_blocker",
@@ -344,10 +367,15 @@
         {
           "id": "within_depth",
           "label": "a design: within depth"
+        },
+        {
+          "id": "review_ceiling",
+          "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
+          "new": true
         }
       ],
       "order": "work",
-      "claim": "label, comment, a lease",
+      "claim": "label, and a comment that names its owner",
       "gives": "the card and the chapters to deliver"
     }
   },
@@ -516,13 +544,19 @@
     {
       "id": "review_floor",
       "value": 3,
-      "does": "Fewer cards than this wait for the person: the loop runner lets designs run one step further, up to depth + 2.",
+      "does": "The low mark of the person's queue. Fewer cards than this wait for the person: a design may run one step further out than depth.",
+      "new": true
+    },
+    {
+      "id": "review_ceiling",
+      "value": 10,
+      "does": "The high mark of the person's queue: the cards that wait for the person, parked ones too, and those a worker has now, which will wait too. Above it no new design starts. Builds of blessed inputs, cards the person sent back and urgent cards still go. --lift leaves the mark out for one run, when the person asks for it.",
       "new": true
     },
     {
       "id": "max_workers",
       "value": 3,
-      "does": "How many worker sessions the loop runner keeps going at once.",
+      "does": "How many worker sessions the loop runner keeps going at once, and how many runs of the runner the tool starts by itself beside each other.",
       "new": true
     },
     {
@@ -536,11 +570,6 @@
       "value": 45,
       "does": "Minutes between two wakes of the integrator: a scheduled message to its own session, set again on each wake, so its prompt cache stays warm while it works.",
       "new": true
-    },
-    {
-      "id": "lease",
-      "value": "1 h",
-      "does": "A claim nobody renews for this long ends; the card goes back to its queue."
     },
     {
       "id": "sent_back_limit",
@@ -679,17 +708,6 @@
           "kind": "decision"
         },
         {
-          "id": "low_review",
-          "label": "Fewer than review_floor wait for the person?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "deeper",
-          "label": "Let designs run one step further",
-          "new": true
-        },
-        {
           "id": "pull",
           "label": "pull --as agent, in each repository with work",
           "new": true
@@ -730,26 +748,12 @@
         ],
         [
           "free_slot",
-          "low_review",
+          "pull",
           "yes"
         ],
         [
           "free_slot",
           "wait",
-          "no"
-        ],
-        [
-          "low_review",
-          "deeper",
-          "yes"
-        ],
-        [
-          "deeper",
-          "pull"
-        ],
-        [
-          "low_review",
-          "pull",
           "no"
         ],
         [
@@ -876,7 +880,7 @@
         },
         {
           "id": "look",
-          "label": "Look: the leases nobody renewed, the runs you started, the cards changed since the last look, and what the tool proposes",
+          "label": "Look: the claims whose owner has ended, the runs you started, the cards changed since the last look, and what the tool proposes",
           "new": true
         },
         {
@@ -999,7 +1003,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the integrator for one card: the inputs card and ask (the run's name carries ask)",
+          "label": "Started for one card, by the integrator or by the look for work (flow-next): the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
           "kind": "end",
           "new": true
         },
@@ -1016,7 +1020,7 @@
         },
         {
           "id": "claim",
-          "label": "Claim the card: the claim label and a comment",
+          "label": "Claim the card: a comment that names this run, and the claim label",
           "new": true
         },
         {
@@ -1033,12 +1037,12 @@
         },
         {
           "id": "work",
-          "label": "The agent works the card under work_minutes; the heartbeat renews the claim",
+          "label": "The agent works the card under work_minutes, in a job that may not write on GitHub; the log of the run shows its steps",
           "new": true
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The end of the run asks for the next look. The integrator reads the outcome (watch) and the card's comment",
           "new": true
         }
       ],
@@ -1110,7 +1114,7 @@
     {
       "cmd": "pull --as <role>",
       "who": "person, agent, runner",
-      "says": "The next card for that role and the chapters to deliver, or why there is none.",
+      "says": "The next card for that role and the chapters to deliver, or why there is none. For a review: its questions to the person first, then the choices the worker made.",
       "json": true
     },
     {
@@ -1121,9 +1125,16 @@
       "new": true
     },
     {
+      "cmd": "release <card>",
+      "who": "agent, integrator, person",
+      "says": "Ends a claim the tool cannot judge: your own when you stop, or with --owner that of a session you know has ended. A claim of a run that lives stays.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "propose",
       "who": "integrator",
-      "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow.",
+      "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
       "json": true,
       "new": true
     },
@@ -1144,7 +1155,7 @@
     {
       "cmd": "push <card> <file>",
       "who": "person, agent, runner",
-      "says": "Checks the chapters of the target state; refused with every gap.",
+      "says": "Checks the chapters of the target state; refused with every gap, and with every point of a refused hand-in or of the card before that is gone without an answer. A refused push leaves its points on the card.",
       "json": true
     },
     {
@@ -1210,13 +1221,13 @@
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the leases nobody renewed.",
+      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the claims whose owner has ended, and names the ones it cannot judge.",
       "json": true
     },
     {
       "cmd": "sweep",
       "who": "runner",
-      "says": "The cards that are not urgent, in one batch at half the price; each answer is checked before it is pushed.",
+      "says": "The cards that are not urgent, in one batch at half the price; each answer is checked, and pushed as soon as it passes. --resume goes on with a sweep that ended before its cards did.",
       "json": true
     },
     {
@@ -1224,6 +1235,13 @@
       "who": "person",
       "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names.",
       "json": true
+    },
+    {
+      "cmd": "platform",
+      "who": "everyone",
+      "says": "Looks at each assumption about Claude Code, the Claude API and GitHub: holds, broken or not probed, with what to do. No session, no model call. It ends with an error when one is broken; --strict also when a probe could not run.",
+      "json": true,
+      "new": true
     },
     {
       "cmd": "manifest",

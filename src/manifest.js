@@ -6,6 +6,9 @@ const def = require('./definition.js');
 // The version of the loader contract this file meets (contract/flow.cue #Manifest.loader).
 const LOADER = 1;
 
+// Where a project keeps the file for its sessions (src/node/toolfile.js writes and checks it).
+const FILE = '.flow/flow.html';
+
 function make(version, name) {
   return {
     name: name || 'se-flow',
@@ -17,4 +20,4 @@ function make(version, name) {
   };
 }
 
-module.exports = { make, LOADER };
+module.exports = { make, LOADER, FILE };

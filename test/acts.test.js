@@ -9,6 +9,8 @@ const crypto = require('node:crypto');
 const acts = require('../src/acts.js');
 const template = require('../src/template/index.js');
 const bless = require('../src/template/bless.js');
+const answers = require('../src/answers.js');
+const sha256 = require('../src/sha256.js');
 const act = require('../src/node/act.js');
 const { fake, issue, body: BODY } = require('./fixtures/acts/github.js');
 
@@ -99,11 +101,12 @@ test('R2.a: template gives the template before any writing, every row of it', ()
 
 // ---------- R4.a, R4.b: pushing work and Git ----------
 
-test('R4.a: push refuses with every gap of the target state and writes nothing', async () => {
+test('R4.a: push refuses with every gap of the target state; the card keeps its body and its state', async () => {
   gapsFor = (c) => (c.state === 'wait-input' ? ['chapter "Design" is missing; it is due in wait-input', 'row D7 is missing'] : []);
   const gh = fake({ 'GET issues/7': issue(7, [L('design')]) });
   await assert.rejects(run(gh, 7, 'push', { body: BODY, role: 'agent' }), /2 gap\(s\) for wait-input:[\s\S]*Design[\s\S]*D7[\s\S]*remedy:/);
-  assert.deepStrictEqual(gh.writes(), []);
+  // Only the points of the refused hand-in are written, as a comment (R4.d, test/kept.test.js).
+  assert.deepStrictEqual(gh.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/7/comments']);
 });
 
 test('R4.a: a design is pushed back: the body, then the wait state, then a comment; no branch', async () => {
@@ -147,7 +150,7 @@ test('R4.b: a pull request that is open already stays; a branch not on GitHub is
 });
 
 test('R4.b: claiming a build makes work/<id> from main, with the blessed text as its first commit', async () => {
-  const blessed = { id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'person' } };
+  const blessed = { id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } };
   const gh = fake({
     'GET issues/7': issue(7, [L('input-blessed')]),
     'GET issues/7/comments?per_page=100&page=1': [blessed],
@@ -157,9 +160,9 @@ test('R4.b: claiming a build makes work/<id> from main, with the blessed text as
   });
   const out = await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
   const w = gh.writes();
-  // The git steps first, then the label and the comment.
-  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'POST git/refs', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
-  assert.deepStrictEqual(w[2], { method: 'POST', path: 'issues/7/labels', body: { labels: [L('build')] } });
+  // The git steps first, then the comment that names the owner, then the label.
+  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'POST git/refs', 'POST issues/7/comments', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`]);
+  assert.deepStrictEqual(w[3], { method: 'POST', path: 'issues/7/labels', body: { labels: [L('build'), 'se:runner'] } });
   const commit = w.find((c) => c.path === 'git/commits');
   assert.deepStrictEqual(commit.body.parents, ['m41n']);
   assert.strictEqual(commit.body.tree, 'tr33');
@@ -170,7 +173,7 @@ test('R4.b: claiming a build makes work/<id> from main, with the blessed text as
 
 // SE run 50866118298: a claim of #2503 died on "POST git/refs: 422 Reference already exists", and left the card
 // labelled build. The branch of an earlier claim stays; the git steps come before the label.
-const blessedOf = () => ({ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'person' } });
+const blessedOf = () => ({ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } });
 const designMessage = () => `ER1.4: the blessed design (#7)\n\n${bless.blessedPart(BODY, 'input')}\n`;
 
 test('R4.b: a claim keeps the branch of an earlier claim and adds the blessed-design commit on its tip', async () => {
@@ -185,7 +188,7 @@ test('R4.b: a claim keeps the branch of an earlier claim and adds the blessed-de
   });
   const out = await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
   const w = gh.writes();
-  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'PATCH git/refs/heads/work/ER1.4', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
+  assert.deepStrictEqual(w.map((c) => `${c.method} ${c.path}`), ['POST git/commits', 'PATCH git/refs/heads/work/ER1.4', 'POST issues/7/comments', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`]);
   assert.deepStrictEqual(w[0].body, { message: designMessage(), tree: 'tr33', parents: ['t1p'] }, 'on the tip, with its tree: no file changes');
   assert.deepStrictEqual(w[1].body, { sha: 'bl3ss' });
   assert.strictEqual(out.branch, 'work/ER1.4');
@@ -199,7 +202,7 @@ test('R4.b: a branch that carries the blessed design already is taken as it is',
     'GET commits?sha=work%2FER1.4&per_page=100': [{ sha: 't1p', commit: { message: 'later' } }, { sha: 'f1rst', commit: { message: designMessage() } }],
   });
   await run(gh, 7, 'pull', { role: 'runner', by: 'the runner' });
-  assert.deepStrictEqual(gh.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`, 'POST issues/7/comments']);
+  assert.deepStrictEqual(gh.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/comments', 'POST issues/7/labels', `DELETE issues/7/labels/${encodeURIComponent(L('input-blessed'))}`]);
 });
 
 test('R4.b: a git step that fails leaves the card as it was: no label, no comment', async () => {
@@ -216,7 +219,7 @@ test('R4.b: a git step that fails leaves the card as it was: no label, no commen
 });
 
 test('R4.b: a claim whose bless no longer fits the body is refused; a design makes no branch', async () => {
-  const old = { body: bless.record({ tab: 'input', act: 'bless', body: BODY.replace('## Design', '## Design\n\nAn older text.') }) };
+  const old = { body: bless.record({ tab: 'input', act: 'bless', body: BODY.replace('## Design', '## Design\n\nAn older text.') }), author_association: 'OWNER' };
   const gh = fake({ 'GET issues/7': issue(7, [L('input-blessed')]), 'GET issues/7/comments?per_page=100&page=1': [old] });
   await assert.rejects(run(gh, 7, 'pull', { role: 'agent' }), /no bless of its design input as it stands/);
   assert.deepStrictEqual(gh.writes(), []);
@@ -227,7 +230,7 @@ test('R4.b: a claim whose bless no longer fits the body is refused; a design mak
 });
 
 test('R3.f: a card sent back goes back to the phase its send-back names', async () => {
-  const back = { body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'M1 fails.' }) };
+  const back = { body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'M1 fails.' }), author_association: 'OWNER' };
   const gh = fake({ 'GET issues/7': issue(7, [L('sent-back')]), 'GET issues/7/comments?per_page=100&page=1': [back] });
   assert.strictEqual((await run(gh, 7, 'pull', { role: 'agent' })).to, 'build');
 });
@@ -255,7 +258,7 @@ test('R5.a: a bless writes the record first, then the labels; a park goes with t
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-input'), L('parked')]) });
   const out = await run(gh, 7, 'bless', person);
   const [rec, add, ...rm] = gh.writes();
-  const r = bless.parse(rec.body);
+  const r = answers.parse(rec.body);
   assert.deepStrictEqual([r.v, r.tab, r.act], [1, 'input', 'bless']);
   assert.strictEqual(r.body_sha256, crypto.createHash('sha256').update(BODY).digest('hex'));
   assert.strictEqual(r.part_sha256, crypto.createHash('sha256').update(bless.blessedPart(BODY, 'input')).digest('hex'));
@@ -267,7 +270,7 @@ test('R5.a: a bless writes the record first, then the labels; a park goes with t
 test('R5.a: a bless with text is a bless with changes; an output bless ends in done', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
   const out = await run(gh, 7, 'bless', { role: 'person', text: 'Rename OP3.' });
-  const r = bless.parse(gh.writes()[0].body);
+  const r = answers.parse(gh.writes()[0].body);
   assert.deepStrictEqual([r.tab, r.act, r.text], ['output', 'bless-with-changes', 'Rename OP3.']);
   assert.strictEqual(out.to, 'done');
 });
@@ -276,7 +279,7 @@ test('R5.a: a send back needs its reason', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
   await assert.rejects(run(gh, 7, 'send back', person), /a send back needs a reason.*remedy: /);
   await run(gh, 7, 'send back', { role: 'person', text: 'M1 is not reached.' });
-  const r = bless.parse(gh.writes()[0].body);
+  const r = answers.parse(gh.writes()[0].body);
   assert.deepStrictEqual([r.act, r.text], ['send-back', 'M1 is not reached.']);
   assert.deepStrictEqual(gh.writes()[1].body, { labels: [L('sent-back')] });
 });
@@ -290,6 +293,30 @@ test('R5.b: only a card that waits for a person can be parked', async () => {
   const off = fake({ 'GET issues/7': issue(7, [L('ready'), L('parked')]) });
   await run(off, 7, 'park', { role: 'person', off: true });
   assert.deepStrictEqual(off.writes().map((c) => c.method), ['DELETE']);
+});
+
+test('R5.g: a drop takes a design that waits into the backlog: one record with the hash of the text, then the labels', async () => {
+  const gh = fake({ 'GET issues/7': issue(7, [L('wait-input'), L('parked')]) });
+  const out = await run(gh, 7, 'backlog', { role: 'person', text: 'We do not need this.' });
+  const [rec, add, ...rm] = gh.writes();
+  const r = answers.parse(rec.body);
+  assert.deepStrictEqual([r.tab, r.act, r.text], ['input', 'drop', 'We do not need this.']);
+  assert.strictEqual(r.part_sha256, sha256(bless.blessedPart(BODY, 'input')));
+  assert.deepStrictEqual(add.body, { labels: [L('backlog')] });
+  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('wait-input'), L('parked')]);
+  assert.strictEqual(out.to, 'backlog');
+  // A drop is no bless: the old text cannot be built from it.
+  assert.strictEqual(bless.standsFor(BODY, r), false);
+});
+
+test('R5.g: a drop is the person\'s, and a result has none; a ready card goes to the backlog with no record', async () => {
+  const waits = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
+  await assert.rejects(run(waits, 7, 'backlog', { role: 'agent' }), /a move of person, not of agent/);
+  const built = fake({ 'GET issues/7': issue(7, [L('wait-output')]) });
+  await assert.rejects(run(built, 7, 'backlog', person), /no move "backlog" from wait-output/);
+  const ready = fake({ 'GET issues/7': issue(7, [L('ready')]) });
+  await run(ready, 7, 'backlog', person);
+  assert.deepStrictEqual(ready.writes().map((c) => `${c.method} ${c.path}`), ['POST issues/7/labels']);
 });
 
 test('R5.a: urgent goes on any open card, and off again', async () => {
@@ -317,30 +344,46 @@ test('R1.b: a dry run reads, refuses or passes, and writes nothing', async () =>
 
 // ---------- the records ----------
 
-test('R5.a: sha256 gives the standard digests', () => {
-  for (const s of ['', 'abc', 'äöü ✓', 'x'.repeat(1000)]) assert.strictEqual(bless.sha256(s), crypto.createHash('sha256').update(s).digest('hex'), JSON.stringify(s.slice(0, 9)));
-});
-
 test('R5.a: the part a bless covers has the hashes SE records for the same card', () => {
-  const cut = { input: bless.sha256(bless.blessedPart(BODY, 'input')).slice(0, 16), output: bless.sha256(bless.blessedPart(BODY, 'output')).slice(0, 16) };
+  const cut = { input: sha256(bless.blessedPart(BODY, 'input')).slice(0, 16), output: sha256(bless.blessedPart(BODY, 'output')).slice(0, 16) };
   assert.deepStrictEqual(cut, { input: '9fa16bfaa0e4dae7', output: '9591357892795737' });
 });
 
 test('R5.a: a bless stands while its part stands; writing outside it leaves it standing', () => {
-  const rec = bless.parse({ body: bless.record({ tab: 'input', act: 'bless', body: BODY }) });
+  const rec = answers.parse({ body: bless.record({ tab: 'input', act: 'bless', body: BODY }) });
   assert.ok(bless.standsFor(BODY, rec));
   assert.ok(bless.standsFor(BODY + '\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n', rec));
   assert.ok(bless.standsFor(BODY.replace('Work 41 min', 'Work 42 min'), rec));
   assert.ok(!bless.standsFor(BODY.replace('learn/notes, log/write', 'learn/notes'), rec));
-  assert.ok(!bless.standsFor(BODY, bless.parse({ body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'x' }) })));
+  assert.ok(!bless.standsFor(BODY, answers.parse({ body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'x' }) })));
 });
 
 test('R5.a: the newest readable record counts; a broken one is skipped', () => {
-  const a = { body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'first' }), user: { login: 'p' } };
-  const b = { body: bless.record({ tab: 'input', act: 'bless', body: BODY }), user: { login: 'q' } };
-  const broken = { body: '<!-- se:answer {nope} --' + '>' };
-  const n = bless.newest([a, b, broken, { body: 'a plain comment' }]);
-  assert.deepStrictEqual([n.act, n.by], ['bless', 'q']);
+  const a = { body: bless.record({ tab: 'input', act: 'send-back', body: BODY, text: 'first' }), author_association: 'OWNER', user: { login: 'p' } };
+  const b = { body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'q' } };
+  const broken = { author_association: 'OWNER', body: '<!-- se:answer {nope} --' + '>' };
+  const n = answers.newest([a, b, broken, { body: 'a plain comment' }]);
+  assert.deepStrictEqual([n.act, n.c.user.login], ['bless', 'q']);
+});
+
+test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a claim and an answer', async () => {
+  const braces = '${process.env.HOME}, {repo.owner}/{repo.name} and {user.name}';
+  const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
+  const design = require('../src/template/versions.js').stamp('old', BODY.replace('learn/notes, log/write', () => braces), { date: '2026-12-21', event: 'Design', model: 'person', what: 'x' });
+  await run(gh, 7, 'push', { body: design, role: 'agent' });
+  assert.strictEqual(gh.writes()[0].body.body, design);
+  // The claim of a build commits the blessed text.
+  const rec = { body: bless.record({ tab: 'input', act: 'bless', body: design }), author_association: 'OWNER', user: { login: 'p' } };
+  const claim = fake({ 'GET issues/7': issue(7, [L('input-blessed')], { body: design }), 'GET issues/7/comments?per_page=100&page=1': [rec],
+    'GET git/ref/heads/work/ER1.4': () => { throw Object.assign(new Error('none'), { status: 404 }); }, 'GET git/ref/heads/main': { object: { sha: 'base' } },
+    'GET git/commits/base': { tree: { sha: 'tree' } }, 'POST git/commits': { sha: 'first' } });
+  await run(claim, 7, 'pull', { role: 'agent' });
+  const [commit, ref] = claim.writes();
+  assert.ok(commit.body.message.includes(braces), commit.body.message);
+  assert.deepStrictEqual([commit.body.tree, commit.body.parents, ref.body], ['tree', ['base'], { ref: 'refs/heads/work/ER1.4', sha: 'first' }]);
+  const wait = fake({ 'GET issues/7': issue(7, [L('wait-input')], { body: design }) });
+  await run(wait, 7, 'bless', { role: 'person', text: braces });
+  assert.ok(wait.writes()[0].body.body.includes(braces));
 });
 
 // ---------- the gate (SE's tools/card_gate.py) ----------

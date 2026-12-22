@@ -8,12 +8,13 @@ const roles = require('../src/roles.js');
 const ref = require('../src/ref.js');
 const settings = require('../src/settings.js');
 const card = require('../src/card.js');
+const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
 const BODY = '---\nid: A1\n---\n\n## Overview\n\nO.\n\n## Design\n\nD.\n';
-const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(card.blessedPart(BODY, 'input')) })} --\x3e`;
+const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(BODY, 'input')) })} --\x3e`;
 
 function issue(repo, number, labels, sum, more) {
   return Object.assign({ number, repository_url: API + repo, state: 'open', title: `${repo}#${number}`, body: BODY, labels: ['se:package', ...labels].map((name) => ({ name })), author_association: 'OWNER', user: { login: 'mb-89' }, comments: 0, issue_dependencies_summary: Object.assign({ blocked_by: 0, blocking: 0 }, sum) }, more || {});
@@ -116,9 +117,10 @@ test('R3.b: the consumer\'s card leaves the wait by itself when the blocker clos
 });
 
 test('R3.a: an issue of another repository that cannot be read still blocks, and the answer names it', async () => {
-  const answers = world();
-  delete answers['GET repos/mb-89/se-flow/issues/10'];
-  const r = await github.read('mb-89/SE', github.fixtureApi({ responses: answers }));
+  const api = github.fixtureApi({ responses: world() });
+  const refuse = (more) => async (m, p) => { if (p === 'repos/mb-89/se-flow/issues/10') throw Object.assign(new Error('GitHub answers'), more); return api(m, p); };
+  await assert.rejects(github.read('mb-89/SE', refuse({ status: 403, passing: true })), /GitHub answers/, 'a used-up limit says nothing of the issue');
+  const r = await github.read('mb-89/SE', refuse({ status: 404 }));
   assert.deepStrictEqual(r.unread, ['mb-89/se-flow#10']);
   assert.strictEqual(r.plan.card('mb-89/se-flow#10').kind, 'issue');
   assert.strictEqual(pull.why(1, { role: 'agent', plan: r.plan, settings: values }).held.id, 'no_blocker');
@@ -136,5 +138,5 @@ test('R6.a: the loop runner keeps integrators_per_repo integrators for each repo
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {
   const t = roles.text(roles.how('runner', values));
   assert.match(t, /pull --as runner --card <n>, at the claim, right before the agent starts/);
-  assert.match(t, /the integrator starts it for one card of the repository it runs in/);
+  assert.match(t, /the integrator, or the look for work, starts it for one card of the repository it runs in/);
 });

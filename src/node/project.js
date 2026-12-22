@@ -1,18 +1,45 @@
-// The project's settings files (node only, SPEC R9.c): se.yaml's `components.flow`, else flow.yaml, in a folder:
-// the given one, else FLOW_PROJECT (the runner's workflow sets it to the project's checkout), else the current one.
+// The project's settings files (node only, SPEC R9.c): se.yaml's `components.flow`, else flow.yaml. They are looked for in
+// a folder (the given one, else FLOW_PROJECT, which the runner's workflow sets to the project's checkout, else the current
+// one) and in the folders above it, up to the top of its Git tree. The nearest folder that has one is the project.
 const fs = require('fs');
 const path = require('path');
 const settings = require('../settings.js');
 
-const rootOf = (dir, env = process.env) => path.resolve(dir || env.FLOW_PROJECT || process.cwd());
+const NAMES = ['se.yaml', 'flow.yaml'];
 
+// { from, top, root }: where the search began and ended, and the project's folder, or null.
+function find(dir, env = process.env) {
+  const from = path.resolve(dir || env.FLOW_PROJECT || process.cwd());
+  const has = (d, ...names) => names.some((n) => fs.existsSync(path.join(d, n)));
+  const up = [from];
+  while (!has(up[0], '.git') && path.dirname(up[0]) !== up[0]) up.unshift(path.dirname(up[0]));
+  // Outside a Git tree nothing says where the project ends: only the folder itself counts.
+  const look = has(up[0], '.git') ? up.reverse() : [from];
+  return { from, top: look[look.length - 1], root: look.find((d) => has(d, ...NAMES)) || null };
+}
+
+// A note for the caller, once, on standard error: an answer on standard output may be JSON. It goes past the console,
+// which `serve` takes for the text of a refusal.
+const said = new Set();
+function say(text) {
+  if (!said.has(text)) process.stderr.write(text + '\n');
+  said.add(text);
+}
+
+// The settings, as src/settings.js resolves them, and `root`, the folder that the setting `trace` starts from.
 function load(dir) {
+  const { from, top, root } = find(dir);
   const files = {};
-  for (const name of ['se.yaml', 'flow.yaml']) {
-    const p = path.join(rootOf(dir), name);
+  for (const name of root ? NAMES : []) {
+    const p = path.join(root, name);
     if (fs.existsSync(p)) files[name] = fs.readFileSync(p, 'utf8');
   }
-  return settings.fromFiles(files);
+  const s = settings.fromFiles(files);
+  if (!s.from) {
+    const cause = root ? `the settings file in ${root} has no section for flow (se.yaml: components.flow)` : `no se.yaml or flow.yaml in ${from}${top === from ? '' : `, nor above it up to ${top}`}`;
+    say(`flow: ${cause}: every setting is its default, and no card is checked against a trace; expected the project's settings; remedy: run it inside the project, name its folder in FLOW_PROJECT, or write flow.yaml`);
+  }
+  return Object.assign(s, { root: root || from });
 }
 
 // The values as the runner reads them: the section's, then a repository variable FLOW_<NAME> where one is set
@@ -20,13 +47,13 @@ function load(dir) {
 function effective(dir, env = process.env) {
   const s = load(dir);
   const runner = require('./runner/settings.js');
-  const values = Object.assign({}, s.values, runner.load(env, s.values));
+  const values = runner.load(env, s.values);
   const source = Object.assign({}, s.source);
   for (const id of Object.keys(values)) {
     const v = env[runner.envName(id)];
     if (id in source && v !== undefined && String(v).trim() !== '') source[id] = `variable ${runner.envName(id)}`;
   }
-  return { values, source, from: s.from };
+  return { values, source, from: s.from, root: s.root };
 }
 
 // The project's trace (the setting `trace`), read once: { facets } or null where none is named. A trace the setting
@@ -36,7 +63,7 @@ function trace(dir) {
   const s = load(dir);
   const rel = s.values.trace;
   if (!rel) return null;
-  const file = path.join(rootOf(dir), rel);
+  const file = path.join(s.root, rel);
   if (!traces.has(file)) {
     let t;
     try { t = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
@@ -47,4 +74,4 @@ function trace(dir) {
   return traces.get(file);
 }
 
-module.exports = { load, effective, trace, rootOf };
+module.exports = { find, load, effective, trace };

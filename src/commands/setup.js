@@ -33,7 +33,8 @@ module.exports = {
     const repo = v.repo || process.env.GITHUB_REPOSITORY || repoOf(gitOut(['remote', 'get-url', 'origin'], root));
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
     const gh = repo && token ? rest.door(repo, token) : null;
-    const steps = await setup.walk({ root, repo, gh, write: v.write });
+    const tool = path.resolve(process.argv[1] || '');
+    const steps = await setup.walk({ root, repo, gh, write: v.write, tool: tool.endsWith('.html') ? tool : null });
     if (v.json) console.log(JSON.stringify({ root, repo, write: v.write, steps }, null, 2));
     else {
       console.log(`Setup of se-flow in ${root} (${repo || 'no GitHub repository found'}).${v.write ? '' : ' Nothing is written: setup --write writes what it names.'}\n`);

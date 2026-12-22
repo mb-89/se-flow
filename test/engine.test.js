@@ -7,6 +7,7 @@ const pull = require('../src/pull.js');
 const roles = require('../src/roles.js');
 const sha256 = require('../src/sha256.js');
 const card = require('../src/card.js');
+const bless = require('../src/template/bless.js');
 const { mk, world } = require('./helpers.js');
 
 const bothWays = (what, names, table) => {
@@ -61,7 +62,7 @@ test('R1.a: a sent-back card goes back to the phase it was sent back from (SE re
 
 test('R1.a: a build is pulled only when a bless fits its body', () => {
   const body = '---\nid: A\n---\n## Overview\n\nO\n\n## Design\n\nD\n';
-  const fit = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(card.blessedPart(body, 'input')) })} --\x3e`;
+  const fit = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(body, 'input')) })} --\x3e`;
   assert.strictEqual(engine.act(mk(1, ['se:input-blessed'], { body, comments: [{ body: fit, author_association: 'OWNER' }] }), 'pull', 'runner').to, 'build');
   assert.throws(() => engine.act(mk(1, ['se:input-blessed'], { body: body + 'changed', comments: [{ body: fit, author_association: 'OWNER' }] }), 'pull', 'runner'), /no bless comment fits its body as it stands/);
   assert.throws(() => engine.act(mk(1, ['se:input-blessed'], { body }), 'pull', 'runner'), /its comments are not read/);
@@ -86,7 +87,7 @@ test('R4.c: guards that need a writer\'s check refuse without it, and use it whe
 
 test('R1.b: the pick rule holds only when the pull filters let the card through', () => {
   const blocked = mk(2, [], { blockedBy: [1] });
-  const { plan, settings } = world([mk(1, ['se:design']), blocked], { depth: 0 });
+  const { plan, settings } = world([mk(1, ['se:design']), blocked], { depth: 0, review_floor: 0 });
   assert.throws(() => engine.act(blocked, 'pull', 'agent', { plan, settings, role: 'agent' }), /beyond the depth 0/);
 });
 
@@ -96,13 +97,11 @@ test('R8.a: moves names each open move, who may make it, and whether its guard h
   assert.deepStrictEqual(engine.moves(mk(1, [], { closed: true })), []);
 });
 
-test('R3.f: the lease ends when no holder renewed it since the watchdog\'s last pass (SE watchdog)', () => {
-  assert.strictEqual(engine.watch(mk(1, ['se:design', 'se:runner'])), 'mark');
-  assert.strictEqual(engine.watch(mk(1, ['se:design', 'se:runner', 'se:suspect'])), 'release');
-  assert.strictEqual(engine.watch(mk(1, ['se:build', 'se:suspect'])), 'release', 'a session\'s claim has a lease too');
-  assert.strictEqual(engine.watch(mk(1, ['se:suspect'])), 'clear');
-  assert.strictEqual(engine.watch(mk(1, [])), null);
-  assert.strictEqual(engine.leaseEnded(mk(1, ['se:build', 'se:suspect'])), true);
+test('R3.f: a card is claimed by its state, by the claim label, or by a change of state cut short', () => {
+  for (const l of [['se:design'], ['se:build', 'se:runner'], ['se:wait-input', 'se:runner'], ['se:design', 'se:wait-input']]) assert.strictEqual(engine.held(mk(1, l)), true, l.join(' '));
+  for (const l of [[], ['se:wait-input'], ['se:suspect']]) assert.strictEqual(engine.held(mk(1, l)), false, l.join(' '));
   assert.strictEqual(engine.act(mk(1, ['se:build']), 'lease ends', 'tool').to, 'input-blessed');
   assert.strictEqual(engine.act(mk(1, ['se:design']), 'lease ends', 'tool').to, 'ready');
+  const back = { body: '<!-- se:answer {"act":"send-back","tab":"input"} --' + '>', author_association: 'OWNER', user: { login: 'alice' } };
+  assert.strictEqual(engine.act(mk(1, ['se:design'], { comments: [back] }), 'lease ends', 'tool').to, 'sent-back', 'where it was claimed from');
 });

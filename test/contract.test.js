@@ -65,7 +65,7 @@ test('R8.a: serve answers JSON lines in order; output never reaches the channel;
 });
 
 test('R9.a: every command flow.json marks json answers JSON through serve', () => {
-  const skip = new Set(['propose', 'start', 'watch', 'claim', 'new', 'push', 'bless', 'send-back', 'park', 'urgent', 'run', 'sweep', 'setup', 'check', 'template', 'moves', 'why', 'pull', 'how']);
+  const skip = new Set(['platform', 'propose', 'start', 'watch', 'claim', 'release', 'new', 'push', 'bless', 'send-back', 'park', 'urgent', 'run', 'sweep', 'setup', 'check', 'template', 'moves', 'why', 'pull', 'how']);
   const plain = def.commands.filter((c) => c.json).map((c) => c.cmd.split(' ')[0]).filter((n) => !skip.has(n));
   const lines = plain.map((n, i) => JSON.stringify({ id: i, cmd: n }));
   const r = spawnSync(process.execPath, [file, 'serve'], { input: lines.join('\n') + '\n', encoding: 'utf8', cwd: os.tmpdir() });
@@ -74,11 +74,11 @@ test('R9.a: every command flow.json marks json answers JSON through serve', () =
   assert.deepStrictEqual(plain.sort(), ['flow', 'manifest', 'settings']);
 });
 
-test('R9.a: setupFiles of the contract are the workflows setup writes', { skip: !cue && 'no cue binary' }, () => {
+test('R9.a: setupFiles of the contract are the files setup writes', { skip: !cue && 'no cue binary' }, () => {
   const r = spawnSync(cue, ['export', '-e', 'setupFiles', path.join(root, 'contract', 'flow.cue')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const { WORKFLOWS } = require('../src/node/runner/workflows.js');
-  assert.deepStrictEqual(JSON.parse(r.stdout), Object.values(WORKFLOWS).map((w) => `.github/workflows/${w.file}`));
+  assert.deepStrictEqual(JSON.parse(r.stdout), [require('../src/manifest.js').FILE, ...Object.values(WORKFLOWS).map((w) => `.github/workflows/${w.file}`)]);
 });
 
 // A fetch over a map of URLs: { url: text } answers 200, the rest 404.

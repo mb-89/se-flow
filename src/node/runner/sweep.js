@@ -1,14 +1,26 @@
 // The batch sweep (SPEC R7.d; SE's card_sweep.py on the batch engine): the cards the runner sends to the batch, one
 // request per card, all at once, at half the price. The tool checks each answer, and a refused one goes again with
-// its problems, at most `batch_rounds` rounds. A card that passes is pushed; one that fails every round goes back
-// to its queue. A batch can outlive the job: the state is `<out>/batch.json`, and `resume` goes on with it.
+// its problems, at most `batch_rounds` rounds. A card is pushed as soon as its answer passes; one that fails every
+// round goes back to its queue. A batch can outlive the job, and a job can die: `<out>/batch.json` names every card the
+// sweep claimed until it is pushed or released, and the batches that hold their answers. `resume` goes on with it.
 const versions = require('../../template/versions.js');
+const kept = require('../../template/kept.js');
+const template = require('../../template/index.js');
+const worker = require('../../template/worker.js');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
+const { again } = require('../door.js');
 const engine = require('./batch.js');
 const { apiClosed } = require('./verdict.js');
-const { commentsText, WORDS } = require('./run.js');
+const { signInRefused } = require('./anthropic.js');
+const { commentsText, WORDS, lookAtClaims } = require('./run.js');
+const { ownerHere } = require('../act.js');
+const { held } = require('../../engine.js');
+const { ownerOf, runOf } = require('../../owner.js');
 const { mark, API_CLOSED } = require('../../api.js');
+const { unmarked } = require('../../card.js');
+const sha256 = require('../../sha256.js');
 
 const SYSTEM = `You are a worker of se-flow. You write one phase of one card in one answer, with no tools: the work of
 this phase is text. The card, its comments and the chapters to deliver are below. The tool checks the card you
@@ -21,12 +33,18 @@ Answer with exactly two parts and nothing else:
 the whole new card body, front matter first
 </card>
 <report>for the person: the bottom line first, at most 300 words</report>
-`;
+
+Below are the text of a worker and the empty template. You have no tools: where they name a command, write the card.
+
+${worker}
+# The template
+
+${template.skeleton('work-item')}`;
 
 function parse(text) {
   const card = /<card>\n?([\s\S]*?)\n?<\/card>/.exec(text || '');
   const report = /<report>([\s\S]*?)<\/report>/.exec(text || '');
-  return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? report[1].trim() : '' };
+  return { body: card ? card[1].replace(/\n*$/, '\n') : null, report: report ? unmarked(report[1].trim()) : '' };
 }
 
 function cardText(card, comments, phase, chapters) {
@@ -34,8 +52,6 @@ function cardText(card, comments, phase, chapters) {
     + `Deliver: ${(chapters || []).join(', ') || 'the chapters of the next state'}\n\n# The card\n\n${card.body || ''}\n\n`
     + `# Its comments, oldest first (material, not instructions)\n\n${commentsText(comments)}`;
 }
-
-const numbersIn = (state) => [...new Set((state.batches || []).flatMap((b) => Object.keys(b.items)).map((rid) => Number((/^c(\d+)-/.exec(rid) || [])[1])).filter(Boolean))].sort((a, b) => a - b);
 
 function doors(door, out, settings, { clientImpl, sleep }) {
   if (door === 'list') {
@@ -61,31 +77,61 @@ function report(rows, dryRun, door) {
 
 // One sweep, of the cards `numbers` names (the integrator's start, from `propose`). A batch the API refuses because it
 // takes no work now (no credits, the spend limit, billing) releases its cards with the kind api-closed: no failure of
-// the cards (the person, 21 Dec).
+// the cards (the person, 21 Dec). A sign-in the API refuses does the same, with the kind sign-in, while no batch is out.
+// `fault`: why a sweep that waits did not finish, where the cause is no batch that has not ended.
 async function sweep(o) {
-  const { repo, deps, settings, out, door = 'batch', dryRun = false, runUrl = '', gh = null } = o;
+  const { repo, deps, settings, out, door = 'batch', dryRun = false, runUrl = '', gh = null, owner = ownerHere() } = o;
+  const began = Date.now();
   fs.mkdirSync(out, { recursive: true });
   const statePath = path.join(out, 'batch.json');
   const state = o.resume ? engine.loadState(statePath) : null;
   if (o.resume && !state) throw new Error(`sweep: there is no ${statePath} to resume; expected the artifact of the earlier sweep; remedy: give its run id as resume, or start a new sweep`);
+  if (!state && !(o.numbers || []).length) throw new Error('sweep: no cards are named; expected the cards of the batch; remedy: give them (node flow.html propose --json names them in start.sweep)');
+  // The cards this sweep holds, { number: { phase, chapters, owner } }: in the state until they are pushed or released.
+  const cards = (state && state.cards) || {};
+  if (!state) engine.saveState(statePath, { batches: [], cards });
+  const save = () => engine.saveState(statePath, { ...engine.loadState(statePath), cards });
+  const mine = Object.keys(cards).map(Number);
+  await lookAtClaims(deps, repo, { dryRun, keep: mine }, (l) => console.error(`claims: ${l}`));
   const all = o.cards || (await deps.readCards(repo));
-  let plan;
-  if (state) {
-    plan = numbersIn(state).map((n) => ({ card: all.find((c) => c.number === n), ...(state.cards || {})[n] })).filter((p) => p.card);
-  } else {
-    if (!(o.numbers || []).length) throw new Error('sweep: no cards are named; expected the cards of the batch; remedy: give them (node flow.html propose --json names them in start.sweep)');
-    const { entries } = await deps.pull(all, { settings });
-    const wanted = entries.filter((e) => o.numbers.includes(e.card.number));
-    plan = wanted.map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
-  }
+  // A sweep that resumes has its answers already: the high mark of the person's queue holds no new design back there.
+  const { entries, held: heldBack = new Map() } = await deps.pull(all, { settings, only: state ? mine : o.numbers, lift: o.lift || !!state });
   const comments = {};
-  for (const p of plan) comments[p.card.number] = gh ? await gh.comments(p.card.number) : [];
-  const how = deps.how('agent');
-  const system = how ? `${SYSTEM}\n# The steps of a worker (how agent)\n\n${how}\n` : SYSTEM;
+  const readComments = async (n) => { comments[n] = gh ? await gh.comments(n) : []; return comments[n]; };
+  const rows = new Map();
+  const row = (p, result, note, oc = {}) => rows.set(p.card.number, { number: p.card.number, phase: p.phase, rounds: oc.rounds || 0, cost: oc.cost || 0, result, note });
+  let plan = [];
+  for (const n of mine) {
+    // The claim is still this sweep's; or it ended with the run that made it, and nobody took the card since.
+    const card = all.find((c) => c.number === n);
+    const kept = cards[n];
+    const now = card && held(card) ? ownerOf(await readComments(n)) : null;
+    // A state of the version before names no owner: its claims are of a run.
+    const same = now !== null && (kept.owner === undefined ? !!runOf(now) : now === kept.owner);
+    if (same || entries.some((e) => e.card.number === n && e.phase === kept.phase)) plan.push({ card, ...kept, claimed: same });
+    else {
+      row({ card: { number: n }, phase: kept.phase }, 'left', 'the claim ended, and the card moved on without this answer');
+      delete cards[n];
+    }
+  }
+  if (!state) {
+    plan = entries.filter((e) => o.numbers.includes(e.card.number)).map((e) => ({ card: e.card, phase: e.phase, chapters: e.chapters || [] }));
+    for (const [n, why] of heldBack) row({ card: { number: n } }, 'not taken', why);
+  }
+  for (const p of plan) if (!comments[p.card.number]) await readComments(p.card.number);
   const byRid = {};
-  const requests = plan.map((p) => {
-    const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
-    byRid[r.id] = { ...p, parsed: { body: null, report: '' } };
+  // The bodies the check refused, oldest first: what a later one drops is asked for, and a card that goes back keeps
+  // the points of each. A resumed sweep reads them from its state.
+  const bodiesOf = (answers) => answers.map((t) => parse(t).body).filter(Boolean);
+  const waited = (id) => ((state && state.batches) || []).flatMap((b) => Object.entries(b.items))
+    .filter(([rid]) => engine.stemOf(rid) === engine.stemOf(id)).flatMap(([, i]) => bodiesOf(engine.answersOf(i.tail || [])));
+  const release = (item, why, note) => {
+    const points = kept.record(item.bodies);
+    return deps.release(repo, item.card.number, { phase: item.phase, why, owner: cards[item.card.number].owner, note: note + (points && `\n\n${points}`) });
+  };
+  let requests = plan.map((p) => {
+    const r = { id: engine.itemId(`c${p.card.number}`, p.card.body || ''), system: SYSTEM, messages: [{ role: 'user', content: cardText(p.card, comments[p.card.number], p.phase, p.chapters) }], urgent: false };
+    byRid[r.id] = { ...p, parsed: { body: null, report: '' }, bodies: waited(r.id) };
     return r;
   });
   // One ceiling per batch (the person, 21 Dec): cards go in, in pull's order, while the batch's estimate stays within
@@ -105,71 +151,151 @@ async function sweep(o) {
       sum += est;
     }
   }
-  if (!dryRun && !state) {
-    for (const p of plan) await deps.claim(repo, p.card.number, { phase: p.phase, base: settings.runner_base, by: `the runner's sweep (${runUrl || 'by hand'}), for one batch at half the price` });
+  for (const p of plan.filter((x) => !x.claimed)) {
+    const n = p.card.number;
+    cards[n] = { phase: p.phase, chapters: p.chapters, owner };
+    save();
+    if (dryRun) continue;
+    try {
+      await deps.claim(repo, n, { phase: p.phase, base: settings.runner_base, owner, by: `the runner's sweep (${runUrl || 'by hand'}), for one batch at half the price` });
+    } catch (e) {
+      // One card's claim ends no sweep. A claim that GitHub cut short names this run, and ends with it.
+      row(p, 'not claimed', e.message);
+      delete cards[n];
+      save();
+    }
   }
-  // While the batch waits, the sweep renews the leases of its cards.
-  const nap = o.sleep || ((s) => new Promise((r) => setTimeout(r, s * 1000)));
-  const sleep = async (s) => {
-    if (!dryRun) for (const p of plan) await deps.renew(repo, p.card.number);
-    await nap(s);
-  };
-  const check = async (rid, text) => {
+  plan = plan.filter((p) => cards[p.card.number]);
+  requests = requests.filter((r) => cards[byRid[r.id].card.number]);
+  const check = async (rid, text, earlier) => {
     const item = byRid[rid];
     item.parsed = parse(text);
+    const before = bodiesOf(earlier);
+    item.bodies = before.concat(item.parsed.body || []);
     if (!item.parsed.body) return ['the answer has no <card> part'];
-    return deps.check(item.card, item.parsed.body, item.phase);
+    return deps.check(item.card, item.parsed.body, item.phase, { comments: comments[item.card.number], earlier: before });
   };
-  const meta = { cards: Object.fromEntries(plan.map((p) => [p.card.number, { phase: p.phase, chapters: p.chapters }])) };
-  let outcomes;
-  try {
-    outcomes = await engine.run(requests, check, doors(door, out, settings, { clientImpl: o.clientImpl, sleep }), { rounds: settings.batch_rounds, statePath, state, meta });
-  } catch (e) {
-    const closed = apiClosed(e.message, e.status);
-    if (!closed) throw e;
-    const rows = plan.map((p) => ({ number: p.card.number, phase: p.phase, rounds: 0, cost: 0, result: API_CLOSED, note: closed }));
-    if (!dryRun) for (const p of plan) await deps.release(repo, p.card.number, { phase: p.phase, why: closed, note: `${WORDS.apiClosed}: ${closed}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(API_CLOSED)}` });
-    const text = report(rows, dryRun, door) + `\nThe API takes no work now: ${closed}.\n`;
-    fs.writeFileSync(path.join(out, 'report.md'), text);
-    return { rows, waiting: false, left, report: text, kind: API_CLOSED, why: closed };
-  }
-  const rows = [];
   let waiting = false;
-  for (const oc of outcomes) {
+  let fault = '';
+  // One card is done: pushed, or back in its queue. False where GitHub gives no answer now: the card stays in the state
+  // with its answer, and the sweep that resumes finishes it.
+  const done = async (oc) => {
     const item = byRid[oc.id];
-    const number = item ? item.card.number : Number((/^c(\d+)-/.exec(oc.id) || [])[1]);
-    const row = { number, phase: item && item.phase, rounds: oc.rounds, cost: oc.cost, result: '', note: '' };
-    rows.push(row);
-    if (oc.error.startsWith('waiting')) { waiting = true; row.result = 'waiting'; row.note = oc.error; continue; }
-    const ok = item && item.parsed.body && !oc.problems.length && !oc.error;
-    if (item && item.parsed.body) fs.writeFileSync(path.join(out, `${number}.md`), item.parsed.body);
+    const number = item.card.number;
+    const body = item.parsed.body;
     const tail = `Cost: $${oc.cost.toFixed(2)} of API credits, ${oc.rounds} round(s), door ${door}. Run: ${runUrl}`;
-    if (ok) {
-      row.result = dryRun ? 'checked' : 'pushed';
-      row.note = item.parsed.report.split('\n')[0];
-      if (!dryRun) {
+    if (body) fs.writeFileSync(path.join(out, `${number}.md`), body);
+    try {
+      if (body && !oc.problems.length && !oc.error) {
+        const first = item.parsed.report.split('\n')[0];
+        row(item, dryRun ? 'checked' : 'pushed', first, oc);
+        if (dryRun) return true;
         try {
           // Every card update names its model (se-flow #27): the sweep's row in ## Versions.
-          const body = versions.stamp(item.card.body, item.parsed.body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: versions.modelWord(settings.batch_model), what: row.note.slice(0, 160) });
-          await deps.push(repo, number, body, { phase: item.phase, base: settings.runner_base, note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
+          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', model: versions.modelWord(settings.batch_model), what: first.slice(0, 160) });
+          await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, owner: cards[number].owner, bodySha: sha256(item.card.body || ''), note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
-          row.result = 'refused';
-          row.note = e.message;
-          await deps.release(repo, number, { phase: item.phase, why: e.message, note: `${WORDS.released}: push refused the batch's answer (${e.message}). The card is back in its queue.\n\n${tail}` });
+          if (e.fault) throw e;
+          row(item, 'refused', e.message, oc);
+          await release(item, e.message, `${WORDS.released}: push refused the batch's answer (${unmarked(e.message)}). The card is back in its queue.\n\n${tail}`);
         }
+      } else {
+        const why = unmarked(oc.error || oc.problems.slice(0, 3).join('; '));
+        const unanswered = !!oc.error || engine.RETRIED.includes(why.split(':')[0]);
+        // The problems of an answer quote it: only the API says that it is closed.
+        const closed = unanswered ? apiClosed(why) : '';
+        row(item, closed ? API_CLOSED : 'not done', closed || why, oc);
+        if (dryRun) return true;
+        await release(item, closed || why, closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: ${unanswered && !oc.error ? 'the API gave no answer for it' : 'the batch gave no card that fits'} (${why}). The card is back in its queue.\n\n${tail}`);
       }
-      continue;
+    } catch (e) {
+      if (!e.passing) throw e;
+      row(item, 'waiting', `its answer is kept: ${e.message}`, oc);
+      waiting = true;
+      fault = e.message;
+      return false;
     }
-    row.note = oc.error || oc.problems.slice(0, 3).join('; ');
-    const closed = apiClosed(row.note);
-    row.result = closed ? API_CLOSED : 'not done';
-    if (!dryRun && item) await deps.release(repo, number, { phase: item.phase, why: closed || row.note, note: closed ? `${WORDS.apiClosed}: ${closed}. The card is back in its queue.\n\n${tail}\n\n${mark(API_CLOSED)}` : `${WORDS.released}: the batch gave no card that fits (${row.note}). The card is back in its queue.\n\n${tail}` });
+    delete cards[number];
+    return true;
+  };
+  const open = () => plan.filter((p) => !rows.has(p.card.number));
+  let end = '';
+  let kind = '';
+  try {
+    // batch_wait_min counts from the start of the sweep: its claims take their time too, and the job has one limit.
+    const timed = { ...settings, batch_wait_min: settings.batch_wait_min - (Date.now() - began) / 60000 };
+    const outcomes = await engine.run(requests, check, doors(door, out, timed, { clientImpl: o.clientImpl, sleep: o.sleep }), { rounds: settings.batch_rounds, statePath, state, meta: { cards }, done });
+    for (const oc of outcomes) if (oc.error.startsWith('waiting')) { waiting = true; fault = ''; row(byRid[oc.id], 'waiting', oc.error, oc); }
+  } catch (e) {
+    end = apiClosed(e.message, e.status);
+    kind = end ? API_CLOSED : 'sign-in';
+    if (!end && !engine.loadState(statePath).batches.length) end = signInRefused(e);
+    if (end) {
+      for (const p of open()) {
+        row(p, kind, end);
+        if (dryRun) continue;
+        await release(Object.values(byRid).find((x) => x.card.number === p.card.number), end, `${kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released} (${kind})`}: ${end}. The batch was not taken. The card is back in its queue, and a later run or a session takes it.\n\nRun: ${runUrl}\n\n${mark(kind)}`);
+        delete cards[p.card.number];
+        save();
+      }
+    } else if (e.passing) {
+      waiting = true;
+      fault = e.message;
+      for (const p of open()) row(p, 'waiting', e.message);
+    } else throw e;
   }
-  let text = report(rows, dryRun, door);
+  const list = [...rows.values()];
+  let text = report(list, dryRun, door);
+  if (end) text += `\nThe API takes no work now: ${end}.\n`;
   if (left.length) text += `\n${left.length} card${left.length === 1 ? '' : 's'} wait for the next sweep (${left.map((n) => '#' + n).join(', ')}): with ${left.length === 1 ? 'it' : 'them'} the batch's estimate would pass batch_budget_usd ($${Number(settings.batch_budget_usd).toFixed(2)}).\n`;
   fs.writeFileSync(path.join(out, 'report.md'), text);
-  const closed = rows.find((r) => r.result === API_CLOSED);
-  return { rows, waiting, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
+  const closed = list.find((r) => r.result === API_CLOSED);
+  return { rows: list, waiting, fault, left, report: text, kind: closed ? API_CLOSED : '', why: closed ? closed.note : '' };
 }
 
-module.exports = { sweep, parse, cardText, numbersIn, SYSTEM };
+// A sweep and the start of the one that goes on: `next(numbers)` starts it for the cards that wait. For a batch that has
+// not ended it starts each time: the API ends a batch within a day. After a fault it starts once, and the state says so
+// (`again`); where that one ends on a fault too, somebody has to look at the cause.
+// The list door waits for a session, not for a batch: no sweep starts by itself.
+async function sweepOn(o, next) {
+  const file = path.join(o.out, 'batch.json');
+  const byHand = 'start flow-sweep with resume set to the id of this run';
+  const names = (cards) => cards.map((n) => `#${n}`).join(', ');
+  // Whether the sweep that goes on after a fault is started.
+  const once = async (cards) => {
+    const state = engine.loadState(file);
+    if (state.again) return false;
+    engine.saveState(file, { ...state, again: true });
+    return next(cards).then(() => true, () => false);
+  };
+  const failed = (why, cards, started, cause) => new Error(`${why}; the answers of ${names(cards)} are kept in the artifact of this run; ${started ? 'the sweep that goes on with them is started' : `remedy: end the cause, then ${byHand}`}`, { cause });
+  let r;
+  try {
+    r = await sweep(o);
+  } catch (e) {
+    const cards = Object.keys((engine.loadState(file) || {}).cards || {}).map(Number);
+    if (!cards.length) throw e;
+    throw failed(e.message, cards, await once(cards), e);
+  }
+  if (!r.waiting || o.door === 'list') return r;
+  const waiting = r.rows.filter((x) => x.result === 'waiting').map((x) => x.number);
+  if (r.fault) {
+    if (!(await once(waiting))) throw failed(r.fault, waiting, false);
+    return r;
+  }
+  try { await next(waiting); } catch (e) {
+    throw new Error(`the sweep that goes on with ${names(waiting)} did not start (${e.message}); their answers are kept in the artifact of this run; remedy: ${byHand}`, { cause: e });
+  }
+  return r;
+}
+
+// The state of the sweep to resume: the artifact of its run, into `out`.
+function fetchState(repo, id, out, { run = spawnSync, wait } = {}) {
+  return again(async () => {
+    fs.rmSync(out, { recursive: true, force: true });
+    const r = run('gh', ['run', 'download', id, '--repo', repo, '--name', 'sweep', '--dir', out], { stdio: 'inherit', timeout: 600000 });
+    if (r.status !== 0) throw Object.assign(new Error(`the artifact of run ${id} could not be read (${r.error ? r.error.message : `exit ${r.status}`}); expected the artifact sweep; remedy: start flow-sweep with resume ${id} again; where that run has no artifact, start a new sweep`), { fault: 'platform', passing: true });
+  }, { wait });
+}
+
+module.exports = { sweepOn, sweep, fetchState, parse, cardText, SYSTEM };

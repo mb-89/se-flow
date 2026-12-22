@@ -1,6 +1,7 @@
 // Whether the Claude API takes work now (the person, 21 Dec), from the cards themselves: no state is kept in the
 // repository. A runner or a sweep that found the API closed (no credits, the spend limit, billing) released its card
-// with flow.json's words github.api_closed; a later comment of the runner that says an agent ran (handed in,
+// with flow.json's words github.api_closed. A sign-in the API refuses and a setup of the agent that fails close it too:
+// each run of the project would end on them. A later comment of the runner that says an agent ran (handed in,
 // escalated, stopped) opens it again. propose sends no card to the API while it is closed and, after api_retry_min,
 // one as a probe; the integrator tells the person once when it closes and once when it opens; the page shows a notice.
 // Shared: runs in node and in the browser.
@@ -30,6 +31,10 @@ function kindOf(body) {
   try { return m ? JSON.parse(m[1]).kind || '' : ''; } catch (e) { return ''; }
 }
 
+// Whether a comment says that the API takes no work, whatever the card.
+const CLOSES = [API_CLOSED, 'sign-in', 'setup'];
+const closes = (body) => CLOSES.includes(kindOf(body)) || String(body || '').startsWith(WORDS.apiClosed);
+
 const when = (c) => Date.parse(c.created_at || '') || 0;
 
 // { open, since, why, probe } over the cards whose comments are read. `since`: when it closed, or last opened (ISO
@@ -41,7 +46,7 @@ function state(cards, { now = Date.now(), retryMin = 60 } = {}) {
     for (const m of c.comments || []) {
       if (!trusted(m)) continue;
       const body = m.body || '';
-      if ((kindOf(body) === API_CLOSED || body.startsWith(WORDS.apiClosed)) && (!closed || when(m) > when(closed))) closed = m;
+      if (closes(body) && (!closed || when(m) > when(closed))) closed = m;
       else if (RAN.some((w) => body.startsWith(w)) && (!opened || when(m) > when(opened))) opened = m;
     }
   }
@@ -52,4 +57,4 @@ function state(cards, { now = Date.now(), retryMin = 60 } = {}) {
   return { open: true, since: opened ? opened.created_at || null : null, why: '', probe: false };
 }
 
-module.exports = { state, WORDS, API_CLOSED, mark, kindOf };
+module.exports = { state, WORDS, API_CLOSED, mark, kindOf, closes };

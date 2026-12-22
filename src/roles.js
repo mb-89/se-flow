@@ -3,7 +3,12 @@
 // value to the step's label. Shared: runs in node and in the browser.
 const def = require('./definition.js');
 
+const { FILE } = require('./manifest.js');
+
 const flow = 'node flow.html';
+// How a session runs the tool: the file of the project (setup --write puts it there), so no start downloads it.
+const alone = `Run each flow command alone, from the project's folder, as node ${FILE} <command>`;
+const own = 'That file is the project\'s own: download none (se-flow\'s own repository builds it: node build.js, then node flow.html)';
 
 // Each step of each procedure: (settings) -> the detail that goes after the label, or ''.
 const steps = {
@@ -24,49 +29,48 @@ const steps = {
     has_integrator: () => `${flow} pull --as agent --json names the repositories in "repos"; list the person's sessions and look for a running one titled integrator <owner>/<name>: found means message it`,
     start_integrator: (v) => `${v.integrators_per_repo} per repository; it runs ${flow} how integrator; it takes cards sent back ${v.sent_back_limit} times`,
     free_slot: (v) => `max_workers is ${v.max_workers}`,
-    low_review: (v) => `${flow} pull --as person --json gives them as waiting; review_floor is ${v.review_floor}`,
-    deeper: (v) => `pull with --deeper: depth ${v.depth} + 1`,
-    pull: () => `${flow} pull --as agent --repo <repository> --json, for each repository in "repos"`,
+    pull: (v) => `${flow} pull --as agent --repo <repository> --json, for each repository in "repos"; review.why says when the person's queue is above its high mark (review_ceiling is ${v.review_ceiling}): then it gives no new design`,
     got_card: () => '',
     start_worker: () => `give it the card's repository and number, and start it on the model pull names in next.model; it runs ${flow} how agent`,
     wait: () => '',
   },
   agent: {
-    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. Run each flow command alone, as node /tmp/flow.html <command>, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form, and .claude/settings.json's env gives node the proxy`,
+    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${alone}, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form, and .claude/settings.json's env gives node the proxy. ${own}`,
     claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
-    work: () => `${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
-    hand_in: () => `${flow} push <n> <file>; a stop says why on the card`,
+    work: () => `${flow} template --worker says how you work it, and ${flow} template work-item gives the format; ${flow} moves <n> says where it stands; ${flow} check <file> --state <the push's state> checks your chapters before the push`,
+    hand_in: () => `${flow} push <n> <file>; a stop says why on the card and gives your claim up: ${flow} release <n> --why <why>`,
     report: () => 'send_message to the integrator\'s session',
   },
   integrator: {
-    started: () => 'the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only). Run each flow command alone, as node /tmp/flow.html <command>, with no prefix',
+    started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only). ${alone}, with no prefix. ${own}`,
     title: () => 'nothing about the integrator is written to the repository; a session finds it in the session list by this title',
     twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
     end_twin: () => 'the older ones stay',
     wake: (v) => `send_later to your own session, ${v.integrator_check_min} min (integrator_check_min); a wake within the prompt cache's hour keeps it cheap`,
-    look: () => `${flow} run --stage watchdog --repo <owner>/<name>; ${flow} watch --run <ask> --json for each run you started that has not ended; ${flow} pull --as person --json; ${flow} propose --json; API runs report only on GitHub (the card's issue and its pull request)`,
+    look: (v) => `${flow} run --stage watchdog --repo <owner>/<name> ends the claims of runs that have ended, and names those of sessions: look at each such session, and where it has ended or stopped, ${flow} release <n> --owner <its owner>; ${flow} watch --run <ask> --json for each run you started that has not ended; ${flow} pull --as person --json; ${flow} propose --json; API runs report only on GitHub (the card's issue and its pull request). `
+      + `Where propose's review.why says that no more new designs start (review_ceiling is ${v.review_ceiling}), the work is the builds, the merges and the cards sent back. Only when the person asks for more designs: propose --lift, then start <card> --lift, and -f lift=true for the sweep`,
     api: () => 'propose\'s api.open, against the last look',
     tell: () => 'in this session, and in the notice of the page (it reads the same comments); api.why says why',
     act: (v) => `subscribe_pr_activity for each pull request of a card: that is how GitHub's events reach you; a card sent back ${v.sent_back_limit} times is yours`,
-    start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. `
+    start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'; only while no other sweep waits or runs: they run one after the other, and a waiting one goes on with the answers of the one before it), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. The look for work (flow-next) starts cards of start.either and the sweep by itself too, after each run and each event, at most runs_per_hour runs in an hour: what it started is claimed or has a run on its way, and is not yours to start. `
       + 'You start each worker session yourself: create_session on the model propose names, with permission_mode auto (every session runs in Auto mode), source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
     check: (v) => `start_check_min is ${v.start_check_min}. A runner workflow: ${flow} start <card> --json waits, and answers started or why not (claim-lost, api-closed, sign-in-refused, released). `
-      + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and a dead one's card goes back by its lease (released, not failed)`,
+      + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and release a dead one's card (released, not failed)`,
     idle: () => '',
     quiet: () => 'for example: "No work waits in <owner>/<name>; next look at <time>."',
     sleep: () => 'end your turn: the wake, a message or a pull request\'s event starts the next one',
   },
   runner: {
-    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask; GitHub runs one run per card at a time',
+    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-itself: the look for work started it); GitHub runs one run per card at a time',
     may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
     claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
-    claim: (v) => `the lease is ${v.lease}; the heartbeat renews it every heartbeat_s (${v.heartbeat_s} s)`,
+    claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
-    work: (v) => `work_minutes is ${v.work_minutes}`,
-    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped`,
+    work: (v) => `work_minutes is ${v.work_minutes}; the log of the step Work shows each step of the agent`,
+    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; a run that dies here or before asks for the next look too, which ends its claim`,
   },
 };
 

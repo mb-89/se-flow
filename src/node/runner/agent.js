@@ -1,10 +1,12 @@
 // The agent run (SPEC R7; SE's card_runner.py run_agent): Claude Code, signed in to the Claude API by the workflow,
 // works one card in the checkout. Its process gets no GitHub token: it commits, and never pushes or writes an
-// issue. It runs to its end within the budget; its steps go into a progress log for the heartbeat, and its result
-// gives the numbers the hand-in needs.
-const fs = require('fs');
-const path = require('path');
+// issue. It runs to its end within the budget; `log` takes each of its steps (the job's log shows them while it works), and
+// its result gives the numbers the hand-in needs.
 const { spawn } = require('child_process');
+
+// The agent program and the one version the runner installs and was tried with (SPEC R7.f). The workflow `platform`
+// tries the newest one; raise the version here when that holds.
+const CLAUDE_CODE = { name: '@anthropic-ai/claude-code', version: '2.1.354' };
 
 // The process's environment without the job's tokens.
 function agentEnv(env = process.env) {
@@ -12,6 +14,8 @@ function agentEnv(env = process.env) {
   // The job's own sign-ins stay with the job: GitHub's tokens, the identity token request (the job refreshes the
   // identity token's file) and the batch's key.
   for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'FLOW_BATCH_KEY']) delete out[k];
+  // The program stays at the version the runner installed.
+  out.DISABLE_AUTOUPDATER = '1';
   return out;
 }
 
@@ -30,7 +34,7 @@ function reader(log) {
   const note = (text) => {
     if (!log) return;
     const t = new Date().toISOString().slice(11, 19);
-    fs.appendFileSync(log, `${t} ${String(text).split(/\s+/).join(' ').slice(0, 300)}\n`);
+    log(`${t} ${String(text).split(/\s+/).join(' ').slice(0, 300)}`);
   };
   function line(text) {
     let m;
@@ -56,17 +60,19 @@ function reader(log) {
 
 // Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test.
 function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn }) {
-  if (log) fs.mkdirSync(path.dirname(log), { recursive: true });
   const { report, line } = reader(log);
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+      child = spawnImpl(command, args({ prompt, model, effort, budget, settings, turns }), { cwd: tree, env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) });
       return;
     }
     let rest = '';
+    // What the program says on its error stream goes on to the log; its last words name why it ended without a result.
+    let said = '';
+    if (child.stderr) child.stderr.on('data', (d) => { process.stderr.write(d); said = (said + d).slice(-2000); });
     child.stdout.on('data', (d) => {
       rest += d;
       const parts = rest.split('\n');
@@ -74,11 +80,12 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
       parts.forEach(line);
     });
     child.on('error', (e) => resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }));
-    child.on('close', () => {
+    child.on('close', (code) => {
       if (rest) line(rest);
+      if (!report.ended) Object.assign(report, { exit: code, ...(said.trim() ? { said: said.trim().split('\n').pop().slice(0, 300) } : {}), ...(child.outOfTime ? { out_of_time: true } : {}) });
       resolve(report);
     });
   });
 }
 
-module.exports = { work, agentEnv, args, reader };
+module.exports = { CLAUDE_CODE, work, agentEnv, args, reader };

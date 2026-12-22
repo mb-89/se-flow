@@ -7,6 +7,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const door = require('../door.js');
+const { CLAUDE_CODE } = require('./agent.js');
 
 // The repository variables (VARS, the JSON of the workflow's `vars`) into the environment: a variable set in the
 // environment already wins. FLOW_<SETTING> and the ANTHROPIC_* identifiers come this way.
@@ -32,30 +34,42 @@ function inputsOf(env) {
 }
 
 const AUDIENCE = 'https://api.anthropic.com';
+// What a job with the permission id-token asks GitHub for its identity with. GitHub gives them to each step.
+const IDENTITY = ['ACTIONS_ID_TOKEN_REQUEST_URL', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN'];
+
+// Whether the environment holds what a run signs in with, by the rule of signIn: a look that starts runs asks it, and
+// takes no identity token for that.
+const hasSignIn = (env) => !!((env.ANTHROPIC_FEDERATION_RULE_ID && env.ANTHROPIC_ORGANIZATION_ID) || env.ANTHROPIC_API_KEY);
 
 // Signs the job in to the Claude API (as SE's card-runner.yml did in shell): by GitHub's identity token where the
 // federation rule and the organization are set and the job may ask for an identity token; else with the key; else
 // none (every run is then a dry run). The API takes each identity token once, so a fresh one goes into the file
 // every 15 s while the job lives. With the identity, a key moves to FLOW_BATCH_KEY, so the agent signs in with the
-// identity and the batch with the key. Answers 'identity', 'key' or 'none'.
-async function signIn(env, { fetchImpl = require('../https.js').fetch, every = 15000, dir } = {}) {
+// identity and the batch with the key. `ask`: the values of IDENTITY, from the environment where nobody hands them over.
+// Answers 'identity', 'key' or 'none'.
+async function signIn(env, { fetchImpl, every = 15000, dir, ask = IDENTITY.map((k) => env[k]) } = {}) {
+  const [address, auth] = ask;
   const rule = env.ANTHROPIC_FEDERATION_RULE_ID;
   const org = env.ANTHROPIC_ORGANIZATION_ID;
-  if (rule && org && env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+  if (rule && org && address && auth) {
     const folder = dir || path.join(env.RUNNER_TEMP || os.tmpdir(), 'identity');
     fs.mkdirSync(folder, { recursive: true });
     const file = path.join(folder, 'token');
-    const url = `${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(AUDIENCE)}`;
-    const auth = env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+    const url = `${address}&audience=${encodeURIComponent(AUDIENCE)}`;
     const fetchOne = async () => {
-      const r = await fetchImpl(url, { headers: { Authorization: `bearer ${auth}` } });
-      const text = await r.text();
-      if (!r.ok) throw new Error(`GitHub gave no identity token (${r.status}): ${text.slice(0, 200)}; expected one; remedy: the workflow needs the permission id-token: write`);
-      fs.writeFileSync(file + '.new', JSON.parse(text).value);
+      const r = await door.send('GitHub\'s identity token (the permission id-token: write)', url, { headers: { Authorization: `bearer ${auth}` } }, { fetchImpl });
+      fs.writeFileSync(file + '.new', JSON.parse(r.text).value);
       fs.renameSync(file + '.new', file);
     };
     await fetchOne();
-    const timer = setInterval(() => { fetchOne().catch(() => {}); }, every);
+    // One fetch at a time: two would race for the same file.
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await fetchOne(); } catch (e) { /* the next one tries */ }
+      busy = false;
+    }, every);
     if (timer.unref) timer.unref();
     env.ANTHROPIC_IDENTITY_TOKEN_FILE = file;
     if (env.ANTHROPIC_API_KEY) {
@@ -68,33 +82,24 @@ async function signIn(env, { fetchImpl = require('../https.js').fetch, every = 1
   return { way: 'none', stop: () => {} };
 }
 
-// Claude Code for the agent, where it is not there yet.
-function installAgent(run = spawnSync) {
-  if (run('claude', ['--version'], { encoding: 'utf8' }).status === 0) return '';
-  const r = run('npm', ['install', '--global', '--no-fund', '--no-audit', '@anthropic-ai/claude-code'], { encoding: 'utf8', stdio: 'inherit' });
-  return r.status === 0 ? '' : `npm could not install Claude Code (exit ${r.status})`;
-}
-
-// The heartbeat beside the agent: its own process, the token on standard input, no token in its environment.
-function startHeartbeat({ flowFile, repo, number, work, runUrl, token, env }) {
-  const clean = Object.assign({}, env);
-  for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) delete clean[k];
-  const log = fs.openSync(path.join(env.RUNNER_TEMP || os.tmpdir(), 'heartbeat.log'), 'a');
-  const child = spawn(process.execPath, [flowFile, 'run', '--stage', 'heartbeat', '--repo', repo, '--card', String(number), '--work', work, '--run-url', runUrl], { env: clean, stdio: ['pipe', log, log], detached: true });
-  child.stdin.end(token + '\n');
-  child.unref();
-  return child;
+// Claude Code for the agent, at the version agent.js names. A job installs it over any other version; on a person's
+// machine the version that is there stays.
+function installAgent(run = spawnSync, env = process.env) {
+  const there = run('claude', ['--version'], { encoding: 'utf8' });
+  if (there.status === 0 && (env.GITHUB_ACTIONS !== 'true' || String(there.stdout).split(' ')[0] === CLAUDE_CODE.version)) return '';
+  const r = run('npm', ['install', '--global', '--no-fund', '--no-audit', `${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`], { encoding: 'utf8', stdio: 'inherit' });
+  return r.status === 0 ? '' : `npm could not install Claude Code ${CLAUDE_CODE.version} (${r.error ? r.error.message : `exit ${r.status}`})`;
 }
 
 // A spawn that kills the agent after `minutes` (the work_minutes setting; the workflow's step limit before).
 function withDeadline(minutes, base = spawn) {
   return (cmd, args, opts) => {
     const child = base(cmd, args, opts);
-    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, minutes * 60000);
+    const timer = setTimeout(() => { child.outOfTime = true; try { child.kill('SIGTERM'); } catch (e) { /* gone */ } }, minutes * 60000);
     if (timer.unref) timer.unref();
     child.on('close', () => clearTimeout(timer));
     return child;
   };
 }
 
-module.exports = { applyVars, inputsOf, signIn, installAgent, startHeartbeat, withDeadline, AUDIENCE };
+module.exports = { IDENTITY, applyVars, inputsOf, hasSignIn, signIn, installAgent, withDeadline, AUDIENCE };

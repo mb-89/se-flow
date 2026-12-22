@@ -12,11 +12,11 @@ const RUNNER = [
   { id: 'batch_budget_usd', value: 50, does: "The most one batch may spend, in US dollars: the sweep adds cards while the batch's estimate stays within it; the rest wait for the next sweep. No agent is told it." },
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
-  { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. A pull request a workflow's token opens starts no workflow, so the runner starts it on the branch." },
+  { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. The workflows of a pull request that a workflow's token opens wait for a person's approval, so the runner starts it on the branch." },
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
-  { id: 'heartbeat_s', value: 300, does: 'Seconds between two heartbeats of a working job.' },
+  { id: 'runs_per_hour', value: 6, does: 'The most runs of the runner and the sweep in any 60 minutes, whoever started them, before the tool starts no more by itself (flow-next). 0: nothing starts by itself; the integrator and a run by hand still start one.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },
   { id: 'batch_wait_min', value: 330, does: 'Minutes a job waits for its batch; then it keeps the state file, and the next sweep goes on.' },
@@ -50,15 +50,6 @@ function defaults() {
   return out;
 }
 
-// A duration like "1 h", "30 min" or a number of hours, in minutes.
-function minutes(value) {
-  if (typeof value === 'number') return value * 60;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(h|hours?|min|minutes?|m|d|days?)\s*$/.exec(String(value));
-  if (!m) throw new Error(`the duration "${value}" is not understood; expected a number and h, min or d; remedy: write it like "1 h"`);
-  const n = Number(m[1]);
-  return m[2].startsWith('h') ? n * 60 : m[2].startsWith('d') ? n * 1440 : n;
-}
-
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -84,10 +75,6 @@ function check(id, value, dflt) {
   if (typeof dflt === 'number' && (typeof value !== 'number' || value < 0)) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a number like the default ${dflt}; remedy: write a number`);
   }
-  if (id === 'lease') {
-    minutes(value);
-    return value;
-  }
   if (typeof dflt === 'string' && typeof value !== 'string') {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected text like the default "${dflt}"; remedy: write text`);
   }
@@ -95,9 +82,9 @@ function check(id, value, dflt) {
 }
 
 // The settings, from the project's section (a map, or null for none). `from` names where the section is.
-// Settings the tool read once and reads no more (the integrator starts each run, 21 Dec): a project's section may
+// Settings the tool read once and reads no more (the integrator starts each run; a claim ends with its owner): a project's section may
 // still hold them; they are left out, and setup names them for removal.
-const RETIRED = ['runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s'];
+const RETIRED = ['lease', 'runner_switch', 'box_preference', 'fallback_start', 'failed_in_a_row', 'runner_runs', 'loop_free_workers', 'integrator_fire_url', 'ring_cooldown_s', 'heartbeat_s'];
 
 // Answers { values, source: { id: 'default' | from }, retired: [ids the section names and the tool reads no more] }.
 function resolve(section, from) {
@@ -138,4 +125,4 @@ function fromFiles(files) {
   return resolve(null, null);
 }
 
-module.exports = { defaults, resolve, fromFiles, minutes, all, RUNNER, PROJECT, RETIRED };
+module.exports = { defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };

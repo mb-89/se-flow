@@ -1,9 +1,9 @@
 // Node's way to GitHub for the acts (SPEC R4, R5): one request function, the same shape the page uses.
-// request(method, path, body) answers the parsed JSON; a failed call throws an Error with .status, its cause and a
-// remedy. `path` is below repos/<owner>/<name>/, or absolute when it starts with "/".
+// request(method, path, body) answers the parsed JSON; a failed call throws an error of the door (door.js). `path` is below repos/<owner>/<name>/, or absolute when it starts with "/".
 // The token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. GITHUB_API_URL names another API root.
 'use strict';
 const { execFileSync } = require('child_process');
+const door = require('./door.js');
 
 function tokenOf(env) {
   if (env.GH_TOKEN) return env.GH_TOKEN;
@@ -35,29 +35,16 @@ function repoOf(given, env = process.env) {
 function client(opts = {}) {
   const env = opts.env || process.env;
   const repo = repoOf(opts.repo, env);
-  const root = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
-  const doFetch = opts.fetch || require('./https.js').fetch;
-  let token;
-  async function request(method, path, body) {
-    if (token === undefined) token = opts.token !== undefined ? opts.token : tokenOf(env);
-    if (!token) throw new Error('no GitHub token: GH_TOKEN, GITHUB_TOKEN and `gh auth token` gave none; remedy: set GH_TOKEN, or sign in with gh auth login');
-    const url = root + (path.startsWith('/') ? path : `/repos/${repo.full}/${path}`);
-    const r = await doFetch(url, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'se-flow', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await r.text();
-    if (!r.ok) {
-      let why = text;
-      try { why = JSON.parse(text).message || text; } catch (e) { /* plain text */ }
-      const e = new Error(`GitHub refused ${method} ${path} with ${r.status} (${String(why).slice(0, 300)}); expected a ${method === 'GET' ? 'readable' : 'writable'} ${path.split('/')[0]}; remedy: check the token's rights on ${repo.full} and the number`);
-      e.status = r.status;
-      throw e;
-    }
-    return text ? JSON.parse(text) : null;
-  }
-  return { repo, request };
+  let token = opts.token;
+  const api = door.github({
+    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait,
+    token: () => {
+      if (token === undefined) token = tokenOf(env);
+      if (!token) throw new Error('no GitHub token: GH_TOKEN, GITHUB_TOKEN and `gh auth token` gave none; remedy: set GH_TOKEN, or sign in with gh auth login');
+      return token;
+    },
+  });
+  return { repo, request: (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body) };
 }
 
 module.exports = { client, repoOf, tokenOf };

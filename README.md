@@ -2,8 +2,8 @@
 
 se-flow runs the work of a project that keeps its work as GitHub issues. People and agents put work in, pull it,
 push it back and review it, all through one tool. The tool is one HTML file, `flow.html`: a page in the browser, and
-commands with `node flow.html <command>`. A project keeps no copy: its workflows take the newest file from
-<https://mb-89.github.io/se-flow/dev/> each time they run.
+commands with `node flow.html <command>`. The workflows of a project take the newest file from
+<https://mb-89.github.io/se-flow/dev/> each time they run; its sessions run the project's own copy, `.flow/flow.html`.
 
 Ask the tool, not this page, for any rule: `node flow.html help` lists the commands, `node flow.html how <role>` gives
 a role's steps (`person`, `agent`, `integrator`, `runner`, `loop-runner`), and `node flow.html settings` gives
@@ -36,9 +36,17 @@ proposes a box for each card:
 
 A worker pulls with `node flow.html pull --as agent`, which names the card, the chapters to deliver and the model, and
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
-update adds a row to the card's `## Versions` table with the model that wrote it.
+update adds a row to the card's `## Versions` table with the model that wrote it. A claim names the run or the session
+that holds it and ends with it; `node flow.html release <card>` ends one by hand.
+The API box starts on its own: the end of each run, and each label or closed blocker that makes a card ready, start the
+workflow `flow-next`. It ends the claims of ended runs and starts what waits, at most `runs_per_hour` runs in an hour (0:
+nothing starts by itself). Its schedule is only the last net, for GitHub may run one late or never. When nothing at all
+happens in the repository, a claim of a dead run stays on its card until the next event or run, the integrator's next wake,
+or `node flow.html run --stage watchdog`.
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
+While more cards wait for the person than `review_ceiling`, no new design starts: the answer says so, and builds,
+corrections and urgent cards go on. `propose --lift` leaves that mark out once, when the person asks for it.
 
 **4. The person reviews.** Designs and outputs wait for the person (`se:wait-input`, `se:wait-output`). The person
 opens the page, reads, and blesses, sends back with a reason, or parks, one or two taps each, on the phone too. The
@@ -50,15 +58,22 @@ pull request, and after the person blesses the output the integrator merges it o
 back to its phase; after `sent_back_limit` send-backs the integrator takes it itself. `node flow.html why <card>`
 says what keeps a card from being pulled now.
 
+**When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
+`node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that
+says it and what to do. It starts no session and calls no model. This repository runs it on a schedule, with the version
+of Claude Code the runner installs and with the newest one.
+
 ## Set up a project
 
 Run each step in the project's checkout. `node flow.html setup` checks every step and says what is left; it writes
 nothing until you add `--write`.
 
-1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` (any folder; it is not committed).
+1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` in a folder outside the project, and run its
+   `setup` in the project.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`, and makes the labels. Commit the
-   workflows. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`, puts the tool at `.flow/flow.html`,
+   and makes the labels. Commit these files. The integrator and the workers run the tool from there, so no session
+   downloads it. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
    `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,
    such as URLs and identifiers, are repository variables (`FLOW_<NAME>` for a setting), so a fork or a clone does not
@@ -70,14 +85,13 @@ nothing until you add `--write`.
 5. **The integrator and its workers** (`setup` checks each):
    - two agent files start them: `.claude/agents/integrator.md` and `.claude/agents/worker.md`. Copy them from SE
      (<https://github.com/mb-89/SE/tree/main/.claude/agents>) and put the repository's name in them. Each only starts
-     its role: it takes the tool and runs `how integrator` or `how agent`, which hold the procedure;
+     its role: it runs `node .flow/flow.html how integrator` or `how agent`, which hold the procedure;
    - the repository's `.claude/settings.json` allows what they call, or every call asks "Allow once": `setup` lists
      what is missing;
    - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
      `integrator`, Opus, effort high, Auto mode. Every session runs in Auto mode, the workers too: the integrator
-     starts them with it. In Accept edits every session start asks you. Auto mode keeps only narrow allow rules, so
-     the list holds `Bash(node /tmp/flow.html:*)`, and a session runs each flow command alone in that form, with no
-     prefix; the file's `env` gives node the proxy (`setup` checks both).
+     starts them with it. In Accept edits every session start asks you. Auto mode keeps only narrow allow rules, and
+     a session runs each flow command alone, as `node .flow/flow.html <command>`, with no prefix; the file's `env` gives node the proxy (`setup` checks both).
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained

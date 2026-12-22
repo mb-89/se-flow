@@ -7,12 +7,15 @@ const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
 const STORE = require('./store.js');
+const ANSWERS = require('../answers.js');
+const SETTINGS = require('../settings.js');
+const { groupView } = require('./group-view.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -80,8 +83,8 @@ function startCockpit() {
   const LINK_REPOS = LINK_LIST && LINK_LIST.filter((r) => REPO_RE.test(r));
   const LINK_BAD = LINK_LIST ? LINK_LIST.filter((r) => !REPO_RE.test(r)) : [];
   const linkNote = () => (LINK_BAD.length ? 'The link names ' + LINK_BAD.join(', ') + ', which is no owner/name; it is left out. Fix the link: #repos=owner/name,owner/name.' : '');
-  // The view to open: MVP, unless the address names another (#view=queues or #view=plan).
-  const START_VIEW = ['mvp', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
+  // The view to open: MVP, unless the address names another (#view=groups, #view=queues or #view=plan).
+  const START_VIEW = ['mvp', 'groups', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
   let api = DEFAULT_API;
   let apiRefused = false;
   let pollFloorMs = 2000;
@@ -151,7 +154,7 @@ function startCockpit() {
   const itemEls = new Map();       // key -> <details>
   const opened = new Map();        // key -> {etag, issue} of the copy the person reads
   const proof = new Map();         // key -> {ok, why, etag, updated}
-  const repoState = new Map();     // repo -> {headEtag, pages, error, read, conn}
+  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn}
   let me = null;                   // token user
   let polls = 0;
   let timer = null;
@@ -224,7 +227,7 @@ function startCockpit() {
   function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }
   function repoPath(repo) { return '/repos/' + repo.split('/').map(encodeURIComponent).join('/'); }
   const keyOf = (repo, n) => repo + '#' + n;
-  function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
+  function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, since: null, sinceEtag: null, listAt: 0, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
 
   // ---------- Classification ----------
   const baseLabels = (i) => SEChecks.canon(i.labels.map((l) => (typeof l === 'string' ? l : l.name)));
@@ -289,7 +292,6 @@ function startCockpit() {
   const STATE_WORDS = { [LABEL['design']]: 'designing', [LABEL['wait-input']]: 'design input', [LABEL['input-blessed']]: 'input blessed', [LABEL['build']]: 'building', [LABEL['wait-output']]: 'built', [LABEL['sent-back']]: 'sent back', null: 'ready' };
 
   // ---------- The answer of an answered item (D14): who wrote it is shown, not judged ----------
-  const { parseAnswer } = SEChecks;
   // Comments: read with ETags for answered items (who answered) and waiting items (agent replies after the
   // person's latest answer). A read happens only when the issue changed; a 304 is free.
   const ccache = new Map();        // key -> {etag, updated, comments}
@@ -297,6 +299,8 @@ function startCockpit() {
   async function commentsOf(i, force) {
     const old = ccache.get(i._key);
     if (old && old.updated === i.updated_at && !force) return old.comments;
+    // GitHub's list counts the comments: a card with none needs no request.
+    if (i.comments === 0) { ccache.set(i._key, { etag: null, updated: i.updated_at, comments: [] }); return []; }
     const base = repoPath(i._repo) + '/issues/' + i.number + '/comments?per_page=100';
     const media = 'application/vnd.github.full+json';
     const r = await gh(base, { etag: old && old.etag, media });
@@ -309,6 +313,12 @@ function startCockpit() {
     ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
     return comments;
   }
+  // The person's answers in a card's comments, oldest first; and the replies after the latest one, newest first.
+  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator);
+  function repliesIn(comments) {
+    const mine = personAnswers(comments).map((r) => r.c);
+    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).reverse() : [];
+  }
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
     const s = stateOf(i);
@@ -318,15 +328,10 @@ function startCockpit() {
   async function commentTask(i, force) {
     const s = stateOf(i);
     const comments = await commentsOf(i, force);
-    const answers = comments.filter((c) => parseAnswer(c.body));
     if (ANSWERED[s[0]]) {
       const j = SEChecks.judge(comments, s[0]);
       proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
-    } else {
-      // An agent's reply: every non-answer comment after the person's latest answer.
-      const last = answers.length ? comments.lastIndexOf(answers[answers.length - 1]) : -1;
-      notes.set(i._key, last < 0 ? [] : comments.slice(last + 1).filter((c) => !parseAnswer(c.body)).reverse());
-    }
+    } else notes.set(i._key, repliesIn(comments));
   }
 
   // ---------- Reading and polling (D4) ----------
@@ -359,7 +364,7 @@ function startCockpit() {
   async function readList(repo, state, label) {
     let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE + (label ? ',' + label : '')) + '&state=' + state + '&per_page=' + (label ? 100 : PAGE_SIZE[state]);
     while (p) {
-      const r = await gh(p, { media: 'application/vnd.github.full+json' });
+      const r = await gh(p);
       merge(repo, r.data);
       rs(repo).conn = 'ok';
       renderSoon();
@@ -373,7 +378,7 @@ function startCockpit() {
       const h = await gh(HEAD(repo), { etag: st.headEtag });
       st.conn = 'ok';
       connected();
-      if (h.status !== 304) { st.headEtag = h.etag; return true; }
+      if (h.status !== 304) { st.headEtag = h.etag; if (!st.since && h.data[0]) st.since = h.data[0].updated_at; return true; }
       return false;
     } catch (e) {
       if (!repoError(e)) throw e;
@@ -389,14 +394,51 @@ function startCockpit() {
     // Open packages only: done work is out of sight (CP1.3).
     await Promise.all([LABEL['wait-input'], LABEL['wait-output']].map((l) => readList(repo, 'open', l)));
     await readList(repo, 'open');
-    await openList(repo);
+    st.listAt = Date.now();
+    await readChanges(repo);
     await readCalibration(repo);
     st.read = true;
     st.error = null;
   }
+  // What changed since the last read (SPEC R5.i): the issues of the repository updated since then, whatever their state
+  // and labels, so a card that closed or lost its label is seen too. Unchanged, the same ask answers 304 and is free;
+  // changed, it answers with the changed issues only. The newest one always comes back, for `since` includes its own
+  // second; so after a change it asks once more, for the ETag of the next poll. Returns true when a card changed.
+  async function readChanges(repo) {
+    const st = rs(repo);
+    // No card yet: nothing to count from. The open list is as small as it gets.
+    if (!st.since) return openList(repo);
+    let changed = false;
+    for (let round = 0; round < 3; round++) {
+      const from = st.since;
+      let p = repoPath(repo) + '/issues?state=all&since=' + encodeURIComponent(from) + '&sort=updated&direction=asc&per_page=100';
+      let etag = null;
+      for (let first = true; p; first = false) {
+        const r = await gh(p, { etag: first && st.sinceEtag });
+        if (r.status === 304) return changed;
+        if (first) etag = r.etag;
+        for (const i of r.data) {
+          if (i.updated_at > st.since) st.since = i.updated_at;
+          if (i.pull_request) continue;
+          const k = keyOf(repo, i.number);
+          const old = issues.get(k);
+          const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
+          if (!card) { if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
+          if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
+        }
+        p = nextLink(r.link);
+      }
+      st.sinceEtag = st.since === from ? etag : null;
+      if (st.sinceEtag) break;
+    }
+    return changed;
+  }
   // The open list with its own ETag, page by page (DEC-U70). A new dependency link does not change an issue's update
-  // time, but it changes the list: so each poll asks the list. A 304 is free. On a change, the list replaces the
-  // repository's items: an item that left it (closed, or no package any more) goes. Returns true on a change.
+  // time, but it changes the list: so the list is asked too, every LIST_MS, and only while a view shows what is
+  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it goes. Returns
+  // true on a change.
+  const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
+  const listDue = (st) => !lightView() && Date.now() - (st.listAt || 0) >= LIST_MS;
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -418,6 +460,8 @@ function startCockpit() {
     }
     if (pages.length !== old.length) changed = true;
     st.pages = pages;
+    st.listAt = Date.now();
+    if (!st.since) for (const i of issues.values()) if (i._repo === repo && !(st.since > i.updated_at)) st.since = i.updated_at;
     if (changed) {
       const open = new Set(pages.flatMap((x) => x.keys));
       for (const [k, i] of [...issues]) if (i._repo === repo && !open.has(k)) issues.delete(k);
@@ -430,7 +474,7 @@ function startCockpit() {
   // 3. Comments, links and events per item, a few at once, in the order of the queues: "Waiting for you" first,
   //    then "Being worked on", then the buffer. Each item is drawn as it comes.
   async function fullRead() {
-    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traceFiles.clear();
+    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear();
     loading = true;
     document.body.dataset.loading = '1';
     drawWhere();
@@ -445,8 +489,9 @@ function startCockpit() {
       // "Waiting for you" first: its two labels, both at once. Then all open items. Done work is not read.
       await each('open', [LABEL['wait-input'], LABEL['wait-output']]);
       await each('open');
-      // The poll's open list (its ETag is the base of the polls) and the calibration file.
-      await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([openList(repo), readCalibration(repo)])));
+      // What changed while the lists were read (its ETag is the base of the polls), and the calibration file.
+      for (const repo of ok) rs(repo).listAt = Date.now();
+      await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([readChanges(repo), readCalibration(repo)])));
       for (const repo of ok) if (!rs(repo).error) rs(repo).read = true;
       await fillDetails(true);
     } finally {
@@ -460,7 +505,9 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
-      await retryLabels();
+      // A label step that still fails stops no read: the page says so after it.
+      const late = await retryLabels().then(() => null, (e) => e);
+      if (late && rateLimited(late)) throw late;
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -470,7 +517,8 @@ function startCockpit() {
         const st = rs(repo);
         try {
           if (!st.read) { await readRepo(repo); changed = true; continue; }
-          if (await openList(repo)) { last = 200; changed = true; }
+          if (await readChanges(repo)) { last = 200; changed = true; }
+          if (listDue(st) && await openList(repo)) { last = 200; changed = true; }
           if (st.error) { st.error = null; changed = true; }
         } catch (e) {
           if (!repoError(e)) throw e;
@@ -482,7 +530,7 @@ function startCockpit() {
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
-      setLive();
+      if (late) handleError(late); else setLive();
     } catch (e) { handleError(e); }
     finally { running = false; }
     schedule();
@@ -690,12 +738,16 @@ function startCockpit() {
       const st = rs(repo);
       if (st.error) errs.append(el('p', { class: 'repo-error', 'data-repo': repo }, el('b', { text: repo }), ': ' + st.error + ' The other repositories still work. ', el('button', { type: 'button', 'data-help': 'repos', text: 'Help: several repositories' })));
       else if (st.read && ![...issues.values()].some((i) => i._repo === repo)) empty.push(repo);
+      const t = traces.get(repo);
+      if (t && t.why) errs.append(el('p', { class: 'repo-error', 'data-trace': repo }, el('b', { text: repo }), ': the cards are not checked against the trace. ' + t.why));
     }
     // A repository without SE packages turns its light yellow (CP1.6); no banner.
     if (empty.join('\n') !== emptyRepos.join('\n')) { emptyRepos = empty; drawWhere(); }
     // "Ready": the full read of this start is drawn. While it runs, the queues fill item by item.
     if (!loading && !partial) document.body.dataset.ready = '1';
     drawSwipe();
+    waiters = null;
+    groupsView.render();
     info();
   }
   // Draws coalesce: many answers in one moment give one draw.
@@ -732,17 +784,14 @@ function startCockpit() {
     // Not only a state: the person's own answer, the replies after it, and the ticket, read only.
     commentsOf(i).then((comments) => {
       if (!d.open || $('.panel', d) !== p) return;
-      const ans = comments.filter((c) => parseAnswer(c.body));
-      const a = ans[ans.length - 1];
+      const a = personAnswers(comments).pop();
       if (a) {
-        const pa = parseAnswer(a.body) || {};
-        const words = (HUMAN[pa.tab] && HUMAN[pa.tab][pa.act]) || 'Answered';
-        const text = (a.body || '').replace(/^<!--[^\n]*-{2}>\n?[^\n]*\n?/, '').trim();
+        const words = (HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered';
         p.append(el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.created_at).toLocaleString() }),
-          text ? el('p', { class: 'answer-quote', text }) : ''));
-        const after = comments.slice(comments.lastIndexOf(a) + 1).filter((c) => !parseAnswer(c.body));
-        if (after.length) { notes.set(i._key, after.slice().reverse()); const r = repliesEl(i._key); if (r) p.append(r); }
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + words + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : ''));
+        const after = repliesIn(comments);
+        if (after.length) { notes.set(i._key, after); const r = repliesEl(i._key); if (r) p.append(r); }
       }
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
       return (i.body_html ? Promise.resolve(i.body_html) : gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }).then((r) => (i.body_html = r.data.body_html)))
@@ -956,11 +1005,9 @@ function startCockpit() {
       }
     }
     const mine = [];
-    for (const c of comments || []) {
-      const a = parseAnswer(c.body);
-      if (!a || a.bad || !HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
-      const note = String(c.body).split('\n').slice(2).join(' ').trim();
-      mine.push({ kind: 'person', date: String(c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(note) });
+    for (const a of personAnswers(comments)) {
+      if (!HUMAN[a.tab] || !HUMAN[a.tab][a.act]) continue;
+      mine.push({ kind: 'person', date: String(a.c.created_at || '').slice(0, 10), event: HUMAN[a.tab][a.act], what: firstSentence(a.text.replace(/\n/g, ' ')) });
     }
     // Time order: an answer goes after the version it answered (the k-th answer after the k-th version), unless
     // its date is earlier than that version's date.
@@ -1022,28 +1069,42 @@ function startCockpit() {
   // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
   // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
-  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs }
+  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
+  // note are for the text the person read: with another text of the line, they are gone.
+  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
   const REVIEW = { input: 'design', output: 'implementation' };
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
-  function linesOf(k) { if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set() }); return lineState.get(k); }
+  function linesOf(k, issue) {
+    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
+    const ls = lineState.get(k);
+    if (ls.body !== issue.body) {
+      const says = SEChecks.sayings(issue.body);
+      for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
+      Object.assign(ls, { body: issue.body, says });
+    }
+    return ls;
+  }
   // The lines of an issue's review and the lines that keep Bless greyed out.
   function wiLines(issue) {
     const b = SEChecks.bottomLine(SEChecks.workItem(issue.body), REVIEW[tabOf(issue)]);
     return b.lines;
   }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k).ans); }
+  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k, issue).ans); }
   function lineDetail(l) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'choices') {
+        box.append(el('p', { class: 'meta', text: 'A choice the worker made. To overturn it, comment on it or send it back.' }));
+        box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
-        box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
+        box.append(el('p', { class: 'parts-head', text: l.needs === 'decision' ? 'Your options:' : 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
       else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
@@ -1061,8 +1122,8 @@ function startCockpit() {
     }
     return box;
   }
-  function lineRow(k, d, l, last) {
-    const st = linesOf(k);
+  function lineRow(k, d, l, last, issue) {
+    const st = linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
@@ -1092,6 +1153,8 @@ function startCockpit() {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
+      // The page may hold a newer text by now: the answer is for the one this row shows.
+      linesOf(k, issue);
       // A second click on a pressed answer takes it back.
       if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
@@ -1147,15 +1210,17 @@ function startCockpit() {
     const rest = b.lines.filter((l) => !shown.includes(l));
     if (shown.length) {
       const box = el('div', { class: 'lines' });
-      for (const l of shown) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(box);
     } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
       const box = el('div', { class: 'lines' });
-      for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of rest) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
+    for (const x of b.loose) top.append(el('p', { class: 'loose', text: 'Outside the table of ' + x.list + ': ' + x.text }));
+    if (tab !== 'output' && SEChecks.silent(b)) top.append(el('p', { class: 'meta', text: SEChecks.SILENT }));
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
       const a = el('a', { href: '#' + slug(x.chapter), text: x.chapter });
@@ -1198,10 +1263,14 @@ function startCockpit() {
   // no page version: a new page judges the same whole cards with its own checks, and each card is checked by the
   // template version it names. Its shape has a number; an older shape is migrated here, in the browser.
   // Another repository list or another token makes it unfit; "Clear cache" deletes it.
-  const SHAPE = 2;                 // 1: the localStorage state of pages 1.18 to 1.25, with cut bodies
+  // 1: the localStorage state of pages 1.18 to 1.25, with cut bodies; 2: every card in one record, written again whole
+  // for each change; 3: one record per card (SPEC R5.i), so a changed card writes its own record only.
+  const SHAPE = 3;
   const STATE_DB = 'se-flow-state';
   const OLD_KEY = 'se-flow.cache';
   const { stateDo } = STORE.open(STATE_DB);
+  const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
+  const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
   function problemsOf(i) {
@@ -1222,17 +1291,23 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        issues: [...issues.values()].map(wholeIssue),
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, pages: st.pages, read: true }]),
-        ccache: [...ccache],
-        deps: [...deps],
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
-        traceFiles: [...traceFiles],
+        traces: [...traces],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
+      const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), blocking.get(k)]]));
+      const fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
+      const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
       try {
-        await stateDo('readwrite', (st) => st.put(snap, 'snap'));
+        await stateDo('readwrite', (st) => {
+          for (const [k, [i, cc, dep, block]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, block }, CARD_KEY + k);
+          for (const k of gone) st.delete(CARD_KEY + k);
+          return st.put(snap, 'snap');
+        });
+        for (const [k, x] of fresh) savedCards.set(k, x);
+        for (const k of gone) savedCards.delete(k);
         store(OLD_KEY, null);
         document.body.dataset.cache = 'saved';
       } catch (e) { /* full or blocked: no saved state */ }
@@ -1243,27 +1318,40 @@ function startCockpit() {
   function migrate(snap) {
     if (!snap) return null;
     if (snap.shape === SHAPE) return snap;
+    if (snap.shape === 2) {
+      const cc = new Map(snap.ccache), dep = new Map(snap.deps);
+      return Object.assign(snap, { shape: SHAPE, cards: snap.issues.map((i) => ({ issue: i, cc: cc.get(i._key), dep: dep.get(i._key) })) });
+    }
     if (snap.shape == null && Array.isArray(snap.issues)) {
       for (const i of snap.issues) i._cut = true;
-      return Object.assign(snap, { shape: SHAPE });
+      return Object.assign(snap, { shape: SHAPE, cards: snap.issues.map((i) => ({ issue: i })) });
     }
     return null;
   }
   async function loadSnap() {
     let snap = null;
-    try { snap = await stateDo('readonly', (st) => st.get('snap')); } catch (e) { snap = null; }
+    try {
+      snap = await stateDo('readonly', (st) => st.get('snap'));
+      if (snap && snap.shape === SHAPE) snap.cards = await stateDo('readonly', (st) => st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')));
+    } catch (e) { snap = null; }
     if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); proof.clear(); notes.clear(); calFiles.clear(); traceFiles.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); blocking.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
-    for (const i of snap.issues) issues.set(i._key, i);
+    for (const { issue, cc, dep, block } of snap.cards) {
+      const k = issue._key;
+      issues.set(k, issue);
+      if (cc) ccache.set(k, cc);
+      if (dep) deps.set(k, dep);
+      if (block) blocking.set(k, block);
+      // Read from its own record: nothing to write until a part changes.
+      if (!snap.issues) savedCards.set(k, [issue, cc, dep, block]);
+    }
     for (const [k, v] of snap.repoState) repoState.set(k, v);
-    for (const [k, v] of snap.ccache) ccache.set(k, v);
-    for (const [k, v] of snap.deps) deps.set(k, v);
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
-    for (const [k, v] of snap.traceFiles || []) traceFiles.set(k, v);
+    for (const [k, v] of snap.traces || []) traces.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k, v);
     computeFlow();
     calibrate();
@@ -1272,15 +1360,11 @@ function startCockpit() {
       const s = stateOf(i);
       const c = ccache.get(i._key);
       if (!c || i.state !== 'open' || s.length !== 1) continue;
-      const answers = c.comments.filter((x) => parseAnswer(x.body));
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
-      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) {
-        const last = answers.length ? c.comments.lastIndexOf(answers[answers.length - 1]) : -1;
-        notes.set(i._key, last < 0 ? [] : c.comments.slice(last + 1).filter((x) => !parseAnswer(x.body)).reverse());
-      }
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
     }
   }
-  // One open-list ask per repository, with its saved ETags; on a change, comments and links of the changed issues
+  // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues
   // only. The calibration file is asked with its ETag too.
   async function revalidate() {
     let changed = false;
@@ -1289,7 +1373,8 @@ function startCockpit() {
       const st = rs(repo);
       const had = st.error;
       try {
-        if (await openList(repo)) { renderSoon(); changed = true; }
+        if (await readChanges(repo)) { renderSoon(); changed = true; }
+        if (listDue(st) && await openList(repo)) { renderSoon(); changed = true; }
         st.conn = 'ok'; st.error = null;
         connected();
         await readCalibration(repo);
@@ -1310,7 +1395,8 @@ function startCockpit() {
   }
   async function clearCache() {
     store(OLD_KEY, null);
-    try { await stateDo('readwrite', (st) => st.delete('snap')); } catch (e) { /* not there */ }
+    savedCards.clear();
+    try { await stateDo('readwrite', (st) => st.clear()); } catch (e) { /* not there */ }
     delete document.body.dataset.cache;
   }
   // ---------- Flow tags: BUFnn and DEPnn ----------
@@ -1433,32 +1519,50 @@ function startCockpit() {
     }
     return out.map((x) => ({ item: x.item || '', est: Number(x.estimate_min), real: Number(x.real_min) })).filter((x) => x.est > 0 && x.real > 0);
   }
-  // The trace of a repository (TR1); none where it has no such file.
-  const TRACE = 'ch6/i2/trace65.json';
-  const traceFiles = new Map();    // repo -> {etag, trace}
-  const traceOf = (repo) => (traceFiles.get(repo) || {}).trace || null;
-  async function readTrace(repo) {
-    const old = traceFiles.get(repo);
+  // A file of a repository with its ETag: { etag, text }, or { text: null } where there is none. `old` is the last one.
+  async function readFile(repo, path, old) {
     try {
-      const r = await gh(repoPath(repo) + '/contents/' + TRACE.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
-      if (r.status !== 304) {
-        traceFiles.set(repo, { etag: r.etag, trace: JSON.parse(r.data) });
-        renderSoon();
-      }
+      const r = await gh(repoPath(repo) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
+      return r.status === 304 ? old : { etag: r.etag, text: r.data };
     } catch (e) {
-      if (!(e.status === 404 || repoError(e) || e instanceof SyntaxError)) throw e;
-      if (traceFiles.delete(repo)) renderSoon();
+      if (e.status === 404) return { text: null };
+      throw e;
     }
+  }
+  // The trace of a repository (TR1): the file that the setting `trace` of its settings files names. `why` says that it
+  // could not be read: its cards are then not checked against it, and the page says so.
+  const traces = new Map();        // repo -> { files: { path: {etag, text} }, trace, why }
+  const traceOf = (repo) => (traces.get(repo) || {}).trace || null;
+  async function readTrace(repo) {
+    const old = traces.get(repo) || { files: {}, trace: null, why: '' };
+    const now = { files: {}, trace: null, why: '' };
+    let path;
+    const read = async (p) => { path = p; now.files[p] = await readFile(repo, p, old.files[p]); return now.files[p].text; };
+    try {
+      const files = { 'se.yaml': await read('se.yaml') };
+      let s = SETTINGS.fromFiles(files);
+      if (!s.from) { files['flow.yaml'] = await read('flow.yaml'); s = SETTINGS.fromFiles(files); }
+      if (s.values.trace) {
+        const text = await read(s.values.trace);
+        now.trace = old.trace && now.files[path] === old.files[path] ? old.trace : JSON.parse(text);
+      }
+      if (s.values.trace && !now.trace) now.why = path + ', which the setting trace names, is not there. Remedy: add the file, or fix the setting.';
+    } catch (e) {
+      if (e instanceof HttpError && !repoError(e)) throw e;
+      now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
+    }
+    traces.set(repo, now);
+    if (now.trace !== old.trace || now.why !== old.why) renderSoon();
   }
   async function readCalibration(repo) {
     await readTrace(repo);
     const old = calFiles.get(repo);
     try {
-      const r = await gh(repoPath(repo) + '/contents/' + CALIBRATION.split('/').map(encodeURIComponent).join('/'), { etag: old && old.etag, raw: true });
-      if (r.status !== 304) calFiles.set(repo, { etag: r.etag, builds: parseCalibration(r.data) });
+      const f = await readFile(repo, CALIBRATION, old);
+      if (f !== old) calFiles.set(repo, { etag: f.etag, builds: parseCalibration(f.text) });
     } catch (e) {
-      // No file, or the token cannot read files: the estimates stay as they are (factor 1).
-      if (!(e.status === 404 || repoError(e))) throw e;
+      // The token cannot read files: the estimates stay as they are (factor 1).
+      if (!repoError(e)) throw e;
       calFiles.delete(repo);
     }
     calibrate();
@@ -1501,29 +1605,31 @@ function startCockpit() {
       const r = rank(i);
       // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links:
       // a phone spends little of the rate limit. Queues reads the rest when it opens.
-      const sw = swipeOn();
-      if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
+      // Groups reads the comments of the group on screen only.
+      const sw = lightView();
+      if (needsComments(i) && (!sw || onScreen().includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
       if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
   }
-  async function fillDetails(force) {
-    computeFlow();
-    calibrate();
-    const tasks = detailTasks(force);
+  // Runs the tasks, POOL at a time, with a draw after each; the first failure stops the rest.
+  async function inPool(tasks) {
     let next = 0;
     let failure = null;
     const worker = async () => {
       while (!failure && next < tasks.length) {
-        const t = tasks[next++];
-        try { await t.run(); } catch (e) { failure = failure || e; return; }
+        try { await tasks[next++](); } catch (e) { failure = failure || e; return; }
         renderSoon();
       }
     };
     await Promise.all(Array.from({ length: Math.min(POOL, tasks.length) }, worker));
-    computeFlow();
     if (failure) throw failure;
+  }
+  async function fillDetails(force) {
+    computeFlow();
+    calibrate();
+    try { await inPool(detailTasks(force).map((t) => t.run)); } finally { computeFlow(); }
   }
 
   // ---------- The waiting item ----------
@@ -1664,6 +1770,20 @@ function startCockpit() {
   }
   const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
                   output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
+  // The person's answers per line, for the record of an answer. A work item: Bless only when no line waits; the answer
+  // names each line (D2, D3). waits: the lines that keep a bless back.
+  function lineOpts(k, issue, act) {
+    if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
+    const all = wiLines(issue);
+    const ls = linesOf(k, issue);
+    if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
+    const lines = {}, notes = {};
+    for (const l of all) {
+      if (act !== 'send-back' || ls.ans[l.id]) lines[l.id] = ls.ans[l.id] || 'bless';
+      if ((ls.notes[l.id] || '').trim()) notes[l.id] = ls.notes[l.id].trim();
+    }
+    return { waits: [], lines, notes };
+  }
   // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
   async function answer(k, act, ta, msg, buttons, ui) {
     msg.className = 'msg';
@@ -1672,9 +1792,9 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const ls = lineState.get(k);
-    const notes = ls ? Object.keys(ls.notes).filter((id) => ls.notes[id].trim()) : [];
-    const lineSent = !!ls && Object.values(ls.ans).includes('send-back');
+    const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
+    const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
+    const lineSent = Object.values(ls.ans).includes('send-back');
     if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
@@ -1690,24 +1810,12 @@ function startCockpit() {
     const rp = repoPath(o.repo);
     const tab = tabOf(o.issue);
     const wi = SEChecks.isWorkItem(o.issue.body);
-    // A work item: Bless only when no line waits; the answer names each line (D2, D3).
-    let lines = null, lineNotes = null;
-    if (wi) {
-      const all = wiLines(o.issue);
-      const ans = ls ? ls.ans : {};
-      if (act !== 'send-back') {
-        const waits = SEChecks.blockers(all, ans);
-        if (waits.length) {
-          if (ui) ui.refused(waits);
-          else if (d0) { d0.open = true; drawActs(d0, true); }
-          msg.textContent = 'Waits for ' + waits.join(', ') + ': unanswered or sent back. Bless or send back each of them in the Bottom line.';
-          return;
-        }
-      }
-      lines = {};
-      for (const l of all) if (act !== 'send-back' || ans[l.id]) lines[l.id] = ans[l.id] || 'bless';
-      lineNotes = {};
-      for (const l of all) if (ls && (ls.notes[l.id] || '').trim()) lineNotes[l.id] = ls.notes[l.id].trim();
+    const la = lineOpts(k, o.issue, act);
+    if (la.waits.length) {
+      if (ui) ui.refused(la.waits);
+      else if (d0) { d0.open = true; drawActs(d0, true); }
+      msg.textContent = 'Waits for ' + la.waits.join(', ') + ': unanswered or sent back. Bless or send back each of them in the Bottom line.';
+      return;
     }
     if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
       if (d0) { d0.dataset.noSummary = '1'; drawActs(d0, true); }
@@ -1758,7 +1866,7 @@ function startCockpit() {
       }
       // What to write comes from src/acts.js (card A3): the record comment, then the labels. write() carries it out.
       try {
-        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: lines || undefined, notes: lineNotes || undefined } });
+        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: la.lines, notes: la.notes } });
       } catch (e) { if (e.recordWritten) written = true; throw e; }
       written = true;
       lineState.delete(k);
@@ -1819,12 +1927,16 @@ function startCockpit() {
   // page (the person, after a scroll parked a card). Comment opens a speech bubble over the card; a second tap closes it.
   let view = 'mvp';                // the first tab: the one card that matters now (CP1.16)
   const swipeOn = () => view === 'mvp';
+  // The views that read the details of the cards on screen only.
+  const lightView = () => view === 'mvp' || view === 'groups';
+  const onScreen = () => (view === 'mvp' ? swKeys : groupsView.keys());
   let swShown = null;              // the card the page last scrolled to the top for
   let swDeck = [];                 // the waiting items in swipe order (render)
   let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
   let swTop = null;                // the key on screen: it stays while the person reads, until it is answered
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
   let swReadFor = '';              // the keys read last
+  const swTexts = new Map();       // key -> the comment typed on a card the person parked
   const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
   const swEl = { card: $('#sw-card'), body: $('#sw-body'), msg: $('#sw-msg'), text: $('#sw-text'), acts: $('#sw-acts'), reason: $('#sw-reason') };
   function swOrder() {
@@ -1835,7 +1947,7 @@ function startCockpit() {
     if (!swipeOn()) return;
     const order = swOrder();
     // While the first read fills the queue, the top follows the order; then it stays while the person reads.
-    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swComment(false); swEl.text.value = ''; swEl.msg.textContent = ''; }
+    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
     const at = swTop ? order.indexOf(swTop) : -1;
     const next = order.filter((k) => k !== swTop)[0];
     const keys = [swTop, next].filter(Boolean);
@@ -1931,6 +2043,7 @@ function startCockpit() {
       return;
     }
     if (act === 'park') {
+      if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
       return parkItem(k, true, swEl.msg, swEl.acts);
@@ -1950,15 +2063,118 @@ function startCockpit() {
     const a = { ArrowRight: 'bless', ArrowLeft: 'send-back' }[e.key];
     if (a) { e.preventDefault(); swAct(a); }
   });
-  // The views: MVP (the one card that matters now), Queues and Plan.
+  // ---------- Groups (SPEC R5.e to R5.h): the waiting cards of one group on one screen, src/page/group-view.js ----------
+  // The cards that wait on each card, from the front matter and the links read so far; made again after each draw.
+  let waiters = null;
+  const blocking = new Map();      // key -> {mark, list: [{key, title}]}: the cards that wait on a card, as GitHub links them
+  function waitersNow() {
+    if (waiters) return waiters;
+    const links = new Map([...deps].map(([k, d]) => [k, d.blockers.map((b) => b.key)]));
+    waiters = ORDER.waitersOf([...issues.values()], (i) => stateOf(i).includes(LABEL['done']), links);
+    for (const [k, b] of blocking) { if (!waiters.has(k)) waiters.set(k, new Set()); for (const x of b.list) waiters.get(k).add(x.key); }
+    return waiters;
+  }
+  const titles = () => new Map([...blocking.values()].flatMap((b) => b.list.map((x) => [x.key, x.title])));
+  // The cards on screen: their comments, for the replies, and the cards that wait on them where GitHub counts more than
+  // the page knows. Each is read once, and again only when the card changed.
+  async function groupRead(keys) {
+    const tasks = [];
+    for (const k of keys) {
+      const i = issues.get(k);
+      if (!i) continue;
+      if (needsComments(i)) tasks.push(() => commentTask(i, false));
+      const n = (i.issue_dependencies_summary || {}).blocking || 0;
+      const mark = i.updated_at + '|' + n;
+      if (n > (waitersNow().get(k) || new Set()).size && (blocking.get(k) || {}).mark !== mark) tasks.push(async () => {
+        const r = await gh(repoPath(i._repo) + '/issues/' + i.number + '/dependencies/blocking?per_page=100');
+        blocking.set(k, { mark, list: (r.data || []).filter((x) => x.state === 'open').map((x) => ({ key: keyOf(repoOfUrl(x.repository_url), x.number), title: x.title })) });
+      });
+    }
+    if (!tasks.length) return;
+    try { await inPool(tasks); saveSoon(); } catch (e) { handleError(e); }
+    render();
+  }
+  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card. The
+  // answers go out one after the other, so GitHub gets no burst of writes. Each one reads the card again first: with
+  // another text or state than on the screen, nothing is written.
+  let quickLine = Promise.resolve();
+  function quick(k, act, text, shown) {
+    const tab = tabOf(shown);
+    const wait = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
+    const la = act === 'later' || act === 'drop' ? { waits: [] } : lineOpts(k, shown, act);
+    if (la.waits.length) return Promise.resolve({ ok: false, note: 'Waits for ' + la.waits.join(', ') + '.' });
+    const plan = {
+      bless: { act: 'bless', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
+      'send-back': { act: 'send back', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
+      later: { act: 'park', opts: {}, ov: { remove: [], add: [PARKED] } },
+      drop: { act: 'backlog', opts: { text }, ov: { remove: [wait, PARKED], add: [LABEL['backlog']] } },
+    }[act];
+    const ov = Object.assign({ done: false }, plan.ov);
+    overrides.set(k, ov);
+    if (act === 'bless' || act === 'send-back') proof.set(k, { ok: true, by: me, via: null, updated: null });
+    renderSoon();
+    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
+    const back = (note) => { overrides.delete(k); proof.delete(k); render(); return { ok: false, note }; };
+    const run = async () => {
+      if (Date.now() < pausedUntil) return back('Not written: GitHub asked the page to wait. Answer again after ' + new Date(pausedUntil).toLocaleTimeString() + '.');
+      const rp = repoPath(shown._repo);
+      try {
+        const now = (await gh(rp + '/issues/' + shown.number, { media: 'application/vnd.github.full+json' })).data;
+        const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
+        if (now.state !== 'open' || now.body !== shown.body || st.join() !== wait) {
+          overrides.delete(k);
+          merge(shown._repo, [now]);
+          const gone = now.state !== 'open' || st.join() !== wait;
+          return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
+        }
+        await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
+        if (act !== 'later') lineState.delete(k);
+        opened.delete(k);
+        ov.done = true;
+        return { ok: true };
+      } catch (e) {
+        handleError(e);
+        return back(e.recordWritten ? 'Your answer was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.' : 'Not written: ' + e.message + '.');
+      }
+    };
+    const r = quickLine.then(run);
+    quickLine = r.catch(() => {});
+    return r;
+  }
+  // The full text of a card, in the card's own place: the ticket the other views show.
+  async function groupFull(k, box) {
+    try {
+      if (opened.has(k) && opened.get(k).issue.body !== issues.get(k).body) opened.delete(k);
+      const o = await ensureRead(k, box);
+      const d = itemEls.get(k);
+      if (!o || !d) return;
+      if (needsComments(issues.get(k))) await commentTask(issues.get(k), false);
+      const cc = ccache.get(k);
+      box.textContent = '';
+      box.append(SEChecks.isWorkItem(o.issue.body) ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tabOf(o.issue), cc && cc.comments));
+    } catch (e) { box.textContent = 'Could not read the card: ' + e.message; handleError(e); }
+  }
+  const groupsView = groupView({
+    $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, canWrite: writeBlock, quick, full: groupFull, read: groupRead,
+    ready: () => document.body.dataset.ready === '1',
+    deck: () => swDeck.filter((i) => !labelsOf(i).includes(PARKED)),
+    parked: () => swDeck.filter((i) => labelsOf(i).includes(PARKED)).length,
+    titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
+    log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
+  });
+  window.addEventListener('beforeunload', (e) => { if (groupsView.writing() || writer.pending.length) e.preventDefault(); });
+
+  // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
     $('#view-queues').hidden = name !== 'queues';
     $('#swipe').hidden = name !== 'mvp';
+    $('#groups').hidden = name !== 'groups';
     $('#plan').hidden = name !== 'plan';
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
+    groupsView.render();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2075,10 +2291,10 @@ function startCockpit() {
   $('#tabs').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tab]');
     if (!b) return;
-    const was = swipeOn();
+    const was = lightView();
     showView(b.dataset.tab);
-    // MVP read the comments of two cards only: Queues and Plan read the rest now, with ETags.
-    if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    // MVP and Groups read the comments of the cards on screen only: Queues and Plan read the rest now, with ETags.
+    if (was && !lightView()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   });
   $('#plan-filters').addEventListener('change', () => renderPlan());
 

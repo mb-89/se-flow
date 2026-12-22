@@ -6,7 +6,7 @@ const project = require('../node/project.js');
 const pull = require('../pull.js');
 const github = require('../node/github.js');
 
-const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper'];
+const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
 // wait-output), by the template of its kind (card A3). A review delivers nothing.
@@ -37,24 +37,37 @@ function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
+// What a review asks the person first: the open questions with their options, then the choices the worker made in place
+// of one, then what else the person should know (SPEC R5.j). Nothing for another move, or a card of another template.
+function asks(x) {
+  const C = require('../template/checks.js');
+  if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
+  const b = C.bottomLine(C.workItem(x.card.body), x.card.state === 'wait-output' ? 'implementation' : 'design');
+  return {
+    questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
+    choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
+    also: [...b.taken.map((l) => `${l.id} is with ${l.disp}: ${l.text}`), ...b.loose.map((l) => `Outside the table of ${l.list}: ${l.text}`)],
+  };
+}
+
 function entry(x) {
   // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
-  return Object.assign({ card: brief(x.card), move: x.move, chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {
   name: 'pull',
   settle,
   async run(argv) {
-    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper']);
+    const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
     const started = Date.now();
     const { values } = project.load(o.dir);
     const src = await source.cardsFor(o);
     const { plan, repo, api } = src;
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
-    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper }, (c) => github.comments(repo, api, c));
+    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper, lift: !!o.lift }, (c) => github.comments(repo, api, c));
     if (src.save) src.save();
     const held = {};
     for (const h of r.held) held[h.held.id] = (held[h.held.id] || 0) + 1;
@@ -63,12 +76,12 @@ module.exports = {
       next: r.next ? entry(r.next) : null,
       waiting: r.order.length,
       held,
+      review: r.review,
       milestones: { current: plan.current, next: plan.next },
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    if (src.unread && src.unread.length) answer.unread = src.unread;
-    if (src.partial) answer.partial = true;
+    Object.assign(answer, source.gaps(src));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
@@ -80,12 +93,20 @@ module.exports = {
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
+      if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
+      for (const l of source.incomplete(src)) console.log(l);
       return 0;
     }
     const list = o.all ? r.order : [r.next];
-    console.log(list.map(line).join('\n'));
+    const say = (x) => {
+      const { questions = [], choices = [], also = [] } = asks(x);
+      return [...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+        ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
+    };
+    console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
+    for (const l of source.incomplete(src)) console.log(l);
     return 0;
   },
 };

@@ -76,6 +76,7 @@ function createFake(opts = {}) {
       title: 'Package ' + spec.number, state: 'open', labels: ['se:package', 'se:iter-2'], body: '',
       body_html: null, assignee: null, blocked_by: 0, comments: [], updated_at: fake.now(),
     }, spec);
+    iss.labels = iss.labels.slice();
     iss.comments = (iss.comments || []).map((c) => fake.mkComment(c));
     iss.repo = spec.repo || home;
     fake.issuesOf(iss.repo).set(iss.number, iss);
@@ -83,7 +84,7 @@ function createFake(opts = {}) {
   };
   fake.mkComment = (c) => {
     fake.tick += 1;
-    return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', performed_via_github_app: null, created_at: fake.now() }, c);
+    return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', author_association: 'OWNER', performed_via_github_app: null, created_at: fake.now() }, c);
   };
   // Holds every request from now on; answers the function that lets them go. A test checks what the page shows
   // before GitHub answers this way, without timing it.
@@ -101,7 +102,12 @@ function createFake(opts = {}) {
   // Dependencies: spec.blockedBy = [{repo, number}] (or numbers in the same repository); else the plain count.
   const blockersOf = (iss) => (iss.blockedBy || []).map((b) => (typeof b === 'number' ? { repo: iss.repo, number: b } : b))
     .map((b) => fake.issuesOf(b.repo).get(b.number)).filter(Boolean);
+  const blockedOn = (iss) => [...fake.repos.values()].flatMap((r) => [...r.values()]).filter((x) => blockersOf(x).includes(iss));
   function depSummary(iss) {
+    const s = depCount(iss), on = blockedOn(iss);
+    return Object.assign(s, { blocking: on.filter((b) => b.state === 'open').length, total_blocking: on.length });
+  }
+  function depCount(iss) {
     if (!iss.blockedBy) return { blocked_by: iss.blocked_by, total_blocked_by: iss.blocked_by, blocking: 0, total_blocking: 0 };
     const all = blockersOf(iss);
     return { blocked_by: all.filter((b) => b.state === 'open').length, total_blocked_by: all.length, blocking: 0, total_blocking: 0 };
@@ -276,7 +282,10 @@ function createFake(opts = {}) {
         const mk = (p) => { const c = new URL(u.toString()); c.searchParams.set('page', String(p)); return '<http://127.0.0.1' + c.pathname + c.search + '>'; };
         extra.Link = mk(page + 1) + '; rel="next", ' + mk(last) + '; rel="last"';
       }
-      return sendGet(req, res, rec, slice, extra);
+      const r = sendGet(req, res, rec, slice, extra);
+      // fake.onList(request, issues): what a list sent over the network; a 304 sends nothing.
+      if (fake.onList && rec.status === 200) fake.onList(rec, slice);
+      return r;
     }
     if (m[4] == null && req.method === 'GET') return sendGet(req, res, rec, issueJson(iss, html));
     if (m[4] === 'comments' && req.method === 'GET') {
@@ -292,6 +301,10 @@ function createFake(opts = {}) {
     if (m[4] === 'dependencies' && m[5] === 'blocked_by' && req.method === 'GET') {
       fake.depReads = (fake.depReads || 0) + 1;
       return sendGet(req, res, rec, blockersOf(iss).map((b) => issueJson(b, false)));
+    }
+    if (m[4] === 'dependencies' && m[5] === 'blocking' && req.method === 'GET') {
+      fake.blockingReads = (fake.blockingReads || 0) + 1;
+      return sendGet(req, res, rec, blockedOn(iss).map((b) => issueJson(b, false)));
     }
     if (m[4] === 'events' && req.method === 'GET') {
       fake.eventReads = (fake.eventReads || 0) + 1;

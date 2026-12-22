@@ -3,20 +3,31 @@ const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const engine = require('../engine.js');
+const pull = require('../pull.js');
+
+// The moves of one card. The card and its blockers answer each guard but one: whether a design may start hangs on how
+// many cards wait for the person (SPEC R6.b, R6.d). Where that decides, the whole plan answers.
+async function look(one, role, settings) {
+  const at = ({ card, plan, linked }) => engine.moves(card, role, { plan, planLinked: linked, settings, role: role || 'agent' });
+  const list = at(one);
+  const design = list.some((m) => m.act === 'pull' && m.to === 'design');
+  if (!design || !pull.needsWhole(pull.held(one.card, { plan: one.plan, settings, role: role || 'agent', queue: 'work' }))) return { src: one, list };
+  const src = await one.whole();
+  return { src, list: at({ card: src.plan.card(one.card.ref), plan: src.plan, linked: one.linked }) };
+}
 
 module.exports = {
   name: 'moves',
+  look,
   async run(argv) {
     const o = args.parse(argv, ['as', 'repo', 'fixture', 'dir', 'json'], ['json']);
     const n = args.number(o._[0]);
     const { values } = project.load(o.dir);
-    const { plan } = await source.cardsFor(o);
-    const c = plan.card(n);
-    if (!c) throw new Error(`${typeof n === "number" ? "#" + n : n} is no open card or milestone of the repository; expected an open issue labelled as a card; remedy: check the number and --repo`);
-    const role = o.as || null;
-    const list = engine.moves(c, role, { plan, settings: values, role: role || 'agent' });
+    const one = await source.cardFor(o, n);
+    const { plan, card: c } = one;
+    const { src, list } = await look(one, o.as || null, values);
     if (o.json) {
-      console.log(JSON.stringify({ number: n, title: c.title, state: c.state, marks: c.marks, moves: list }, null, 2));
+      console.log(JSON.stringify({ number: c.number, title: c.title, state: c.state, marks: c.marks, moves: list, ...source.gaps(src) }, null, 2));
       return 0;
     }
     console.log(`${plan.short(c.ref)} ${c.title}: ${c.state == null ? 'in no state (two state labels)' : c.state}`);
@@ -24,6 +35,7 @@ module.exports = {
     for (const m of list) {
       console.log(`  ${m.act}: -> ${m.to}, by ${m.by.join(', ')}${m.guard ? `; guard "${m.guard}" ${m.holds ? 'holds' : 'does not hold: ' + m.why}` : ''}${m.git ? `; Git: ${m.git}` : ''}`);
     }
+    for (const l of source.incomplete(src)) console.log(l);
     return 0;
   },
 };

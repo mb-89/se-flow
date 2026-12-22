@@ -38,14 +38,14 @@ const watch = {
 const start = {
   name: 'start',
   async run(argv) {
-    const o = args.parse(argv, ['repo', 'dir', 'within', 'ask', 'ref', 'json', 'dry-run'], ['json', 'dry-run']);
+    const o = args.parse(argv, ['repo', 'dir', 'within', 'ask', 'ref', 'json', 'dry-run', 'lift'], ['json', 'dry-run', 'lift']);
     const card = args.number(o._[0]);
     if (typeof card !== 'number') throw new Error(`"${o._[0]}" names a card of another repository; expected its number in --repo; remedy: start <n> --repo <owner/name>`);
     const c = common(o);
     const ask = String(o.ask || crypto.randomBytes(4).toString('hex'));
     if (!/^[\w-]{4,40}$/.test(ask)) throw new Error(`--ask is "${ask}"; expected 4 to 40 letters, digits or dashes; remedy: leave it out for a fresh one`);
     const ref = o.ref || ((await c.gh.api('GET', `repos/${c.repo}`)) || {}).default_branch || 'main';
-    return say(o, await w.start(c.gh, { card, ask, ref, dryRun: !!o['dry-run'], within: c.within }));
+    return say(o, await w.start(c.gh, { card, ask, ref, dryRun: !!o['dry-run'], lift: !!o.lift, within: c.within }));
   },
 };
 

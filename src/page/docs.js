@@ -101,8 +101,8 @@ const MARKUP = `
 <p class="note">An agent told "run the loop" asks <code>how loop-runner</code> and gets these steps. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
 <h2>6. The runner on GitHub</h2>
-<div class="scroll"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card the integrator gave it: the claim, the sign-in, the agent's acknowledgement, the work, the hand-in and the ring"></svg></figure></div>
-<p class="note">Nothing starts by itself: the integrator starts a run for one card. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
+<div class="scroll"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one card it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>
+<p class="note">A run works one card. The integrator starts it, or the look for work: the end of each run and each event that makes a card ready ask for one, and it starts at most <code>runs_per_hour</code> runs in an hour. Each part shows its state as it ends, so the integrator knows within a few minutes that the run works the card, or why not. An API with no credits releases the card, and it is no failure of the card.</p>
 
 <h2>7. Where Git comes in</h2>
 <div class="scroll"><figure><svg id="f-git" role="img" aria-label="The transitions that touch Git: the branch at the build claim, the pull request at the build push, the merge at the output bless"></svg></figure></div>

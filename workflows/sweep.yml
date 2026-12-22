@@ -2,6 +2,7 @@
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-sweep
+run-name: "flow-sweep ${{ inputs.cards }}${{ inputs.dry_run && ' dry run' || '' }}"
 
 on:
   workflow_dispatch:
@@ -25,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      lift:
+        description: "The person asks for it: start a new design although more cards wait for them than review_ceiling"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -39,15 +45,17 @@ env:
 jobs:
   sweep:
     concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
       group: flow-sweep
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take flow.html from se-flow's dev file
@@ -66,9 +74,24 @@ jobs:
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
         run: node "$FLOW" run --job sweep
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: sweep
           path: ${{ runner.temp }}/sweep
           if-no-files-found: ignore
+  next:
+    needs: sweep
+    if: ${{ always() && !inputs.dry_run }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Look for what is next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"

@@ -5,11 +5,13 @@
 //   run(number, act, opts, io) -> { number, from, to, steps, results, dry }
 //   parse(args, flags)          -> { _: [positional], <flag>: value }
 //   roleOf(args, env)           -> the caller's role; a refusal when an agent claims to be a person
+//   ownerHere(env)              -> the owner a claim made here names
 //   gate(event, io)             -> the gate's problems for one issue event (workflows/gate.yml)
 'use strict';
 const fs = require('fs');
 const acts = require('../acts.js');
 const template = require('../template/index.js');
+const kept = require('../template/kept.js');
 const github = require('./github-write.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
@@ -45,6 +47,14 @@ function roleOf(a, env = process.env) {
     throw new Error(`this runs in ${who}, and a person's acts are the person's (SPEC R5.a); expected a person at their own terminal or in the page; remedy: ask the person to make the move`);
   }
   return role;
+}
+
+// The owner a claim made here names (src/owner.js): this run of a workflow, else this Claude session, else nobody. A
+// cloud session's variable holds its id with another first word than the session tools use.
+function ownerHere(env = process.env) {
+  if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_RUN_ID) return `run:${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT || 1}`;
+  const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || '').replace(/^cse_/, 'session_') || env.CLAUDE_CODE_SESSION_ID;
+  return id ? `session:${id}` : '';
 }
 
 function readFile(file) {
@@ -87,7 +97,17 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
-  const plan = acts.steps(card, act, Object.assign({ comments: notes }, opts));
+  let plan;
+  try {
+    plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
+  } catch (e) {
+    // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
+    const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';
+    if (text && !notes.some((c) => String(c.body || '').includes(text))) {
+      await request('POST', `issues/${number}/comments`, { body: text }).catch((x) => { e.message += `\nIts points are not kept on the card (${x.message}): keep them in the next push`; });
+    }
+    throw e;
+  }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
@@ -146,4 +166,4 @@ async function gate(event, how = {}) {
   return problems;
 }
 
-module.exports = { parse, roleOf, notAPerson, readFile, numberOf, run, report, gate, gateText };
+module.exports = { parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };

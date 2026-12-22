@@ -5,6 +5,7 @@
 // of the new row with the tier of the card's phase, so no agent writes a model name; it refuses an update whose newest
 // row is not new. The runner and the sweep stamp their own row. Shared: no node built-ins.
 'use strict';
+const B = require('../body.js');
 
 const HEAD = ['Version', 'Date', 'Event', 'Model', 'What changed'];
 const MODEL = /^(haiku|sonnet|opus|person|claude-[\w.-]+)$/;
@@ -13,27 +14,27 @@ const ROW_FORM = `| v<n> | <YYYY-MM-DD> | <event> | <model> | <what changed> |`;
 // The word a row names for a model id: its tier (claude-sonnet-… is sonnet), or the id itself.
 const modelWord = (model) => { const m = /^claude-(haiku|sonnet|opus)(-|$)/.exec(String(model || '')); return m ? m[1] : String(model || ''); };
 
-const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-const lineOf = (cells) => `| ${cells.join(' | ')} |`;
+const lineOf = (cells) => `| ${cells.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`;
 const clean = (t) => String(t == null ? '' : t).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 
 // The section's table: { lines, at: index of its first line in the body's lines, head, model: column or -1,
 // rows: [{ v, cells, i }] }, or null where the body has none.
 function parse(body) {
-  const lines = String(body || '').replace(/\r\n/g, '\n').split('\n');
-  const h = lines.findIndex((l) => /^##\s+Versions\s*$/.test(l));
+  const all = B.lines(body);
+  const lines = all.map((l) => l.text);
+  const h = all.findIndex((l) => l.level === 2 && B.same(l.name, 'Versions'));
   if (h < 0) return null;
-  let end = lines.findIndex((l, i) => i > h && /^##\s/.test(l));
+  let end = all.findIndex((l, i) => i > h && (l.level === 1 || l.level === 2));
   if (end < 0) end = lines.length;
-  const first = lines.findIndex((l, i) => i > h && i < end && /^\s*\|/.test(l));
+  const first = all.findIndex((l, i) => i > h && i < end && l.row);
   if (first < 0) return { lines, section: h, at: -1, head: [], model: -1, rows: [] };
   let last = first;
-  while (last + 1 < end && /^\s*\|/.test(lines[last + 1])) last++;
-  const head = cellsOf(lines[first]);
+  while (last + 1 < end && all[last + 1].row) last++;
+  const head = B.cells(lines[first]);
   const rows = [];
   for (let i = first + 1; i <= last; i++) {
-    if (/^\s*\|?\s*:?-{2,}/.test(lines[i])) continue;
-    const cells = cellsOf(lines[i]);
+    if (B.isRule(lines[i])) continue;
+    const cells = B.cells(lines[i]);
     const m = /^v(\d+)$/i.exec(cells[0] || '');
     if (m) rows.push({ v: Number(m[1]), cells, i });
   }
@@ -62,8 +63,8 @@ function withModel(t) {
   const lines = t.lines.slice();
   const at = Math.min(3, t.head.length);
   for (let i = t.at; i <= t.last; i++) {
-    const cells = cellsOf(lines[i]);
-    const sep = /^\s*\|?\s*:?-{2,}/.test(lines[i]);
+    const cells = B.cells(lines[i]);
+    const sep = B.isRule(lines[i]);
     cells.splice(at, 0, i === t.at ? 'Model' : sep ? '---' : '');
     lines[i] = lineOf(cells);
   }
@@ -74,10 +75,9 @@ function withModel(t) {
 // gets the model; without one, a row is added. row: { date, event, model, what }.
 function stamp(before, after, row) {
   let t = parse(after);
-  const front = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(\n|$)/.exec(String(after || ''));
   if (!t || t.at < 0) {
-    const head = front ? front[0] : '';
-    const rest = String(after || '').slice(head.length).replace(/^\n+/, '');
+    const { raw: head, rest: text } = B.front(after);
+    const rest = text.replace(/^\n+/, '');
     const section = !t ? `## Versions\n\n${lineOf(HEAD)}\n|---|---|---|---|---|\n` : null;
     if (section) return stamp(before, `${head}${head ? '\n' : ''}${section}\n${rest}`, row);
     // A heading without a table: the table goes under it.

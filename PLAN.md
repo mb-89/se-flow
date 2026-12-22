@@ -17,7 +17,7 @@ Draft of 21 Dec 2026.
 | `se/process/templates/work-item/` (the template, the worker's text) | 312 | `src/template/`, `template` | A3 |
 | `tools/card_write.py`, `tools/card_gate.py` (the one write path, the gate) | 211 | `new`, `push`, the gate workflow | A3 |
 | `tools/card_runner.py`: claim, hand-in, the bless records | part of 1405 | `src/node/act.js`, `push`, `bless`, `send-back` | A3 |
-| `tools/card_runner.py`: the agent run, tiers, heartbeat | part of 1405 | `src/node/runner/` | A4 |
+| `tools/card_runner.py`: the agent run, tiers | part of 1405 | `src/node/runner/` | A4 |
 | `tools/card_batch.py`, `tools/card_sweep.py` | 1020 | `src/node/runner/batch.js`, `sweep` | A4 |
 | `.github/workflows/card-runner.yml`, `card-sweep.yml`, `card-gate.yml` | 475 | `workflows/` (installed by `setup`) | A3, A4 |
 | new: the plan, milestones, urgent along the path | | `src/plan.js` | A2 |
@@ -40,13 +40,14 @@ Then:
 | Card | What | Waits for |
 |---|---|---|
 | B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, the Pages workflow for `dev/` and `release/` (see "Hosting"), `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
-| B2 SE switches over | SE's runner and link use se-flow's dev file, with no copy and no pin in SE; SE's own rules come in as settings (below) | B1 |
+| B2 SE switches over | SE's runner and link use se-flow's dev file, with no pin in SE; its sessions run the copy `setup` puts there; SE's own rules come in as settings (below) | B1 |
 | C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
 
 ## How SE switches over (B2)
 
-1. SE uses se-flow's dev file (see "Hosting"): no copy, no pin, and no pull request in SE when se-flow changes (the
-   person, 21 Dec). `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
+1. SE's workflows and its link use se-flow's dev file (see "Hosting"): no pin, and no pull request in SE when se-flow
+   changes (the person, 21 Dec). SE's sessions run the file in SE, `.flow/flow.html`, so a worker downloads nothing when it
+   starts (the person, 22 Dec); `setup` says when it is older, and `setup --write` renews it. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
 2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
    that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
    refuses a card the query refuses.
@@ -99,7 +100,8 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    In Auto mode a child session starts sessions without a question (21:33, and 14 Dec). Auto mode drops broad
    interpreter rules such as `Bash(node:*)`, so its classifier refused a child's `node /tmp/flow.html ...`
    ("Undermining Oversight"). The narrow rule lifts that: the allow list holds `Bash(node /tmp/flow.html:*)` (SE #2958),
-   and a session runs each flow command alone, as `node /tmp/flow.html <command>`, with no prefix and no `export`,
+   when each session took the file to `/tmp`. Now a session runs the project's file, each flow command alone, as
+   `node .flow/flow.html <command>`, and the narrow rule must name that path. It has no prefix and no `export`,
    `cd` or `&&` around it. A command that starts with a variable assignment matched no rule, so the proxy variables
    are in `.claude/settings.json`'s `env` (SE #2959). Evidence: an Auto-mode child worker (SE#2759, 21:50) ran the flow tool unasked
    after SE #2958. Not yet tested: a child integrator.
@@ -116,14 +118,17 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
    claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
    card to claim.
-5. **No rings.** Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
+5. **No rings, and no waiting for a schedule.** The runner starts on its own (SPEC R7.g; the person, 22 Dec: a
+   cron did not fire once in five hours, while 17 dispatched runs worked). The end of each run and each event that makes a
+   card ready start `flow-next`, which looks for work and starts it, within `runs_per_hour`. Its schedule is the last
+   net. Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
    the integrator's own wake every `integrator_check_min` minutes, and the pull requests it subscribes to
    (`subscribe_pr_activity`). A workflow run reports on the card's issue and its pull request, and the integrator reads
    them when it looks (`watch`). The doorbell's code is gone (the person, 21 Dec, 22:00); the page never rang (the fire
    endpoint answers no browser: no CORS, A1's measurement).
-6. **The repository keeps three thin files**, `flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`. Each takes
+6. **The repository keeps four thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
-   update. No file holds a schedule and no job rings. `flow-doorbell.yml` goes.
+   update. Only `flow-next.yml` holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
 
 **Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first
 draft is gone too, see point 2):
@@ -148,7 +153,7 @@ draft is gone too, see point 2):
    roles, the settings, and each step as SIPOC (supplier, input, process, output, customer). CUE validates it, so
    se-flow writes no validator of its own; for example, every input of a step is the output of an earlier step, and
    every move has one owner. From it come, generated and never written by hand: `flow.json`, which the tool reads;
-   the three thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
+   the thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
    behaviour stays in `flow.html`. `contract/flow.cue` stays the contract toward the projects and takes its types
    from the same definition.
 

@@ -7,25 +7,33 @@
 //                                                   seed { repo: { owner, name } }
 //   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
 //
-// A step is { method, path, body?, save?, ok404?, unless? }. `path` is below repos/<owner>/<name>/. A string
-// `{name.a.b}` in a path or a body value is the field a.b of the answer an earlier step saved as `name`.
-// `unless(results)` skips the step when it answers true.
+// A step is { method, path, body?, save?, ok404?, unless?, or? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
+// is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field; each string
+// there goes out as it is, for a card's text may hold braces of its own.
+// `unless(results)` skips the step when it answers true. `or` { when, answer }: the answer that stands for a refusal whose
+// text matches `when`.
 //
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
-//   pull        { role, comments, base?, by?, lease? }                            the claim; a build gets its branch
-//   push        { role, body, base? }                                             the hand-in; a build opens its pull request
+//   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
+//   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
+//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
-//   plan        { role, milestone? } backlog { role }                             a person's
-//   checks fail { problems }         lease ends {}                                the tool's
+//   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
+//   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
+const B = require('./body.js');
 const template = require('./template/index.js');
 const model = require('./model.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const kept = require('./template/kept.js');
+const claimOwner = require('./owner.js');
+const answers = require('./answers.js');
+const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
 
@@ -69,7 +77,7 @@ function transition(state, act, role, to) {
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 // The card's id: `id:` of the front matter, else the title's first word, else its number.
 function idOf(card) {
-  const f = template.front(card.body).fields;
+  const f = B.front(card.body).fields;
   if (f.id != null && SAFE_ID.test(String(f.id))) return String(f.id);
   const w = String(card.title || '').split(' ')[0];
   return SAFE_ID.test(w) && /\d/.test(w) ? w : String(card.number);
@@ -77,18 +85,33 @@ function idOf(card) {
 const branchOf = (card) => 'work/' + idOf(card);
 
 const enc = encodeURIComponent;
+// A value of a step's body that an earlier step answers.
+class From { constructor(ref) { this.ref = ref; } }
+const from = (ref) => new From(ref);
+const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
   const out = [];
   const a = add.filter(Boolean);
   if (a.length) out.push({ method: 'POST', path: `issues/${n}/labels`, body: { labels: a } });
-  for (const r of remove.filter(Boolean)) out.push({ method: 'DELETE', path: `issues/${n}/labels/${enc(r)}`, ok404: true });
+  for (const r of remove.filter(Boolean)) out.push(unlabel(n, r));
   return out;
 }
+// The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
+const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
 const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: text } });
 const numbersOf = (v) => list(v == null ? [] : v).map((x) => Number(String(x).replace(/^#/, ''))).filter((x) => Number.isInteger(x) && x > 0);
 
-function mustHaveNoGaps(body, state, kind, comments) {
-  const gaps = template.gaps(body, state, { kind, comments });
+// What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
+// { comments, earlier }. The sweep asks the same before it pushes.
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts));
+
+// What a hand-in may not change: the card's id, for it names the card's branch, and its template, for it names the checks.
+function named(card, body) {
+  const pairs = [['id', idOf(card), idOf({ ...card, body })], ['template', template.kindOf(card.body), template.kindOf(body)]];
+  return pairs.filter(([, was, now]) => was && now && was !== now).map(([key, was, now]) => `front matter ${key} was "${was}" and is "${now}": a hand-in keeps it; remedy: write "${key}: ${was}"`);
+}
+
+function mustHaveNoGaps(gaps, state) {
   if (gaps.length) {
     const e = refuse(`the card has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
       'fix each gap, then run it again; node flow.html template <kind> shows the template');
@@ -107,26 +130,25 @@ const ACTS = {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = numbersOf(o.plan)[0] || null;
     const t = transition(null, 'create', o.role, plan ? 'ready' : 'backlog');
-    mustHaveNoGaps(o.body, t.to, kind);
-    const title = o.title || (/^# (.+)$/m.exec(template.front(o.body).rest) || [])[1] || '';
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }), t.to);
+    const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     const steps = [{ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' }];
     // A milestone depends on the cards it names; a planned card is one a milestone depends on.
     if (kind === 'milestone') {
-      for (const b of numbersOf(template.front(o.body).fields.blocked_by)) {
+      for (const b of numbersOf(B.front(o.body).fields.blocked_by)) {
         steps.push({ method: 'GET', path: `issues/${b}`, save: 'b' + b });
-        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: `{b${b}.id}` } });
+        steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`b${b}.id`) } });
       }
     }
-    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: '{new.id}' } });
+    if (plan) steps.push({ method: 'POST', path: `issues/${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     return { from: 'new', to: t.to, steps };
   },
 
   pull(card, o) {
     let to = null;
     if (card.state === 'sent-back') {
-      const r = bless.newest(o.comments);
-      to = r && r.tab === 'output' ? 'build' : 'design';
+      to = require('./engine.js').reworkPhase(Object.assign({}, card, { answer: answers.newest(o.comments) }));
     }
     const t = transition(card.state, 'pull', o.role, to);
     const n = card.number;
@@ -135,7 +157,7 @@ const ACTS = {
     const steps = [];
     if (t.to === 'build' && card.state === 'input-blessed') {
       // The guard "bless fits body": the newest bless covers the body as it stands.
-      const r = bless.newest(o.comments);
+      const r = answers.newest(o.comments);
       if (!bless.standsFor(card.body, r) || r.tab !== 'input') {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
@@ -150,18 +172,20 @@ const ACTS = {
       const fresh = (r) => !!r.existing;
       steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh });
       steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head', unless: fresh });
-      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{head.tree.sha}', parents: ['{base.object.sha}'] }, save: 'first', unless: fresh });
-      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: '{first.sha}' }, unless: fresh });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('head.tree.sha'), parents: [from('base.object.sha')] }, save: 'first', unless: fresh });
+      steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: from('first.sha') }, unless: fresh });
       // The branch there already: its commits, then the blessed-design commit where none carries it.
       steps.push({ method: 'GET', path: `commits?sha=${enc(branch)}&per_page=100`, save: 'history', unless: (r) => !r.existing });
       const kept = (r) => !r.existing || carries(r);
       steps.push({ method: 'GET', path: 'git/commits/{existing.object.sha}', save: 'tip', unless: kept });
-      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: '{tip.tree.sha}', parents: ['{existing.object.sha}'] }, save: 'blessed', unless: kept });
-      steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: '{blessed.sha}' }, unless: kept });
+      steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('tip.tree.sha'), parents: [from('existing.object.sha')] }, save: 'blessed', unless: kept });
+      steps.push({ method: 'PATCH', path: `git/refs/heads/${branch}`, body: { sha: from('blessed.sha') }, unless: kept });
     }
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
-    const until = o.lease ? `; lease until ${o.lease}` : '';
-    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to})${until}.`));
+    // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
+    // the comment of its own claim. The runner's claim has the claim label too.
+    steps.push(comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`));
+    const runs = o.role === 'runner';
+    steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));
     return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
   },
 
@@ -171,15 +195,17 @@ const ACTS = {
     // Model cell with the tier of the card's phase, so the agent writes no model name.
     const phase = card.state === 'design' ? 'design' : 'build';
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, model.tierOf(card, phase));
-    mustHaveNoGaps(body, t.to, template.kindOf(card.body));
     const n = card.number;
+    if (o.claim !== undefined && !(require('./engine.js').held(card) && claimOwner.ownerOf(o.comments) === o.claim)) {
+      throw refuse(`the claim of #${n} is not of ${o.claim || 'this hand-in'} any more`, 'the claim the work was done under', `node flow.html moves ${n} says where it stands`);
+    }
+    mustHaveNoGaps(handInGaps(card, body, t.to, { comments: o.comments }), t.to);
     if (body !== card.body) {
       const problems = versions.check(card.body, body);
-      if (problems.length) throw refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again');
+      if (problems.length) throw Object.assign(refuse(`#${n}: the update names no model: ${problems.join('; ')}`, 'a new row in ## Versions that names the model that wrote it', 'add the row, then push again'), { gaps: problems });
     }
+    // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
-    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state)]));
     let branch = null;
     if (card.state === 'build') {
       // Pushing the build opens its pull request; one that is open already stays.
@@ -189,10 +215,17 @@ const ACTS = {
       steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
+        or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nMerge it after the person blesses the design output on the issue. Do not merge it before.` },
       });
     }
-    steps.push(comment(n, `Handed in (${t.to}).`));
+    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
+    // What this hand-in took away without a word of its own; the person reads the card next.
+    const said = [`Handed in (${t.to}).`];
+    if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
+    if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    steps.push(comment(n, said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
 
@@ -211,10 +244,12 @@ const ACTS = {
     const t = transition(card.state, 'plan', o.role);
     const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
     const m = numbersOf(o.milestone)[0];
-    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: '{self.id}' } });
+    if (m) steps.push({ method: 'GET', path: `issues/${card.number}`, save: 'self' }, { method: 'POST', path: `issues/${m}/dependencies/blocked_by`, body: { issue_id: from('self.id') } });
     return { from: card.state, to: t.to, steps };
   },
+  // A design that waits for the person is dropped by an answer, with its record; a ready card just goes.
   backlog(card, o) {
+    if (bless.TAB[card.state]) return answer(card, 'drop', 'backlog', o);
     const t = transition(card.state, 'backlog', o.role);
     return { from: card.state, to: t.to, steps: relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]) };
   },
@@ -225,11 +260,23 @@ const ACTS = {
     steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
     return { from: card.state, to: t.to, steps };
   },
+  // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
-    const t = transition(card.state, 'lease ends', 'tool');
-    const steps = relabel(card.number, [labelOf(t.to)], [labelOf(card.state)]);
-    steps.push(comment(card.number, `Released by the tool: nobody renewed the lease${o.why ? ' (' + o.why + ')' : ''}. The card is back in its queue.`));
-    return { from: card.state, to: t.to, steps };
+    const { claimedLabels } = require('./engine.js');
+    const states = def.states.filter((s) => s.labels.some((l) => (card.labels || []).includes(l)));
+    const claimed = states.find((s) => claimedLabels.has(s.labels[0]));
+    // A change of state cut short leaves two state labels; the claimed one goes, and the other says where the card is.
+    const other = states.find((s) => s !== claimed);
+    let to = other ? other.id : card.state;
+    let add = [];
+    if (claimed && !other) {
+      const back = (answers.newest(o.comments) || {}).act === 'send-back';
+      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back).to;
+      add = [labelOf(to)];
+    }
+    const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card)]);
+    steps.push(comment(card.number, claimed && other ? `${o.note}\n\nThe card had moved on before that: it is ${to}, not back in its queue.` : o.note));
+    return { from: card.state, to, steps };
   },
 };
 
@@ -273,15 +320,12 @@ function pick(results, ref) {
   const [name, ...path] = ref.split('.');
   let v = results[name];
   for (const p of path) v = v == null ? v : v[p];
-  if (v == null) throw new Error(`the step's {${ref}} has no value: an earlier step did not answer it; remedy: run the act again`);
+  if (v == null) throw new Error(`the step's value ${ref} is not there: an earlier step did not answer it; remedy: run the act again`);
   return v;
 }
+const fillPath = (path, results) => path.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
 function fill(x, results) {
-  if (typeof x === 'string') {
-    const whole = /^\{([a-z][\w]*(\.[\w]+)+)\}$/i.exec(x);
-    if (whole) return pick(results, whole[1]);
-    return x.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
-  }
+  if (x instanceof From) return pick(results, x.ref);
   if (Array.isArray(x)) return x.map((y) => fill(y, results));
   if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v, results)]));
   return x;
@@ -295,14 +339,15 @@ async function perform(list, request, seed) {
     if (s.unless && s.unless(results)) continue;
     let answer;
     try {
-      answer = await request(s.method, fill(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
+      answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
       if (s.ok404 && e.status === 404) continue;
-      throw e;
+      if (!s.or || !s.or.when.test(e.message)) throw e;
+      answer = s.or.answer;
     }
     if (s.save) results[s.save] = answer;
   }
   return results;
 }
 
-module.exports = { steps, perform, transition, movesFrom, cardOf, labelOf, idOf, branchOf, ACTS };
+module.exports = { steps, perform, handInGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

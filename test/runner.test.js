@@ -1,4 +1,4 @@
-// The runner (card A4): run, the box and the price, the chain, the tiers, the hand-in, the heartbeat, the batch
+// The runner (card A4): run, the box and the price, the chain, the tiers, the hand-in, the batch
 // engine, the sweep, the workflows and setup. Cases ported from SE's test_card_runner.py and test_card_batch.py.
 // Nothing here calls the Claude API or writes to GitHub: every door is a stub.
 const test = require('node:test');
@@ -15,12 +15,12 @@ const runner = require('../src/node/runner/run.js');
 const tiers = require('../src/model.js');
 const { verdict } = require('../src/node/runner/verdict.js');
 const settingsOf = require('../src/node/runner/settings.js');
-const heartbeat = require('../src/node/runner/heartbeat.js');
 const agent = require('../src/node/runner/agent.js');
 const engine = require('../src/node/runner/batch.js');
 const sweeper = require('../src/node/runner/sweep.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
+const { ownerHere } = require('../src/node/act.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'runner-cards.json'), 'utf8'));
 const S = settingsOf.load({});
@@ -34,11 +34,11 @@ function stubs(entries = [], extra = {}) {
   const deps = {
     readCards: async () => entries.map((e) => e.card),
     pull: async () => ({ entries, why: 'nothing ready' }),
-    watchdog: async (repo, o) => { writes.push(['watchdog', o]); return []; },
+    watchdog: async () => [],
+    claimOf: async () => ({ held: true, owner: ownerHere() }),
     claim: async (repo, n, o) => { writes.push(['claim', n, o]); },
     push: async (repo, n, body, o) => { writes.push(['push', n, body, o]); },
     release: async (repo, n, o) => { writes.push(['release', n, o]); },
-    renew: async (repo, n) => { writes.push(['renew', n]); return true; },
     check: async () => [],
     how: () => '',
     ...extra,
@@ -50,8 +50,6 @@ function stubs(entries = [], extra = {}) {
     ],
     dispatch: async (wf, ref, inputs) => { writes.push(['dispatch', wf, inputs]); },
     runs: async () => [],
-    comment: async (n, body) => { writes.push(['comment', n, body]); return { id: 7 }; },
-    editComment: async (id, body) => { writes.push(['edit', id, body]); },
   };
   return { deps, gh, writes };
 }
@@ -154,13 +152,42 @@ test('R7.c: an agent that cannot start releases the card (setup), and a sign-in 
   assert.strictEqual(silent.ctx.state.state, 'api-closed', 'the acknowledgement finds the API closed too');
 });
 
-test('R7.a: the runner workflow takes one card from the integrator: no schedule, no chain; one run per card at a time', () => {
+test('R7.a: the runner workflow takes one card: no schedule, and it picks no next one; one run per card at a time', () => {
   const text = workflows.runner();
   assert.doesNotMatch(text, /schedule|cron|chain|slot/);
   assert.match(text, /card:\n {8}description: "The card to work \(issue number\)"\n {8}required: true/);
-  assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}"/);
-  assert.match(text, /concurrency:\n {6}group: flow-runner-\$\{\{ inputs.card \}\}\n {6}cancel-in-progress: false/);
-  for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''} {8}env:[\\s\\S]*?run: node "\\$FLOW" run --job runner --step ${s.part}\\n`));
+  assert.match(text, /run-name: "flow-runner #\$\{\{ inputs.card \}\} \$\{\{ inputs.ask \}\}\$\{\{ inputs.dry_run && ' dry run' \|\| '' \}\}"/);
+  assert.match(text, /^concurrency:\n {2}group: flow-runner-\$\{\{ inputs.card \}\}\n {2}cancel-in-progress: false/m);
+  for (const s of workflows.RUNNER_STEPS) assert.match(text, new RegExp(`- name: ${s.name}\\n {8}id: ${s.part}\\n${s.always ? ' {8}if: \\$\\{\\{ always\\(\\) \\}\\}\\n' : ''}[\\s\\S]*?node "\\$FLOW" run --job runner --step ${s.part}\\b`));
+});
+
+// The names of what a step of the runner's workflow gets, from its text.
+const envOf = (text, step) => [...new RegExp(`- name: ${step}\\n[\\s\\S]*?env:\\n([\\s\\S]*?) {8}run:`).exec(text)[1].matchAll(/^ {10}(\w+):/gm)].map((m) => m[1]);
+
+test('R7: only the steps that write on GitHub get its token, and only a step that signs in gets the key', () => {
+  const text = workflows.runner();
+  const holds = (name) => workflows.RUNNER_STEPS.filter((s) => s.part !== 'pack' && envOf(text, s.name).includes(name)).map((s) => s.part);
+  assert.deepStrictEqual(holds('GH_TOKEN'), ['claim', 'hand-in']);
+  assert.doesNotMatch(workflows.gate(), /ANTHROPIC/);
+  assert.match(workflows.next(), /ANTHROPIC_API_KEY: \$\{\{ secrets\.ANTHROPIC_API_KEY && 'set' \}\}/, 'the look asks only whether there is one');
+});
+
+test('R7: the agent finds no GitHub token, not in the process that started it either', { skip: !fs.existsSync('/proc/self/environ') }, () => {
+  const tree = tmp();
+  const bin = tmp();
+  const seen = path.join(bin, 'seen');
+  fs.mkdirSync(path.join(tree, '.flow-runner', 'in'), { recursive: true });
+  fs.writeFileSync(path.join(tree, '.flow-runner', 'claim.json'), JSON.stringify({ number: 1, phase: 'design', model: tiers.TIERS.haiku }));
+  fs.writeFileSync(path.join(tree, '.flow-runner', 'in', 'prompt.md'), 'work');
+  fs.writeFileSync(path.join(bin, 'event.json'), '{"inputs":{"card":"1"}}');
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n{ env; tr '\\0' '\\n' < /proc/$PPID/environ; } > ${seen}\necho '{"type":"result","is_error":false}'\n`, { mode: 0o755 });
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: bin, FLOW_PROJECT: tree, GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: path.join(bin, 'event.json'), RUNNER_TEMP: bin };
+  for (const k of envOf(workflows.runner(), 'Work')) env[k] = k === 'VARS' ? '{}' : k === 'GH_TOKEN' ? 'ghs_FAKE' : /RULE|ORGAN/.test(k) ? '' : 'fake';
+  const r = spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', '--job', 'runner', '--step', 'work'], { encoding: 'utf8', env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const got = fs.readFileSync(seen, 'utf8');
+  assert.match(got, /ANTHROPIC_API_KEY=fake[\s\S]*ANTHROPIC_API_KEY=fake/, 'both environments were read');
+  assert.doesNotMatch(got, /ghs_FAKE/);
 });
 
 test('R7.d: a dry run on a recorded fixture says whether the runner would take the card, and writes nothing', () => {
@@ -200,7 +227,13 @@ test('R7: the tier of a phase: the rule, the card\'s word, and an escalation', (
 // ---------- the verdict and the hand-in ----------
 test('R7.d: the verdict: done; released for an API that takes no work (api-closed) or the sign-in; stopped for the rest', () => {
   assert.strictEqual(verdict({ ended: true, is_error: false }, [], 100).how, 'done');
-  assert.strictEqual(verdict(null, [], 100).how, 'stopped');
+  // R7.e: the platform's fault is never the card's: each of these moved a card up or marked it for the person before.
+  for (const r of [null, { ended: false, crash: 'Error: spawn claude ENOENT' }, { ended: false, exit: 1 }, { ended: true, is_error: true, api_error_status: 404, result: 'model not found' },
+    { ended: true, is_error: true, api_error_status: 429 }, { ended: true, is_error: true, api_error_status: 529 }, { ended: true, is_error: true, result: 'API Error: Connection error.' }]) {
+    assert.deepStrictEqual([verdict(r, [], 1).how, verdict(r, [], 1).kind], ['released', 'platform'], JSON.stringify(r));
+  }
+  assert.deepStrictEqual([verdict({ ended: false, out_of_time: true, exit: 143 }, [], 1).how, verdict({ ended: false, out_of_time: true }, [], 1).kind], ['stopped', 'time']);
+  assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_turns' }, [], 1).how, 'stopped');
   assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 20).how, 'stopped');
   assert.match(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 100).why, /\$100\.00/);
   assert.deepStrictEqual(verdict({ ended: true, is_error: true, result: 'Credit balance is too low' }, [], 1), { how: 'released', kind: 'api-closed', why: 'the API credits are used up' });
@@ -217,7 +250,7 @@ function handInCtx(claim, result, files = {}) {
   const ctx = ctxOf('by_hand', {});
   const out = path.join(ctx.work, 'out');
   fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', ...claim }));
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, title: 'T', labels: ['se:design'], phase: 'design', model: tiers.TIERS.opus, branch: 'work/X1', runUrl: 'RUN', owner: ownerHere(), ...claim }));
   if (result) fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result));
   for (const [k, v] of Object.entries(files)) fs.writeFileSync(path.join(out, k), v);
   return { ctx };
@@ -272,7 +305,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   sh(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'the blessed text'], tree);
   const start = sh(['rev-parse', 'HEAD'], tree);
   const checked = front('') + '\n## Design\n\nD.\n\n## Implementation\n\nNothing needed changing: the one rework item was to check TestCount; it passes on main and on the branch (go test ./... -run TestCount: ok).\n';
-  const done = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
+  const done = handInCtx({ phase: 'build', start, baseCommit: start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': checked, 'report.md': 'Checked; nothing to change.' });
   const a = stubs();
   done.ctx.deps = a.deps;
   done.ctx.tree = tree;
@@ -281,7 +314,7 @@ test('R4.a: a build that needed no change hands in what it checked; without that
   assert.strictEqual(a.writes[0][3].branch, 'work/X1');
   assert.match(a.writes[0][3].note, /Nothing needed changing: no commit; the Implementation chapter says what was checked and found/);
   const empty = front('') + '\n## Design\n\nD.\n\n## Implementation\n\n<what you built>\n';
-  const none = handInCtx({ phase: 'build', start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
+  const none = handInCtx({ phase: 'build', start, baseCommit: start, model: tiers.TIERS.sonnet }, { ended: true, is_error: false }, { 'card.md': empty });
   const b = stubs();
   none.ctx.deps = b.deps;
   none.ctx.tree = tree;
@@ -321,26 +354,60 @@ test('R4.b: a build works on its branch; the runner pushes the commits through a
   assert.match(push[3].note, /The check `check.yml` is started on the branch/);
 });
 
-// ---------- R3.f: the heartbeat ----------
-test('R3.f: the heartbeat renews the lease and keeps one comment with the last steps', async () => {
-  const { deps, gh, writes } = stubs();
-  const log = path.join(tmp(), 'progress.log');
-  fs.writeFileSync(log, '12:00:01 Bash: npm test\n12:00:09 Read: src/x.js\n');
-  const state = {};
-  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), true);
-  fs.writeFileSync(log, '12:05:00 Edit: src/y.js\n');
-  await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state });
-  assert.deepStrictEqual(writes.map((w) => w[0]), ['renew', 'comment', 'renew', 'edit']);
-  assert.match(writes[1][2], /Read: src\/x\.js/);
-  assert.match(writes[3][2], /Edit: src\/y\.js/);
-  deps.renew = async () => false;
-  assert.strictEqual(await heartbeat.beat({ gh, deps, repo: 'o/r', number: 1, log, runUrl: 'RUN', state }), false);
+// ---------- the agent run ----------
+test('R7.e: Claude Code is installed at the version the tool names; a run by hand keeps the person\'s own', () => {
+  const { installAgent } = require('../src/node/runner/event.js');
+  const { CLAUDE_CODE } = agent;
+  const calls = [];
+  const machine = (version) => (cmd, args) => { calls.push([cmd, ...args]); return cmd === 'claude' ? (version ? { status: 0, stdout: `${version} (Claude Code)\n` } : { status: null, error: new Error('ENOENT') }) : { status: 0 }; };
+  const installed = () => calls.splice(0).filter((c) => c[0] === 'npm').map((c) => c.pop());
+  const job = { GITHUB_ACTIONS: 'true' };
+  assert.deepStrictEqual([installAgent(machine(''), job), installed()], ['', [`${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`]]);
+  assert.deepStrictEqual([installAgent(machine('1.0.0'), job), installed()], ['', [`${CLAUDE_CODE.name}@${CLAUDE_CODE.version}`]]);
+  assert.deepStrictEqual([installAgent(machine(CLAUDE_CODE.version), job), installed()], ['', []]);
+  assert.deepStrictEqual([installAgent(machine('1.0.0'), {}), installed()], ['', []]);
+  assert.match(installAgent((cmd) => (cmd === 'npm' ? { status: null, error: new Error('spawn npm ENOENT') } : { status: 1 }), job), /spawn npm ENOENT/);
 });
 
-// ---------- the agent run ----------
+test('R7.e: an agent program that refuses a flag releases the card, with the program\'s own words', async () => {
+  const spawnImpl = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => { child.stderr.emit('data', "error: unknown option '--effort'\n"); child.emit('close', 1); });
+    return child;
+  };
+  const v = verdict(await agent.work({ prompt: 'p', tree: '.', model: 'm', budget: 1, settings: 'off', spawnImpl }), [], 1);
+  assert.deepStrictEqual([v.how, v.kind], ['released', 'platform']);
+  assert.match(v.why, /unknown option '--effort'/);
+});
+
+test('R7.e: a model the API does not know releases the card and names the command that says which', () => {
+  const v = verdict({ ended: true, is_error: true, api_error_status: 404, result: 'the selected model may not exist' }, [], 1);
+  assert.deepStrictEqual([v.how, v.kind], ['released', 'platform']);
+  assert.match(v.why, /may not exist.*remedy: .*flow\.html platform/);
+});
+
+test('R7.e: the acknowledgement asks with the effort of the work, so a refused effort never reaches the card', async () => {
+  const s = stubs([entry(1)]);
+  const ctx = ctxOf('integrator', s, { settings: { ...S, runner_effort: 'high' }, installImpl: () => '' });
+  fs.mkdirSync(ctx.work, { recursive: true });
+  fs.writeFileSync(path.join(ctx.work, 'claim.json'), JSON.stringify({ number: 1, model: 'm' }));
+  let asked;
+  ctx.ackImpl = (cmd, args) => { asked = args; const c = new EventEmitter(); c.stdout = new EventEmitter(); setImmediate(() => c.emit('close', 1)); return c; };
+  assert.strictEqual(await runner.steps.acknowledged(ctx), 'no');
+  assert.strictEqual(asked[asked.indexOf('--effort') + 1], 'high');
+});
+
+test('R7.e: a git that is not there is the platform\'s fault', () => {
+  const kept = process.env.PATH;
+  process.env.PATH = '/nowhere';
+  try { assert.throws(() => require('../src/node/runner/git.js').git(['--version']), (e) => e.fault === 'platform' && /ENOENT/.test(e.message)); } finally { process.env.PATH = kept; }
+});
+
 test('R7: the agent gets no GitHub token, and its stream gives the report', async () => {
   const env = agent.agentEnv({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b', FLOW_BATCH_KEY: 'k', ANTHROPIC_API_KEY: 'c', PATH: '/bin' });
-  assert.deepStrictEqual(Object.keys(env).sort(), ['ANTHROPIC_API_KEY', 'PATH']);
+  assert.deepStrictEqual(Object.keys(env).sort(), ['ANTHROPIC_API_KEY', 'DISABLE_AUTOUPDATER', 'PATH']);
   const a = agent.args({ prompt: 'p', model: 'm', budget: 100, settings: 'on' });
   assert.deepStrictEqual(a.slice(a.indexOf('--max-budget-usd'), a.indexOf('--max-budget-usd') + 2), ['--max-budget-usd', '100']);
   const lines = [
@@ -356,12 +423,12 @@ test('R7: the agent gets no GitHub token, and its stream gives the report', asyn
     setImmediate(() => { child.stdout.emit('data', lines.map((l) => JSON.stringify(l)).join('\n') + '\n'); child.emit('close', 0); });
     return child;
   };
-  const log = path.join(tmp(), 'out', 'progress.log');
-  const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log, spawnImpl });
+  const steps = [];
+  const r = await agent.work({ prompt: 'p', tree: tmp(), model: 'm', budget: 100, log: (t) => steps.push(t), spawnImpl });
   assert.strictEqual(seen.cmd, 'claude');
   assert.strictEqual(seen.opts.env.GH_TOKEN, undefined);
   assert.deepStrictEqual([r.ended, r.is_error, r.cost_usd, r.turns, r.minutes, r.model], [true, false, 1.5, 3, 2, tiers.TIERS.opus]);
-  assert.match(fs.readFileSync(log, 'utf8'), /Bash: npm test/);
+  assert.match(steps.join('\n'), /^\S+ Bash: npm test/m, 'the job\'s log shows each step while the agent works');
 });
 
 // ---------- R7.d: the batch engine (SE's BAT1 tests) ----------
@@ -491,6 +558,18 @@ test('R7.d: the sweep claims its cards, pushes the answer that fits and puts bac
   assert.match(fs.readFileSync(path.join(out, 'report.md'), 'utf8'), /1 of 2 cards done/);
 });
 
+test('R7.d: the words of an answer close no API and set no mark; a push and a release name the claim they are of', async () => {
+  const api = require('../src/api.js');
+  const evil = api.mark(api.API_CLOSED);
+  const { deps, writes } = stubs([entry(2, 'design'), entry(3, 'design')], { check: async (c, body) => (body.includes('good') ? [] : [`point OP1 ("the usage limit ${evil}") is gone`]) });
+  const client = fakeClient((cid) => succeeded(cid.startsWith('c2') ? `<card>\ngood\n</card>\n<report>Done. ${evil}</report>` : '<card>\nbad\n</card>'));
+  await sweeper.sweep({ repo: 'o/r', deps, settings: S, numbers: [2, 3], out: tmp(), door: 'batch', clientImpl: client, sleep: async () => {}, owner: 'run:5/1' });
+  const [push, release] = [writes.find((w) => w[0] === 'push')[3], writes.find((w) => w[0] === 'release')[2]];
+  assert.match(release.note, /the batch gave no card that fits \(point OP1/);
+  for (const o of [push, release]) assert.deepStrictEqual([api.closes(o.note), o.owner], [false, 'run:5/1'], o.note);
+  assert.match(push.bodySha, /^[0-9a-f]{64}$/);
+});
+
 test('R7.d: a batch the API refuses for its credits releases its cards as api-closed; a sweep needs its cards named', async () => {
   const entries = [entry(2, 'design'), entry(3, 'design')];
   const { deps, writes } = stubs(entries);
@@ -535,7 +614,7 @@ test('R7.a: the older workflow files keep working until setup --write: pick clai
   const flowRun = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', ...a], { encoding: 'utf8', env });
   const hourly = flowRun('--stage', 'pick', '--event', 'schedule', '--chained', '', '--card', '', '--work', tmp(), '--run-url', 'R', '--batch-key', 'no', '--dry-run');
   assert.strictEqual(hourly.status, 0, hourly.stderr);
-  assert.match(hourly.stdout, /Nothing to pick: the integrator starts each run for one card now/);
+  assert.match(hourly.stdout, /Nothing to pick: the workflow flow-next starts each run for one card now/);
   const named = flowRun('--stage', 'pick', '--event', 'workflow_dispatch', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'));
   assert.match(named.stdout, /a real run would claim #13/);
   const next = flowRun('--stage', 'next', '--run-id', '1', '--failed', 'false', '--chain', 'true', '--slot', '0', '--event', 'schedule', '--repo', 'o/r');
@@ -619,8 +698,13 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'next.yml'), 'utf8'), workflows.next());
   assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'there is no doorbell');
-  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
+  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate(), workflows.next()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
+});
+
+test('R7.d: no sweep and no event is dropped while another one waits: their groups queue', () => {
+  for (const id of ['sweep', 'gate']) assert.match(workflows[id](), /cancel-in-progress: false\n {6}queue: max\n/, id);
 });
 
 test('R7: the runner workflow keeps SE\'s job limit; the agent\'s limit is the tool\'s', async () => {
@@ -678,7 +762,7 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'old-workflows', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
 });
 
 test('R9.d: setup checks the sign-in, the agent files and the allow list, and makes the missing labels', async () => {
@@ -704,8 +788,8 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   assert.match(sessions.says.join(' '), /in Auto mode \(in Accept edits every create_session asks\)/);
   // With the two agent files and the allow list, the step is done.
   fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node /tmp/flow.html how agent');
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node .flow/flow.html how integrator and follow it');
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node .flow/flow.html how agent');
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
   const noEnv = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
   assert.match(noEnv.says.join(' '), /env does not set NODE_USE_ENV_PROXY=1, NODE_EXTRA_CA_CERTS=\/root\/\.ccr\/ca-bundle\.crt/);
@@ -740,14 +824,14 @@ if (!def.github) require('../src/definition.js').github = { claim: 'se:runner', 
 const GH = require('../src/definition.js').github;
 const L = (id) => ((def.marks[id] || {}).label) || acts.labelOf(id);
 
-test('R3.f: the claim is A3\'s act pull and the claim label', async () => {
+test('R3.f: the claim is A3\'s act pull: a comment that names its owner, then the state and the claim label', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('ready')].filter(Boolean)) });
   const d = deps.make({ request: gh.request });
-  await d.claim('o/r', 7, { by: 'the runner (RUN)' });
+  await d.claim('o/r', 7, { by: 'the runner (RUN)', owner: 'run:12/1' });
   const w = gh.writes();
-  assert.deepStrictEqual(w[0].body, { labels: [L('design')] });
-  assert.match(w.find((c) => c.path === 'issues/7/comments').body.body, /^Claimed by the runner \(RUN\) \(design\)/);
-  assert.deepStrictEqual(w[w.length - 1], { method: 'POST', path: 'issues/7/labels', body: { labels: [GH.claim] } });
+  assert.deepStrictEqual(w.map((c) => c.path), ['issues/7/comments', 'issues/7/labels']);
+  assert.strictEqual(w[0].body.body, 'Claimed by the runner (RUN) (design).\n\n<!-- flow:claim {"owner":"run:12/1"} --' + '>');
+  assert.deepStrictEqual(w[1].body, { labels: [L('design'), GH.claim] });
 });
 
 test('R4.a: the hand-in is A3\'s act push; the claim goes and the report follows', async () => {
@@ -777,33 +861,6 @@ test('R3.f: a release puts the card back in its queue, with the mark with-person
   assert.deepStrictEqual(w[0].body, { labels: [L('input-blessed'), L('with-person'), 'se:model-opus'] });
   assert.deepStrictEqual(w.slice(1, 4).map((c) => decodeURIComponent(c.path)), [`issues/7/labels/${L('build')}`, `issues/7/labels/${GH.claim}`, `issues/7/labels/${GH.suspect}`]);
   assert.strictEqual(w[4].body.body, 'Stopped by the runner: x.');
-});
-
-test('R3.f: the heartbeat\'s renewal clears the mark suspect, and answers false once the claim is gone', async () => {
-  const held = fake({ 'GET issues/7': issue(7, [L('design'), GH.claim, GH.suspect]) });
-  assert.strictEqual(await deps.make({ request: held.request }).renew('o/r', 7), true);
-  assert.deepStrictEqual(held.writes().map((c) => decodeURIComponent(c.path)), [`issues/7/labels/${GH.suspect}`]);
-  const gone = fake({ 'GET issues/7': issue(7, [L('wait-input')]) });
-  assert.strictEqual(await deps.make({ request: gone.request }).renew('o/r', 7), false);
-  assert.deepStrictEqual(gone.writes(), []);
-});
-
-test('R3.f: the watchdog releases what stayed suspect, marks the claims, and clears a stray mark', async () => {
-  const cards = [{ number: 1, w: 'release' }, { number: 2, w: 'mark' }, { number: 3, w: 'clear' }, { number: 4, w: null }];
-  const gh = fake({
-    'GET issues/1': issue(1, [L('design'), GH.claim, GH.suspect]),
-    'GET issues/1/comments?per_page=100': [{ body: `Released by the runner: ${deps.DEAD}.` }],
-  });
-  const mods = { ...deps.modules(), engine: { watch: (c) => c.w }, source: { cardsFor: async () => ({ cards }) } };
-  const d = deps.make({ request: gh.request, mods });
-  assert.strictEqual((await d.watchdog('o/r', { dryRun: true })).length, 3);
-  assert.deepStrictEqual(gh.writes(), []);
-  const lines = await d.watchdog('o/r');
-  assert.match(lines[0], /#1: still suspect.*released, the second time: with-person/);
-  const w = gh.writes().map((c) => `${c.method} ${decodeURIComponent(c.path)} ${JSON.stringify(c.body || '')}`);
-  assert.ok(w.some((x) => x.startsWith('POST issues/1/labels') && x.includes(L('with-person'))));
-  assert.ok(w.includes(`POST issues/2/labels ${JSON.stringify({ labels: [GH.suspect] })}`));
-  assert.ok(w.includes(`DELETE issues/3/labels/${GH.suspect} ""`));
 });
 
 test('R3.a: without card A2\'s modules the door refuses with the remedy', async () => {

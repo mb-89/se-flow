@@ -4,10 +4,10 @@
 //   kinds()              the kind names
 //   get(kind, version?)  the template; the latest when no version is given; a refusal for an unknown kind
 //   kindOf(body)         the kind a body names in `template:` of its front matter, or null
-//   front(body)          the front matter as plain values, and the text after it
 //   skeleton(kind)       the body to fill: front matter, chapters, question rows, point tables
 //   gaps(body, state, opts)  every gap of a body in a state, at once (the checks of src/template/checks.js)
 'use strict';
+const { front } = require('../body.js');
 
 const KINDS = {
   'work-item': [require('./work-item.js')],
@@ -32,42 +32,11 @@ function refuseVersion(kind, version, all) {
   throw new Error(`template ${kind} has no version ${version}: it has ${all.map((t) => t.version).join(', ')}; remedy: write template_version: ${all[all.length - 1].version}, or leave it out for the latest`);
 }
 
-// The front matter as plain values: `key: value`, `key: [a, "b"]`, true, false and numbers.
-function front(body) {
-  const text = String(body || '').replace(/\r\n/g, '\n');
-  const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(\n|$)/.exec(text);
-  const fields = {};
-  if (!m) return { fields, rest: text, has: false };
-  const unq = (s) => { s = s.trim(); const q = /^"(.*)"$/.exec(s) || /^'(.*)'$/.exec(s); return q ? q[1] : s; };
-  const scalar = (s) => {
-    const u = unq(s);
-    if (u !== s.trim()) return u;
-    if (u === 'true') return true;
-    if (u === 'false') return false;
-    if (/^-?\d+(\.\d+)?$/.test(u)) return Number(u);
-    return u;
-  };
-  for (const line of m[1].split('\n')) {
-    const kv = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-    if (!kv) continue;
-    const v = kv[2].trim();
-    if (/^\[.*\]$/.test(v)) fields[kv[1]] = (v.slice(1, -1).match(/("[^"]*"|'[^']*'|[^,]+)/g) || []).map(scalar).filter((x) => x !== '');
-    else fields[kv[1]] = scalar(v);
-  }
-  return { fields, rest: text.slice(m[0].length), has: true };
-}
-
 function kindOf(body) {
   const t = String(front(body).fields.template || '').split('@')[0].trim();
   return KINDS[t] ? t : null;
 }
 
-const HEADS = {
-  checklist: ['ID', 'Question', 'Met', '!', 'Evidence'],
-  'field report': ['ID', 'Question', '!', 'Answer'],
-  deviations: ['ID', 'Deviation', 'Why'],
-  'open points': ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'],
-};
 const row = (cells) => '| ' + cells.join(' | ') + ' |';
 const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)];
 
@@ -82,8 +51,8 @@ function skeleton(kind) {
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');
     const ev = (q) => `<${q.kinds ? 'only for ' + q.kinds.join(', ') + ': ' : ''}${q.evidence}>`;
     const rows = ch.questions.map((q) => (ch.shape === 'checklist' ? [q.id, q.question, '', '', ev(q)] : [q.id, q.question, '', ev(q)]));
-    out.push(...table(HEADS[ch.shape], rows), '');
-    for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(HEADS[p.shape], []), '');
+    out.push(...table(t.heads[ch.shape], rows), '');
+    for (const p of ch.points || []) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');
     out.push('Bottom line: <one sentence>', '');
   }
   return out.join('\n');
@@ -132,4 +101,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, front, kindOf, skeleton, gaps, due, useChecks, useTrace, HEADS };
+module.exports = { kinds, get, kindOf, skeleton, gaps, due, useChecks, useTrace, table };

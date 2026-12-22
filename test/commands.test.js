@@ -60,7 +60,7 @@ test('R6.a, R1.d: how loop-runner gives its steps from flow.json, with the setti
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /Start them where too few run: cloud sessions titled integrator <owner>\/<name>/);
   assert.match(r.stdout, /max_workers is 3/);
-  assert.match(r.stdout, /review_floor is 3/);
+  assert.match(r.stdout, /review_ceiling is 10/);
   assert.match(r.stdout, /node flow.html pull --as agent --json/);
   for (const role of Object.keys(require('../flow.json').roles)) assert.strictEqual(flow('how', role).status, 0, role);
   const agent = json('how', 'agent');
@@ -72,7 +72,7 @@ test('R9.c, R8.a: settings names each value and where it comes from', () => {
   const s = json('settings', '--dir', path.join(__dirname, 'fixtures', 'se-order'));
   const depth = s.settings.find((x) => x.id === 'depth');
   assert.deepStrictEqual([depth.value, depth.source], [0, 'se.yaml components.flow']);
-  assert.strictEqual(s.settings.find((x) => x.id === 'lease').source, 'default');
+  assert.strictEqual(s.settings.find((x) => x.id === 'max_workers').source, 'default');
 });
 
 test('R8.b: a command that refuses says the cause, the expectation and the remedy', () => {
@@ -80,7 +80,7 @@ test('R8.b: a command that refuses says the cause, the expectation and the remed
     [['pull'], /no role named; expected --as <role>; remedy: pull --as agent/],
     [['pull', '--as', 'agent', '--fixture', fixture, '--bogus'], /the option --bogus is unknown/],
     [['moves', 'x', '--fixture', fixture], /"x" is no card number/],
-    [['moves', '999', '--fixture', fixture], /#999 is no open card/],
+    [['moves', '999', '--fixture', fixture], /#999 is no card or milestone of mb-89\/se; .*remedy: check the number/],
     [['how', 'boss'], /no role "boss"/],
     [['pull', '--as', 'agent'], /no repository named.*remedy: add --repo/],
   ]) {

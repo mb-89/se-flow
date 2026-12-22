@@ -1,6 +1,7 @@
 // The order of the page (SE cockpit, CP1.12): the plan order and the review order of the waiting cards. Pure
 // functions of the issues the page holds, each keyed "owner/name#number" in i._key, its repository in i._repo.
 'use strict';
+const B = require('../body.js');
 const C = require('../template/checks.js');
 const keyOf = (repo, n) => repo + '#' + n;
 
@@ -9,8 +10,8 @@ const keyOf = (repo, n) => repo + '#' + n;
 function packageId(i) {
   const m = /^([A-Z][A-Za-z]*\d+(?:\.\d+)*)\b/.exec(i.title || '');
   if (m) return m[1];
-  const f = /^---\s*\n[\s\S]*?^id:\s*([A-Za-z]+\d+(?:\.\d+)*)\s*$/m.exec(i.body || '');
-  return f ? f[1] : null;
+  const id = String(B.front(i.body).fields.id || '');
+  return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
 }
 function natural(a, b) {
   const ta = a.match(/\d+|\D+/g) || [], tb = b.match(/\d+|\D+/g) || [];
@@ -39,7 +40,7 @@ function planCmp(list) {
 // A pure function of the issue list: the page reads nothing more for it.
 function blockersOf(i, all) {
   const out = [];
-  const bb = C.frontOf(i.body).fields.blocked_by;
+  const bb = B.front(i.body).fields.blocked_by;
   for (const e of [].concat(bb == null || bb === '' ? [] : bb)) {
     const s = String(e).trim();
     let m = /^#?(\d+)$/.exec(s);
@@ -51,10 +52,12 @@ function blockersOf(i, all) {
   }
   return out;
 }
-function valueOf(all, done) {
+// The open cards that wait on each card, directly or through others: Map of key -> Set of keys. links: more blockers
+// per key than the front matter names (the links GitHub keeps), a Map of key -> [keys].
+function waitersOf(all, done, links) {
   const open = all.filter((i) => i.state === 'open' && !done(i));
-  const direct = new Map(open.map((i) => [i._key, blockersOf(i, all)]));
-  const value = new Map();
+  const direct = new Map(open.map((i) => [i._key, blockersOf(i, all).concat((links && links.get(i._key)) || [])]));
+  const waiters = new Map();
   for (const c of open) {
     // Everything c waits on, through the closure; a visited set ends cycles.
     const seen = new Set([c._key]);
@@ -63,12 +66,14 @@ function valueOf(all, done) {
       const k = stack.pop();
       if (seen.has(k)) continue;
       seen.add(k);
-      value.set(k, (value.get(k) || 0) + 1);
+      if (!waiters.has(k)) waiters.set(k, new Set());
+      waiters.get(k).add(c._key);
       for (const n of direct.get(k) || []) stack.push(n);
     }
   }
-  return value;
+  return waiters;
 }
+const valueOf = (all, done) => new Map([...waitersOf(all, done)].map(([k, s]) => [k, s.size]));
 // The MVP order: value, highest first; then the shorter estimate (none last); then the longer wait; then the plan.
 // ctx: { all: every issue the page holds, repos: the repositories in the order of the setting, done(issue) }.
 function mvpOrder(items, ctx) {
@@ -84,4 +89,4 @@ function reviewOrder(cards, ctx) {
   return C.swipeOrder(cards, ctx.parked || (() => false), (xs) => mvpOrder(xs, ctx));
 }
 
-module.exports = { packageId, natural, planCmp, blockersOf, valueOf, mvpOrder, reviewOrder };
+module.exports = { packageId, natural, planCmp, blockersOf, waitersOf, valueOf, mvpOrder, reviewOrder };

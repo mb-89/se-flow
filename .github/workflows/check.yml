@@ -3,12 +3,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # the runner starts it on a card's branch
+# It runs the code of a branch, so its token only reads (SPEC R7.h).
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       # The page's browser tests (test/page/run.cjs) need Playwright's Chromium. It is installed for CI only, outside

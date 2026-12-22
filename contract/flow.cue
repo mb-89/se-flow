@@ -92,6 +92,11 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
+	// A review: the questions to the person, then the choices the worker made in place of one.
+	questions?: [...{id: string, question: string, options: string, proposal: string}]
+	choices?: [...{id: string, choice: string, instead: string, why: string}]
+	// The questions an issue took, and the text outside the table of a point list, one sentence each.
+	also?: [...string]
 	// The model the card's phase starts on, on every box; null in the review queue.
 	model: {tier: "haiku" | "sonnet" | "opus", id: string} | null
 	tiers: {[string]: number}
@@ -110,6 +115,7 @@ package flow
 	waiting: int
 	// How many cards each filter, guard or state holds back.
 	held: {[string]: int}
+	review: #Review
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
@@ -119,11 +125,16 @@ package flow
 	partial?: true
 }
 
+// The person's queue: the cards that wait, those a worker has now, how many designs the high mark (review_ceiling) holds
+// back, and why; no text where it holds none.
+#Review: {waiting: int, underWay: int, held: int, why: string}
+
 // `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
 #Propose: {
 	repo: string
 	// Whether the Claude API takes work now (src/api.js): from the runner's comments on the cards.
 	api: {open: bool, since: string | null, why: string}
+	review: #Review
 	cards: [...{
 		number: int
 		ref:    #Ref
@@ -137,14 +148,15 @@ package flow
 	}]
 	start: {
 		sessions: [...{card: int, ref: #Ref, model: string, why: string}]
-		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$"}} | null
+		sweep:    {workflow: string, inputs: {cards: =~"^[0-9]+( [0-9]+)*$", lift?: "true"}} | null
 		either: [...#Dispatch]
 		probe: #Dispatch | null
 	}
 	unread?: [...#Ref]
+	partial?: true
 }
 
-#Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$"}}}
+#Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$", lift?: "true"}}}
 
 // `watch --json` and `start <card> --json`: the state of a run of the runner (the start check, PLAN.md step 4).
 #Watch: {
@@ -176,6 +188,7 @@ package flow
 		holds:    bool
 		why:      string | null
 	}]
+	unread?: [...#Ref]
 }
 
 // `why <card> --json`
@@ -189,6 +202,8 @@ package flow
 	of?:   int
 	ahead?: [...string]
 	key?: string
+	unread?: [...#Ref]
+	partial?: true
 }
 
 // `how <role> --json`
@@ -234,7 +249,7 @@ package flow
 }
 
 // The files `setup --write` writes into a project.
-setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml"]
+setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-next.yml"]
 
 // ---------- flow.json, as `flow` gives it ----------
 

@@ -10,7 +10,7 @@ const crypto = require('crypto');
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake } = require('./fake-github.cjs');
-const CHECKS = require('../../src/template/checks.js');
+const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
 const { MAX_BYTES } = require('../../build.js');
 
@@ -30,8 +30,10 @@ const OUTPUT_BODY = INPUT_BODY + ['## Design output', '', '### For the person', 
 
 // A raw body that only carries its estimate; the tests give its rendered HTML.
 const BODY_X = '---\nestimate_min: 10\n---\nx';
-// A poll: the open list with its own ETag (CP1.3).
-const isListPoll = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.labels === 'se:package' && r.query.per_page === '100';
+// A poll: what changed since the last read, with its own ETag (SPEC R5.i).
+const isListPoll = (r) => r.method === 'GET' && r.path.endsWith('/issues') && !!r.query.since;
+// The whole list of open cards, for the dependency links.
+const isWholeList = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.labels === 'se:package' && r.query.per_page === '100';
 function sha256(s) { return crypto.createHash('sha256').update(s, 'utf8').digest('hex'); }
 function answer(tab, act, bodyText) {
   return '<!-- se:answer ' + JSON.stringify({ v: 1, tab, act, body_sha256: sha256(bodyText) }) + ' -->\n**Answer**';
@@ -62,7 +64,7 @@ async function open(browser, fake, o = {}) {
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
   // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
-  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
+  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto(PAGE_URL + hash);
   return { ctx, page, outside, errors };
 }
@@ -945,7 +947,7 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks green');
   const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
-  assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two open lists with If-None-Match, both 304');
+  assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two asks for changes with If-None-Match, both 304');
   // A changed issue: one since read; its comments are asked with their ETag.
   const n2 = fake.log.length;
   fake.change(5, (i) => { i.title = 'Blessed input, new title'; });
@@ -1042,13 +1044,15 @@ test('T39 a start reads in the order of the queues: connection, open items, deta
   fake.add({ number: 20, title: 'Building with estimate', labels: ['se:package', 'se:iter-2', 'se:build'], body: FM(30), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 5 * 60e3) }] });
   fake.add({ number: 22, title: 'Blessed with estimate', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: FM(10), comments: [{ body: answer('input', 'bless', FM(10)) }] });
   fake.add({ number: 21, title: 'Merged with estimate', state: 'closed', labels: ['se:package', 'se:iter-2'], body: FM(10), events: [{ event: 'labeled', label: 'se:build', at: iso(Date.now() - 60 * 60e3) }, { event: 'labeled', label: 'se:wait-output', at: iso(Date.now() - 40 * 60e3) }] });
+  // A card without a comment needs no request for its comments: these two have one.
+  for (const n of [4, 7]) fake.issues.get(n).comments.push(fake.mkComment({ body: 'Handed in.' }));
   // Every detail answer takes 150 ms, so the requests that run at once form clear batches.
   fake.delayFn = (r) => (DETAIL.test(r.path) ? 150 : 0);
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   const log = fake.log;
   const at = (f) => log.findIndex(f);
-  const isList = (r) => r.path.endsWith('/issues') && r.query.per_page !== '1';
+  const isList = (r) => r.path.endsWith('/issues') && r.query.per_page !== '1' && !isListPoll(r);
   const firstList = at(isList);
   assert(at((r) => r.path === '/user') < firstList && at((r) => r.query.per_page === '1') < firstList, 'connection before the lists');
   eq(at((r) => isList(r) && r.query.state !== 'open'), -1, 'no list of closed items');
@@ -1313,7 +1317,7 @@ test('T47 writer check: check.cjs runs the page\'s own item checks on one issue;
   r = runCheck([acc, put('c0.json', [{ body: 'Plain talk.', user: { login: 'se-bot' } }])]);
   eq(r.status, 1, 'no record: refused');
   assert(r.stdout.includes('has no answer comment'), 'says why: ' + r.stdout);
-  r = runCheck([acc, put('c1.json', [{ body: INTEGRATOR, user: { login: 'se-bot' } }])]);
+  r = runCheck([acc, put('c1.json', [{ author_association: 'OWNER', body: INTEGRATOR, user: { login: 'se-bot' } }])]);
   eq(r.status, 0, 'the integrator accept is a valid record: ' + r.stdout);
   r = runCheck([put('closed.json', iss(['se:package'], '', 'closed'))]);
   eq(r.status, 0, 'done is not checked');
@@ -1336,20 +1340,20 @@ test('T47 writer check: check.cjs runs the page\'s own item checks on one issue;
   assert(pageBad.size > 0, 'some problems seen');
 });
 
-test('T48 the buffer holds startable work only; a new dependency link shows at the next poll, also after a reload', async (b, fake) => {
+test('T48 the buffer holds startable work only; a new dependency link shows with the next whole list, also after a reload', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Blocker', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(30) });
   fake.add({ number: 2, title: 'BB1 Blessed, blocked', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(10), blockedBy: [1], comments: [{ body: answer('input', 'bless', EST(10)) }] });
   fake.add({ number: 3, title: 'BB2 Sent back, blocked', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: EST(10), blockedBy: [1], comments: [{ body: answer('input', 'send-back', EST(10)) }] });
   fake.add({ number: 4, title: 'BB3 Blessed, free', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: EST(10), comments: [{ body: answer('input', 'bless', EST(10)) }] });
   fake.add({ number: 5, title: 'BB4 Ready', body: EST(10) });
-  const { page } = await open(b, fake, { poll: 200 });
+  const { page } = await open(b, fake, { poll: 200, list: 300 });
   await ready(page);
   eq(JSON.stringify(await items(page, 'buffer')), '[4,5]', 'blocked items are not in the buffer');
   eq(await page.getAttribute('#footer', 'data-blocked'), '2', 'they count as blocked');
   // A new link: GitHub does not change the issue's update time.
   const u0 = fake.issues.get(5).updated_at;
   fake.issues.get(5).blockedBy = [1];
-  await until(async () => !(await items(page, 'buffer')).includes(5), 3000, 'the new link shows at the next poll');
+  await until(async () => !(await items(page, 'buffer')).includes(5), 3000, 'the new link shows with the next whole list');
   eq(fake.issues.get(5).updated_at, u0, 'no update time changed');
   eq(await page.getAttribute('#footer', 'data-blocked'), '3', 'blocked count follows');
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
@@ -1362,7 +1366,7 @@ test('T48 the buffer holds startable work only; a new dependency link shows at t
   // A link that goes away while the page is closed shows after a reload.
   await page.goto('about:blank');
   fake.issues.get(5).blockedBy = [];
-  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=60000&view=queues');
+  await page.goto(PAGE_URL + '#api=' + fake.url + '&poll=60000&list=300&view=queues');
   await until(async () => (await items(page, 'buffer')).includes(5), 5000, 'free again after the reload');
 });
 
@@ -1452,7 +1456,7 @@ test('T51 done is out of sight: no closed issue is read; no Done count', async (
   await ready(page);
   await until(async () => (await polls(page)) >= 3, 5000, 'polls');
   const lists = fake.log.filter((r) => r.path.endsWith('/issues') && r.method === 'GET');
-  assert(lists.every((r) => r.query.state === 'open' || r.query.per_page === '1'), 'only open lists (and the head probe): ' + lists.filter((r) => r.query.state !== 'open').map((r) => r.query.state + '/' + r.query.per_page).join(' '));
+  assert(lists.every((r) => r.query.state === 'open' || r.query.per_page === '1' || isListPoll(r)), 'only open lists (and the head probe, and what changed): ' + lists.filter((r) => r.query.state !== 'open').map((r) => r.query.state + '/' + r.query.per_page).join(' '));
   assert(!fake.log.some((r) => /\/issues\/(9|10)\//.test(r.path)), 'nothing read about accepted or closed items');
   assert(!/Done/.test(await page.textContent('#footer-text')), 'no Done count: ' + await page.textContent('#footer-text'));
   eq(await page.$('#plan-filters input[value="done"]'), null, 'no done filter in the plan');
@@ -1765,8 +1769,8 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
 });
 
 test('T65 the old label se:accepted and the new se:output-blessed show the same; both is one state (CP1.7)', async (b, fake) => {
-  const person = [{ body: answer('output', 'bless', OUT_EST(20)) }];
-  const by = (t) => [{ body: t, user: { login: 'se-bot', type: 'User' } }];
+  const person = [{ author_association: 'OWNER', body: answer('output', 'bless', OUT_EST(20)) }];
+  const by = (t) => [{ author_association: 'OWNER', body: t, user: { login: 'se-bot', type: 'User' } }];
   const cases = [
     [1, ['se:accepted'], person], [2, ['se:output-blessed'], person], [3, ['se:accepted', 'se:output-blessed'], person],
     [4, ['se:accepted'], by(OLD_INTEGRATOR)], [5, ['se:output-blessed'], by(NEW_INTEGRATOR)], [6, ['se:output-blessed'], by(OLD_INTEGRATOR)],
@@ -1789,7 +1793,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
   }
   // The old and the new name ask for the same record: an input bless does not fit either.
   for (const l of ['se:accepted', 'se:output-blessed']) {
-    const r = runCheck([putFile('w.json', { number: 9, title: 'AA9', state: 'open', labels: [{ name: 'se:package' }, { name: l }], body: OUT_EST(20) }), putFile('wc.json', [{ body: answer('input', 'bless', OUT_EST(20)) }])]);
+    const r = runCheck([putFile('w.json', { number: 9, title: 'AA9', state: 'open', labels: [{ name: 'se:package' }, { name: l }], body: OUT_EST(20) }), putFile('wc.json', [{ author_association: 'OWNER', body: answer('input', 'bless', OUT_EST(20)) }])]);
     eq(r.status, 1, l + ' with an input bless: refused');
     // se-flow: the check names the state by its flow.json id; SE's se:output-blessed is `done`.
     assert(r.stdout.includes('state done does not fit'), l + ' is named by its new name: ' + r.stdout);
@@ -1851,8 +1855,9 @@ const lineBtn = (n, id, act) => '[data-item="' + n + '"] details.ln[data-line="'
 const rowBless = (n) => '[data-item="' + n + '"] > summary button[data-act="bless"]';
 const marker = (c) => JSON.parse(/se:answer (\{.*\}) -->/.exec(c.body)[1]);
 
-test('T72b a card that fails its trace joins no queue: it is listed as a problem; with no trace file nothing is judged (TR1, F56.a)', async (b, fake) => {
-  fake.files.set('acme/proj@:ch6/i2/trace65.json', JSON.stringify({ facets: { Q5: 'Test: every stop carries all four' } }));
+test('T72b a card that fails its trace joins no queue: it is listed as a problem; the setting trace names the file (TR1, F56.a)', async (b, fake) => {
+  fake.files.set('acme/proj@:se.yaml', 'components:\n  flow:\n    trace: plan/trace.json\n');
+  fake.files.set('acme/proj@:plan/trace.json', JSON.stringify({ facets: { Q5: 'Test: every stop carries all four' } }));
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   fake.add({ number: 2, title: 'ER1.5 Untraced', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [DEC-U81]') });
   const { page, errors } = await open(b, fake, { poll: 60000 });
@@ -1860,6 +1865,29 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   await until(() => page.$('details.queue[data-queue="waiting"] [data-item="1"]'), 5000, 'the traced card waits');
   await until(async () => (await page.textContent('#problems [data-problem-item="2"]').catch(() => '')).includes('serves DEC-U81'), 5000, 'the untraced card is a problem');
   eq(await page.$('[data-queue] [data-item="2"]'), null, 'the untraced card is in no queue');
+  eq(await page.$('#repo-errors [data-trace]'), null, 'a trace that was read is not mentioned');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
+  const said = async (repo) => (await page.textContent('#repo-errors [data-trace="' + repo + '"]').catch(() => '')) || '';
+  const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';
+  fake.files.set('acme/gone@:flow.yaml', names('gone.json'));
+  fake.files.set('acme/broken@:flow.yaml', names('broken.json'));
+  fake.files.set('acme/broken@:broken.json', '{ no json');
+  fake.files.set('acme/odd@:flow.yaml', 'dept: 2\n');
+  fake.files.set('acme/none@:flow.yaml', 'depth: 2\n');
+  fake.failFn = (r) => (r.path.includes('/acme/shut/contents/') ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const all = ['acme/gone', 'acme/broken', 'acme/odd', 'acme/none', 'acme/shut'];
+  all.forEach((repo, i) => fake.add({ repo, number: i + 1, title: 'A1.' + (i + 1) + ' Card', labels: ['se:package', 'se:iter-2'], body: 'x' }));
+  const { page, errors } = await open(b, fake, { poll: 60000, storage: { 'se-flow.repos': all.join('\n') } });
+  await ready(page);
+  await until(async () => (await said('acme/gone')).includes('gone.json, which the setting trace names, is not there. Remedy:'), 5000, 'a file that is not there: ' + await said('acme/gone'));
+  assert((await said('acme/broken')).includes('not checked against the trace. broken.json could not be read'), 'broken JSON');
+  assert((await said('acme/odd')).includes('names the setting "dept"'), 'broken settings');
+  assert((await said('acme/shut')).includes('se.yaml could not be read (Resource not accessible'), 'a refused read');
+  eq(await said('acme/none'), '', 'no trace is named');
+  eq(fake.requests((r) => r.path.includes('trace65')).length, 0, 'no path of its own');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
@@ -1901,6 +1929,30 @@ test('T72 a work item opens on its generated Bottom line: status bar, the lines 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('T72c the questions to the person come first, then each choice the worker made; a design with neither says so (R5.j)', async (b, fake) => {
+  const point = '| OP1 | Old error texts in the help stay. |';
+  const asks = wiEdit(WI_BODY, '#2772 rewrites it. | #2772 |', '#2772 rewrites it. | |');
+  const chosen = wiEdit(asks, '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point,
+    '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | One table per package. | One table for SE. | A package owns its errors. |\n\n### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n' + point);
+  // A point that needs a part from outside is neither a question nor a choice.
+  const silent = wiEdit(WI_BODY, '| decision | Rewrite the help here or leave it to #2772, which plans a new help. |', '| mechanism | `src/help.js` must read the table. |');
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: chosen });
+  fake.add({ number: 2, title: 'ER1.5 Silent', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: silent });
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await openItem(page, 1);
+  eq(JSON.stringify(await lineIds(page, 1)), '["OP1:r","D4:r","CH1:y"]', 'the question first, the choice shown');
+  await page.click('[data-item="1"] details.ln[data-line="CH1"] > summary .fold-btn');
+  const ch = await page.textContent('[data-item="1"] details.ln[data-line="CH1"] .detail');
+  assert(ch.includes('Instead of:') && ch.includes('One table for SE.') && ch.includes('overturn'), 'the choice names the other option: ' + ch);
+  assert((await page.textContent('[data-item="1"] details.ln[data-line="OP1"] .detail')).includes('Your options:'), 'the question names the options');
+  const silence = 'names no open question and no choice';
+  assert(!(await page.textContent('[data-item="1"] .bottom-line')).includes(silence), 'not on a card that asks');
+  await openItem(page, 2);
+  assert((await page.textContent('[data-item="2"] .bottom-line')).includes(silence), 'a design with neither says so');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T73 a red line not blessed, or a sent-back line, greys out Bless and names the lines; with none, Bless blesses every line (PS2.10)', async (b, fake) => {
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   const green = wiEdit(WI_BODY, '| D4 | Will the implementation be trivial? | no | ! |', '| D4 | Will the implementation be trivial? | no | |');
@@ -1938,8 +1990,8 @@ test('T73 a red line not blessed, or a sent-back line, greys out Bless and names
   const k = marker(fake.issues.get(2).comments[0]);
   eq(k.act, 'bless', 'act'); eq(JSON.stringify(k.lines), '{"OP1":"bless"}', 'every line blessed');
   // The bless covers the design part only (21 Dec): its hash is the hash of that part, cut as the runner cuts it.
-  eq(k.part_sha256, sha256(CHECKS.blessedPart(green, 'input')), 'the part the bless covers');
-  eq(j.part_sha256, sha256(CHECKS.blessedPart(WI_BODY, 'output')), 'a send-back of the output names its part');
+  eq(k.part_sha256, sha256(blessedPart(green, 'input')), 'the part the bless covers');
+  eq(j.part_sha256, sha256(blessedPart(WI_BODY, 'output')), 'a send-back of the output names its part');
 });
 
 test('T74 an answer still points at its line after the agent edits the body (PS2.10)', async (b, fake) => {
@@ -2074,7 +2126,7 @@ const LONG = (body) => body.replace('## Overview', '## Overview\n\n' + Array.fro
 test('T79 MVP is the first tab and the cockpit opens on it at every size: one card, the unparked ones by value, then the parked ones (CP1.16, F56.a)', async (b, fake) => {
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false"]', 'MVP is the first tab, and open');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'Queues is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
@@ -2202,6 +2254,8 @@ test('T85 MVP reads comments only for the card on screen and the next one, no de
   seedValues(fake);
   fake.add({ number: 30, title: 'ZZ30 Blocked', blocked_by: 20 });
   fake.add({ number: 31, title: 'Blessed input', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
+  // A card without a comment needs no request for them: each waiting card has one.
+  for (const i of fake.issues.values()) if (!i.comments.length) i.comments.push(fake.mkComment({ body: 'Handed in.' }));
   const { page } = await inSwipe(b, fake);
   await new Promise((r) => setTimeout(r, 500));
   const nums = (rs) => [...new Set(rs.map((r) => Number(r.path.split('/')[5])))].sort((x, y) => x - y);
@@ -2479,7 +2533,13 @@ const unconditional = (fake, n0) => fake.log.slice(n0).filter((r) => r.method ==
 const savedState = (page) => page.evaluate(() => new Promise((ok) => {
   const r = indexedDB.open('se-flow-state', 1);
   r.onerror = () => ok(null);
-  r.onsuccess = () => { const g = r.result.transaction('state').objectStore('state').get('snap'); g.onsuccess = () => { ok(g.result || null); r.result.close(); }; g.onerror = () => ok(null); };
+  // One record per card, beside the record of the page itself: here as one object, the cards in .issues.
+  r.onsuccess = () => {
+    const st = r.result.transaction('state').objectStore('state');
+    const snap = st.get('snap'), cards = st.getAll(IDBKeyRange.bound('card ', 'card!'));
+    cards.onsuccess = () => { ok(snap.result ? Object.assign(snap.result, { issues: cards.result.map((c) => c.issue) }) : null); r.result.close(); };
+    cards.onerror = () => ok(null);
+  };
 }));
 // A copy of the page whose script differs by one comment: another page version, in the same browser storage.
 function otherPage() {
@@ -2569,7 +2629,7 @@ test('T99 the saved state holds whole bodies in IndexedDB, and a restart draws t
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   const fresh = await queuesNow(page);
   const s = await savedState(page);
-  assert(s && s.shape === 2, 'IndexedDB holds the saved state');
+  assert(s && s.shape === 3, 'IndexedDB holds the saved state');
   eq(s.issues.find((i) => i.number === 1).body, WI_BODY, 'the body whole, as GitHub sent it');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.cache')), null, 'nothing in localStorage');
   const n0 = fake.log.length;
@@ -2590,6 +2650,426 @@ const blessed = (fake, n, est) => fake.add({ number: n, title: 'CC' + n + ' Bles
 // The lines shown in the list, and the grey ones behind their count.
 const shownLines = (page, scope) => page.$$eval(scope + ' .bottom-line .section-body > .lines > details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
 const greyLines = (page, scope) => page.$$eval(scope + ' .bottom-line details.grey-lines details.ln', (ds) => ds.map((d) => d.dataset.line + ':' + d.dataset.colour));
+
+// ---------- What a poll reads, and what it saves (SPEC R5.i) ----------
+test('R5.i: a changed card is the only card a poll reads; a card that closes or loses its label goes', async (b, fake) => {
+  fake.add({ number: 90, title: 'An issue that is no card', labels: [] });
+  for (let n = 1; n <= 60; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page } = await open(b, fake, { poll: 100 });
+  await ready(page);
+  eq(fake.log.filter(isWholeList).length, 0, 'the first read has every open card once: no second list for the polls');
+  const n0 = fake.log.length;
+  const sent = [];
+  fake.onList = (rec, list) => { if (fake.log.indexOf(rec) >= n0) sent.push(...list.map((i) => i.number)); };
+  fake.change(7, (i) => { i.title = 'AA1.7 New title'; });
+  await until(async () => (await page.textContent('[data-item="7"] .title')) === 'AA1.7 New title', 3000, 'the change shows');
+  await until(async () => fake.log.slice(-2).every((r) => isListPoll(r) && r.status === 304), 3000, 'free again');
+  eq(JSON.stringify([...new Set(sent)]), '[60,7]', 'only the changed card and the newest one before it came over the network');
+  assert(sent.length <= 3, 'three records, not 60: ' + sent.length);
+  fake.change(8, (i) => { i.labels = ['se:iter-2']; });
+  fake.change(9, (i) => { i.state = 'closed'; });
+  await until(async () => !(await page.$('[data-item="8"]')) && !(await page.$('[data-item="9"]')), 3000, 'both go');
+  eq(await count(page, 'buffer'), 58, 'the others stay');
+});
+
+test('R5.i: the saved state has one record per card, and a change writes that card only', async (b, fake) => {
+  for (let n = 1; n <= 5; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page, ctx } = await open(b, fake, { poll: 100 });
+  await ctx.addInitScript(() => { const put = IDBObjectStore.prototype.put; window.__puts = []; IDBObjectStore.prototype.put = function (v, k) { window.__puts.push(k); return put.call(this, v, k); }; });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await page.reload();
+  await ready(page);
+  fake.change(3, (i) => { i.title = 'AA1.3 New'; });
+  await until(async () => (await page.evaluate(() => window.__puts)).length > 0, 5000, 'saved again');
+  await new Promise((r) => setTimeout(r, 400));
+  eq(JSON.stringify([...new Set(await page.evaluate(() => window.__puts))].sort()), '["card acme/proj#3","snap"]', 'one card and the page\'s own record');
+  eq((await savedState(page)).issues.find((i) => i.number === 3).title, 'AA1.3 New', 'saved');
+});
+
+test('R5.i: a saved state with every card in one record is taken over with no read', async (b, fake) => {
+  seedCards(fake);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  const fresh = await queuesNow(page);
+  await page.evaluate((s) => new Promise((ok) => {
+    const r = indexedDB.open('se-flow-state', 1);
+    r.onsuccess = () => { const t = r.result.transaction('state', 'readwrite'), st = t.objectStore('state'); st.clear(); st.put(Object.assign(s, { shape: 2, ccache: [], deps: [] }), 'snap'); t.oncomplete = () => { r.result.close(); ok(); }; };
+  }), await savedState(page));
+  const n0 = fake.log.length;
+  await page.reload();
+  await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
+  eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the same queues');
+  eq(unconditional(fake, n0).filter((r) => r.path.endsWith('/issues')).length, 0, 'no list read again');
+});
+
+// ---------- Groups (SPEC R5.e to R5.h) ----------
+const CALM = WI_BODY.replace('| no | ! | OP1 is open. |', '| no | | OP1 is open. |');  // a design with no line to answer
+const ASKS = WI_BODY.replace('| #2772 |', '| |');                                       // OP1 and D4 wait for the person
+const gBody = (body, group) => body.replace('id: ER1.4\n', 'id: ER1.4\ngroup: ' + group + '\n');
+const WAITS = ['se:package', 'se:iter-2', 'se:wait-input'], BUILT = ['se:package', 'se:iter-2', 'se:wait-output'];
+function seedGroups(fake) {
+  fake.add({ number: 1, title: 'TPL1.1 Alpha', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  fake.add({ number: 2, title: 'TPL1.2 Beta', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  fake.add({ number: 3, title: 'TPL1.3 Gamma', labels: WAITS, body: gBody(ASKS, 'TPL1') });
+  fake.add({ number: 4, title: 'PG12.1 Delta', labels: BUILT, body: gBody(WI_BODY, 'PG12') });
+  fake.add({ number: 5, title: 'PG12.2 Epsilon', labels: WAITS, body: gBody(CALM, 'PG12') });
+  fake.add({ number: 8, title: 'ZZ1 First behind', body: EST(10), blockedBy: [2] });
+  fake.add({ number: 9, title: 'ZZ2 Second behind', body: EST(10), blockedBy: [2] });
+}
+async function inGroups(b, fake, o = {}) {
+  const r = await open(b, fake, Object.assign({ poll: 60000, view: 'groups' }, o));
+  await ready(r.page);
+  await r.page.waitForSelector('#g-cards .gc');
+  return r;
+}
+const gc = (n) => '#g-cards .gc[data-card="' + n + '"]';
+const gCards = (page) => page.$$eval('#g-cards .gc', (es) => es.map((e) => Number(e.dataset.card)));
+const writes = (fake) => fake.log.filter((r) => r.method !== 'GET');
+
+test('R5.e: Groups shows all waiting cards of one group on one screen; the group that unlocks most comes first', async (b, fake) => {
+  seedGroups(fake);
+  const { page, errors } = await inGroups(b, fake);
+  eq(JSON.stringify(await page.$$eval('#g-pick option', (os) => os.map((x) => x.textContent))), '["TPL1 · 3 cards · unlocks 2","PG12 · 2 cards"]', 'the groups');
+  eq(JSON.stringify(await gCards(page)), '[2,1,3]', 'the cards of the first group, the one that unlocks most on top');
+  await until(async () => (await page.textContent(gc(2) + ' .gc-waits')).includes('ZZ1 First behind; ZZ2 Second behind'), 3000, 'what waits on it, by name');
+  eq(fake.blockingReads, 1, 'only the card that others wait on was asked for them');
+  await page.click('#g-next');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', 'the next group');
+  await page.click('#g-next');
+  eq(JSON.stringify(await gCards(page)), '[2,1,3]', 'and round again');
+  eq(writes(fake).length, 0, 'looking writes nothing');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.f: a card shows its outcome, its plan or result, and its questions; one with none says so and names what to check first; the full text is one click away', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  const t1 = await page.textContent(gc(1));
+  assert(t1.includes('finds its cause by searching the ID') && t1.includes('The plan: 14 errors get IDs'), 'outcome and plan: ' + t1);
+  assert(t1.includes('No question for you. Check this first: Wrapped errors lose the ID') && t1.includes('(D3:'), 'what to check first, and where it stands');
+  const t3 = await page.textContent(gc(3));
+  assert(t3.includes('2 questions for you') && t3.includes('Old error texts in the help stay.') && t3.includes('Yes means: Leave the help as it is here'), 'the questions: ' + t3);
+  await page.click(gc(1) + ' [data-act="full"]');
+  await page.waitForSelector(gc(1) + ' .gc-full .ticket details.chapter', { timeout: 5000 });
+  eq(JSON.stringify(await page.$$eval(gc(1) + ' .gc-full details.chapter', (cs) => cs.map((c) => c.dataset.chapter))), '["Bottom line","Overview","Design","Implementation","Field report"]', 'the whole card, in its place');
+  // A line answered in the full text counts on the card.
+  await page.click(gc(3) + ' [data-act="full"]');
+  await page.click(gc(3) + ' .gc-full .ln[data-line="OP1"] > summary [data-act="bless"]');
+  await until(async () => (await page.getAttribute(gc(3) + ' li[data-line="OP1"] [data-line-act="bless"]', 'aria-pressed')) === 'true', 3000, 'the same answer');
+});
+
+test('R5.f, R5.j: a card shows the options of each question and each choice the worker made; a bless waits for no choice', async (b, fake) => {
+  const row = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | Keep the old name. | Rename it now. | No caller asks for it. |\n\n### Open points';
+  fake.add({ number: 1, title: 'TPL1.1 Alpha', labels: WAITS, body: gBody(CALM, 'TPL1').replace('### Open points', row) });
+  const { page, errors } = await inGroups(b, fake);
+  const t = await page.textContent(gc(1));
+  assert(t.includes('One choice the worker made') && t.includes('Keep the old name.') && t.includes('Instead of: Rename it now.'), 'the choice: ' + t);
+  eq(await page.locator(gc(1) + ' li[data-line="CH1"] [data-line-act]').count(), 2, 'its answers');
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed with no answer to the choice');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.f: text under a point list that is no row shows on the card, and the card is not in the group\'s bless by itself', async (b, fake) => {
+  const text = (x) => x.replace(/\| ID \| Point[^]*?\n\n/, '- OP1: Delete the user data, or keep it?\n\n');
+  for (const n of [1, 2]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(n === 1 ? text(CALM) : CALM, 'TPL1') });
+  const { page, errors } = await inGroups(b, fake);
+  const t = await page.textContent(gc(1));
+  assert(t.includes('Outside the table of Open points') && t.includes('Delete the user data, or keep it?') && !t.includes('No question for you') && !t.includes('names no open question'), 'the text: ' + t);
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'the person puts it in');
+  assert((await page.textContent(gc(2))).includes('With an issue already: OP1 Old error texts in the help stay. (#2772)'), 'a question an issue took');
+  await page.click('#tabs [data-tab="mvp"]');
+  await until(async () => /Outside the table of Open points/.test(await page.textContent('#swipe')) || (await page.textContent('#sw-title')).includes('TPL1.2'), 3000, 'MVP');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.g: bless, bless with a note, send back, later and drop: one record per card, the same as the other views write', async (b, fake) => {
+  seedGroups(fake);
+  for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await inGroups(b, fake);
+  const body = (n) => fake.issues.get(n).body;
+  const has = (n, l) => fake.issues.get(n).labels.includes(l) && !fake.issues.get(n).labels.includes('se:wait-input');
+  // Bless.
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => has(1, 'se:input-blessed'), 5000, 'blessed');
+  const j = marker(fake.issues.get(1).comments[0]);
+  eq(j.act + ' ' + j.tab, 'bless input', 'the record');
+  eq(j.body_sha256, sha256(body(1)), 'the hash of the text');
+  eq(j.part_sha256, sha256(blessedPart(body(1), 'input')), 'the hash of the part');
+  // Bless with a note.
+  await page.fill(gc(2) + ' .answer-text', 'Name the tool too.');
+  eq(await page.textContent(gc(2) + ' [data-act="bless"]'), 'Bless with note', 'the button says what it does');
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await until(() => has(2, 'se:input-blessed'), 5000, 'blessed with the note');
+  eq(marker(fake.issues.get(2).comments[0]).act, 'bless-with-changes', 'the act');
+  assert(fake.issues.get(2).comments[0].body.includes('Name the tool too.'), 'the note');
+  // Send back: a reason first.
+  await page.click(gc(6) + ' [data-act="send-back"]');
+  assert((await page.textContent(gc(6) + ' .msg')).includes('Say in one sentence'), 'asks for the reason');
+  eq(fake.issues.get(6).comments.length, 0, 'nothing written');
+  await page.fill(gc(6) + ' .answer-text', 'Why do we need this?');
+  await page.click(gc(6) + ' [data-act="send-back"]');
+  await until(() => has(6, 'se:sent-back'), 5000, 'sent back');
+  assert(fake.issues.get(6).comments[0].body.includes('Why do we need this?'), 'the reason');
+  // Later: the park label, no comment.
+  await page.click(gc(3) + ' [data-act="later"]');
+  await until(() => fake.issues.get(3).labels.includes('se:parked'), 5000, 'parked');
+  eq(fake.issues.get(3).comments.length, 0, 'no record for a park');
+  // Drop: a second tap, then the record and the backlog.
+  await page.click(gc(7) + ' [data-act="drop"]');
+  eq(await page.textContent(gc(7) + ' [data-act="drop"]'), 'Drop it: tap again', 'asks once');
+  eq(writes(fake).filter((r) => r.path.includes('/issues/7/')).length, 0, 'nothing written yet');
+  await page.click(gc(7) + ' [data-act="drop"]');
+  await until(() => has(7, 'se:backlog'), 5000, 'in the backlog');
+  eq(marker(fake.issues.get(7).comments[0]).act, 'drop', 'the record of the drop');
+  await until(async () => (await page.textContent('#g-foot')).includes('TPL1 is done.'), 3000, 'the group is done');
+  assert((await page.textContent('#g-progress')).includes('5 answered today'), 'the progress: ' + await page.textContent('#g-progress'));
+  await page.click('#g-foot [data-group-act="next"]');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', 'the next group');
+  eq(await page.$(gc(4) + ' [data-act="drop"]'), null, 'a result has no drop');
+});
+
+test('R5.g: a bless waits for a yes to each question; a no sends the card back', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.click(gc(3) + ' [data-act="bless"]', { force: true });
+  assert((await page.textContent(gc(3) + ' .msg')).includes('OP1'), 'names the question: ' + await page.textContent(gc(3) + ' .msg'));
+  eq(writes(fake).length, 0, 'nothing written');
+  for (const id of ['OP1', 'D4']) await page.click(gc(3) + ' li[data-line="' + id + '"] [data-line-act="bless"]');
+  await page.click(gc(3) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(3).labels.includes('se:input-blessed'), 5000, 'blessed');
+  const l = marker(fake.issues.get(3).comments[0]).lines;
+  eq(l.OP1 + ' ' + l.D4, 'bless bless', 'each line is in the record');
+  await page.selectOption('#g-pick', { index: 1 });
+  await page.click(gc(4) + ' li[data-line="OP3"] [data-line-act="send-back"]');
+  eq(await page.getAttribute(gc(4) + ' [data-act="bless"]', 'aria-disabled'), 'true', 'a no keeps the bless back');
+  await page.click(gc(4) + ' [data-act="send-back"]');
+  await until(() => fake.issues.get(4).labels.includes('se:sent-back'), 5000, 'sent back');
+  eq(JSON.stringify(marker(fake.issues.get(4).comments[0]).lines), '{"OP3":"send-back"}', 'the line sent back is the reason');
+});
+
+test('R5.g: one act blesses the group: the cards the button names, one record each; a card taken out and one with a question stay', async (b, fake) => {
+  seedGroups(fake);
+  for (const n of [6, 7]) fake.add({ number: n, title: 'TPL1.' + n + ' More', labels: WAITS, body: gBody(CALM, 'TPL1').replace('14 errors', n + ' errors') });
+  const { page } = await inGroups(b, fake);
+  eq(await page.isDisabled(gc(3) + ' .gc-in input'), true, 'a card with a question is not in the act');
+  await page.uncheck(gc(6) + ' .gc-in input');
+  await page.fill(gc(7) + ' .answer-text', 'Shorter names.');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 3: TPL1.2, TPL1.1, TPL1.7', 'the button names the cards');
+  const why = await page.textContent('#g-foot .meta');
+  assert(why.includes('TPL1.3 waits for your answer') && why.includes('you took out TPL1.6'), 'and those it leaves: ' + why);
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(() => [1, 2, 7].every((n) => fake.issues.get(n).labels.includes('se:input-blessed') && !fake.issues.get(n).labels.includes('se:wait-input')), 8000, 'three blessed');
+  for (const n of [1, 2, 7]) {
+    eq(fake.issues.get(n).comments.length, 1, 'one record on #' + n);
+    eq(marker(fake.issues.get(n).comments[0]).body_sha256, sha256(fake.issues.get(n).body), 'its own hash on #' + n);
+  }
+  eq(marker(fake.issues.get(7).comments[0]).act, 'bless-with-changes', 'a note goes with its card');
+  for (const n of [3, 6]) { eq(fake.issues.get(n).comments.length, 0, 'nothing on #' + n); assert(fake.issues.get(n).labels.includes('se:wait-input'), '#' + n + ' still waits'); }
+  // One after the other: the writes of a card end before the next card's begin.
+  const order = writes(fake).map((r) => r.path.split('/')[5]);
+  eq(new Set(order).size, order.filter((n, k) => n !== order[k - 1]).length, 'no burst: ' + order.join(' '));
+});
+
+test('R5.g: a card that changed after it was read gets nothing written; its new text shows, out of the group', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.fill(gc(1) + ' .answer-text', 'Keep my words.');
+  fake.change(1, (i) => { i.body = i.body.replace('14 errors get', '15 errors get'); });
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .msg')).includes('Nothing was written'), 5000, 'it says so');
+  eq(fake.issues.get(1).comments.length, 0, 'no record');
+  assert((await page.textContent(gc(1))).includes('15 errors get'), 'the new text');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'Keep my words.', 'the note stays');
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'out of the group until the person puts it back');
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'the other card is blessed');
+  // Moved on by someone else: the same.
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .gc-over').catch(() => '')).startsWith('Moved on before your answer'), 3000, 'it says so in one line');
+  eq(fake.issues.get(1).comments.length, 0, 'no record');
+});
+
+// The question of a card with another text under its ID; a card's lines on the screen, with the answer pressed.
+const otherOP1 = (x) => x.replace(/\| OP1 \| .*/, '| OP1 | Delete the user data on upgrade. | Old data blocks it. | decision | Delete it or keep it. | Delete it. | |');
+const pressed = (page, n) => page.$$eval(gc(n) + ' .gc-asks li', (ls) => ls.map((l) => l.dataset.line + ' ' + [...l.querySelectorAll('[aria-pressed="true"]')].map((x) => x.textContent)).join(', '));
+
+test('R5.g: a yes is for the text it was given to: a question that changed on or off the screen has no answer, in any view', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  const yes = async (n) => { for (const id of ['OP1', 'D4']) await page.click(gc(n) + ' li[data-line="' + id + '"] [data-line-act="bless"]'); };
+  const change = async (text) => { fake.change(3, (i) => { i.body = text(i.body); }); const at = await polls(page); await until(async () => (await polls(page)) > at + 1, 5000, 'a poll'); };
+  await yes(3);
+  // The person looks at another group while the card changes.
+  await page.click('#g-next');
+  await change(otherOP1);
+  await page.click('#g-prev');
+  await page.waitForSelector(gc(3));
+  eq(await pressed(page, 3), 'OP1 , D4 Fine', 'the new question has no answer; the row that stayed has its own');
+  eq(await page.getAttribute(gc(3) + ' [data-act="bless"]', 'aria-disabled'), 'true', 'the bless waits');
+  assert(await page.$(gc(3) + ' .gc-changed'), 'it says that the text changed');
+  await page.click(gc(3) + ' li[data-line="OP1"] [data-line-act="bless"]');
+  eq(await page.isChecked(gc(3) + ' .gc-in input'), false, 'out of the group until the person puts it back');
+  // The same while the card is on the screen, and in Queues.
+  await change((x) => x.replace('Delete the user data on upgrade.', 'Delete the backups on upgrade.'));
+  await until(async () => (await page.textContent(gc(3))).includes('Delete the backups'), 5000, 'the new text');
+  eq(await pressed(page, 3), 'OP1 , D4 Fine', 'on the screen');
+  await page.click('#tabs [data-tab="queues"]');
+  await openItem(page, 3);
+  eq(JSON.stringify(await page.$$eval('[data-item="3"] .ln [aria-pressed="true"]', (xs) => xs.map((x) => x.closest('.ln').dataset.line))), '["D4"]', 'in Queues');
+  eq(writes(fake).length, 0, 'nothing is written');
+});
+
+test('R5.g: a card with no question that changed off the screen says so and is out of the group', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  await page.click('#g-next');
+  fake.change(1, (i) => { i.body = i.body.replace('14 errors get', '15 errors get'); });
+  const at = await polls(page);
+  await until(async () => (await polls(page)) > at + 1, 5000, 'a poll');
+  await page.click('#g-prev');
+  assert(await page.$(gc(1) + ' .gc-changed'), 'it says so');
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'out of the group');
+  eq(await page.isChecked(gc(2) + ' .gc-in input'), true, 'the other one is in');
+});
+
+test('R5.g, R5.h: a card that waits again after its answer comes back to the screen', async (b, fake) => {
+  for (const n of [1, 2]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  await page.fill(gc(1) + ' .answer-text', 'Do it otherwise.');
+  await page.click(gc(1) + ' [data-act="send-back"]');
+  await page.click(gc(2) + ' [data-act="later"]');
+  await until(() => fake.issues.get(1).labels.includes('se:sent-back') && fake.issues.get(2).labels.includes('se:parked'), 5000, 'both answered');
+  await until(async () => (await page.textContent('#g-foot')).includes('Nothing else waits for you.'), 5000, 'done');
+  fake.change(1, (i) => { i.labels = WAITS.slice(); i.body = i.body.replace('14 errors get', '20 errors get'); });
+  fake.change(2, (i) => { i.labels = WAITS.slice(); });
+  await until(async () => (await page.textContent('#g-progress')).startsWith('2 wait'), 5000, 'both wait again: ' + await page.textContent('#g-progress'));
+  assert(await page.isVisible(gc(1) + ' [data-act="bless"]') && (await page.textContent(gc(1))).includes('20 errors get'), 'the new text, to answer');
+  assert(await page.isVisible(gc(2) + ' [data-act="bless"]'), 'the unparked one');
+});
+
+test('R5.g: Later keeps the note and the answers: it writes neither', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  const unpark = async () => { await until(() => fake.issues.get(3).labels.includes('se:parked'), 5000, 'parked'); await page.waitForTimeout(500); fake.change(3, (i) => { i.labels = i.labels.filter((l) => l !== 'se:parked'); }); };
+  await page.click(gc(3) + ' li[data-line="OP1"] [data-line-act="bless"]');
+  await page.fill(gc(3) + ' .answer-text', 'A long thought.');
+  await page.click(gc(3) + ' [data-act="later"]');
+  await page.click('#g-next');
+  await unpark();
+  await page.waitForTimeout(500);
+  await page.click('#g-prev');
+  await page.waitForSelector(gc(3));
+  eq(await page.inputValue(gc(3) + ' .answer-text'), 'A long thought.', 'the note');
+  eq(await pressed(page, 3), 'OP1 Yes, D4 ', 'the answer');
+});
+
+test('R5.g: Park in MVP keeps the typed comment for the card, and gives it to no other', async (b, fake) => {
+  for (const n of [1, 2]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await ready(page);
+  const top = async () => Number(await page.getAttribute('#sw-card', 'data-card'));
+  const one = await top();
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'A long thought.');
+  await page.click('#sw-acts [data-act="park"]');
+  await until(async () => (await top()) !== one, 5000, 'the next card');
+  eq(await page.inputValue('#sw-text'), '', 'the next card has no text');
+  await page.click('#sw-acts [data-act="park"]');
+  await until(async () => (await top()) === one, 5000, 'the parked card again');
+  eq(await page.inputValue('#sw-text'), 'A long thought.', 'the text');
+  eq(await page.isVisible('#sw-reason'), true, 'in sight');
+});
+
+test('R5.g: a write that fails puts the card back with the reason and the note', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  await page.fill(gc(1) + ' .answer-text', 'My note.');
+  fake.failWrite = { status: 500, body: { message: 'boom' } };
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(async () => (await page.textContent(gc(1) + ' .msg')).includes('Not written: boom'), 5000, 'the reason');
+  eq(await page.inputValue(gc(1) + ' .answer-text'), 'My note.', 'the note stays');
+  await page.click(gc(1) + ' [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'the second try');
+});
+
+test('R5.g: in a group\'s bless, a card whose labels GitHub refuses holds back no other card, and the page goes on reading', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add({ number: n, title: 'TPL1.' + n + ' C', labels: WAITS, body: gBody(CALM, 'TPL1') });
+  const { page } = await inGroups(b, fake, { poll: 200 });
+  let refuse = true;
+  fake.failFn = (r) => (refuse && r.method === 'POST' && /issues\/2\/labels$/.test(r.path) ? { status: 403, body: { message: 'Issue is locked' } } : null);
+  await page.click('#g-foot [data-group-act="bless"]');
+  await until(() => [1, 3].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 5000, 'the others are blessed');
+  await until(async () => (await page.textContent(gc(2) + ' .msg')).includes('the label change failed'), 5000, 'the one says so');
+  fake.add({ number: 9, title: 'TPL9.1 New', labels: WAITS, body: gBody(CALM, 'TPL9') });
+  await until(async () => (await page.$$eval('#g-pick option', (o) => o.map((x) => x.textContent))).some((x) => x.startsWith('TPL9')), 5000, 'a new card shows');
+  await page.click(gc(2) + ' [data-act="bless"]');
+  await page.waitForTimeout(400);
+  eq(fake.issues.get(2).comments.length, 1, 'the same answer again is one record');
+  refuse = false;
+  await until(() => !fake.issues.get(2).labels.includes('se:wait-input'), 5000, 'it follows');
+});
+
+test('R5.h: the keyboard answers a whole group, and typing a note answers nothing', async (b, fake) => {
+  seedGroups(fake);
+  const { page } = await inGroups(b, fake);
+  const key = (k) => page.keyboard.press(k);
+  const on = () => page.evaluate(() => { const c = document.activeElement.closest('.gc'); return c && Number(c.dataset.card); });
+  await key('j');
+  eq(await on(), 2, 'the first card');
+  await key('j'); await key('k');
+  eq(await on(), 2, 'down and up');
+  await key('n');
+  await page.keyboard.type('blow');
+  eq(writes(fake).length, 0, 'letters in a note are letters');
+  await page.fill(gc(2) + ' .answer-text', '');
+  await key('Escape');
+  await key('b');
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'b blesses');
+  eq(await on(), 1, 'the next card has the focus');
+  await key('x');
+  eq(await page.isChecked(gc(1) + ' .gc-in input'), false, 'x takes it out');
+  await key('x');
+  await key('j'); await key('y'); await key('y');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 2: TPL1.1, TPL1.3', 'y answers the questions');
+  await key('B');
+  await until(() => [1, 3].every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 8000, 'Shift+B blesses the group');
+  await key(']');
+  eq(JSON.stringify((await gCards(page)).sort()), '[4,5]', '] goes on');
+});
+
+test('R5.h: Groups on a phone: no sideways scroll, big buttons, dictation in the note', async (b, fake) => {
+  seedGroups(fake);
+  const { page, ctx, errors } = await inGroups(b, fake, { viewport: PHONE, touch: true });
+  await ctx.addInitScript(fakeSpeech);
+  await page.reload();
+  await ready(page);
+  await phoneCheck(page, 'groups');
+  await page.click(gc(1) + ' [data-act="full"]');
+  await page.waitForSelector(gc(1) + ' .gc-full .ticket');
+  await phoneCheck(page, 'groups with a full text');
+  const small = await page.$$eval('#g-bar button, .gc > .buttons button, .gc-asks .buttons button, #g-foot button', (bs) => bs.filter((x) => x.getBoundingClientRect().height < 40).map((x) => x.textContent));
+  eq(JSON.stringify(small), '[]', 'every button is 40 px high');
+  const note = gc(1) + ' .answer-text';
+  await page.focus(note);
+  await dictateInto(page, note, 'keep the old chart');
+  eq(await page.inputValue(note), 'keep the old chart', 'the words land in the note');
+  eq(await page.textContent(gc(1) + ' [data-act="bless"]'), 'Bless with note', 'and count as the note');
+  eq(writes(fake).length, 0, 'dictation sends nothing');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.h: a reply to the person\'s note shows on the card; only the group on screen is read', async (b, fake) => {
+  seedGroups(fake);
+  const sent = { body: answer('input', 'send-back', 'x') };
+  for (const n of [1, 5]) fake.issues.get(n).comments.push(fake.mkComment(sent), fake.mkComment({ body: 'We need it for the release.', user: { login: 'worker-a', type: 'User' } }));
+  const { page } = await inGroups(b, fake);
+  await until(async () => (await page.textContent(gc(1) + ' .replies').catch(() => '')).includes('We need it for the release.'), 3000, 'the reply');
+  const asked = [...new Set(fake.log.filter((r) => /\/comments$/.test(r.path)).map((r) => r.path.split('/')[5]))];
+  eq(JSON.stringify(asked), '["1"]', 'the comments of the group on screen, where there are any');
+});
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------
 test('T101 a link with #repos= shows those repositories and leaves the stored list as it is', async (b, fake) => {

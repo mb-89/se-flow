@@ -1,8 +1,8 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
-// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events. By hand,
+// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events, next (the look that starts what is ready,
+// src/node/runner/next.js). By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
-// nothing. The stages: heartbeat (the job's renewal of its claim), watchdog (the integrator's look
-// ends the leases nobody renewed).
+// nothing. The stage watchdog is the look at the claims by hand: it ends those whose owner has ended.
 // `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or
 // a list of cards with pull's recorded entries.
 const fs = require('fs');
@@ -12,16 +12,22 @@ const runner = require('../node/runner/run.js');
 const settingsOf = require('../node/runner/settings.js');
 const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
-const heartbeat = require('../node/runner/heartbeat.js');
 const event = require('../node/runner/event.js');
+const nextLook = require('../node/runner/next.js');
+const github = require('../node/github.js');
+const { ownerHere } = require('../node/act.js');
+const { WORKFLOWS, FILE } = require('../node/runner/workflows.js');
+const results = require('../node/runner/result.js');
 
-const STAGES = ['all', 'heartbeat', 'watchdog'];
+const STAGES = ['all', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
-// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing; ring
-// rings nothing (there is no doorbell, PLAN.md "Limits of today").
-const OLD_STAGES = ['pick', 'work', 'hand-in', 'next', 'ring'];
-// The parts of the runner's job, each its own step of the workflow, and the nodes each walks.
-const PARTS = { claim: ['started', ['claim_lost', 'claim']], 'sign-in': ['signed_in', ['signed_in']], ack: ['acknowledged', ['acknowledged']], work: ['work', ['work']], 'hand-in': ['hand_in', ['hand_in']] };
+// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing (flow-next does); ring
+// rings nothing (there is no doorbell, PLAN.md "Limits of today"); heartbeat ends at once (the run's log shows the agent's steps).
+const OLD_STAGES = ['pick', 'work', 'hand-in', 'next', 'ring', 'heartbeat'];
+// The parts of a run, each its own step of the workflow (workflows.js RUNNER_STEPS), and the nodes each walks; pack is no
+// node. SIGNED: the parts that call the Claude API, in the agent's job.
+const SIGNED = ['sign-in', 'ack', 'work'];
+const PARTS = { pack: null, claim: ['started', ['claim_lost', 'claim']], 'sign-in': ['signed_in', ['signed_in']], ack: ['acknowledged', ['acknowledged']], work: ['work', ['work']], 'hand-in': ['hand_in', ['hand_in']] };
 
 function options(args) {
   const { values } = parseArgs({
@@ -31,8 +37,13 @@ function options(args) {
       // The workflow's job (the thin workflow files, 21 Dec): runner, sweep, events; the runner's part.
       job: { type: 'string', default: '' },
       step: { type: 'string', default: '' },
+      // What asks GitHub for the job's identity comes on standard input, and in no environment (workflows.js).
+      'identity-in': { type: 'boolean', default: false },
+      // The version of the workflow file (workflows.js). A flow.html older than the option refuses it, before any claim.
+      'workflow-file': { type: 'string', default: '1' },
       card: { type: 'string', default: '' },
       'dry-run': { type: 'boolean', default: false },
+      lift: { type: 'boolean', default: false },
       fixture: { type: 'string' },
       repo: { type: 'string', default: process.env.GITHUB_REPOSITORY || '' },
       tree: { type: 'string' },
@@ -54,6 +65,7 @@ function options(args) {
     },
   });
   if (!STAGES.includes(values.stage) && !OLD_STAGES.includes(values.stage)) throw new Error(`the stage is "${values.stage}"; expected one of ${STAGES.join(', ')}; remedy: pass --stage with one of them`);
+  if (Number(values['workflow-file']) > FILE) throw new Error(`the workflow file is of version ${values['workflow-file']}, and this flow.html knows them up to ${FILE}; expected a flow.html as new as the one that wrote the file; remedy: bring se-flow's dev file up to date, or run setup --write with this one`);
   if (values.card && !/^\d+$/.test(values.card)) throw new Error(`--card is "${values.card}"; expected an issue number; remedy: pass the number of the card to work`);
   return values;
 }
@@ -66,10 +78,10 @@ function context(v) {
   if (batchKey) settings.batch_key = batchKey;
   const lines = [];
   const ctx = {
-    dryRun: v['dry-run'], repo: v.repo, settings,
+    dryRun: v['dry-run'], lift: v.lift, repo: v.repo, settings,
     deps, wanted: v.card ? Number(v.card) : undefined, tree: v.tree, work: path.resolve(v.work || path.join(require('os').tmpdir(), 'flow-runner')),
     runUrl: v['run-url'], ref: v.ref, flowFile: path.resolve(process.argv[1] || 'flow.html'),
-    token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t),
+    token: process.env.GH_TOKEN || '', agentSettings: v['agent-settings'], path: [], lines, say: (t) => lines.push(t), log: (t) => console.error(t),
   };
   if (v.fixture) {
     const f = JSON.parse(fs.readFileSync(v.fixture, 'utf8'));
@@ -92,13 +104,17 @@ function context(v) {
 
 function print(ctx, v, code) {
   if (v.json) console.log(JSON.stringify({ dryRun: ctx.dryRun, path: ctx.path, state: ctx.state || null, claim: ctx.claim || null, lines: ctx.lines }, null, 2));
-  else console.log(ctx.lines.join('\n'));
+  // A line of the agent's words is no command of the job's log.
+  else console.log(ctx.lines.join('\n').replace(/^(\s*):(?=:)/gm, '$1: ').replace(/##\[/g, '## ['));
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary && ctx.lines.length) fs.appendFileSync(summary, `**Runner${ctx.dryRun ? ' (dry run)' : ''}:**\n\n${ctx.lines.map((l) => `- ${l}`).join('\n')}\n\n`);
   return code;
 }
 
-const JOBS = ['runner', 'sweep', 'events'];
+// A yes/no input of a workflow comes as a boolean or as its text.
+const ticked = (x) => x === true || x === 'true';
+
+const JOBS = ['runner', 'sweep', 'events', 'next'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
@@ -111,32 +127,44 @@ async function job(v) {
   v.ref = env.GITHUB_REF_NAME || v.ref;
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
-  const signed = await event.signIn(env);
+  if (v.job === 'next') return nextJob(v);
+  if (v.job === 'runner' && !SIGNED.includes(v.step)) return runnerPart(v, inputs);
+  const signed = await event.signIn(env, v['identity-in'] ? { ask: fs.readFileSync(0, 'utf8').trim().split(' ') } : {});
   try {
-    if (v.job === 'sweep') return await sweepJob(v, inputs, signed);
-    return await runnerPart(v, inputs, signed);
+    return await (v.job === 'sweep' ? sweepJob(v, inputs, signed) : runnerPart(v, inputs));
   } finally {
     signed.stop();
   }
 }
 
-// One part of the runner's job (its own step of the workflow, so the jobs API shows how far the run came). The parts
-// share the work folder: the claim, the agent's inputs and its outputs. A part that ends the run fails its step, so
+// One part of a run (its own step of the workflow, so the jobs API shows how far the run came). CLAIM is the claim, in the
+// jobs after it; RESULT the folder with what the agent's job left (run.js), LEFT whether it left anything, and STOP why a part
+// before the agent's work ended the run. A part that ends the run fails its step, so
 // GitHub skips the parts after it; the hand-in runs always.
-async function runnerPart(v, inputs, signed) {
+async function runnerPart(v, inputs) {
   const env = process.env;
   const part = PARTS[v.step];
-  if (!part) throw new Error(`the runner's step is "${v.step}"; expected one of ${Object.keys(PARTS).join(', ')}; remedy: run setup again`);
+  if (part === undefined) throw new Error(`the runner's step is "${v.step}"; expected one of ${Object.keys(PARTS).join(', ')}; remedy: run setup again`);
   const card = String(inputs.card || '').trim();
   if (!/^\d+$/.test(card)) throw new Error(`the input card is "${card}"; expected the issue number of the card to work; remedy: start the run with the input card (node flow.html start <card>)`);
   const tree = path.resolve(env.FLOW_PROJECT || 'tree');
   Object.assign(v, {
     card, tree, work: path.join(tree, '.flow-runner'),
-    'batch-key': signed.way === 'none' ? 'no' : 'yes',
-    'dry-run': signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true',
+    'batch-key': event.hasSignIn(env) ? 'yes' : 'no',
+    // A run without a sign-in claims nothing; a later part has a claim to go on with.
+    'dry-run': (v.step === 'claim' && !event.hasSignIn(env)) || ticked(inputs.dry_run), lift: ticked(inputs.lift),
   });
   const ctx = context(v);
+  if (env.CLAIM && v.step !== 'claim') {
+    ctx.given = JSON.parse(env.CLAIM);
+    ctx.result = path.resolve(env.RESULT || 'result');
+    ctx.left = !!env.LEFT;
+    ctx.stop = results.stop(env.STOP);
+    // A job started again by itself has the claim of an attempt that ended, and the card may be somebody else's by now.
+    if (ctx.given.owner !== ownerHere()) throw new Error(`the claim of #${ctx.given.number} is of ${ctx.given.owner}, and this is ${ownerHere()}; expected the claim of this attempt; remedy: start a new run (node flow.html start ${ctx.given.number})`);
+  }
   ctx.path = [];
+  ctx.byItself = inputs.ask === nextLook.ASK;
   if (v.step === 'claim') {
     // The checkout holds every branch; the run starts from the integration branch the settings name.
     const base = ctx.settings.runner_base;
@@ -144,20 +172,19 @@ async function runnerPart(v, inputs, signed) {
       const r = require('child_process').spawnSync('git', ['-C', tree, 'checkout', '-q', base], { encoding: 'utf8' });
       if (r.status !== 0) throw new Error(`the checkout has no branch ${base} (${(r.stderr || '').trim()}); expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
     }
-  } else if (!fs.existsSync(path.join(ctx.work, 'claim.json'))) {
+  } else if (!ctx.given && !fs.existsSync(path.join(ctx.work, 'claim.json'))) {
     ctx.say('No card was claimed: nothing to do.');
     return print(ctx, v, 0);
   }
-  let beat = null;
-  if (v.step === 'work') {
-    beat = event.startHeartbeat({ flowFile: ctx.flowFile, repo: ctx.repo, number: Number(card), work: ctx.work, runUrl: ctx.runUrl, token: ctx.token, env });
-    ctx.spawnImpl = event.withDeadline(ctx.settings.work_minutes);
-  }
+  if (!part) return print(ctx, v, runner.pack(ctx));
+  if (v.step === 'work') ctx.spawnImpl = event.withDeadline(ctx.settings.work_minutes);
   let end;
   try {
     end = await runner.walk(ctx, part[0], part[1]);
-  } finally {
-    if (beat) { try { process.kill(-beat.pid); } catch (e) { /* ended by itself */ } }
+  } catch (e) {
+    // The platform's fault: the run ends here, its claim ends with it, and nothing on the card says it failed.
+    if (e.fault) runner.sign(ctx, 'released', e.message);
+    throw e;
   }
   // The step fails where the run ends: no claim, no sign-in or acknowledgement, an agent or a hand-in that failed.
   const answer = ctx.lastAnswer;
@@ -171,10 +198,8 @@ async function sweepJob(v, inputs, signed) {
   const out = path.join(env.RUNNER_TEMP || require('os').tmpdir(), 'sweep');
   const resume = String(inputs.resume || '').trim();
   if (resume && !/^\d+$/.test(resume)) throw new Error(`the input resume is "${resume}"; expected a run id; remedy: give the id of the sweep whose batch is out`);
-  if (resume) {
-    const r = require('child_process').spawnSync('gh', ['run', 'download', resume, '--repo', v.repo, '--name', 'sweep', '--dir', out], { encoding: 'utf8', stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`the artifact of run ${resume} could not be read (exit ${r.status}); expected the artifact sweep; remedy: start a new sweep`);
-  }
+  const sweeps = require('../node/runner/sweep.js');
+  if (resume) await sweeps.fetchState(v.repo, resume, out);
   const numbers = String(inputs.cards || '').split(/[\s,]+/).filter(Boolean).map((n) => {
     if (!/^\d+$/.test(n)) throw new Error(`the input cards holds "${n}"; expected issue numbers; remedy: give numbers, separated by spaces`);
     return Number(n);
@@ -183,31 +208,51 @@ async function sweepJob(v, inputs, signed) {
   const deps = real();
   const token = env.GH_TOKEN || '';
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
-  const r = await require('../node/runner/sweep.js').sweep({
-    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh,
-    dryRun: signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true',
-  });
+  const dryRun = signed.way === 'none' || ticked(inputs.dry_run);
+  // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
+  const next = async (cards) => gh && gh.dispatch(WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
+  const r = await sweeps.sweepOn({
+    repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun, lift: ticked(inputs.lift),
+  }, next);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, r.report);
   console.log(r.report);
-  if (r.waiting && gh) await gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { resume: String(env.GITHUB_RUN_ID || ''), door });
   return 0;
 }
 
-// The events of the repository's issues (the gate's workflow): each goes to the gate. Any other event asks nothing.
+// The look for what is next (flow-next): it ends the claims of ended runs and starts what is ready.
+async function nextJob(v) {
+  const ctx = context(v);
+  ctx.path = [];
+  const read = () => ctx.deps.read(v.repo);
+  await nextLook.next({ repo: v.repo, ref: v.ref, gh: ctx.gh, deps: ctx.deps, settings: ctx.settings, signedIn: event.hasSignIn(process.env), dryRun: ctx.dryRun, say: ctx.say, read });
+  return print(ctx, v, 0);
+}
+
+// The events of the repository's issues (the gate's workflow): each goes to the gate, and one that makes a card ready
+// asks for a look. Any other event asks nothing.
 async function events(v) {
   const file = process.env.GITHUB_EVENT_PATH;
-  if (v.event === 'issues') return require('./gate.js').run(['--event', file, '--repo', v.repo]);
   const ctx = context(v);
+  if (v.event === 'issues') {
+    await require('./gate.js').run(['--event', file, '--repo', v.repo]);
+    ctx.say(await nextLook.ask(JSON.parse(fs.readFileSync(file, 'utf8')), { repo: v.repo, api: github.restApi(ctx.token), settings: ctx.settings, gh: ctx.gh, ref: v.ref }));
+    return print(ctx, v, 0);
+  }
   ctx.say(`The event ${v.event} asks nothing of the tool now.`);
   return print(ctx, v, 0);
 }
 
-// A stage of the older workflow files. Their hourly pick finds nothing to do now: the integrator starts each run.
+// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: flow-next starts the runs.
 async function oldStage(ctx, v) {
-  if (v.stage === 'next') { ctx.say('Nothing to start: the integrator starts each run now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'next') { ctx.say('Nothing to start: the workflow flow-next starts the runs now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'heartbeat') { ctx.say('No heartbeat: the log of the run shows the steps of the agent.'); return print(ctx, v, 0); }
   if (v.stage === 'ring') { ctx.say('Nothing rings: there is no doorbell (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'pick') {
-    if (!ctx.wanted) { ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+    if (!ctx.wanted) {
+      if (ctx.gh) await runner.lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say);
+      ctx.say('Nothing to pick: the workflow flow-next starts each run for one card now (node flow.html setup --write writes the new workflows).');
+      return print(ctx, v, 0);
+    }
     ctx.path = [];
     const end = await runner.walk(ctx, 'started', ['claim_lost', 'claim']);
     return print(ctx, v, end === 'claim_lost' && !ctx.dryRun ? 1 : 0);
@@ -215,8 +260,7 @@ async function oldStage(ctx, v) {
   if (v.stage === 'work') {
     const failed = runner.agentSetup(ctx);
     if (failed) {
-      fs.mkdirSync(path.join(ctx.work, 'out'), { recursive: true });
-      fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: false, setup: failed }));
+      runner.stopBefore(ctx, 'setup', failed);
       ctx.say(`No agent ran: ${failed}.`);
       return print(ctx, v, 1);
     }
@@ -231,13 +275,6 @@ module.exports = {
     const v = options(args);
     if (v.job) return job(v);
     const ctx = context(v);
-    if (v.stage === 'heartbeat') {
-      // The token comes on standard input: no process's environment holds it (the workflow's step).
-      const token = fs.readFileSync(0, 'utf8').split('\n')[0].trim();
-      process.env.GH_TOKEN = token;
-      const deps = real();
-      return heartbeat.loop({ gh: rest.door(ctx.repo, token), deps, repo: ctx.repo, number: Number(v.card), log: path.join(ctx.work, 'out', 'progress.log'), runUrl: ctx.runUrl }, ctx.settings.heartbeat_s);
-    }
     // The agent's stage of the older files holds no GitHub token.
     if (OLD_STAGES.includes(v.stage) && v.stage !== 'pick') return oldStage(ctx, v);
     if (!ctx.dryRun && !ctx.gh) {
