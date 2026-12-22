@@ -778,14 +778,14 @@ test('T29 design inputs and design outputs stand under one header; the opened ro
   eq(await page.$eval('[data-item="7"] details.fold[data-section="Design input"] > summary', (x) => x.textContent), 'Design input (blessed before)', 'blessed input folded below');
 });
 
-test('T30 blessed items wait in plan order, the first is next', async (b, fake) => {
+test('T30 the buffer stands in the order in which workers get it, the first is next', async (b, fake) => {
   for (const [n, t] of [[1, 'AB1.1 One'], [2, 'AB1.2 Two'], [3, 'AB1.3 Three']]) fake.add({ number: n, title: t, labels: ['se:package', 'se:iter-2', 'se:build'] });
   for (const [n, t] of [[4, 'CD2.10 Later'], [5, 'CD2.2 First'], [6, 'AB9.1 Earliest group']]) fake.add({ number: n, title: t, labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
   fake.add({ number: 7, title: 'AA1 Ready', labels: ['se:package', 'se:iter-2'] });
   const { page } = await open(b, fake, { poll: 150 });
   await ready(page);
-  eq(JSON.stringify(await items(page, 'buffer')), '[6,5,4,7]', 'blessed in plan order, then what is ready');
-  eq(await attr(page, 6, 'State'), 'blessed · next', 'first is next');
+  eq(JSON.stringify(await items(page, 'buffer')), '[4,5,6,7]', 'as `pull` gives them');
+  eq(await attr(page, 4, 'State'), 'blessed · next', 'first is next');
   eq(await attr(page, 5, 'State'), 'blessed', 'only the first');
   eq((await page.textContent('[data-queue="buffer"] > summary .name')).trim(), 'Buffer', 'no building n of m (DEC-U69)');
   // The setting "Workers" did nothing: the limit of the runs is max_workers of the project's settings.
@@ -1088,7 +1088,8 @@ test('T36 a reload draws the saved state at once; the marks stay grey until each
   go();
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
   await until(async () => JSON.stringify(await page.$$eval('#where .conn', (cs) => cs.map((c) => c.dataset.state))) === '["ok","ok"]', 5000, 'marks in colour');
-  const reqs = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues'));
+  const lists = fake.log.slice(n0).filter((r) => r.path.endsWith('/issues')), reqs = lists.filter((r) => r.query.labels !== 'se:milestone');
+  assert(lists.length <= 4 && lists.every((r) => r.status === 304), 'the milestones too have not changed');
   eq(reqs.length, 2, 'only two issue requests: ' + reqs.map((r) => r.path + '?' + new URLSearchParams(r.query)).join(' '));
   assert(reqs.every((r) => isListPoll(r) && r.status === 304 && r.inm), 'two asks for changes with If-None-Match, both 304');
   // A changed issue: one since read; its comments are asked with their ETag.
@@ -1244,7 +1245,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   eq(await page.textContent('#where .conn[data-repo="acme/proj"] .why'), 'Not read yet.', 'the list of repositories: GitHub answers, and nothing is read');
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
   // No header before its first card, and no "nothing": the list only says that the page reads.
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer Reading…', 'the list before the first page');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Reading…', 'the list before the first page');
   // Page 1 (25 items) is drawn while page 2 is still on its way.
   release('first page');
   await until(async () => (await count(page, 'buffer')) > 0, 5000, 'first page drawn');
@@ -3759,7 +3760,7 @@ test('R5.k: the token of an earlier cockpit is found, also after a stored list w
   await page.click('#menu [data-action="forget"]');
   await page.waitForSelector('#help[open]');
   await page.click('#help [data-action="close"]');
-  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer Not read yet', 'no header of what is gone, and no word that nothing waits');
+  eq((await page.innerText('#queues')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷ Not read yet', 'no header of what is gone, and no word that nothing waits');
   await page.reload();
   await page.waitForSelector('#first[open]', { timeout: 5000 });
   // The same for Remove of the last one.
@@ -3875,12 +3876,24 @@ function seedTable(fake) {
 }
 const inTable = async (b, fake, o) => { seedTable(fake); const r = await open(b, fake, Object.assign({ poll: 60000 }, o)); await ready(r.page); await until(async () => (await r.page.textContent('[data-item="2"] .flow')).trim(), 5000, 'the shares'); return r; };
 const listed = async (page, q = 'waiting') => JSON.stringify(await items(page, q));
-const groupsOf = (page) => page.$$eval('.list-values button', (bs) => bs.map((x) => [...x.children].map((c) => c.textContent).join(' ')));
+// The options menu (SPEC R5.s): one of its panels; the values of one field in the panel Filter; a pill of Group / Sort or Properties.
+const menuOpen = async (page, name) => {
+  if (!(await page.isVisible('.list-menu'))) await page.click('.list-options');
+  const tab = page.locator('.list-menu > .pills > .pill', { hasText: name });
+  if (await tab.getAttribute('aria-expanded') !== 'true') await tab.click();
+};
+const menuShut = async (page) => { if (await page.isVisible('.list-menu')) await page.click('.list-options'); };
+const valuesOf = async (page, field) => { await menuOpen(page, 'Filter'); if (!(await page.isVisible('.filter-values'))) await page.click('[data-field="' + field + '"]'); return page.$$eval('.filter-values button', (bs) => bs.filter((x) => x.checkVisibility()).map((x) => [...x.children].map((c) => c.textContent).join(' '))); };
+const pickIn = async (page, field, v) => { await valuesOf(page, field); await page.click('.filter-values:popover-open [data-value="' + v + '"]'); await page.keyboard.press('Escape'); };
+const pill = async (page, panel, id) => { await menuOpen(page, panel); await page.click('.list-menu [data-pill="' + id + '"]'); };
+const headers = (page) => page.$$eval('.queue > summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+const rows = (page) => page.$$eval('#queues .item:not([hidden])', (l) => l.map((x) => Number(x.dataset.item)).join());
+const ranks = (page) => page.$$eval('#queues .item', (l) => l.map((x) => [Number(x.querySelector('[data-col="rank"]').textContent), x.dataset.item]).sort((x, y) => x[0] - y[0]));
 
 test('R5.s: "the list becomes tables with collapsible headers": one line of column heads, and each header folds its rows', async (b, fake) => {
   const { page } = await inTable(b, fake);
   eq((await page.$$('#queues .list-head')).length, 1, 'one line of heads');
-  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Ticket % Group Answer', 'the columns');
+  eq((await page.innerText('.list-head')).replace(/\s+/g, ' ').trim(), 'Rank↑ Ticket % Group Answer ☷', 'the columns');
   eq(JSON.stringify(await page.$$eval('#queues details:not(.item)', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.querySelector('.name').textContent))), '["Waiting for you","Being worked on","Buffer","Blocked"]', 'one level of headers, by state; one with no card is not there');
   eq(await page.isVisible('#queues > .unread'), false, 'all is read');
   for (const [head, n] of [['[data-queue="working"]', 6], ['[data-queue="waiting"]', 2]]) {
@@ -3891,7 +3904,7 @@ test('R5.s: "the list becomes tables with collapsible headers": one line of colu
   }
   // The cells of a row stand under their heads.
   const left = (sel) => page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().left));
-  for (const [col, cell] of [['shares', '.flow'], ['group', '.group'], ['last', '.row-acts']]) eq(await left('[data-item="2"] ' + cell), await left('.list-col[data-col="' + col + '"]'), col);
+  for (const [col, cell] of [['title', '.title'], ['shares', '.flow'], ['group', '.group'], ['last', '.row-acts']]) eq(await left('[data-item="2"] ' + cell), await left('.list-col[data-col="' + col + '"]'), col);
 });
 
 test('R5.s: "one of the columns is going to be groups", "groups are attributes of the tickets": from the front matter, else from the ID', async (b, fake) => {
@@ -3905,58 +3918,163 @@ test('R5.s: a written group stands whole, dots and all; "tf" and "TF" are one gr
   g(1, 'v1.9 release'); g(2, 'tf'); g(3, 'v1.2 release'); g(4, 'TF');
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  await page.click('.list-filter');
-  eq(JSON.stringify(await groupsOf(page)), '["tf 2","v1.2 release 1","v1.9 release 1"]', 'the groups');
-  await page.click('.list-values [data-value="tf"]');
+  eq(JSON.stringify(await valuesOf(page, 'group')), '["tf 2","v1.2 release 1","v1.9 release 1"]', 'the groups');
+  await pickIn(page, 'group', 'tf');
   eq(await listed(page), '[2,4]', 'both spellings');
-  await page.click('.list-values [data-value="tf"]');
-  await page.click('.list-filter');
+  await pickIn(page, 'group', 'tf');
+  await menuShut(page);
   await page.click('[data-sort="group"]');
   eq(await listed(page), '[2,4,3,1]', 'and side by side when sorted');
 });
 
-test('R5.s: "we can sort by groups": each column sorts: a tap goes up, the next down, the third takes the list\'s own order again', async (b, fake) => {
+test('R5.s: "we can sort in it by a column": a tap on a head goes up, the next one down; equal ones keep the rank', async (b, fake) => {
   fake.add({ number: 9, title: 'AB1 All green', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: CALM });
   const { page } = await inTable(b, fake);
-  const own = await listed(page);
-  const tap = async (key) => { await page.click('[data-sort="' + key + '"]'); return listed(page); };
+  const tap = async (key, o) => { await page.click('[data-sort="' + key + '"]', o); return listed(page); };
   const groups = () => page.$$eval('[data-queue="waiting"] .item .group', (l) => l.map((x) => x.textContent).join());
+  const own = await listed(page);
   await tap('group');
   eq(await groups(), 'AB1,ER1,Forms,TPL2,TPL2,', 'up: each group together, whatever the state; no group comes last');
   eq(await page.getAttribute('[data-sort="group"]', 'aria-label'), 'Group, sorted ascending', 'said to a reader of the screen');
   await tap('group');
   eq(await groups(), 'TPL2,TPL2,Forms,ER1,AB1,', 'down; no group still last');
-  eq(await tap('group'), own, 'the own order');
+  await tap('group');
+  eq(await groups(), 'AB1,ER1,Forms,TPL2,TPL2,', 'and up again');
   eq(await tap('title'), '[9,2,4,1,5,3]', 'the titles up, TPL2 before TPL10');
   eq(await tap('title'), '[3,5,1,4,2,9]', 'the titles down');
-  eq(await tap('title'), own, 'the own order');
-  eq((await tap('shares')).slice(0, 5), '[2,9,', 'the green up; a card without shares comes last');
-  eq((await tap('shares')).slice(0, 5), '[9,2,', 'the green down');
-  eq(await tap('shares'), own, 'the own order');
+  eq(await tap('rank'), own, 'by rank again');
+  eq(await tap('rank'), JSON.stringify(JSON.parse(own).reverse()), 'the least important first');
+  await tap('group');
+  eq(await tap('title', { modifiers: ['Shift'] }), '[9,2,3,1,5,4]', 'with Shift, a second column');
+  eq(await tap('title', { modifiers: ['Shift'] }), '[9,2,3,5,1,4]', 'and down: the groups stay up');
 });
 
-test('R5.s: "or filter by groups": the funnel lists the groups with their counts; the picked ones stay, in every header', async (b, fake) => {
+test('R5.s: "for the percentages we would sort for green, and then invert"', async (b, fake) => {
+  const w = (n, body) => fake.add({ number: n, title: 'AA' + n + ' Card', labels: ['se:package', 'se:iter-2', body === CALM ? 'se:wait-input' : 'se:wait-output'], body });
+  w(1, CALM); w(2, WI_BODY); w(3, CALM); w(4, WI_BODY);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await page.$$eval('.flow', (l) => l.filter((x) => x.textContent.trim()).length)) === 4, 5000, 'the shares');
+  await page.click('[data-sort="shares"]');
+  eq(await listed(page), '[2,4,1,3]', 'the least green first, equal ones by rank');
+  await page.click('[data-sort="shares"]');
+  eq(await listed(page), '[1,3,2,4]', 'the most green first, equal ones by rank');
+});
+
+test('R5.s: the rank: first what waits, in the order of MVP; what workers can start, in their order; in work; blocked; parked last', async (b, fake) => {
+  const mk = (n, state, more) => fake.add(Object.assign({ number: n, title: 'AA' + n + ' Card', labels: ['se:package', 'se:iter-2'].concat(state || []), body: INPUT_BODY }, more));
+  mk(1, 'se:wait-input'); mk(2, 'se:wait-input'); mk(3, 'se:wait-input', { labels: ['se:package', 'se:iter-2', 'se:wait-input', 'se:parked'] });
+  mk(4); mk(5); mk(6, 'se:build', { assignee: 'worker-a' }); mk(7, [], { blockedBy: [2] });
+  mk(8);
+  fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [8] });
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  const want = JSON.stringify([2, 1, 8, 4, 5, 6, 7, 3].map((n, x) => [x + 1, String(n)]));
+  await until(async () => JSON.stringify(await ranks(page)) === want, 5000, 'the ranks').catch(async () => eq(JSON.stringify(await ranks(page)), want, 'the ranks: 8 is on the way to the milestone'));
+  eq(await attr(page, 8, 'State'), 'ready · next', 'the first one a worker gets says so');
+  eq(await page.$('[data-item="20"]'), null, 'the milestone is no row');
+  await page.click('#tabs [data-tab="mvp"]');
+  await until(async () => (await swDeck(page)) === '2,1,3', 5000, 'the same order in MVP');
+  // An answer gives the other cards their new rank.
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('[data-item="2"] > summary button[data-act="bless"]');
+  await until(async () => (await page.textContent('[data-item="1"] [data-col="rank"]')) === '1', 5000, 'the next one is the first');
+});
+
+test('R5.s: "we group by something": by group, step, repository or nothing, each header with its count, the rows by rank', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 1, title: 'OB1 Other', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await inTable(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/obs' } });
+  await pill(page, 'Group / Sort', 'group-group');
+  eq(JSON.stringify(await headers(page)), '["Group: ER1 4","Group: Forms 1","Group: OB1 1","Group: TPL2 2","Group: none 1"]', 'by group');
+  const by = await page.$eval('[data-queue="group:er1"]', (d) => [...d.querySelectorAll('.item [data-col="rank"]')].map((x) => Number(x.textContent)));
+  eq(by.join(), [...by].sort((x, y) => x - y).join(), 'by rank inside');
+  await pill(page, 'Group / Sort', 'group-turn-group');
+  eq((await headers(page))[0], 'Group: TPL2 2', 'turned');
+  await pill(page, 'Group / Sort', 'group-step');
+  eq((await headers(page)).join(), 'Step: design input 7,Step: design output 2', 'by step');
+  await pill(page, 'Group / Sort', 'group-repo');
+  eq((await headers(page)).join(), 'Repository: acme/obs 1,Repository: acme/proj 8', 'by repository');
+  await pill(page, 'Group / Sort', 'group-off-repo');
+  eq((await headers(page)).join(), '', 'no header');
+  eq((await page.$$eval('#queues .item:not([hidden]) [data-col="rank"]', (l) => l.map((x) => x.textContent))).join(), '1,2,3,4,5,6,7,8,9', 'one list by rank');
+  await pill(page, 'Group / Sort', 'group-status');
+  eq((await headers(page))[0], 'Waiting for you 6', 'as before');
+});
+
+test('R5.s: a row waits for an answer under whatever header: its buttons work, and the focus goes to the next one', async (b, fake) => {
+  const { page, errors } = await inTable(b, fake);
+  await pill(page, 'Group / Sort', 'group-group');
+  await menuShut(page);
+  await openItem(page, 2);
+  eq(await page.$('[data-item="2"] .panel .ticket') !== null, true, 'the ticket to answer');
+  await page.click('[data-item="1"] > summary button[data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'written');
+  await until(async () => !(await page.$('[data-item="1"] .row-acts button')), 5000, 'its buttons go');
+  eq(await page.$eval('[data-item="1"]', (d) => d.closest('[data-queue]').dataset.queue), 'group:tpl2', 'it stays in its group');
+  eq(await page.evaluate(() => (document.activeElement.closest('.item') || { dataset: {} }).dataset.inQueue), 'waiting', 'the focus is on a card that waits');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.s: "the filters that are in a small menu": the values of each field with their counts; one of each field must fit', async (b, fake) => {
   const { page } = await inTable(b, fake);
   const own = await listed(page);
-  await page.click('.list-filter');
-  eq(JSON.stringify(await groupsOf(page)), '["ER1 4","Forms 1","TPL2 2"]', 'the groups');
-  await page.click('.list-values [data-value="TPL2"]');
+  eq(JSON.stringify(await valuesOf(page, 'group')), '["ER1 4","Forms 1","TPL2 2"]', 'the groups');
+  eq((await page.$$eval('[data-field]', (l) => l.map((x) => x.textContent))).join(), 'Group3,Status4,Step2', 'a field with one value or none is not offered');
+  await pickIn(page, 'group', 'TPL2');
   eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,5]', 'only the group');
-  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[][][]', 'in every header');
-  eq((await page.$$eval('.queue > summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.innerText.replace(/\s+/g, ' ').trim()))).join(), 'Waiting for you 2', 'a header with no card to show is not there, and the count is of what shows');
-  await page.click('.list-values [data-value="ER1"]');
-  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[6][7][8]', 'a second group joins');
+  eq((await headers(page)).join(), 'Waiting for you 2', 'a header with no card to show is not there, and the count is of what shows');
+  await pickIn(page, 'group', 'ER1');
+  eq(await listed(page, 'working') + await listed(page, 'buffer') + await listed(page, 'blocked'), '[6][7][8]', 'a second value of the field joins');
+  await pickIn(page, 'status', 'Buffer');
+  eq(await rows(page), '7', 'another field narrows');
+  await pickIn(page, 'status', 'Buffer');
+  await page.fill('.list-find', 'below tpl2');
+  eq(await rows(page), '5', 'the words narrow too');
   await page.keyboard.press('Escape');
+  eq(await page.isVisible('.list-menu'), false, 'Escape closes the menu');
   await page.click('.list-clear');
   eq(await listed(page), own, 'all again');
   eq(await page.isVisible('.list-clear'), false, 'nothing left to clear');
 });
 
+test('R5.s: the menu shows and hides the columns; the title stays', async (b, fake) => {
+  const { page } = await inTable(b, fake);
+  const cols = () => page.$$eval('.list-col', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.dataset.col).join());
+  await pill(page, 'Properties', 'issue');
+  eq(await cols(), 'rank,title,shares,group,issue,last', 'a further column');
+  eq(await page.textContent('[data-item="2"] [data-col="issue"]'), '#2', 'its cell');
+  await pill(page, 'Properties', 'rank');
+  await pill(page, 'Properties', 'group');
+  eq(await cols(), 'title,shares,issue,last', 'two less');
+  eq(await page.isDisabled('[data-pill="title"]'), true, 'the title stays');
+  await page.reload();
+  await ready(page);
+  eq(await cols(), 'title,shares,issue,last', 'kept on the device');
+});
+
+test('R5.s: a poll that brings another card keeps the open list of values, the focus in it and the row that is typed in', async (b, fake) => {
+  const { page } = await inTable(b, fake, { poll: 150 });
+  await valuesOf(page, 'group');
+  await page.focus('.filter-values:popover-open [data-value="Forms"]');
+  fake.add({ number: 30, title: 'ZZ1.1 New one', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY.replace('id: CP9', 'id: ZZ1.1') });
+  await until(async () => (await page.textContent('[data-field="group"] small')) === '4', 5000, 'the new group');
+  eq(await page.evaluate(() => document.activeElement.dataset.value), 'Forms', 'the focus');
+  eq(await page.isVisible('.filter-values'), true, 'the open list');
+  await page.keyboard.press('Escape');
+  await menuShut(page);
+  await comment(page, 5, 'Half a sen');
+  const same = await page.evaluateHandle(() => document.activeElement);
+  for (const n of [1, 5]) fake.change(n, (i) => { i.labels = [...i.labels, 'se:urgent']; });
+  await until(async () => (await page.textContent('[data-item="5"] [data-col="rank"]')) === '2', 5000, 'its new rank');
+  eq((await listed(page)).slice(0, 5), '[1,5,', 'and its new place');
+  eq(await page.evaluate((x) => document.activeElement === x && x.value, same), 'Half a sen', 'the focus and the text');
+});
+
 test('R5.s: "when we don\'t expand it, we only show the buttons and the percentages and the group"', async (b, fake) => {
   const { page } = await inTable(b, fake);
   const text = (n) => page.$eval('[data-item="' + n + '"]', (d) => d.innerText.replace(/\s+/g, ' ').trim());
-  eq(await text(2), 'ER1.4 Error IDs 0% 50% 50% ER1 Bless Send back Park Comment', 'a card that waits');
-  eq(await text(6), 'ER1.6 In work ER1', 'a card in work');
+  eq(await text(2), '1 ER1.4 Error IDs 0% 50% 50% ER1 Bless Send back Park Comment', 'a card that waits');
+  eq(await text(6), '7 ER1.6 In work ER1', 'a card in work');
 });
 
 test('R5.s: "we would show all the attributes when we expand it"', async (b, fake) => {
@@ -3979,12 +4097,12 @@ test('R5.s: a poll draws the attributes of an opened row again, and takes the fo
   eq(await page.evaluate(() => document.activeElement.className), 'num', 'the focus stays on the link of the other row');
 });
 
-// The filter hides a row and never drops it. pick: one group on or off, by the open menu.
-const pick = async (page, v) => { await page.click('.list-filter'); await page.click('.list-values [data-value="' + v + '"]'); await page.click('.list-filter'); };
+// The filter hides a row and never drops it. pick: one group on or off, by the menu.
+const pick = async (page, v) => { await pickIn(page, 'group', v); await menuShut(page); };
 
 test('R5.s: MVP shows its card, whatever the filter of the list', async (b, fake) => {
   seedTable(fake);
-  const { page } = await open(b, fake, { poll: 60000, view: 'mvp', storage: { 'se-flow.list': JSON.stringify({ filter: ['Forms'] }) } });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp', storage: { 'se-flow.list': JSON.stringify({ picked: { group: ['Forms'] } }) } });
   await ready(page);
   eq(await page.$eval('#sw-card', (x) => x.dataset.card), '2', 'a card that the kept filter hides');
   await until(async () => (await page.innerText('#sw-body')).includes('Bottom line'), 5000, 'its text');
@@ -4024,16 +4142,16 @@ test('R5.s: a filter keeps what the person typed, also when the write fails mean
   eq(await text(), 'My typed words.', 'after a refusal');
 });
 
-test('R5.s: the first tap beside the open filter only closes it; the next one counts', async (b, fake) => {
+test('R5.s: the first tap beside the open menu only closes it; the next one counts', async (b, fake) => {
   const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
   const bless = '[data-item="5"] > summary button[data-act="bless"]';
   await openItem(page, 5);
   await page.tap('[data-item="5"] .fold-btn');
   const beside = async (sel) => {
-    await page.tap('.list-filter');
-    eq(await page.isVisible('.list-values'), true, 'open');
+    await page.tap('.list-options');
+    eq(await page.isVisible('.list-menu'), true, 'open');
     await page.tap(sel);
-    eq(await page.isVisible('.list-values'), false, 'closed by the tap on ' + sel);
+    eq(await page.isVisible('.list-menu'), false, 'closed by the tap on ' + sel);
   };
   await beside(bless);
   await beside('[data-item="5"] .fold-btn');
@@ -4043,22 +4161,27 @@ test('R5.s: the first tap beside the open filter only closes it; the next one co
   await page.tap(bless);
   await until(() => fake.issues.get(5).labels.includes('se:input-blessed'), 5000, 'the next tap counts');
   // By the keyboard: the focus that leaves the menu closes it.
-  await page.click('.list-filter');
-  await page.focus('.list-values button');
+  await page.click('.list-options');
+  await page.focus('.list-menu .pill');
   await page.focus('[data-sort="title"]');
-  eq(await page.isVisible('.list-values'), false, 'closed when the focus leaves');
+  eq(await page.isVisible('.list-menu'), false, 'closed when the focus leaves');
 });
 
-test('R5.s: the open filter stays under its button: no pick moves the table, and it follows the page', async (b, fake) => {
+test('R5.s: no pick moves the open menu; it stays under its button and follows the page', async (b, fake) => {
   for (let n = 11; n <= 40; n++) fake.add({ number: n, title: 'ER1.' + n + ' More' });
   const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
-  const at = () => page.evaluate(() => { const t = document.querySelector('.list-filter').getBoundingClientRect(); return [t.top, document.querySelector('.list-values').getBoundingClientRect().top - t.bottom].map(Math.round).join(); });
-  await page.tap('.list-filter');
-  const before = await at();
+  const at = () => page.evaluate(() => { const t = document.querySelector('.list-options').getBoundingClientRect(); return [t.top, document.querySelector('.list-menu').getBoundingClientRect().top - t.bottom].map(Math.round).join(); });
+  await page.tap('.list-options');
+  let before = await at();
   eq(before.split(',')[1], '4', 'under its button');
-  await page.tap('.list-values [data-value="ER1"]');
-  eq(await page.isVisible('.list-clear'), true, 'the sign of the filter shows');
-  eq(await at(), before, 'and nothing moved');
+  await pickIn(page, 'group', 'ER1');
+  eq(await at(), before, 'no pick moves anything');
+  eq(await page.isVisible('.list-options .funnel'), true, 'the button says that a filter is on');
+  await menuShut(page);
+  await until(() => page.isVisible('.list-clear'), 3000, 'the sign of the filter shows');
+  await page.tap('.list-options');
+  before = await at();
+  eq(before.split(',')[1], '4', 'under its button again');
   await page.evaluate(() => window.scrollTo(0, 400));
   await until(async () => { const [top, gap] = (await at()).split(','); return top !== before.split(',')[0] && gap === '4'; }, 3000, 'under its button after a scroll');
 });
@@ -4096,13 +4219,15 @@ test('R5.s: one comment box at a time; the other one keeps its text', async (b, 
 
 test('R5.s: from 390 to 900 px and above, a title has room, and no cell covers another', async (b, fake) => {
   const { page } = await inTable(b, fake);
-  for (const width of [390, 480, 600, 601, 700, 768, 900, 901, 1280]) {
+  // Three shares of two digits are the widest ones.
+  await page.$eval('[data-item="2"] .shares', (x) => { for (const [n, k] of [...x.children].entries()) k.textContent = [57, 29, 14][n] + '%'; });
+  for (const width of [360, 390, 480, 600, 601, 700, 768, 900, 901, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const [title, over, side] = await page.$eval('[data-item="2"]', (d) => {
       const box = (s) => d.querySelector(s).getBoundingClientRect();
-      return [box('.title').width, box('.title').right > box('.flow').left + 1 || box('.shares').right > box('.group').left, document.documentElement.scrollWidth > window.innerWidth];
+      return [Math.round(box('.title').width), box('.title').right > box('.flow').left + 1 || box('.shares').right > box('.group').left, document.documentElement.scrollWidth > window.innerWidth];
     });
-    eq(JSON.stringify([title >= 160, over, side]), '[true,false,false]', width + ' px: the title has ' + title);
+    eq(JSON.stringify([title >= (width < 390 ? 105 : 135), over, side]), '[true,false,false]', width + ' px: the title has ' + title);
   }
 });
 
@@ -4135,10 +4260,9 @@ test('R5.s: the device keeps the folds, the sort and the filter; a poll changes 
   await page.click('[data-queue="buffer"] > summary');
   await page.click('[data-queue="blocked"] > summary');
   await page.click('[data-sort="group"]');
-  await page.click('.list-filter');
-  await page.click('.list-values [data-value="ER1"]');
-  await page.click('.list-values [data-value="Forms"]');
-  await page.keyboard.press('Escape');
+  await pickIn(page, 'group', 'ER1');
+  await pickIn(page, 'group', 'Forms');
+  await menuShut(page);
   const now = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('#queues > details.queue')].map((d) => [d.dataset.queue, d.open, [...d.querySelectorAll('[data-item]:not([hidden])')].map((x) => x.dataset.item).join()]).concat(document.querySelector('[data-sort="group"]').dataset.dir)));
   const before = await now();
   eq(before, '[["waiting",true,"2,3"],["working",true,"6"],["buffer",false,"7"],["blocked",true,"8"],["problem",false,""],"asc"]', 'what was picked');
@@ -4155,16 +4279,27 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
   const { page, errors } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true });
   await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
   await phoneCheck(page, 'the list');
-  const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 40).slice(0, 5));
-  eq(JSON.stringify(await small()), '[]', 'at least 40 px high');
-  const [w, h, gap] = await page.evaluate(() => { const f = document.querySelector('.list-filter').getBoundingClientRect(); return [f.width, f.height, f.left - document.querySelector('[data-sort="group"]').getBoundingClientRect().right]; });
-  assert(w >= 44 && h >= 44 && gap >= 0, 'the funnel is a full target of its own beside the sort: ' + [w, h, gap]);
-  await page.tap('.list-filter');
-  await phoneCheck(page, 'the groups');
-  eq(JSON.stringify(await small()), '[]', 'the groups too');
-  await page.tap('.list-values [data-value="GR7"]');
-  await page.tap('.list-filter');
+  const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 44).slice(0, 5));
+  eq(JSON.stringify(await small()), '[]', 'at least 44 px high');
+  const [w, h, gap] = await page.evaluate(() => { const f = document.querySelector('.list-options').getBoundingClientRect(); return [f.width, f.height, f.left - document.querySelector('[data-sort="group"]').getBoundingClientRect().right]; });
+  assert(w >= 44 && h >= 44 && gap >= 0, 'the options are a full target of its own beside the sort: ' + [w, h, gap]);
+  for (const panel of ['Properties', 'Group / Sort', 'Filter']) {
+    await menuOpen(page, panel);
+    await phoneCheck(page, panel);
+    eq(JSON.stringify(await small()), '[]', panel + ' too');
+  }
+  await valuesOf(page, 'group');
+  eq(JSON.stringify(await small()), '[]', 'the values too');
+  await pick(page, 'GR7');
   eq((await items(page, 'waiting')).sort((x, y) => x - y).join(), '7,47,87,127,167,207,247', 'the filter');
+  // Every column at once, on the two phones: under the title, and still nothing sideways.
+  for (const c of ['status', 'step', 'repo', 'held', 'issue', 'time', 'buffer', 'depends', 'changed']) await pill(page, 'Properties', c);
+  await menuShut(page);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await phoneCheck(page, 'all columns at ' + width);
+    assert((await page.innerText('[data-item="7"] .more')).includes('#7'), 'the further columns: ' + await page.innerText('[data-item="7"] .more'));
+  }
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 

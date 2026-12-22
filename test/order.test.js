@@ -7,6 +7,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const pull = require('../src/pull.js');
 const card = require('../src/card.js');
+const plan = require('../src/plan.js');
 const github = require('../src/node/github.js');
 const PAGE = require('../src/page/order.js');
 const waiting = require('../src/commands/waiting.js');
@@ -73,4 +74,31 @@ test('R3.e: on the recorded plan of SE the page and the queue give the same orde
   const inOrder = pull.order({ role: 'person', plan: p, settings }).order.map((x) => x.card.number);
   assert.strictEqual(inOrder.length, 125);
   assert.deepStrictEqual(PAGE.reviewOrder(waits, { repos: [rec.repo], parked }).map((i) => i.number), inOrder);
+});
+
+// ---------- The rank (SPEC R5.s) ----------
+test('R5.s: the page gives the work in the order in which `pull` gives it, the milestone first', async () => {
+  const list = [...issues([[1, [], 30, 20], [2, [], 30, 20], [3, [], 30, 20], [4, [6], 30, 20], [6, [], 30, 20], [9, [], 30, 20, 'se:parked']]), ...issues([[5, [], 30, 20]], 'se:sent-back'), ...issues([[7, [], 30, 20]], 'se:input-blessed'), ...issues([[8, [], 30, 20]], 'se:wait-input')];
+  const mile = { ...issues([[20, [3], null, 20]])[0], title: 'M1 Milestone', labels: [{ name: 'se:milestone' }] };
+  const cardOf = PAGE.cardsOf({ labels: (i) => i.labels.map((l) => l.name), blockers: (i) => i._blockedBy.map((n) => `${REPO}#${n}`), comments: () => undefined });
+  const inTurn = PAGE.workOrder();
+  const cards = [...list, mile].map(cardOf);
+  const { order } = pull.order({ role: 'agent', plan: plan.build([...list, mile].map((i) => card.fromIssue(i, { repo: REPO, blockedBy: i._blockedBy.map((n) => `${REPO}#${n}`) })), { repo: REPO }), settings });
+  const got = inTurn(cards, settings, REPO);
+  assert.deepStrictEqual(got, order.map((x) => x.card.ref));
+  assert.ok(got.indexOf('o/r#3') < got.indexOf('o/r#1'), 'the card on the way to the milestone is before the others');
+  assert.ok(!got.includes('o/r#8') && !got.includes('o/r#9'), 'neither what waits for the person nor what is parked');
+  assert.strictEqual(inTurn([...list, mile].map(cardOf), settings, REPO), got, 'nothing changed, nothing worked out again');
+});
+
+test('R5.s: when enough cards wait for the person, a new design keeps its rank behind the work that can start', () => {
+  const many = Array.from({ length: settings.review_ceiling }, (x, n) => [100 + n, [], 30, 20]);
+  const list = [...issues([[1, [], 30, 20]]), ...issues([[2, [], 30, 20]], 'se:sent-back'), ...issues(many, 'se:wait-input')];
+  const cardOf = PAGE.cardsOf({ labels: (i) => i.labels.map((l) => l.name), blockers: () => [], comments: () => undefined });
+  assert.deepStrictEqual(PAGE.workOrder()(list.map(cardOf), settings, REPO), ['o/r#2', 'o/r#1']);
+});
+
+test('R5.s: ranked: what waits, what can start, what is in work, what is blocked, the problems; the parked ones last', () => {
+  const at = { problem: [1], blocked: [2, 3], working: [4], buffer: [5, 6], waiting: [7, 8] };
+  assert.deepStrictEqual(PAGE.ranked(at, (n) => n === 5 || n === 7), [8, 6, 4, 2, 3, 1, 7, 5]);
 });

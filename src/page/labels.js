@@ -15,6 +15,8 @@ module.exports = {
   OLD_NAMES,
   // The page shows only issues with this label: a card.
   PACKAGE: def.github.card,
+  // A milestone: no card of the page; the order of the work goes by it.
+  MILESTONE: def.github.milestone,
   // A waiting card the person set aside. Not a state: the agents see no change.
   PARKED: card.labelOf('parked'),
   // The person marked it urgent: it goes first, with every open card on its path.

@@ -14,12 +14,13 @@ const VERSION_ORDER = require('../version-order.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
+const { reworkPhase } = require('../engine.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
+const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -128,8 +129,8 @@ function startCockpit() {
   function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); }
   let emptyRepos = [];
   const banner = $('#banner');
-  // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, by the state of the card, which
-  // classify() names. A header folds; with no card to show it hides. Blocked and Problems start folded.
+  // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, from the start by the state of the card,
+  // which classify() names. A header folds; with no card to show it hides. Blocked and Problems start folded.
   const QUEUES = [
     { id: 'waiting', name: 'Waiting for you' },
     { id: 'working', name: 'Being worked on' },
@@ -137,20 +138,27 @@ function startCockpit() {
     { id: 'blocked', name: 'Blocked', closed: true },
     { id: 'problem', name: 'Problems', closed: true },
   ];
-  // The buffer in the order a free worker takes it.
-  const TAKEN = ['blessed', 'sent-back', 'ready'];
-  const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: () => render(), last: 'Answer',
-    columns: [{ key: 'title', label: 'Ticket', name: 'Ticket', value: (i) => i.title },
-              { key: 'shares', label: '%', name: 'Green, yellow and red lines', value: (i) => { const sh = sharesOf(i); return sh && [sh.g, sh.y, sh.r]; } },
-              { key: 'group', label: 'Group', name: 'Group', value: (i) => groupOf(i), filter: true }] });
-  const qEls = {};
-  for (const q of QUEUES) {
-    const d = table.section(q.id, { class: 'queue', 'data-queue': q.id }, q.name, q.closed);
-    d.append(el('div', { class: 'items' }));
-    d.hidden = true;
-    $('#queues').append(d);
-    qEls[q.id] = d;
-  }
+  const placed = new Map();        // key -> { rank, c: what classify() says } of each card of the list, as drawn last
+  const at = (i) => placed.get(i._key) || { c: {} };
+  const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: () => render(), last: 'Answer', by: 'status',
+    columns: [
+      { key: 'rank', label: 'Rank', short: '#', shown: true, unique: true, value: (i) => at(i).rank },
+      { key: 'title', label: 'Ticket', cls: 'title', shown: true, stays: true, value: (i) => i.title },
+      // By green: the least green first, for the work is there.
+      { key: 'shares', label: '%', menu: '% green', name: 'Green, yellow and red lines', cls: 'flow', shown: true, value: (i) => (sharesOf(i) || {}).g, draw: (cell, i) => drawShares(cell, i) },
+      { key: 'group', label: 'Group', cls: 'group', shown: true, pick: true, groups: true, value: (i) => groupOf(i) },
+      { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name },
+      { key: 'step', label: 'Step', pick: true, groups: true, value: (i) => stepOf(i) },
+      { key: 'repo', label: 'Repository', pick: true, groups: true, em: 10, value: (i) => i._repo },
+      { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },
+      { key: 'issue', label: 'Issue', em: 5, value: (i) => i.number, text: (i) => '#' + i.number },
+      { key: 'time', label: 'Time', em: 7, value: (i) => rowMin(i), text: (i) => (rowMin(i) == null ? '' : fmtMin(rowMin(i))) },
+      { key: 'buffer', label: 'Buffer', em: 5, value: (i) => flowOf(i).buf },
+      { key: 'depends', label: 'Dependencies', em: 8, value: (i) => flowOf(i).dep },
+      { key: 'changed', label: 'Last change', em: 11, value: (i) => i.updated_at, text: (i) => new Date(i.updated_at).toLocaleString() },
+    ] });
+  // The rows of the cards that wait for the person, under whatever header.
+  const waitingRows = () => [...$('#queues').querySelectorAll('details.item[data-in-queue="waiting"]')];
   const listUnread = el('p', { class: 'meta unread' });
   $('#queues').append(listUnread);
 
@@ -614,7 +622,7 @@ function startCockpit() {
   }
 
   // ---------- Rendering ----------
-  // A row of the list (SPEC R5.s): folded, it shows the title, the shares, the group and the answer buttons; everything
+  // A row of the list (SPEC R5.s): folded, it shows the columns that the person chose and the answer buttons; everything
   // else is in the opened row. The row line (CP1.5): a fold button (WAI-ARIA disclosure: aria-expanded, aria-controls), the answer buttons and
   // the comment bubble. The summary itself is out of the tab order and has no role; the fold button does its work.
   // The buttons and the bubble stay in the row line, so they show also when the row is folded.
@@ -625,7 +633,7 @@ function startCockpit() {
       const id = ++rowSeq;
       d = el('details', { class: 'item', 'data-item': String(i.number), 'data-key': i._key, 'data-repo': i._repo });
       const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': 'false', 'aria-controls': 'panel-' + id },
-        el('span', { class: 'title' }), el('span', { class: 'flow' }), el('span', { class: 'group' }), el('small', { class: 'mark' }));
+        el('small', { class: 'mark' }));
       const ta = el('textarea', { class: 'answer-text', id: 'comment-' + id, rows: '4',
         placeholder: 'Bless with text = bless with these changes. Send back needs the reason here.' });
       const bubble = el('div', { class: 'bubble', id: 'bubble-' + id, role: 'group', 'aria-labelledby': 'bubble-head-' + id },
@@ -651,12 +659,10 @@ function startCockpit() {
       d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) { drawAttrs(d); openPanel(d.dataset.key); } });
       itemEls.set(i._key, d);
     }
-    drawShares($('.flow', d), i);
-    $('.group', d).textContent = groupOf(i);
-    $('.title', d).textContent = i.title;
+    table.cells($('.fold-btn', d), i);
     return d;
   }
-  // The attributes of a card, in its opened row. The first card of "Blessed" is the next one a free worker takes. A card
+  // The attributes of a card, in its opened row. The first card of the buffer is the next one a free worker takes. A card
   // the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud session or the
   // integrator takes it, else the person (20 Dec).
   let nextKey = null;
@@ -698,43 +704,41 @@ function startCockpit() {
     swDeck = reviewOrder(buckets.waiting.map(([i]) => i));
     const waits = new Map(buckets.waiting);
     buckets.waiting = swDeck.map((i) => [i, waits.get(i)]);
-    buckets.buffer.sort(([, a], [, b]) => TAKEN.indexOf(a.part) - TAKEN.indexOf(b.part));
-    nextKey = (buckets.buffer.find(([, c]) => c.part === 'blessed') || [{}])[0]._key;
-    table.values(Object.values(buckets).flat().map(([i]) => i));
+    // What a worker can start, and what a blocker still holds: in the order in which workers get it.
+    const turn = new Map(workersOrder().map((k, n) => [k, n])), turnOf = ([i]) => (turn.has(i._key) ? turn.get(i._key) : turn.size);
+    for (const q of ['buffer', 'blocked']) buckets[q].sort((a, b) => turnOf(a) - turnOf(b));
+    const ranked = ORDER.ranked(buckets, ([i]) => labelsOf(i).includes(PARKED));
+    placed.clear();
+    ranked.forEach(([i, c], n) => placed.set(i._key, { rank: n + 1, c }));
+    nextKey = (ranked.find(([i, c]) => c.q === 'buffer' && turn.has(i._key)) || [{}])[0]._key;
     const shown = new Set();
-    for (const q of QUEUES) {
-      const box = $('.items', qEls[q.id]);
-      const list = table.rows(buckets[q.id], ([i]) => i);
-      const rows = list.map(([i]) => itemEl(i));
-      // Exactly the rows of this header, in order: a row of another state never stays behind.
-      for (const child of [...box.children]) if (!rows.includes(child)) child.remove();
-      list.forEach(([i, c], idx) => {
-        const d = rows[idx];
-        // A row that moves to another header arrives folded, also when an agent or a poll moved it.
-        // Its panel is drawn again for the new place on the next open: a ticket to answer in "Waiting for you",
+    for (const g of table.groups(ranked.map(([i]) => i))) {
+      const rows = g.cards.map((i) => itemEl(i));
+      table.put($('.items', g.el), rows);
+      g.cards.forEach((i, idx) => {
+        const d = rows[idx], { c } = at(i);
+        // A card that comes into another state arrives folded, also when an agent or a poll moved it.
+        // Its panel is drawn again for the new state on the next open: a ticket to answer in "Waiting for you",
         // the answer and the ticket read only elsewhere. A stale panel never stays.
-        if (d.dataset.inQueue && d.dataset.inQueue !== q.id) {
+        if (d.dataset.inQueue && d.dataset.inQueue !== c.q) {
           d.open = false;
           const pn = $('.panel', d);
           pn.textContent = '';
           delete pn.dataset.loaded;
           opened.delete(i._key);
         }
-        d.dataset.inQueue = q.id;
+        d.dataset.inQueue = c.q;
         d.dataset.part = c.part || '';
         $('.mark', d).textContent = c.part === 'parked' ? 'parked' : '';
         d.dataset.state = c.st || '';
         d.hidden = !table.lets(i);
         // The answer buttons: only under "Waiting for you". A row that is parked or taken back gets them drawn again.
-        drawActs(d, q.id === 'waiting');
-        if (box.children[idx] !== d) box.insertBefore(d, box.children[idx] || null);
+        drawActs(d, c.q === 'waiting');
         shown.add(i._key);
         if (d.open) drawAttrs(d);
-        if (d.open && q.id !== 'waiting') fillInfo(i, d);
+        if (d.open && c.q !== 'waiting') fillInfo(i, d);
       });
-      const n = rows.filter((d) => !d.hidden).length;
-      qEls[q.id].hidden = !n;
-      $('.count', qEls[q.id]).textContent = String(n);
+      table.count(g);
     }
     listUnread.hidden = shown.size > 0 || allRead();
     for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
@@ -850,6 +854,18 @@ function startCockpit() {
   }
   // The cards a person marked urgent, and every open card they wait for, as far as the links are read.
   const urgentPath = () => ORDER.path([...issues.values()].filter((i) => i.state === 'open' && labelsOf(i).includes(URGENT)).map((i) => i._key), (k) => (issues.has(k) ? openBlockers.get(k) : openIn(far.get(k))) || []);
+  // The keys of the cards in the order in which workers get them (SPEC R3.c), by the settings of the first repository.
+  const cardOf = ORDER.cardsOf({ labels: labelsOf, blockers: (i) => openIn(milesOf(i._repo).read[i._key]) || openBlockers.get(i._key), comments: (i) => (ccache.get(i._key) || {}).comments });
+  const inTurn = ORDER.workOrder(), DEFAULTS = SETTINGS.defaults();
+  function workersOrder() {
+    const home = repos()[0];
+    return home ? inTurn([...issues.values(), ...repos().flatMap((r) => milesOf(r).list)].map(cardOf), (traces.get(home) || {}).values || DEFAULTS, home) : [];
+  }
+  // The step a card is in, or that a worker takes next.
+  function stepOf(i) {
+    const st = stateOf(i)[0];
+    return [LABEL['wait-output'], LABEL['build'], LABEL['input-blessed']].includes(st) || (st === LABEL['sent-back'] && reworkPhase(cardOf(i)) === 'build') ? 'design output' : 'design input';
+  }
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
     const s = stateOf(i);
@@ -1362,7 +1378,7 @@ function startCockpit() {
         repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
-        far: [...far],
+        far: [...far], miles: [...miles],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1407,7 +1423,7 @@ function startCockpit() {
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); far.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); far.clear(); miles.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
     for (const { issue, cc, dep } of snap.cards) {
       // An older page wrote the keys as the repository was typed: such a record is written again under its new key.
@@ -1422,6 +1438,7 @@ function startCockpit() {
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
     for (const [k, v] of snap.traces || []) traces.set(k, v);
     for (const [k, v] of snap.far || []) far.set(k, v);
+    for (const [k, v] of snap.miles || []) miles.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
     computeFlow();
     calibrate();
@@ -1491,9 +1508,32 @@ function startCockpit() {
     deps.set(i._key, Object.assign({ updated: depMark(i) }, await linksOf(i._repo, i.number, deps.get(i._key))));
     computeFlow();
   }
+  // A milestone waits for many: the ETag is of the first page alone, so a full one is asked again.
   async function linksOf(repo, n, old) {
-    const r = await gh(repoPath(repo) + '/issues/' + n + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
-    return { etag: r.etag, blockers: r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(R.repoOfIssue(b), b.number), state: b.state })) };
+    const r = await gh(repoPath(repo) + '/issues/' + n + '/dependencies/blocked_by?per_page=100', { etag: old && old.blockers.length < 100 && old.etag });
+    if (r.status === 304) return { etag: r.etag, blockers: old.blockers };
+    let list = r.data || [];
+    for (let p = nextLink(r.link); p;) { const more = await gh(p); list = list.concat(more.data); p = nextLink(more.link); }
+    return { etag: r.etag, blockers: list.map((b) => ({ key: keyOf(R.repoOfIssue(b), b.number), state: b.state })) };
+  }
+  // The open milestones of a repository and what each waits for. No view shows them: the order of the work goes by them
+  // (SPEC R3.c), and so does the rank. Where GitHub does not give them, the page goes on without.
+  const miles = new Map();         // repo -> { etag, list: its milestones, read: { key: what linksOf read, with its mark } }
+  const milesOf = (repo) => miles.get(repo) || { list: [], read: {} };
+  async function readMilestones(repo) {
+    const old = milesOf(repo);
+    try {
+      const r = await gh(repoPath(repo) + '/issues?labels=' + encodeURIComponent(MILESTONE) + '&state=open&per_page=100', { etag: old.etag });
+      const now = { etag: r.etag, list: r.status === 304 ? old.list : r.data.filter((i) => !i.pull_request).map((i) => Object.assign(i, { _repo: repo, _key: keyOf(repo, i.number) })), read: {} };
+      for (const i of now.list) {
+        const mark = depMark(i), had = old.read[i._key];
+        now.read[i._key] = had && had.mark === mark ? had : Object.assign({ mark, blockers: [] }, (i.issue_dependencies_summary || {}).blocked_by > 0 && await linksOf(repo, i.number, had && had.etag && had));
+      }
+      miles.set(repo, now);
+    } catch (e) {
+      if (e.status === -1 || rateLimited(e) || e.status === 401) throw e;
+      if (e.status >= 500) linksMissed = true;
+    }
   }
   // The keys of the open blockers in an answer of linksOf.
   const openIn = (d) => d && d.blockers.filter((b) => (issues.get(b.key) || b).state === 'open').map((b) => b.key);
@@ -1717,7 +1757,7 @@ function startCockpit() {
     const asked = new Set();
     linksMissed = false;
     try {
-      await inPool(detailTasks(force).map((t) => t.run).concat(swipeOn() ? pathTasks(asked) : []));
+      await inPool(detailTasks(force).map((t) => t.run).concat(swipeOn() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))));
       // The links just read may name one more card on the path.
       for (let more; (more = pathTasks(asked)).length;) await inPool(more);
     } finally { computeFlow(); }
@@ -1751,7 +1791,7 @@ function startCockpit() {
     const d = itemEls.get(k);
     const i = issues.get(k);
     if (!d || !i) return;
-    if (d.closest('[data-queue]') !== qEls.waiting) { fillInfo(i, d); return; }
+    if (d.dataset.inQueue !== 'waiting') { fillInfo(i, d); return; }
     const p = $('.panel', d);
     if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
     p.textContent = 'Loading…';
@@ -1890,7 +1930,7 @@ function startCockpit() {
   function focusAfter(rowsBefore, d0, hadFocus) {
     if (!hadFocus) return;
     const idx = rowsBefore.indexOf(d0);
-    const now = [...qEls.waiting.querySelectorAll('details.item:not([hidden])')];
+    const now = waitingRows().filter((x) => !x.hidden);
     const later = rowsBefore.slice(idx + 1).find((x) => now.includes(x) && x !== d0);
     const t = later ? $('.fold-btn', later) : $('#queues > .queue:not([hidden]) > summary');
     if (t) t.focus({ preventScroll: true });
@@ -1956,7 +1996,7 @@ function startCockpit() {
     const typed = ta.value;
     // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
     // so the person does not scroll back up after each answer.
-    const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
+    const rowsBefore = waitingRows();
     const hadFocus = d0 && d0.contains(document.activeElement);
     const y0 = d0 ? Math.max(0, d0.getBoundingClientRect().top) : 0;
     // A row that the filter hides leaves no place.
@@ -1989,7 +2029,7 @@ function startCockpit() {
     if (!i) return;
     for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
     // Park folds the row and moves it to "Parked"; the rows below move up. The comment text stays for later.
-    const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
+    const rowsBefore = waitingRows();
     const hadFocus = d0 && d0.contains(document.activeElement);
     if (d0) { d0.open = false; closeBubble(d0, false); }
     const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);

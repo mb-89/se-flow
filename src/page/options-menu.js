@@ -54,7 +54,8 @@ function optionsMenu({ label, toggleClass, panelClass }) {
   }, true);
   panel.addEventListener('focusout', (event) => { if (event.relatedTarget && outside(event.relatedTarget)) close(); });
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || panel.hidden) return;
+    // The first Escape closes a list that is open in the panel.
+    if (event.key !== 'Escape' || panel.hidden || panel.querySelector(':popover-open')) return;
     const inside = panel.contains(document.activeElement);
     close();
     if (inside) toggle.focus();
