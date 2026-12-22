@@ -124,10 +124,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   page goes on with what it holds. (UC5)
 - l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
   After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
-  restart of the page, and go out once each when it is back. So does what the person has typed. An answer that was cut
-  short is finished later by one part of the page only, and only while its own record is the newest on the card: a newer
-  answer from another device wins. A card the person has answered is not listed; it comes back into the queue by
-  itself when it needs them again. (UC5)
+  restart of the page, and go out when it is back. So does what the person has typed. Right before it writes, the page
+  reads the card. If its state or its text is no longer the one the answer was given on, the page writes nothing, throws
+  the answer away, says so with a button that loads the page again, and shows the words so that the person can copy them.
+  It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
+  under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
+  person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
 - m. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
   open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
   line at the top says how many cards the front has, how many of them open others, and how many come later. After an
