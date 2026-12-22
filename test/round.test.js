@@ -62,11 +62,14 @@ test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no lin
   const h = hub([[46, HARD], [47, HARD], [48, HARD], [49, HARD]]);
   h.issues.get(46).body = h.issues.get(47).body = text('[]');
   h.issues.get(48).body = text('#46, #47, #2');
-  h.issues.get(49).body = text('["ER1.0"]');
+  h.issues.get(49).body = text('"the end of the iteration"');
+  h.issues.get(46).body = h.issues.get(46).body.replace('id: ER1.4', 'id: ER9.9');
+  h.issues.get(47).body = text('[ER9.9, ER0.0]');
   const r = await h.go();
   const [line] = r.tell.filter((t) => /no link/.test(t));
-  assert.match(line, /^2 card\(s\) name a blocker in their text .*#48 \(#46, #47\), #49 \("ER1\.0"\); remedy: /);
-  assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link/.test(t)), []);
+  assert.match(line, /^2 card\(s\) name a blocker in their text .*#47 \(#46\), #48 \(#46, #47\); remedy: /);
+  assert.ok(r.tell.includes('2 card(s) hold a text in blocked_by that names no issue, and it holds up nothing: #47 ("ER0.0"), #49 ("the end of the iteration").'), r.tell.join('\n'));
+  assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link|blocked_by/.test(t)), []);
 });
 
 test('R6.g: the sessions whose claim has ended are named once, to be archived; one that holds a card or is on its way to one is not', async () => {

@@ -6,22 +6,33 @@ const B = require('./body.js');
 const R = require('./ref.js');
 
 const NONE = /^(none|n\/a|[-–])$/i;
-// { refs, loose }: the issues it names, each once, as refs; and the words that name none.
+// An id of a card, like ER1.4 or UL6.1b.
+const ID = /^[A-Z][A-Z0-9]*\d(?:[.-][A-Za-z0-9]+)*$/;
+// { refs, ids, loose }: the issues it names, each once, as refs; the ids of cards; and each other text, whole: a sentence is no
+// list of blockers. A list has its commas, or its spaces where it holds nothing but refs and ids.
 function named(body, home) {
   const v = B.front(body).fields.blocked_by;
-  const out = { refs: [], loose: [] };
-  for (const x of [].concat(v == null ? [] : v).flatMap((y) => String(y).split(/[\s,]+/)).filter((y) => y && !NONE.test(y))) {
-    try { out.refs.push(R.ref(x, home)); } catch (e) { out.loose.push(x); }
+  const out = { refs: [], ids: [], loose: [] };
+  const isRef = (x) => { try { return R.ref(x, home); } catch (e) { return ''; } };
+  for (const part of [].concat(v == null ? [] : v).flatMap((y) => String(y).split(',')).map((y) => y.trim()).filter((y) => y && !NONE.test(y))) {
+    const words = part.split(/\s+/);
+    const known = words.filter((w) => isRef(w) && (/#/.test(w) || words.length === 1));
+    out.refs.push(...known.map(isRef));
+    if (known.length === words.length) continue;
+    if (words.every((w) => known.includes(w) || ID.test(w))) out.ids.push(...words.filter((w) => !known.includes(w)));
+    else out.loose.push(part);
   }
-  return { refs: [...new Set(out.refs)], loose: [...new Set(out.loose)] };
+  for (const k of Object.keys(out)) out[k] = [...new Set(out[k])];
+  return out;
 }
 
-// The blockers of a card's text that hold it by no link: what `linked` (refs) lacks and `isOpen(ref)` says is open.
-async function unlinked(card, linked, isOpen) {
-  const { refs, loose } = named(card.body, card.repo);
-  const out = [];
-  for (const r of refs) if (!linked.includes(r) && await isOpen(r)) out.push(r);
-  return [...out.map((r) => R.short(r, card.repo)), ...loose.map((x) => `"${x}"`)];
+// The blockers of a card's text that hold it by no link: { open: what `linked` (refs) lacks and `isOpen(ref)` says is open,
+// loose: the texts that name no issue }. `idOf(id)`: the ref of the open card with that id, or nothing.
+async function unlinked(card, linked, isOpen, idOf = () => null) {
+  const { refs, ids, loose } = named(card.body, card.repo);
+  const open = [];
+  for (const r of [...new Set([...refs, ...ids.map(idOf).filter(Boolean)])]) if (!linked.includes(r) && await isOpen(r)) open.push(r);
+  return { open: open.map((r) => R.short(r, card.repo)), loose: [...ids.filter((x) => !idOf(x)), ...loose] };
 }
 
 const LINK = 'on the page of the issue on GitHub, add each under Relationships as "blocked by"';

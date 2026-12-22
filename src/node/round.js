@@ -29,6 +29,7 @@ const watch = require('./runner/watch.js');
 const { apart, order } = require('../pull.js');
 const { judge } = require('../merge.js');
 const blockers = require('../blockers.js');
+const { idOf } = require('../acts.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
@@ -38,6 +39,8 @@ const WAIT_MIN = 10;
 const LOOK_S = 20;
 // So many sessions that end on a card with no claim are no accident: what stops them stops the next one too.
 const LOST = 2;
+// How many cards one line names.
+const MANY = 10;
 
 function pairs(text, name) {
   return String(text || '').split(/[\s,]+/).filter(Boolean).map((x) => {
@@ -243,18 +246,22 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The outputs that the rule of the merge gives back to a worker: each is a paid run, so the person hears the number first.
   const reworks = settings.merge === 'on' ? cards.filter((c) => c.state === 'wait-output' && !c.marks.parked && judge(c, { marked: 'tool' }).to === 'back').length : 0;
   // The blockers that a text names and GitHub has no link to. Only a card that may start is worth a question about an issue
-  // that no list holds.
-  const unlinked = new Map();
+  // that no list holds. A text that names no issue is said for all cards in one line.
+  const ids = new Map(cards.map((c) => [idOf(c), c.ref]));
+  const [unlinked, loose] = [new Map(), new Map()];
   await github.pool(cards, github.POOL, async (c) => {
     const known = (r) => src.plan.card(r);
-    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r).catch(() => false)));
-    if (none.length) unlinked.set(c.number, none);
+    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r).catch(() => false)), (id) => ids.get(id));
+    if (none.open.length) unlinked.set(c.number, none.open);
+    if (none.loose.length) loose.set(c.number, none.loose.map((x) => `"${x.slice(0, 60)}"`));
   });
+  const named = (map) => { const all = [...map].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`); return all.slice(0, MANY).join(', ') + (all.length > MANY ? ` and ${all.length - MANY} more` : ''); };
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
   const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; const t = why ? `#${c.number}: ${WORKFLOWS.merge.name} left it: ${why}` : ''; return merging && !st.told.includes(t) ? '' : t; };
   const words = [
     st.left.tools || '',
-    unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${[...unlinked].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`).join(', ')}; remedy: ${blockers.LINK}.` : '',
+unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${named(unlinked)}; remedy: ${blockers.LINK}.` : '',
+    loose.size ? `${loose.size} card(s) hold a text in blocked_by that names no issue, and it holds up nothing: ${named(loose)}.` : '',
     reworks ? `Up to ${reworks} output(s) with a check that is not green go back to a worker, at most ${settings.max_workers} (max_workers) at once.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),

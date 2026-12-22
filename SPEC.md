@@ -78,7 +78,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards with no open blocker, those
   that open most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the
   plan order. The links are those that GitHub keeps, never the text of a card. Where a text names an open blocker that
-  has no link, `round` and `check --issue` say so. (UC5)
+  has no link, `round` and `check --issue` say so. Only a ref, or the id of an open card, counts as a name; any other text is
+  said in one line. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the

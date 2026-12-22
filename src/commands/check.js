@@ -56,7 +56,8 @@ async function links(issue, home, request) {
   if (!C.isOpen(issue)) return [];
   const linked = refs.length ? (await request('GET', `issues/${issue.number}/dependencies/blocked_by?per_page=100`)).map((i) => R.make(R.repoOfIssue(i) || card.repo, i.number)) : [];
   const none = await blockers.unlinked(card, linked, (r) => isOpen((m, p) => request(m, `/${p}`), r));
-  return none.length ? [`its text names ${none.join(', ')} as a blocker, and GitHub has no link to it, so the card does not wait for it; remedy: ${blockers.LINK}`] : [];
+  return [none.open.length && `its text names ${none.open.join(', ')} as a blocker, and GitHub has no link to it, so the card does not wait for it; remedy: ${blockers.LINK}`,
+    none.loose.length && `its blocked_by holds text that names no issue: ${none.loose.map((x) => `"${x}"`).join(', ')}; expected #n or owner/name#n; remedy: name the issue, or leave it empty`].filter(Boolean);
 }
 
 // The inputs: a list of [issue, comments or null, problems beside its text].

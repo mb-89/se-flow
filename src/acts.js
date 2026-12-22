@@ -113,7 +113,7 @@ const pathOf = (r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.
 const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => pathOf(R.ref(x)));
 
 // What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on.
-const newGaps = (body) => template.strays(body).concat(blockers.named(body).loose.map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
+const newGaps = (body) => template.strays(body).concat([blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes.
@@ -127,7 +127,7 @@ const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).conc
 // blockers, for the links on GitHub are made with the card, and a push makes none.
 function named(card, body) {
   const pairs = [['id', idOf(card), idOf({ ...card, body })], ['template', template.kindOf(card.body), template.kindOf(body)]];
-  const [was, now] = [card.body, body].map((b) => { const x = blockers.named(b, card.repo); return [...x.refs, ...x.loose].sort().map((r) => (r.includes('#') ? R.short(r, card.repo) : r)).join(', '); });
+  const [was, now] = [card.body, body].map((b) => { const x = blockers.named(b, card.repo); return [...x.refs, ...x.ids, ...x.loose].sort().map((r) => (x.refs.includes(r) ? R.short(r, card.repo) : r)).join(', '); });
   return pairs.filter(([, a, b]) => a && b && a !== b).map(([key, a, b]) => `front matter ${key} was "${a}" and is "${b}": a hand-in keeps it; remedy: write "${key}: ${a}"`)
     .concat(was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
 }
