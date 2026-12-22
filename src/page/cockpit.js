@@ -617,7 +617,8 @@ function startCockpit() {
       const wait = ra ? Number(ra) || 60 : h && h.get('X-RateLimit-Remaining') === '0' ? Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000)) : 60;
       pausedUntil = Date.now() + wait * 1000;
       setConn('paused');
-      setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message + ').', 'paused');
+      // Its first sentence says it; the rest is about its support and its terms.
+      setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message.replace(/\.(\s.*)?$/s, '') + ').', 'paused');
       return;
     }
     if (e.status === 403) {

@@ -326,6 +326,17 @@ test('T10 401 opens help; 403 Retry-After pauses', async (b, fake) => {
   }
 });
 
+test('T10c R5.l: the page says in a line or two that GitHub asks it to wait, without the rest of GitHub\'s text', async (b, fake) => {
+  seedStates(fake);
+  const { page } = await open(b, fake, { poll: 100, viewport: { width: 390, height: 844 } });
+  await ready(page);
+  fake.failFn = () => ({ status: 403, headers: { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 1500) },
+    body: { message: 'API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID 0A:1B and timestamp 2026-12-22 21:00:00 UTC. For more on scraping GitHub and how it may affect your rights, please review our Terms of Service (https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)' } });
+  await until(async () => (await page.textContent('#banner')).includes('paused'), 5000, 'pause banner');
+  const said = await page.textContent('#banner');
+  assert(said.endsWith('(API rate limit exceeded for user ID 1).'), said);
+});
+
 test('T10b R5.r: GitHub asks to wait while the page looks at the setup: it pauses and says so, and no right is missing', async (b, fake) => {
   seedStates(fake);
   let hit = 0;
@@ -4552,6 +4563,15 @@ test('R5.s: a poll draws the attributes of an opened row again, and takes the fo
 
 // The filter hides a row and never drops it. pick: one group on or off, by the menu.
 const pick = async (page, v) => { await pickIn(page, 'group', v); await menuShut(page); };
+
+test('R5.s: each fold of an opened row shows that it folds, as in MVP', async (b, fake) => {
+  const { page } = await inList(b, fake, {}, [3]);
+  const signs = (box) => page.$$eval(box + ' :is(.chapter, .grey-lines) > summary', (l) => l.map((x) => x.textContent + ': ' + getComputedStyle(x).listStyleType));
+  const row = await signs('[data-item="3"] .panel');
+  assert(row.length >= 5 && row.every((x) => /: disclosure-(open|closed)$/.test(x)), 'in the row: ' + row.join(', '));
+  eq(await page.$eval('[data-item="3"] > summary', (x) => getComputedStyle(x).listStyleType), 'none', 'the row has its own sign');
+  eq(await page.$eval('[data-queue="waiting"] > summary', (x) => getComputedStyle(x).listStyleType), 'none', 'and so has a header');
+});
 
 test('R5.s: MVP shows its card, whatever the filter of the list', async (b, fake) => {
   seedTable(fake);

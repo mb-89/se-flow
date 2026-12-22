@@ -478,8 +478,8 @@ main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 .filter-values button:first-child { border-top: 0; }
 .filter-values button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #queues button:focus-visible, #queues summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-#queues details > summary { list-style: none; }
-#queues details > summary::-webkit-details-marker { display: none; }
+#queues :is(.queue, .item) > summary { list-style: none; }
+#queues :is(.queue, .item) > summary::-webkit-details-marker { display: none; }
 .queue.bare > summary { display: none; }
 .queue:not(.bare) > summary { display: flex; align-items: center; gap: 4px; min-height: var(--tall); padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--tint); font-weight: 600; cursor: pointer; }
 .queue > summary::before { content: '\25B8' / ''; width: 14px; flex: none; color: var(--muted); }
