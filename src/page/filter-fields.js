@@ -4,17 +4,18 @@
 // of its field is picked, for this menu has no query line that would say it; the list follows its pill when the page moves.
 'use strict';
 
-// facets: [{ key, label, values: [[value, count]] }]; draw(facets) shows them.
+// facets: [{ key, label, values: [[value, count]], more: a count is the least there is }]; draw(facets) shows them.
 function filterFields({ el, container, onSelect, isSelected }) {
   let drawn = null;
   let place = () => {};
   for (const [on, type] of [[window, 'scroll'], [window, 'resize'], [container.parentElement || container, 'scroll']]) on.addEventListener(type, () => place(), { passive: true });
 
-  function field({ key, label, values }) {
-    const trigger = el('button', { type: 'button', class: 'pill', 'data-field': key, 'aria-expanded': 'false', 'aria-label': label + ', ' + values.length + ' values' }, label, el('small', { text: String(values.length) }));
+  function field({ key, label, values, more }) {
+    const num = (n) => n + (more ? '+' : '');
+    const trigger = el('button', { type: 'button', class: 'pill', 'data-field': key, 'aria-expanded': 'false', 'aria-label': label + ', ' + values.length + ' values' }, label, el('small', { text: num(values.length) }));
     const menu = el('div', { class: 'filter-values', popover: 'auto', role: 'menu', 'aria-label': label });
     menu.append(...values.map(([v, n]) => {
-      const b = el('button', { type: 'button', 'data-value': v, role: 'menuitemcheckbox' }, el('span', { text: v }), el('small', { text: String(n) }));
+      const b = el('button', { type: 'button', 'data-value': v, role: 'menuitemcheckbox' }, el('span', { text: v }), el('small', { text: num(n) }));
       b.addEventListener('click', () => { onSelect(key, v); mark(); });
       return b;
     }));

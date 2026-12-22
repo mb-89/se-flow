@@ -6,6 +6,7 @@
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const { listTable } = require('./list.js');
+const LINKS = require('./links.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const STORE = require('./store.js');
@@ -156,8 +157,8 @@ function startCockpit() {
       { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },
       { key: 'issue', label: 'Issue', em: 5, value: (i) => i.number, text: (i) => '#' + i.number },
       { key: 'time', label: 'Time', em: 7, value: (i) => rowMin(i), text: (i) => (rowMin(i) == null ? '' : fmtMin(rowMin(i))) },
-      { key: 'buffer', label: 'Buffer', em: 5, value: (i) => flowOf(i).buf },
-      { key: 'depends', label: 'Dependencies', em: 8, value: (i) => flowOf(i).dep },
+      { key: 'buffer', label: 'Buffer', em: 5, value: (i) => flowOf(i).buf, text: (i) => orUnread(flowOf(i).buf) },
+      { key: 'depends', label: 'Dependencies', em: 8, value: (i) => flowOf(i).dep, text: (i) => orUnread(flowOf(i).dep) },
       { key: 'changed', label: 'Last change', em: 11, value: (i) => i.updated_at, text: (i) => new Date(i.updated_at).toLocaleString() },
     ] });
   // The rows of the cards that wait for the person, under whatever header.
@@ -184,7 +185,8 @@ function startCockpit() {
   class HttpError extends Error { constructor(status, msg, headers) { super(msg); this.status = status; this.headers = headers; } }
 
   // A refusal that a rate limit gives: a wait, never a token that does not fit.
-  const rateLimited = (e) => e.status === 429 || (e.status === 403 && !!(e.headers && (e.headers.get('Retry-After') || e.headers.get('X-RateLimit-Remaining') === '0')));
+  // The secondary limit comes with calls left, and at times with no header at all: then its words say it.
+  const rateLimited = (e) => e.status === 429 || (e.status === 403 && (!!(e.headers && (e.headers.get('Retry-After') || e.headers.get('X-RateLimit-Remaining') === '0')) || /rate limit/i.test(e.message)));
   // One GitHub call, with the token of its repository (PLAN.md "Hosting"). A repository without a token yet: each
   // token in order, until GitHub lets one in; that one is remembered for it. A remembered token that GitHub refuses
   // (401, 403) is dropped for that repository, and the others are tried. GitHub answers 404 for a private repository
@@ -450,7 +452,7 @@ function startCockpit() {
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
-          if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
+          if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
         }
         p = nextLink(r.link);
@@ -499,7 +501,7 @@ function startCockpit() {
         if (i._repo !== repo || open.has(k)) continue;
         const now = await gh(repoPath(repo) + '/issues/' + i.number).then((r) => r.data, (e) => { if (e.status === 404 || e.status === 410) return null; throw e; });
         if (now && now.state === 'open' && baseLabels(now).includes(PACKAGE)) merge(repo, [now]);
-        else issues.delete(k);
+        else { issues.delete(k); left(k, now); }
       }
     }
     return changed;
@@ -511,6 +513,7 @@ function startCockpit() {
   //    then "Being worked on", then the buffer. Each item is drawn as it comes.
   async function fullRead() {
     issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear();
+    computeFlow();
     loading = true;
     document.body.dataset.loading = '1';
     drawWhere();
@@ -582,6 +585,15 @@ function startCockpit() {
     banner.textContent = text;
     banner.dataset.kind = kind || '';
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
+    sayKept();
+  }
+  // While GitHub cannot be asked: what becomes of the answers that the person gives.
+  function sayKept() {
+    const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
+    const text = n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    if (was && was.textContent === text) return;
+    if (was) was.remove();
+    if (n) banner.append(el('span', { class: 'kept', text }));
   }
   // Without a token nothing is asked: the page shows the copy it saved, if there is one (SPEC R5.k).
   function noToken() {
@@ -595,18 +607,15 @@ function startCockpit() {
   function handleError(e) {
     if (e.status === 401 && !tokens().length) { noToken(); return; }
     if (e.status === 401) { setConn('error'); stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
-    if (e.status === 403 || e.status === 429) {
-      const h = e.headers;
-      let wait = 60;
-      const ra = h && h.get('Retry-After');
-      if (ra) wait = Number(ra) || 60;
-      else if (h && h.get('X-RateLimit-Remaining') === '0') wait = Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000));
-      if (h && (ra || h.get('X-RateLimit-Remaining') === '0')) {
-        pausedUntil = Date.now() + wait * 1000;
-        setConn('paused');
-        setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message + ').', 'paused');
-        return;
-      }
+    if (rateLimited(e)) {
+      const h = e.headers, ra = h && h.get('Retry-After');
+      const wait = ra ? Number(ra) || 60 : h && h.get('X-RateLimit-Remaining') === '0' ? Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000)) : 60;
+      pausedUntil = Date.now() + wait * 1000;
+      setConn('paused');
+      setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message + ').', 'paused');
+      return;
+    }
+    if (e.status === 403) {
       setConn('error');
       setBanner('GitHub refused the request (403): ' + e.message + '. Check the token\'s permissions in the help.', 'error');
       return;
@@ -686,7 +695,7 @@ function startCockpit() {
     const rows = [['Problem', c.why], ['State', state.join(' · ')], ['Held by', i.assignee && i.assignee.login],
       ['Answered by', c.q === 'buffer' && pr && pr.by && pr.by + (pr.via ? ' via ' + pr.via : '')],
       ['Issue', el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number })],
-      ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', String(f.buf)], ['Dependencies', String(f.dep)],
+      ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', orUnread(f.buf)], ['Dependencies', orUnread(f.dep)],
       ['Last change', new Date(i.updated_at).toLocaleString()]];
     // Drawn again only when a text changes, so a poll never takes the focus from the link.
     const has = rows.filter(([, v]) => v), box = $('.attrs', d), sig = JSON.stringify(has.map(([k, v]) => [k, v.href || v]));
@@ -699,6 +708,7 @@ function startCockpit() {
     drawWhere();
     const buckets = Object.fromEntries(QUEUES.map((q) => [q.id, []]));
     let pending = 0;
+    unjudged = 0;
     const iters = new Map(list.map((repo) => [repo, currentIter(repo)]));
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
     const order = [...issues.values()].sort(planCmp(list));
@@ -706,7 +716,7 @@ function startCockpit() {
       if (!list.includes(i._repo) || !inIter(i, iters.get(i._repo))) continue;
       const c = classify(i);
       if (c.q === 'done') continue;
-      if (c.q === 'pending') pending += 1;
+      if (c.q === 'pending') { pending += 1; if (!readInFull(i)) unjudged += 1; }
       else buckets[c.q].push([i, c]);
     }
     // The order of MVP and of the list (SPEC R5.m): every waiting item, the unparked ones by value, then the parked ones.
@@ -721,7 +731,9 @@ function startCockpit() {
     ranked.forEach(([i, c], n) => placed.set(i._key, { rank: n + 1, c }));
     nextKey = (ranked.find(([i, c]) => c.q === 'buffer' && turn.has(i._key)) || [{}])[0]._key;
     const shown = new Set();
-    for (const g of table.groups(ranked.map(([i]) => i))) {
+    // A number that is not whole yet says so: 25+.
+    const lacking = !allRead() || unjudged > 0;
+    for (const g of table.groups(ranked.map(([i]) => i), lacking || pending > 0)) {
       const rows = g.cards.map((i) => itemEl(i));
       table.put($('.items', g.el), rows);
       g.cards.forEach((i, idx) => {
@@ -748,7 +760,7 @@ function startCockpit() {
         if (d.open) drawAttrs(d);
         if (d.open && c.q !== 'waiting') fillInfo(i, d);
       });
-      table.count(g);
+      table.count(g, lacking || (pending > 0 && !['waiting', 'working'].includes(g.el.dataset.queue)));
     }
     listUnread.hidden = shown.size > 0 || allRead();
     for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
@@ -776,7 +788,8 @@ function startCockpit() {
   }
   // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
   const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
-  const drawEmpty = () => { $('#sw-empty').textContent = allRead() && !swDeck.length ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
+  let unjudged = 0;                // cards whose text is not read: each may wait for the person
+  const drawEmpty = () => { $('#sw-empty').textContent = allRead() && !unjudged && !swDeck.length ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
   const unreadText = () => (tokens().length && repos().length && ['idle', 'live'].includes(statusEl.dataset.conn) && !repos().some((r) => rs(r).error) ? 'Reading…' : 'Not read yet');
   // Draws coalesce: many answers in one moment give one draw.
   let renderTimer = null;
@@ -917,7 +930,7 @@ function startCockpit() {
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
-      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rows.length === 1 ? ' package' : ' packages') : 'not read yet') })));
+      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' package' : ' packages') : 'not read yet') })));
       const box = el('div', { class: 'plan-list' });
       group.append(box);
       list.append(group);
@@ -1412,12 +1425,12 @@ function startCockpit() {
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
-      const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k)]]));
+      const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), outs.get(k)]]));
       const fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
       const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
       try {
         await stateDo('readwrite', (st) => {
-          for (const [k, [i, cc, dep]] of fresh) st.put({ issue: wholeIssue(i), cc, dep }, CARD_KEY + k);
+          for (const [k, [i, cc, dep, out]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, out }, CARD_KEY + k);
           for (const k of gone) st.delete(CARD_KEY + k);
           return st.put(snap, 'snap');
         });
@@ -1453,16 +1466,17 @@ function startCockpit() {
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); far.clear(); miles.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); outs.clear(); settled.clear(); far.clear(); miles.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
-    for (const { issue, cc, dep } of snap.cards) {
+    for (const { issue, cc, dep, out } of snap.cards) {
       // An older page wrote the keys as the repository was typed: such a record is written again under its new key.
       const was = issue._key, k = issue._key = keyOf(issue._repo, issue.number);
       issues.set(k, issue);
       if (cc) ccache.set(k, cc);
       if (dep) { for (const b of dep.blockers) b.key = b.key.toLowerCase(); deps.set(k, dep); }
+      if (out) outs.set(k, out);
       // Read from its own record: nothing to write until a part changes.
-      if (!snap.issues) savedCards.set(was, [issue, cc, dep]);
+      if (!snap.issues) savedCards.set(was, [issue, cc, dep, out]);
     }
     for (const [k, v] of snap.repoState) { for (const p of v.pages || []) p.keys = p.keys.map((x) => x.toLowerCase()); repoState.set(k, v); }
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
@@ -1517,34 +1531,38 @@ function startCockpit() {
     delete document.body.dataset.cache;
   }
   // ---------- Flow tags: BUFnn and DEPnn ----------
-  // From the blocked-by links. BUF: open packages whose only open blocker is this one (done, they become free).
-  // DEP n: open packages that depend on this one, directly or through others. The links of an issue are read only
-  // when it has blockers, and again only when the issue changed.
-  const deps = new Map();          // key -> {updated, etag, blockers: [{key, state}]}
-  let flow = new Map();            // key -> {buf, dep}
+  // From GitHub's links (src/page/links.js). BUF: open packages whose only open blocker is this one (done, they become free).
+  // DEP n: open packages that depend on this one, directly or through others. What is not read yet shows as "?".
+  const deps = new Map();          // key -> {updated, etag, blockers: [{key, state}]}: what the card waits for
+  const outs = new Map();          // key -> {updated, etag, waiting: [{key, state}]}: what waits for the card
+  const settled = new Map();       // key -> the counts for which its open blockers were all known
+  let links = LINKS.weigh({ cards: issues, ins: deps, outs, settled, all: false }); // what they tell (computeFlow)
   let openBlockers = new Map();    // key -> the keys of its open blockers
   // The same of an issue on the path to an urgent card that is not among the cards: a milestone, or one of a repository that
   // is not on the list. Apart from `deps`, so no tag counts it.
   const far = new Map();
-  // A new link does not change the update time, but it changes the counts: both are part of the mark.
-  const depMark = (i) => { const sum = i.issue_dependencies_summary || {}; return i.updated_at + '|' + sum.total_blocked_by + '|' + sum.blocked_by; };
-  function needsDeps(i) {
-    const sum = i.issue_dependencies_summary || {};
-    if (i.state !== 'open' || !(sum.total_blocked_by > 0)) return false;
-    const old = deps.get(i._key);
-    return !(old && old.updated === depMark(i));
-  }
-  async function depTask(i) {
-    deps.set(i._key, Object.assign({ updated: depMark(i) }, await linksOf(i._repo, i.number, deps.get(i._key))));
+  const READS = { in: deps, out: outs };
+  const needsDeps = (i) => i.state === 'open' && LINKS.count(i, 'in') > 0 && links.lacks(i._key);
+  async function depTask(i, end = 'in') {
+    const mark = LINKS.mark(i, end), reads = READS[end];
+    reads.set(i._key, Object.assign({ updated: mark }, await linksOf(i._repo, i.number, reads.get(i._key), end)));
     computeFlow();
   }
+  // A card that left the list. Closed, it holds no other one any more: known at once, though GitHub's list counts it later.
+  // One that is no card of the flow any more, and open, still does: its links are asked of the others.
+  function left(k, now) {
+    outs.delete(k);
+    if (now && now.state === 'open') { settled.clear(); return; }
+    for (const [reads, name] of [[deps, 'blockers'], [outs, 'waiting']]) for (const [y, d] of reads) if (d[name].some((b) => b.key === k)) reads.set(y, Object.assign({}, d, { [name]: d[name].map((b) => (b.key === k ? { key: k, state: 'closed' } : b)) }));
+  }
   // A milestone waits for many: the ETag is of the first page alone, so a full one is asked again.
-  async function linksOf(repo, n, old) {
-    const r = await gh(repoPath(repo) + '/issues/' + n + '/dependencies/blocked_by?per_page=100', { etag: old && old.blockers.length < 100 && old.etag });
-    if (r.status === 304) return { etag: r.etag, blockers: old.blockers };
+  async function linksOf(repo, n, old, end = 'in') {
+    const [way, name] = { in: ['blocked_by', 'blockers'], out: ['blocking', 'waiting'] }[end];
+    const r = await gh(repoPath(repo) + '/issues/' + n + '/dependencies/' + way + '?per_page=100', { etag: old && old[name].length < 100 && old.etag });
+    if (r.status === 304) return { etag: r.etag, [name]: old[name] };
     let list = r.data || [];
     for (let p = nextLink(r.link); p;) { const more = await gh(p); list = list.concat(more.data); p = nextLink(more.link); }
-    return { etag: r.etag, blockers: list.map((b) => ({ key: keyOf(R.repoOfIssue(b), b.number), state: b.state })) };
+    return { etag: r.etag, [name]: list.map((b) => ({ key: keyOf(R.repoOfIssue(b), b.number), state: b.state })) };
   }
   // The open milestones of a repository and what each waits for. No view shows them: the order of the work goes by them
   // (SPEC R3.c), and so does the rank. Where GitHub does not give them, the page goes on without.
@@ -1556,7 +1574,7 @@ function startCockpit() {
       const r = await gh(repoPath(repo) + '/issues?labels=' + encodeURIComponent(MILESTONE) + '&state=open&per_page=100', { etag: old.etag });
       const now = { etag: r.etag, list: r.status === 304 ? old.list : r.data.filter((i) => !i.pull_request).map((i) => Object.assign(i, { _repo: repo, _key: keyOf(repo, i.number) })), read: {} };
       for (const i of now.list) {
-        const mark = depMark(i), had = old.read[i._key];
+        const mark = LINKS.mark(i, 'in'), had = old.read[i._key];
         now.read[i._key] = had && had.mark === mark ? had : Object.assign({ mark, blockers: [] }, (i.issue_dependencies_summary || {}).blocked_by > 0 && await linksOf(repo, i.number, had && had.etag && had));
       }
       miles.set(repo, now);
@@ -1568,22 +1586,8 @@ function startCockpit() {
   // The keys of the open blockers in an answer of linksOf.
   const openIn = (d) => d && d.blockers.filter((b) => (issues.get(b.key) || b).state === 'open').map((b) => b.key);
   function computeFlow() {
-    const dependents = new Map();
-    openBlockers = new Map();
-    for (const [k, d] of deps) {
-      const ob = openIn(d);
-      openBlockers.set(k, ob);
-      for (const b of ob) { if (!dependents.has(b)) dependents.set(b, []); dependents.get(b).push(k); }
-    }
-    flow = new Map();
-    for (const k of dependents.keys()) {
-      const direct = dependents.get(k);
-      const buf = direct.filter((y) => openBlockers.get(y).length === 1).length;
-      const seen = new Set();
-      const stack = direct.slice();
-      while (stack.length) { const y = stack.pop(); if (seen.has(y)) continue; seen.add(y); stack.push(...(dependents.get(y) || [])); }
-      flow.set(k, { buf, dep: seen.size });
-    }
+    links = LINKS.weigh({ cards: issues, ins: deps, outs, settled, all: allRead() });
+    openBlockers = links.blockers;
   }
   // The shares of green, yellow and red lines of a waiting work item (PS2.10), from the body of the list read. The
   // saved state keeps only the front matter, so it keeps the shares with it.
@@ -1597,7 +1601,8 @@ function startCockpit() {
     i._shares = SEChecks.bottomLine(w, st === LABEL['wait-output'] ? 'implementation' : 'design').shares;
     return i._shares;
   }
-  const flowOf = (i) => flow.get(i._key) || { buf: 0, dep: 0 };
+  const flowOf = (i) => links.flow(i._key);
+  const orUnread = (n) => (n == null ? '?' : String(n));
   function drawShares(span, i) {
     span.textContent = '';
     const sh = sharesOf(i);
@@ -1609,9 +1614,8 @@ function startCockpit() {
     const f = flowOf(i);
     drawShares(span, i);
     // Like the status band's cells (DEC-U61): label and two digits, 99 means 99 or more.
-    const two = (n) => String(Math.min(99, n)).padStart(2, '0');
-    span.append(el('span', { class: 'buf' + (f.buf ? '' : ' zero'), title: 'Done, this frees ' + f.buf + ' package(s)', text: 'BUF' + two(f.buf) }), ' ',
-      el('span', { class: 'dep' + (f.dep ? '' : ' zero'), title: f.dep + ' open package(s) depend on this', text: 'DEP' + two(f.dep) }));
+    const two = (n) => (n == null ? '?' : String(Math.min(99, n)).padStart(2, '0')), tag = (name, n, title) => el('span', { class: name + (n ? '' : ' zero'), title: n == null ? 'Not read yet' : title, text: name.toUpperCase() + two(n) });
+    span.append(tag('buf', f.buf, 'Done, this frees ' + f.buf + ' package(s)'), ' ', tag('dep', f.dep, f.dep + ' open package(s) depend on this'));
     return span;
   }
 
@@ -1757,28 +1761,42 @@ function startCockpit() {
       const waiting = i.state === 'open' && s.length === 1 && (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']);
       if (!answered && !overrides.has(i._key)) proof.delete(i._key);
       if (!waiting) notes.delete(i._key);
-      if (!(i.state === 'open' && (i.issue_dependencies_summary || {}).total_blocked_by > 0)) deps.delete(i._key);
+      for (const end of ['in', 'out']) if (!(i.state === 'open' && LINKS.count(i, end) > 0)) READS[end].delete(i._key);
       const r = rank(i);
       // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links (but see pathTasks):
       // a phone spends little of the rate limit. The list reads the rest when it opens.
       const sw = swipeOn();
       if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
   }
-  // Runs the tasks, POOL at a time, with a draw after each; the first failure stops the rest.
-  async function inPool(tasks) {
+  // The links in the same order: those of the waiting cards before the next queue. What to ask is known only from the answers
+  // before it, so each is picked when its turn comes; `r`: the queue whose turn it is.
+  function linkTasks() {
+    const asked = new Set(), going = [];
+    return (r) => {
+      const x = links.next({ fits: (k) => rank(issues.get(k)) <= r, asked, going: going[0] });
+      if (!x) return null;
+      asked.add(x.end + ' ' + x.key);
+      going.push(x.end);
+      return async () => { try { const i = issues.get(x.key); if (i) await depTask(i, x.end); } finally { going.pop(); } };
+    };
+  }
+  // Runs the tasks, POOL at a time, with a draw after each; the first failure stops the rest. `more(r)`: a task that goes before the next one
+  // of the queue r, or null.
+  async function inPool(tasks, more = () => null) {
     let next = 0;
     let failure = null;
     const worker = async () => {
-      while (!failure && next < tasks.length) {
-        try { await tasks[next++](); } catch (e) { failure = failure || e; return; }
+      while (!failure) {
+        const t = tasks[next], first = more(t && t.r != null ? t.r : 3) || (t && tasks[next++]);
+        if (!first) return;
+        try { await (first.run || first)(); } catch (e) { failure = failure || e; return; }
         renderSoon();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(POOL, tasks.length) }, worker));
+    await Promise.all(Array.from({ length: POOL }, worker));
     if (failure) throw failure;
   }
   async function fillDetails(force) {
@@ -1787,7 +1805,7 @@ function startCockpit() {
     const asked = new Set();
     linksMissed = false;
     try {
-      await inPool(detailTasks(force).map((t) => t.run).concat(swipeOn() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))));
+      await inPool(detailTasks(force).concat(swipeOn() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))), swipeOn() ? undefined : linkTasks());
       // The links just read may name one more card on the path.
       for (let more; (more = pathTasks(asked)).length;) await inPool(more);
     } finally { computeFlow(); }
@@ -1930,8 +1948,16 @@ function startCockpit() {
     if (opened.has(k)) return opened.get(k);
     const i = issues.get(k);
     if (!i) return null;
+    // GitHub cannot be asked: the text of the list is the card's whole text too, and the outbox reads the card before it writes.
+    const asListed = { etag: null, issue: i, repo: i._repo }, enough = readInFull(i) && SEChecks.isWorkItem(i.body);
+    if (enough && Date.now() < pausedUntil) return asListed;
     msg.textContent = 'Reading the issue…';
-    const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
+    let r;
+    try { r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }); } catch (e) {
+      if (!enough || !(e.status === -1 || rateLimited(e))) throw e;
+      handleError(e);
+      return asListed;
+    }
     const o = { etag: r.etag, issue: r.data, repo: i._repo };
     opened.set(k, o);
     msg.textContent = '';
@@ -2048,7 +2074,7 @@ function startCockpit() {
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
     const r = await going;
     if (r.ok || r.gone) return;
-    opened.set(k, r.fresh || o);
+    if (r.fresh || o.etag) opened.set(k, r.fresh || o);
     if (ui) { ui.back(k, o.issue.title, r.note, typed); return; }
     // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
     drawPanel(k, r.note, typed);
@@ -2278,7 +2304,7 @@ function startCockpit() {
     read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
     // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
     write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
-    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => renderSoon(),
+    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); },
   });
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
   const CHANGED = 'This card changed somewhere else, your answer was not sent. Reload.';

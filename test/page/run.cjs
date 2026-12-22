@@ -90,7 +90,7 @@ async function open(browser, fake, o = {}) {
   return { ctx, page, outside, errors };
 }
 async function ready(page) { await page.waitForSelector('body[data-ready="1"]', { timeout: 5000 }); }
-async function count(page, q) { return Number(await page.textContent('[data-queue="' + q + '"] .count')); }
+async function count(page, q) { return parseInt(await page.textContent('[data-queue="' + q + '"] .count'), 10); }
 async function items(page, q) { return page.$$eval('[data-queue="' + q + '"] [data-item]:not([hidden])', (els) => els.map((e) => Number(e.dataset.item))); }
 // The cards with the mark "parked" in their row.
 const parkedIn = (page) => page.$$eval('[data-queue="waiting"] [data-item]', (els) => els.filter((e) => e.querySelector('.mark').textContent === 'parked').map((e) => Number(e.dataset.item)));
@@ -1063,14 +1063,16 @@ test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn
   eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
   eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
   assert(await page.$eval('#plan [data-key="acme/proj#2"] .buf', (x) => x.classList.contains('zero')), 'zero dimmed');
-  eq(fake.depReads, 5, 'dependencies read only for issues with blockers');
+  // The answer of #1 names three of the five that wait.
+  const linkReads = () => (fake.depReads || 0) + (fake.blockingReads || 0);
+  eq(linkReads(), 4, 'links read only as far as they are needed');
   // A change to one issue re-reads only that issue's dependencies.
-  const r0 = fake.depReads;
+  const r0 = linkReads();
   fake.change(4, (i) => { i.blockedBy = [3, 2]; });
   await until(async () => (await tags('#plan [data-key="acme/proj#2"]')) === 'BUF00 DEP02', 3000, 'still');
-  await until(() => fake.depReads > r0, 3000, 'one re-read');
+  await until(() => linkReads() > r0, 3000, 'one re-read');
   await new Promise((r) => setTimeout(r, 600));
-  eq(fake.depReads - r0, 1, 'only the changed issue');
+  eq(linkReads() - r0, 1, 'only the changed issue');
   await page.click('#tabs [data-tab="queues"]');
   await page.setViewportSize({ width: 412, height: 900 });
   await phoneCheck(page, 'queues with flow tags');
@@ -1260,6 +1262,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   const c1 = await count(page, 'buffer');
   assert(await page.$('body[data-loading="1"]') && !(await page.$('body[data-ready]')), 'drawn while the read runs');
   assert(c1 <= 25, 'first page only: ' + c1);
+  eq(await page.textContent('[data-queue="buffer"] .count'), c1 + '+', 'and more to come');
   release('later pages');
   await until(async () => (await count(page, 'buffer')) === 120, 5000, 'every page drawn, the answered items not yet');
   // Then the answered items fill in one by one.
@@ -1268,7 +1271,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
     await until(async () => (await count(page, 'buffer')) === 120 + (n - 200), 5000, 'item ' + n + ' drawn');
   }
   await page.waitForSelector('body[data-ready="1"]');
-  eq(await count(page, 'buffer'), 126, 'all in the buffer');
+  eq(await page.textContent('[data-queue="buffer"] .count'), '126', 'all in the buffer');
   eq(await count(page, 'working'), 0, 'empty queue count');
   eq(await page.$eval('[data-queue="working"]', (q) => q.querySelectorAll('[data-item]').length), 0, 'no rows');
 });
@@ -2857,7 +2860,7 @@ const savedState = (page) => page.evaluate(() => new Promise((ok) => {
   r.onsuccess = () => {
     const st = r.result.transaction('state').objectStore('state');
     const snap = st.get('snap'), cards = st.getAll(IDBKeyRange.bound('card ', 'card!'));
-    cards.onsuccess = () => { ok(snap.result ? Object.assign(snap.result, { issues: cards.result.map((c) => c.issue) }) : null); r.result.close(); };
+    cards.onsuccess = () => { ok(snap.result ? Object.assign(snap.result, { issues: cards.result.map((c) => c.issue), links: cards.result.filter((c) => c.dep || c.out).length }) : null); r.result.close(); };
     cards.onerror = () => ok(null);
   };
 }));
@@ -2921,6 +2924,7 @@ test('T97 a card not read in full is listed as not read, never as a problem; the
   const early = await queuesNow(page);
   eq(JSON.stringify(early.problems), '[]', 'no card is a problem from a cut body: ' + JSON.stringify(early));
   assert(!early.waiting.includes(1) && !early.waiting.includes(2), 'the cut cards are not read yet');
+  if (!early.waiting.length) assert((await page.textContent('#sw-empty')) !== 'Nothing waits for you.', 'and nobody says that nothing waits');
   go();
   await until(async () => JSON.stringify(await queuesNow(page)) === JSON.stringify(fresh), 8000, 'read in full: the same queues as the fresh read');
   const lists = unconditional(fake, n0).filter((r) => r.path.endsWith('/issues'));
@@ -3271,6 +3275,87 @@ test('R5.l: a token that runs out in the middle loses no answer', async (b, fake
   await page.click('#r-save');
   await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'it goes out with the new token');
   eq(fake.issues.get(1).comments.length, 1, 'once');
+});
+
+// ---------- GitHub asks the page to wait (SPEC R5.l, R5.s) ----------
+// The secondary limit comes with calls left in the hour, and at times with no header at all.
+const WAITS_A_BIT = [{ status: 403, headers: { 'Retry-After': '2', 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }, { status: 403, headers: { 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }];
+const cellOf = (page, n, col) => page.textContent('[data-item="' + n + '"] .cell[data-col="' + col + '"]');
+
+test('R5.s: a number that is not read yet shows as "?", never as 0: in the list, the opened row and the plan; it fills in by itself, and the next start reads no link again', async (b, fake) => {
+  const add = (n, blockedBy) => fake.add(Object.assign(card(n), { blockedBy }));
+  add(1); add(2, [1]); add(3, [1]); add(4, [1, 3]); add(5);
+  fake.failFn = (r) => (/\/dependencies\//.test(r.path) ? WAITS_A_BIT[0] : null);
+  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
+  const { page, errors } = await open(b, fake, { poll: 200, site });
+  await until(async () => (await page.textContent('#banner')).includes('paused'), 8000, 'GitHub refuses the links');
+  for (const c of ['buffer', 'depends']) await pill(page, 'Properties', c);
+  await menuShut(page);
+  const all = async () => JSON.stringify(await Promise.all([1, 2, 3, 5].map(async (n) => (await cellOf(page, n, 'buffer')) + ' ' + (await cellOf(page, n, 'depends')))));
+  eq(await all(), '["? ?","0 0","? ?","0 0"]', 'the cells: 0 where GitHub counts none');
+  eq((await attr(page, 1, 'Buffer')) + (await attr(page, 1, 'Dependencies')) + (await attr(page, 5, 'Buffer')), '??0', 'the opened row');
+  for (const dir of ['ascending', 'descending']) {
+    await page.click('[data-sort="buffer"]');
+    eq((await items(page, 'waiting')).slice(-2).sort().join(), '1,3', dir + ': the unknown last');
+  }
+  await page.click('#tabs [data-tab="plan"]');
+  eq((await page.textContent('#plan [data-item="1"], #plan [data-key="acme/proj#1"] .flow')).replace(/\s+/g, ' ').trim().replace(/^.*(BUF)/, '$1'), 'BUF? DEP?', 'the plan');
+  await page.click('#tabs [data-tab="queues"]');
+  fake.failFn = null;
+  await until(async () => (await all()) === '["2 3","0 0","0 1","0 0"]', 15000, 'it fills in: ' + await all());
+  await until(async () => (await savedState(page)).links > 0, 5000, 'the links are saved');
+  const n0 = fake.log.length;
+  await page.reload();
+  await ready(page);
+  await until(async () => (await all()) === '["2 3","0 0","0 1","0 0"]', 5000, 'after a reload');
+  eq(fake.log.slice(n0).filter((r) => /\/dependencies\//.test(r.path)).length, 0, 'and no link is read again');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+  await site.down();
+});
+
+test('R5.s: GitHub stops the read of the list: each count says that there are more, the plan and the filter too', async (b, fake) => {
+  for (let n = 1; n <= 40; n++) fake.add({ number: n, title: 'GR' + (n % 2 + 1) + '.' + n + ' Ready' });
+  let stop = true;
+  fake.failFn = (r) => (stop && r.path.endsWith('/issues') && r.query.page === '2' ? WAITS_A_BIT[0] : null);
+  const { page } = await open(b, fake, { poll: 200 });
+  await until(async () => (await page.textContent('#banner')).includes('paused'), 8000, 'GitHub refuses the second page');
+  eq(await page.textContent('[data-queue="buffer"] .count'), '25+', 'the header');
+  await menuOpen(page, 'Filter');
+  assert(/^\d+\+$/.test(await page.textContent('[data-field="group"] small')), 'the filter');
+  await menuShut(page);
+  await page.click('#tabs [data-tab="plan"]');
+  assert((await page.textContent('#plan h3')).includes('25+ packages'), 'the plan: ' + await page.textContent('#plan h3'));
+  eq(await emptyText(page) === 'Nothing waits for you.', false, 'MVP does not say that nothing waits');
+  stop = false;
+  await until(async () => (await page.textContent('#plan h3')).includes('40 packages'), 15000, 'all of them');
+  eq(await page.textContent('[data-queue="buffer"] .count'), '40', 'and no sign any more');
+});
+
+test('R5.l: GitHub asks the page to wait, with calls left in the hour: each answer stays on the device, the page says so, and it goes out by itself, once', async (b, fake) => {
+  for (const no of WAITS_A_BIT) {
+    const { page, ctx, errors } = await inList(b, fake, { poll: 200 });
+    let stop = true;
+    fake.failFn = () => (stop ? no : null);
+    // The first one finds out that GitHub refuses, the second one is given while the page waits. Neither row was read.
+    for (const n of [1, 2]) {
+      await page.click(act(n, 'bless'));
+      await until(async () => (await stored(page, 'se-flow.outbox')).length === n, 5000, n + ' kept');
+      eq((await items(page, 'waiting')).includes(n), false, 'the card has its answer');
+    }
+    const said = await page.textContent('#banner');
+    assert(said.includes('Your 2 answers are kept, and go out by themselves.'), said);
+    eq(await page.getAttribute('body', 'data-conn'), 'paused', 'a wait, no fault of the token');
+    eq(await page.isVisible('#renew'), false, 'and no new token is asked for');
+    eq([1, 2].map((n) => fake.issues.get(n).comments.length).join(), '0,0', 'nothing is out');
+    stop = false;
+    // With no header the wait is a minute, too long for a test.
+    if (!no.headers['Retry-After']) { await ctx.close(); continue; }
+    await until(async () => !(await stored(page, 'se-flow.outbox')).length, 15000, 'they go out');
+    for (const n of [1, 2]) { assert(fake.issues.get(n).labels.includes('se:input-blessed'), n + ' blessed'); eq(fake.issues.get(n).comments.length, 1, 'once'); }
+    eq((await page.textContent('#banner')).trim(), '', 'the notice goes');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+    await ctx.close();
+  }
 });
 
 // ---------- The front (SPEC R5.m) ----------

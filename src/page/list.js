@@ -147,12 +147,12 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
     if (now.length) st.picked[key] = now; else delete st.picked[key];
     redraw();
   } });
-  function drawFields(cards) {
+  function drawFields(cards, more) {
     fields.draw(columns.filter((c) => c.pick).map((c) => {
       const values = facet(cards, c.value);
       // A picked value whose last card has gone stays in the list, to take it back.
       for (const v of st.picked[c.key] || []) if (!values.some(([x]) => small(x) === small(v))) values.push([v, 0]);
-      return { key: c.key, label: c.label, values };
+      return { key: c.key, label: c.label, values, more };
     }).filter((f) => f.values.length > 1 || st.picked[f.key]));
   }
 
@@ -215,8 +215,9 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
   return {
     // What to draw: [{ el: a header that folds, its rows in .items; cards: its cards in order }], for the cards in the order
     // of the rank. The headers stand in the table, those of another grouping are gone.
-    groups(cards) {
-      drawFields(cards);
+    // `more`: there are cards that are not read yet, so a count is the least there is.
+    groups(cards, more) {
+      drawFields(cards, more);
       const levels = st.sorts.map((s) => [of(s.key).value, s.dir]);
       const now = groups(sorted(cards, levels));
       // First those that are no more, so that no other one moves: a row that moves loses the focus.
@@ -234,10 +235,10 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
       for (let n = still + 1; n < rows.length; n++) if (rows[n - 1].nextElementSibling !== rows[n]) rows[n - 1].after(rows[n]);
     },
     // A header says how many rows it shows; one that shows none is not there.
-    count({ el: d }) {
+    count({ el: d }, more) {
       const n = d.querySelectorAll('.items > :not([hidden])').length;
       d.hidden = !n;
-      d.querySelector('.count').textContent = String(n);
+      d.querySelector('.count').textContent = n + (more ? '+' : '');
     },
     // The cells of a row, into `box`, before what else is in it.
     cells(box, card) {
