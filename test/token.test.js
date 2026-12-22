@@ -1,5 +1,5 @@
 // Where the token comes from (src/node/token.js), and how often a program starts for it: with no token in the environment
-// `gh auth token` gives it, and a program start takes long on some machines.
+// `gh auth token` gives it, and a program start takes long on some machines. So git counts too: no command here needs it.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -9,7 +9,7 @@ const path = require('node:path');
 const { project } = require('./project.js');
 const { tmp } = require('./tmp.js');
 
-// A gh with a sign-in, which counts its starts: `gives(token)` signs another account in.
+// A gh with a sign-in; the starts of gh and of git are counted: `gives(token)` signs another account in.
 function signedIn(token) {
   const dir = tmp();
   const at = path.join(dir, 'token');
@@ -20,17 +20,18 @@ function signedIn(token) {
     starts() { const log = path.join(dir, 'log'); const n = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').length : 0; fs.rmSync(log, { force: true }); return n; },
   };
   fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\nprintf x >> '${dir}/log'\ncat '${at}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nprintf x >> '${dir}/log'\nPATH='${process.env.PATH}' exec git "$@"\n`, { mode: 0o755 });
   gh.env.PATH = `${dir}:${process.env.PATH}`;
   gh.gives(token);
   return gh;
 }
 const posix = { skip: process.platform === 'win32' };
 
-test('R3.g: a command that asks GitHub starts gh once, and an answer of the copy never does, while the sign-in of gh is the same', posix, () => {
+test('R3.g: a command that asks GitHub starts one program, gh, and an answer of the copy none, while the sign-in of gh is the same', posix, () => {
   const p = project();
   const gh = signedIn('a');
   const env = { ...gh.env, FLOW_CACHE: tmp() };
-  // [the starts of gh, whether the copy answered]
+  // [the programs started, whether the copy answered]
   const ask = (args, more = {}) => { const r = p.flow([...args, '--json'], { ...env, ...more }); assert.strictEqual(r.status, 0, r.stderr); const j = JSON.parse(r.stdout); return [gh.starts(), args[0] === 'pull' ? j.read.requests === 0 : j.age !== undefined]; };
   const pull = ['pull', '--as', 'agent'];
   assert.deepStrictEqual(ask(pull), [1, false]);
@@ -44,7 +45,7 @@ test('R3.g: a command that asks GitHub starts gh once, and an answer of the copy
   assert.deepStrictEqual([ask(pull), ask(pull)], [[1, false], [0, true]], 'and the other way round');
 });
 
-test('R8.d, R6.g: the MCP server and a round start gh once, whatever they ask', posix, () => {
+test('R8.d, R6.g: the MCP server and a round start one program, gh, once, whatever they ask', posix, () => {
   const p = project();
   const gh = signedIn('a');
   const call = (id, name, args) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });

@@ -2,10 +2,13 @@
 // request(method, path, body) answers the parsed JSON; a failed call throws an error of the door (door.js). `path` is below repos/<owner>/<name>/, or absolute when it starts with "/".
 // The token is token.js's. GITHUB_API_URL names another API root.
 'use strict';
-const { execFileSync } = require('child_process');
 const door = require('./door.js');
+const { repoAt } = require('./origin.js');
 const { need } = require('./token.js');
 const { inCloudSession, pushDoor } = require('./push-door.js');
+
+// owner/name of a GitHub remote: the forms of GitHub, and the one of the Git proxy of a cloud session.
+const named = (url) => (/github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) || [])[1];
 
 // The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
 // FLOW_PROJECT, else the current folder).
@@ -13,9 +16,7 @@ function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   let r = given || env.GITHUB_REPOSITORY;
   if (!r) {
     try {
-      const url = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url);
-      if (m) r = m[1];
+      r = repoAt(dir, named);
     } catch (e) { /* no checkout */ }
   }
   if (!r || !/^[\w.-]+\/[\w.-]+$/.test(r)) {
