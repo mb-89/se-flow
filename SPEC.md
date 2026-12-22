@@ -253,6 +253,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - t. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
   corrected by a card that says so with `corrects`), with the kind of decision; and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
   path or group, for designs and builds, from the next round on. (UC5)
+- u. A release is written from Git (22 Dec). Where the build of a card changes something a person sees (`visible`, as in o), the message of its merge
+  ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`, for a merge commit and a squash alike. Another build has none. It stands in the last
+  paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
