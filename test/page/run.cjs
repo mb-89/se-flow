@@ -771,6 +771,58 @@ test('T30 worker limit in the settings; blessed items wait in plan order, the fi
   eq(await page.evaluate(() => localStorage.getItem('se-flow.workers')), '2', 'setting kept');
 });
 
+test('T31a a card with more than 100 comments shows each new reply, and reads the pages in between', async (b, fake) => {
+  const many = Array.from({ length: 230 }, (_, k) => ({ body: 'Claimed by run ' + k + '.', user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE' }));
+  many[150] = { body: answer('input', 'send-back', INPUT_BODY) };
+  fake.add({ number: 60, title: 'AA1 Long talk', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: many });
+  const { page } = await open(b, fake, { storage: NO_MVPS });
+  await ready(page);
+  await until(async () => (await page.textContent('[data-item="60"] .tag')).includes('reply'), 3000, 'the replies after the answer on the second page');
+  await openItem(page, 60);
+  const newest = async () => (await page.$$eval('[data-item="60"] .replies .reply-body', (els) => els.map((e) => e.textContent.trim())))[0];
+  eq(await newest(), 'Claimed by run 229.', 'the newest reply');
+  fake.change(60, (i) => { i.comments.push(fake.mkComment({ body: 'The new reply.' })); });
+  // The row the person reads stays as it is; opened again, it has the new reply.
+  await until(async () => fake.log.some((r) => r.path.endsWith('/issues/60/comments') && r.query.page === '3' && r.t > Date.now() - 1000) && (await polls(page)) > 3, 5000, 'the read after the change');
+  await page.click('[data-item="60"] .fold-btn');
+  await page.click('[data-item="60"] .fold-btn');
+  await until(async () => (await newest()) === 'The new reply.', 3000, 'the reply that came since');
+});
+
+test('T31b a change read just before the connection goes is drawn when it is back', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Design', labels: ['se:package', 'se:iter-2', 'se:design'], body: INPUT_BODY });
+  const { page } = await open(b, fake);
+  await ready(page);
+  // The page asks twice after a change: for the change, and for the ETag of the next poll. The second ask is lost.
+  let lost = 0;
+  const since = new Set();
+  fake.failFn = (r) => { if (!isListPoll(r) || r.status) return null; if (!since.size) { since.add(r.query.since); return null; } if (since.has(r.query.since) || lost > 1) return null; lost += 1; return { status: 502 }; };
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:wait-input']; });
+  await until(() => lost > 0, 5000, 'the lost ask');
+  await until(async () => (await items(page, 'waiting')).includes(1), 3000, 'the card under Waiting for you');
+});
+
+test('T31c a phone that ends the page between the answer and its label: the next start finishes the answer', async (b, fake) => {
+  fake.add({ number: 4, title: 'AA1 Input', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page, ctx } = await open(b, fake, { storage: NO_MVPS });
+  await ready(page);
+  await openItem(page, 4);
+  fake.failFn = (r) => (/labels/.test(r.path) && r.method !== 'GET' ? { status: 502 } : null);
+  await page.click('[data-item="4"] button[data-act="bless"]');
+  await until(async () => (await page.textContent('[data-item="4"] .msg')).includes('label change failed'), 5000, 'the message');
+  const url = page.url();
+  await page.close();
+  fake.failFn = null;
+  eq(fake.issues.get(4).labels.join(), 'se:package,se:iter-2,se:wait-input', 'the card still waits');
+  const again = await ctx.newPage();
+  await again.addInitScript((r) => { localStorage.setItem('se-flow.repo', r); localStorage.setItem('se-flow.token', 'tok-person'); }, fake.owner + '/' + fake.repo);
+  await again.goto(url);
+  await ready(again);
+  eq(fake.issues.get(4).labels.join(), 'se:package,se:iter-2,se:input-blessed', 'the card has moved');
+  eq(fake.issues.get(4).comments.length, 1, 'one record');
+  eq((await items(again, 'waiting')).length, 0, 'it waits no more');
+});
+
 test('T31 agent replies after the person\'s answer show at the top of the item, newest first', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 60, title: 'AB5 Replied', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: [

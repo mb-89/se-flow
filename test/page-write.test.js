@@ -60,6 +60,35 @@ test('R5.g: the same answer again writes no second record; another one takes the
   assert.strictEqual(calls.length, 3, 'nothing is left');
 });
 
+// A page that dies (a phone ends it, the connection is gone) and the one opened after it: the same store, another writer.
+const twice = async (now, dies) => {
+  const store = [];
+  const keep = { load: () => JSON.parse(store[0] || '[]'), save: (list) => { store[0] = JSON.stringify(list); } };
+  const first = makeWriter(async (path, o) => { if (dies(path, o)) throw new Error('gone'); return { data: {} }; }, keep);
+  await assert.rejects(first.write(plan(3, 'bless')), /gone/);
+  const calls = [];
+  const next = makeWriter(async (path, o) => {
+    if (o.method === 'GET') return { data: now };
+    calls.push(`${o.method} ${decodeURIComponent(path.split('/').pop())}${o.body ? ' ' + o.body.labels.join() : ''}`);
+    return { data: {} };
+  }, keep);
+  await next.retry();
+  assert.deepStrictEqual([next.pending, keep.load()], [[], []]);
+  return calls;
+};
+
+test('R5.g: an answer the page wrote and did not finish is finished by the page that opens next', async () => {
+  assert.deepStrictEqual(await twice(issue(3, ['se:wait-input']), (p) => /labels$/.test(p)), ['POST labels se:input-blessed', 'DELETE se:wait-input']);
+  // With both labels the card is in no state, and nothing moves it.
+  assert.deepStrictEqual(await twice(issue(3, ['se:wait-input', 'se:input-blessed']), (p, o) => o.method === 'DELETE'), ['DELETE se:wait-input']);
+});
+
+test('R5.g: the page that opens next finishes no answer on a card that has moved on or has another text', async () => {
+  for (const now of [issue(3, ['se:build']), issue(3, ['se:wait-input'], { body: 'A new text.' }), issue(3, ['se:wait-input'], { state: 'closed' })]) {
+    assert.deepStrictEqual(await twice(now, (p) => /labels$/.test(p)), []);
+  }
+});
+
 test('R5.g: a card set aside while its answer is queued stays with the person', async () => {
   const { calls, down, w } = github();
   down.add(3);

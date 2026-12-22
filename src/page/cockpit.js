@@ -15,7 +15,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -161,7 +161,7 @@ function startCockpit() {
   let pausedUntil = 0;
   let running = false;
   let loading = false;             // a full read runs: the queues fill item by item
-  let partial = false;             // the last full read stopped on an error: what loaded is shown, with the error
+  let partial = false;             // the last read stopped on an error: what it had read is still to be drawn in full
 
   class HttpError extends Error { constructor(status, msg, headers) { super(msg); this.status = status; this.headers = headers; } }
 
@@ -303,12 +303,12 @@ function startCockpit() {
     if (i.comments === 0) { ccache.set(i._key, { etag: null, updated: i.updated_at, comments: [] }); return []; }
     const base = repoPath(i._repo) + '/issues/' + i.number + '/comments?per_page=100';
     const media = 'application/vnd.github.full+json';
-    const r = await gh(base, { etag: old && old.etag, media });
+    // The ETag is of the first page alone: once that is full, it says nothing of a new comment.
+    const r = await gh(base, { etag: old && old.comments.length < 100 && old.etag, media });
     let comments;
     if (r.status === 304) { comments = old.comments; } else {
       comments = r.data;
-      const m = /<([^>]+)>;\s*rel="last"/.exec(r.link || '');
-      if (m) { const u = new URL(m[1]); const r2 = await gh(u.pathname + u.search, { media }); comments = comments.concat(r2.data); }
+      for (let p = nextLink(r.link); p;) { const more = await gh(p, { media }); comments = comments.concat(more.data); p = nextLink(more.link); }
     }
     ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
     return comments;
@@ -531,7 +531,7 @@ function startCockpit() {
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
       if (late) handleError(late); else setLive();
-    } catch (e) { handleError(e); }
+    } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
     schedule();
   }
@@ -1644,7 +1644,7 @@ function startCockpit() {
     if (!d || !i) return;
     if (d.closest('[data-queue]') !== qEls.waiting) { fillInfo(i, d); return; }
     const p = $('.panel', d);
-    if (p.dataset.loaded === '1' && opened.has(k)) return;
+    if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
     p.textContent = 'Loading…';
     try {
       const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
@@ -1652,6 +1652,7 @@ function startCockpit() {
       drawPanel(k);
     } catch (e) { p.textContent = 'Could not read the issue: ' + e.message; handleError(e); }
   }
+  const repliesMark = (k) => String((notes.get(k) || []).length);
   function drawPanel(k, note, text) {
     const d = itemEls.get(k);
     const o = opened.get(k);
@@ -1678,6 +1679,7 @@ function startCockpit() {
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
     p.dataset.loaded = '1';
+    p.dataset.replies = repliesMark(k);
   }
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
   // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
@@ -1883,7 +1885,7 @@ function startCockpit() {
     }
   }
   // D9: the comment is the record; labels follow and are retried. All writes go through write(plan): src/page/write.js.
-  const writer = WRITE.makeWriter(gh);
+  const writer = WRITE.makeWriter(gh, { load: () => loadJson(KEY.writes, []), save: (list) => store(KEY.writes, list.length ? JSON.stringify(list) : null) });
   const write = writer.write;
   const retryLabels = writer.retry;
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
@@ -2356,6 +2358,8 @@ function startCockpit() {
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
     try {
+      // An answer the page before this one did not finish. One that still fails is tried again at each poll.
+      if (writer.pending.length) await retryLabels().catch(() => {});
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
@@ -2369,12 +2373,13 @@ function startCockpit() {
         return;
       }
       partial = false;
-      try { await fullRead(); } catch (e) { partial = true; throw e; }
+      await fullRead();
       render();
       saveSoon();
       setLive();
     } catch (e) {
       // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".
+      partial = true;
       render();
       handleError(e);
       if (e.status === 401) return;
