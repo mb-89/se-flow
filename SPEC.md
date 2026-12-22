@@ -168,7 +168,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   right to write on GitHub, and what asks for its identity stands in no environment of the agent. The hand-in takes the
   claim from GitHub, and what the agent left as data: each text and field with its type and its length, and the commits
   as one file with a bound. It pushes no commit that changes a workflow, names a path outside the checkout or links out
-  of it. A job of the agent that leaves nothing hands nothing in: the next look ends the claim. (UC7)
+  of it. A job of the agent that leaves nothing hands nothing in: the next look ends the claim. The
+  check that the hand-in starts runs the agent's code, so `setup` asks that its workflow only reads. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

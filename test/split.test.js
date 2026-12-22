@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { parse, github, runFlow, sh, tmp } = require('./actions.js');
 const workflows = require('../src/node/runner/workflows.js');
@@ -296,4 +297,41 @@ test('R7.h, R7.c: watch reads the three jobs; an end counts only from the hand-i
   assert.strictEqual((await at([done, { ...work, status: 'completed', conclusion: 'success' }, claim, { name: 'next', status: 'in_progress', conclusion: null }])).state, 'done', 'in any order');
   const lost = { name: 'claim', conclusion: 'failure', steps: steps({ Claim: 'failure' }), signs: [['claim-lost', 'it has a claim']] };
   assert.strictEqual((await at([lost, { name: 'work', conclusion: 'skipped' }, { name: 'hand-in', conclusion: 'skipped' }], 'completed')).state, 'claim-lost');
+});
+
+// The check the hand-in starts runs the agent's code: setup says when its token could write, or when it cannot start.
+test('R7.h: setup asks that the check of a branch names its rights, writes nothing and can be started', async () => {
+  const setup = require('../src/node/runner/setup.js');
+  const look = async (text) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-check-'));
+    try {
+      if (text !== null) {
+        fs.mkdirSync(path.join(root, '.github', 'workflows'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.github', 'workflows', 'check.yml'), text);
+      }
+      const s = (await setup.walk({ root, repo: 'o/r', gh: null })).find((x) => x.id === 'check');
+      return [s.status, s.says.join('\n')];
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  };
+  const good = 'on:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs: {}\n';
+  assert.strictEqual((await look(good))[0], 'ok');
+  const cases = [
+    [null, /is not in the project/],
+    [good.replace('permissions:\n  contents: read\n', ''), /names no rights/],
+    [good.replace('permissions:', '# permissions:'), /names no rights/],
+    [good.replace('contents: read', 'contents: write # why'), /a right to write \(contents: write/],
+    [good.replace('permissions:\n  contents: read', 'permissions: write-all'), /a right to write/],
+    [good.replace('jobs: {}', 'jobs:\n  a:\n    permissions:\n      packages: write'), /packages: write/],
+    [good.replace('workflow_dispatch', 'push'), /cannot start it/],
+  ];
+  for (const [text, says] of cases) {
+    const [status, said] = await look(text);
+    assert.strictEqual(status, 'todo', String(text));
+    assert.match(said, says);
+  }
+});
+
+test('R7.h: the check of this repository reads only', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'check.yml'), 'utf8');
+  assert.match(text, /^permissions:\n {2}contents: read$/m);
 });

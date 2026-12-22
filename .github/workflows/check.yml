@@ -3,6 +3,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # the runner starts it on a card's branch
+# It runs the code of a branch, so its token only reads (SPEC R7.h).
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest

@@ -67,6 +67,25 @@ function files(values = runnerSettings.load({})) {
   return out;
 }
 
+// The workflow the hand-in starts on the agent's branch (runner_check): it runs the agent's code with its own token. Without
+// a permissions line that token has what the repository gives by default, which may be the right to write. So the workflow
+// names its rights, and none of them writes (R7.h). A line reader is enough: it only looks for the keys and their values.
+function checkStep(root, wf) {
+  if (!wf) return { says: ['The setting runner_check is empty: the runner starts no check.'] };
+  const rel = `.github/workflows/${wf}`;
+  let text;
+  try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch (e) {
+    return { status: 'todo', says: [`${rel} is not in the project, and the setting runner_check names it; remedy: add the workflow, or set runner_check to the one the base branch requires.`] };
+  }
+  const lines = text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l));
+  const says = [];
+  if (!lines.some((l) => /^permissions\s*:/.test(l))) says.push(`${rel} names no rights at its top, so the code of an agent's branch may run with a token that writes; remedy: add "permissions:" and under it "  contents: read".`);
+  const writes = lines.filter((l) => /^\s*(permissions|[a-z-]+)\s*:\s*['"]?(write-all|write)['"]?\s*(#.*)?$/.test(l)).map((l) => l.trim());
+  if (writes.length) says.push(`${rel} gives a right to write (${writes.join(', ')}) to a workflow that runs the code of an agent's branch; remedy: do that work in a workflow of its own, which runs on the base branch only.`);
+  if (!lines.some((l) => /\bworkflow_dispatch\b/.test(l))) says.push(`${rel} has no workflow_dispatch, so the runner cannot start it on the branch; remedy: add "workflow_dispatch:" under "on:".`);
+  return says.length ? { status: 'todo', says } : { says: [`${rel}: it reads only, and the runner can start it.`] };
+}
+
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
 // `tool`: the flow.html that runs, or null from the sources.
 async function walk({ root, repo, gh, write = false, tool = null }) {
@@ -108,6 +127,8 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     old.status = 'todo';
     for (const f of found) old.says.push(`.github/workflows/${f}: a workflow of the old runner. It must go, or two runners work the same cards: remove it in the same pull request (git rm .github/workflows/${f}). Setup does not delete it.`);
   }
+
+  Object.assign(step('check', 'The check of a pull request'), checkStep(root, values.runner_check));
 
   const labels = step('labels', 'The labels');
   const wanted = labelsOf();
