@@ -916,6 +916,14 @@ function startCockpit() {
         el('span', { class: 'pid', text: id || '#' + i.number }),
         el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
         el('span', { class: 'state', text: word }), fillFlow(el('span', { class: 'flow' }), i));
+      // A dropped card comes back with one tap (SPEC R2.b), and for a moment the tap can be undone.
+      const act = (name, text, f) => {
+        const b = el('button', { type: 'button', 'data-act': name, text });
+        b.addEventListener('click', f);
+        row.append(el('div', { class: 'buttons' }, b));
+      };
+      if (canUndo(i._key) && outbox.find(i._key).act === 'plan') act('undo', 'Undo', () => undo(i._key));
+      else if (word === 'backlog') act('plan', 'Plan it again', () => planAgain(i));
       row.hidden = !show.has(cat);
       if (!row.hidden) shown += 1;
       list.append(row);
@@ -2180,6 +2188,8 @@ function startCockpit() {
       'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
       later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
       drop: () => ({ act: 'backlog', opts: { text: e.text }, from: wait, ov: answered(LABEL['backlog']) }),
+      // Ready has no label of its own, so this only takes one away.
+      plan: () => ({ act: 'plan', opts: {}, from: LABEL['backlog'], ov: { remove: [LABEL['backlog']], add: [] } }),
       unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
     }[e.act]();
   }
@@ -2187,6 +2197,8 @@ function startCockpit() {
     overrides.set(e.k, Object.assign({ done: false }, planOf(e).ov));
     if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
   }
+  // The acts that write a label and no record.
+  const NO_RECORD = ['later', 'unpark', 'plan'];
   let memory = [];
   const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
@@ -2221,8 +2233,9 @@ function startCockpit() {
       if (recorded) comments = comments.filter((c) => c !== ours);
       // GitHub had taken the labels too, and the card may have gone on since, to a worker: nothing is left to write.
       if (recorded && !(st.includes(p.from) && st.every((l) => l === p.from || l === to))) return done();
+      if (e.act === 'plan' && e.tried && !st.length) return done();
       if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
-      else if (over || now.state !== 'open' || (e.act !== 'unpark' && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+      else if (over || now.state !== 'open' || (!['unpark', 'plan'].includes(e.act) && sha256(now.body) !== e.sha) || st.join() !== p.from) {
         overrides.delete(k);
         merge(e.repo, [now]);
         const gone = over || now.state !== 'open' || st.join() !== p.from;
@@ -2231,7 +2244,7 @@ function startCockpit() {
       // GitHub's own clock: a record from this time on is this answer's.
       // An undo in another tab, at the last moment, wins.
       if (!e.tried && !outbox.note(e, { tried: now.updated_at })) { overrides.delete(k); return { undone: true }; }
-      await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: e.act !== 'later' && e.act !== 'unpark', recorded });
+      await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: !NO_RECORD.includes(e.act), recorded });
       return done();
     } catch (x) {
       handleError(x);
@@ -2241,7 +2254,7 @@ function startCockpit() {
       return back(x.recordWritten ? 'Your answer was written, but the label change failed: ' + x.message + '. The page tries again at the next poll.' : 'Not written: ' + x.message + '.');
     }
     function done() {
-      if (e.act !== 'later' && e.act !== 'unpark') lineState.delete(k);
+      if (!NO_RECORD.includes(e.act)) lineState.delete(k);
       opened.delete(k);
       const ov = overrides.get(k);
       if (ov) ov.done = true;
@@ -2258,6 +2271,11 @@ function startCockpit() {
     const la = act === 'later' || act === 'drop' ? { waits: [] } : lineOpts(k, shown, act);
     if (la.waits.length) return Promise.resolve({ ok: false, note: 'Waits for ' + la.waits.join(', ') + '.' });
     return enqueue({ k, repo: shown._repo, number: shown.number, act, text, lines: la.lines, notes: la.notes, tab, sha: sha256(shown.body) }, shown.title);
+  }
+  // A dropped card goes back to ready, and a worker designs it again.
+  async function planAgain(i) {
+    const r = await enqueue({ k: i._key, repo: i._repo, number: i.number, act: 'plan', tab: 'input' }, i.title);
+    if (!r.ok && !r.undone) setBanner(i.title + ': ' + r.note, 'error');
   }
   // Undo, for a wrong tap: only while the answer has not left the device.
   const canUndo = (k) => { const e = outbox.find(k); return !!e && !e.tried && e.act !== 'unpark'; };

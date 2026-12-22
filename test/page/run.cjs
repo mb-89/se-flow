@@ -1554,6 +1554,56 @@ test('R5.p: the first tab says in one line how many cards stand still without th
   await until(async () => !(await page.isVisible('#sw-needs')), 3000, 'the line goes');
 });
 
+const planRow = (n) => '#plan [data-plan-item="' + n + '"]';
+async function inBacklog(b, fake, o) {
+  fake.add({ number: 1, title: 'Dropped', labels: ['se:package', 'se:iter-2', 'se:backlog'], body: INPUT_BODY });
+  fake.add({ number: 2, title: 'Ready one' });
+  const r = await open(b, fake, Object.assign({ view: 'plan' }, o));
+  await ready(r.page);
+  return r;
+}
+
+test('R2.b: a dropped card comes back from the plan with one tap: ready again, and no comment', async (b, fake) => {
+  const { page } = await inBacklog(b, fake);
+  eq(await page.$(planRow(2) + ' button'), null, 'a ready card has no such act');
+  await page.click(planRow(1) + ' [data-act="plan"]');
+  await until(() => !fake.issues.get(1).labels.includes('se:backlog'), 5000, 'out of the backlog');
+  eq(fake.issues.get(1).labels.join(), 'se:package,se:iter-2', 'ready has no label of its own');
+  eq(fake.issues.get(1).comments.length, 0, 'no record');
+  await until(async () => (await page.textContent(planRow(1) + ' .state')).trim() === 'ready', 3000, 'the row says so');
+  await until(async () => !(await page.$(planRow(1) + ' button')), 3000, 'and the act is gone');
+});
+
+test('R5.l: the plan of a dropped card can be undone for five seconds, and leaves no trace', async (b, fake) => {
+  const { page } = await inBacklog(b, fake, { hold: 1500 });
+  await page.click(planRow(1) + ' [data-act="plan"]');
+  await page.click(planRow(1) + ' [data-act="undo"]');
+  await page.waitForSelector(planRow(1) + ' [data-act="plan"]');
+  await page.waitForTimeout(1800);
+  eq(writes(fake).length, 0, 'nothing written');
+});
+
+test('R5.l: GitHub took the plan of a dropped card and its answer got lost: the page is content with it', async (b, fake) => {
+  const { page, ctx } = await inBacklog(b, fake);
+  await ctx.route('**/issues/1/labels/**', async (r) => { await r.fetch(); await r.abort(); });
+  await page.click(planRow(1) + ' [data-act="plan"]');
+  await until(() => !fake.issues.get(1).labels.includes('se:backlog'), 5000, 'GitHub has it');
+  await page.waitForTimeout(300);
+  await ctx.unroute('**/issues/1/labels/**');
+  await page.reload();
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'settled');
+  assert(!/nothing was written/i.test(await page.textContent('#banner')), 'no false word: ' + await page.textContent('#banner'));
+  eq(writes(fake).length, 1, 'written once');
+});
+
+test('R5.l: a dropped card that another device planned meanwhile gets nothing written, and the page says so', async (b, fake) => {
+  const { page } = await inBacklog(b, fake, { poll: 60000 });
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:design']; });
+  await page.click(planRow(1) + ' [data-act="plan"]');
+  await until(async () => (await page.textContent('#banner')).includes('Dropped: It had moved on, so nothing was written.'), 3000, 'the page says it');
+  eq(writes(fake).length, 0, 'nothing written');
+});
+
 test('T56 Blocked and Problems: own lists with a count, folded at each start, opened with a click (CP1.4)', async (b, fake) => {
   seedStates(fake);
   fake.add({ number: 13, title: 'Two states', labels: ['se:package', 'se:iter-2', 'se:design', 'se:build'] });

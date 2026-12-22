@@ -55,7 +55,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R2 Putting work in.** The tool shall check work before it exists:
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
   with every missing field at once. (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. (UC1, UC2)
+- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. The page
+  offers that on the card's row in the plan. (UC1, UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
 
