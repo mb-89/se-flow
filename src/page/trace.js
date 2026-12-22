@@ -59,19 +59,19 @@ function draw(el, trace, card, narrow) {
   const named = (b) => (b.card ? [card.id, card.title] : !b.units.length ? [b.id, words(b.id)]
     : [b.units.map((u, n) => (n && u.startsWith(b.id + '.') ? u.slice(b.id.length + 1) : u)).join(', '), words(b.units.length === 1 ? b.units[0] : b.id)]);
   const code = (text) => String(text || '').split('`').map((t, n) => (n % 2 ? el('code', { text: t }) : t));
-  const par = (id, title, text, cls) => el('p', cls ? { class: cls } : {}, el('b', { text: id }), title ? ' ' + title : '', ...(text ? [' ', ...code(text)] : []));
+  const par = (id, title, text, cls) => el('p', cls ? { class: cls } : {}, el('b', { text: id }), title ? ' ' + title + (text ? ':' : '') : '', ...(text ? [' ', ...code(text)] : []));
   const quality = (id) => (item(id).quality ? [el('p', { class: 'meta', text: item(id).quality })] : []);
   function details(b) {
     if (b.card) return [par(card.id, card.title), ...(c.every.length ? [el('p', { class: 'meta', text: 'As every card, it also keeps:' })] : []), ...c.every.flatMap((u) => [par(u, item(u).title, item(u).text), ...quality(u)])];
-    if (b.more) return b.more.flatMap((e) => [par(...named(e), item(e.units.length === 1 ? e.units[0] : e.id).text), ...quality(e.id), el('p', { class: 'meta', text: 'for ' + (e.way.filter(Boolean).map((id) => named({ id, units: [] }).join(' ').trim()).join(', ') || 'nothing the trace file names') })]);
+    if (b.more) return b.more.flatMap((e) => [((x) => par(named(e)[0], x.title, x.text))(item(e.units.length === 1 ? e.units[0] : e.id)), ...quality(e.id), el('p', { class: 'meta', text: 'for ' + (e.way.filter(Boolean).map((id) => named({ id, units: [] }).join(' ').trim()).join(', ') || 'nothing the trace file names') })]);
     const x = item(b.id), out = [par(b.id, x.title), ...quality(b.id)];
-    for (const u of b.units) out.push(par(u, item(u).title && item(u).title + ':', item(u).text));
+    for (const u of b.units) out.push(par(u, item(u).title, item(u).text));
     if (x.text) out.push(el('p', {}, ...code(x.text)));
     if (x.why) out.push(el('p', { class: 'meta' }, ...code(x.why)));
     const line = c.lines.find((l) => l[1] === b.key);
     if (line && line[2]) out.push(el('p', { class: 'meta', text: (line[0].slice(2) || 'No ' + trace.levels[line[0][0]]) + ' does not name it.' }));
     // What it also comes from, which is no step above it: a risk, a decision, another requirement.
-    for (const u of list(x.up)) if (at(u) <= at(b.id)) out.push(par(u, item(u).kind + ':', words(u), 'meta'));
+    for (const u of list(x.up)) if (at(u) <= at(b.id)) out.push(par(u, item(u).kind, words(u), 'meta'));
     if (x.path && typeof x.path === 'string') out.push(el('p', {}, el('a', { href: 'https://github.com/' + card.repo + '/blob/HEAD/' + x.path.split('/').map(encodeURIComponent).join('/'), target: '_blank', rel: 'noopener noreferrer', text: x.path.split('/').pop() })));
     return out;
   }

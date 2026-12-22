@@ -2104,8 +2104,8 @@ test('T72g hover on a box lights each way through it, up to the value and down t
 test('T72h a requirement on another way stands behind "+n" with its own way in the details; one that holds for every card stands in the details of the card (R5.s)', async (b, fake) => {
   const { page, details } = await openTrace(b, fake, { serves: 'Q5, Q7, Q8', change: (items) => { items['Story 1'].up = []; items.Q5.quality = 'Interaction: operability'; } });
   eq(JSON.stringify(await boxes(page, 1)), '["Fast","Story 1 first run","UC1 Start","Q5 say `why` it stops.","+1","ER1.4 Error IDs"]', 'one way, top to bottom');
-  eq(await details('0:+'), '["Q7 Stop SE shall stop.","Security: integrity","for UC2 End, Story 2 last run, Safe"]', 'what else, which quality it is, and what it is for');
-  eq(await details('card'), '["ER1.4 Error IDs","As every card, it also keeps:","Q8 Log SE shall log."]', 'what holds for every card');
+  eq(await details('0:+'), '["Q7 Stop: SE shall stop.","Security: integrity","for UC2 End, Story 2 last run, Safe"]', 'what else, which quality it is, and what it is for');
+  eq(await details('card'), '["ER1.4 Error IDs","As every card, it also keeps:","Q8 Log: SE shall log."]', 'what holds for every card');
   eq(await details('0:Q5'), '["Q5","Interaction: operability","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the quality of its own box');
   eq(await details('3:Fast'), '["Fast","It takes no time.","Story 1 does not name it."]', 'why its line is dashed');
   eq(await page.$$eval('[data-item="1"] .t-plot path.t-none', (ps) => ps.length), 1, 'the one dashed line');
