@@ -7,10 +7,16 @@
 'use strict';
 
 const PLACEHOLDER = /^(?:[{%$*…]|\.\.\.)/;
-const GENERIC = ['all', 'default', 'example', 'me', 'name', 'public', 'shared', 'user', 'username', 'you', 'yourname'];
+const GENERIC = ['all', 'default', 'dev', 'example', 'me', 'name', 'public', 'runner', 'shared', 'user', 'username', 'you', 'yourname'];
 // A match counts where its name is no placeholder and none of `generic`.
 const named = (generic = []) => (x) => !PLACEHOLDER.test(x) && !generic.includes(x.toLowerCase());
-const withDigit = (x) => /\d/.test(x) && named()(x);
+// A value that is code: a path or the end of a regular expression, a name without a digit that has an index or a call, such names joined by dots. A key
+// that starts with sk- has a pattern of its own, which knows its length.
+const CODE = /^(?:\/[.\w-]*[/.(]|sk-|[a-z_$.]+(?:\[[^\]]*\]|\()|[a-z_$]+(?:\.[a-z_$]+)+[,;)]*$)/i;
+const value = (x) => named()(x) && !CODE.test(x);
+const withDigit = (x) => /\d/.test(x) && value(x);
+// No words: a digit, or a capital inside.
+const opaque = (x) => /\d|[a-z][A-Z]/.test(x) && value(x);
 // An address of a service, of GitHub's own noreply host, or of an example names nobody; git@ is the login of an SSH remote,
 // and what ends like a file (a finding such as why-missing@se.yaml) is no address.
 const personal = (x) => !/^(?:git|noreply)@|@users\.noreply\.github\.com$|@(?:[\w-]+\.)*example\.[a-z]+$|\.(?:ya?ml|json|js|html|txt)$/i.test(x);
@@ -26,15 +32,15 @@ const PATTERNS = [
   ['home path', re(`(?<![\\w.~-])(?:/(?:home|Users)|(?:/[mM][nN][tT]|/[cC][yY][gG][dD][rR][iI][vV][eE])?/[a-zA-Z]/[uU][sS][eE][rR][sS])/${NAME}`), named(GENERIC)],
   // The project folder of a harness: the project's path, with a hyphen for each other sign.
   ['home path', re('[\\\\/](?:[A-Za-z]-)?-(?:home|Users)-([^\\\\/\\s"\'`<>|:;,()\\[\\]-]+)'), named(GENERIC)],
-  ['email address', re('(?<![\\w.%+-])([a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,})\\b', 'i'), personal],
+  ['email address', re('(?<![\\w.%+-]|://)([a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,})\\b', 'i'), personal],
   ['secret', re('\\b(?:gh[oprsu]_\\w{10,}|github_pat_\\w{10,}|glpat-[\\w-]{10,}|xox[a-z]-[\\w-]{10,}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\\w-]{30,}|eyJ[\\w-]{8,}\\.[\\w-]{8,}\\.[\\w-]*)')],
   ['secret', re('-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\\s\\S]*)')],
-  ['secret', re('\\bsk-[\\w-]{16,}'), withDigit],
-  ['secret', re(`\\bauthorization["']?\\s*[:=]\\s*["']?(?:(?:bearer|basic|token|digest)\\s+)?(${V}{6,})`, 'i'), named(['bearer', 'basic', 'digest'])],
+  ['secret', re('\\bsk-[\\w-]{16,}'), (x) => /\d/.test(x)],
+  ['secret', re(`\\bauthorization["']?\\s*[:=]\\s*["']?(?:(?:bearer|basic|token|digest)\\s+)?(${V}{6,})`, 'i'), opaque],
   ['secret', re('\\bbearer\\s+([\\w.~+/=-]{12,})', 'i'), withDigit],
   ['secret', re(`(?:key|token|secret|password)["']?:\\s*["']?(${V}{12,})`, 'i'), withDigit],
-  ['secret', re('(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)["\']?=["\']?([^\\s"\'&;|<`]{6,})', 'i'), named()],
-  ['secret', re(`--?(?:password|passwd|token|secret|api-?key)\\s+["']?([^\\s"'<\`-]${V}{5,})`, 'i'), named()],
+  ['secret', re('(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)["\']?=["\']?([^\\s"\'&;|<`]{6,})', 'i'), value],
+  ['secret', re(`(?<![\\w-])--?(?:password|passwd|token|secret|api-?key)\\s+["']?([^\\s"'<\`-]${V}{5,})`, 'i'), value],
   ['secret', re('://[^\\s/:@"\']*:([^\\s/@"\'<`]{3,})@'), named()],
   // -u 1000:1000 is no login.
   ['secret', re(`(?<!\\S)(?:-u|--user)[\\s=]+["']?[^\\s:"']+:(${V}{4,})`), (x) => /\D/.test(x) && named()(x)],
