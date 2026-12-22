@@ -99,4 +99,4 @@ function add(dir, id, value) {
   return { file };
 }
 
-module.exports = { add, find, load, effective, trace };
+module.exports = { NAMES, add, find, load, effective, trace };

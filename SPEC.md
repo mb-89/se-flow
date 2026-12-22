@@ -169,6 +169,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
   second time it waits for them, with the reason. At most `max_workers` cards wait for a rework at once, the one that most
   others wait for first; `round` names how many there are.
+  A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
+  or the tool on the base, or a repository variable `FLOW_<NAME>`.
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
   the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base

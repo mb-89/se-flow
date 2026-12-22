@@ -331,7 +331,7 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   assert.match(await r.look(), /flow-merge is on its way for #5/);
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 5 * MIN;
-  assert.match(await r.look(), /has looked at #5, and nothing has changed since/);
+  assert.match(await r.look(), /has looked at #5, and neither the cards nor the settings nor the tool has changed since/);
   r.issues.push(waiting(7, 'se:wait-output', r.now));
   assert.match(await r.look(), /Started flow-merge for #5, #7/, 'an output may need no yes: the merge judges it');
   r.runs['flow-merge.yml'][0].status = 'completed';
@@ -341,7 +341,23 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   r.issues = [r.issues[2]];
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 90 * MIN;
-  assert.match(await r.look(), /has looked at #7, and nothing has changed since/);
+  assert.match(await r.look(), /has looked at #7, and neither/);
+  // New settings or a new tool on the base may judge it in another way: it is looked at again, once.
+  const base = (files, status = 200) => ({ api: async (m, p) => { if (!/compare\//.test(p)) return r.gh.api(m, p); asked.push(p); if (status !== 200) throw Object.assign(new Error('gone'), { status }); return { files: files.map((filename) => ({ filename })) }; } });
+  const asked = [];
+  r.runs['flow-merge.yml'][0].head_sha = 'abc';
+  assert.match(await r.look(base(['src/a.js', 'docs/flow.yaml'])), /has looked at #7, and neither/);
+  assert.deepStrictEqual(asked, ['repos/o/r/compare/abc...main']);
+  for (const files of [['flow.yaml'], ['se.yaml'], ['.flow/flow.html'], ['.github/workflows/flow-merge.yml'], Array(300).fill('x')]) {
+    assert.match(await r.look(base(files)), /Started flow-merge for #7/, files[0]);
+    r.runs['flow-merge.yml'].shift();
+  }
+  assert.match(await r.look(base([], 404)), /Started flow-merge/, 'the commit of the last look is gone');
+  r.runs['flow-merge.yml'].shift();
+  const vars = (t) => ({ ...base([]), variables: async () => [{ name: 'FLOW_HTML_URL', updated_at: iso(t) }, { name: 'OTHER', updated_at: iso(r.now) }] });
+  assert.match(await r.look(vars(T0 - HOUR)), /nor the tool has changed since/);
+  assert.match(await r.look(vars(r.now)), /Started flow-merge/, 'a repository variable names another tool or setting');
+  r.runs['flow-merge.yml'].shift();
   const off = repository([build(1)], { merge: 'off' });
   r.issues = [waiting(5, 'se:output-blessed', r.now)];
   off.issues = r.issues;

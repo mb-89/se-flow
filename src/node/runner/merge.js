@@ -17,6 +17,8 @@ const bless = require('../../template/bless.js');
 const { fromIssue, unmarked } = require('../../card.js');
 const { again } = require('../door.js');
 const { WORKFLOWS } = require('./workflows.js');
+const project = require('../project.js');
+const { FILE } = require('../../manifest.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 
 const state = (id) => def.states.find((s) => s.id === id);
@@ -314,8 +316,21 @@ async function look(o) {
 
 const HOUR = 3600000;
 const at = (x) => Date.parse(x.created_at || '') || 0;
+// Whether the settings or the tool of the base have changed since the look of `run`: then the same card may be judged in another
+// way. The run names the commit it ran on; a repository variable FLOW_<NAME> sets a setting too, or names the tool. A commit that is gone, or more
+// files than GitHub lists, says nothing, so it counts as a change; variables that the token may not read count as none.
+const judges = (f) => [...project.NAMES, FILE, ...Object.values(WORKFLOWS).map((w) => `.github/workflows/${w.file}`)].includes(f);
+async function changedSince(gh, repo, ref, run) {
+  if (run.head_sha) {
+    let files;
+    try { files = ((await gh.api('GET', `repos/${repo}/compare/${run.head_sha}...${encodeURIComponent(ref)}`)) || {}).files || []; } catch (e) { if (e.status !== 404) throw e; return true; }
+    if (files.length >= MOST_FILES || files.some((f) => judges(f.filename))) return true;
+  }
+  const vars = gh.variables ? await gh.variables().catch((e) => { if (e.passing) throw e; return []; }) : [];
+  return vars.some((v) => v.name.startsWith('FLOW_') && Date.parse(v.updated_at) > at(run));
+}
 // The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
-// card has changed since the last one. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
+// card has changed since the last one, nor the settings, nor the tool. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
 async function start({ gh, repo, ref, settings, say, dryRun }, now) {
   if (settings.merge !== 'on') return null;
   const cards = await candidates(gh, repo);
@@ -326,8 +341,9 @@ async function start({ gh, repo, ref, settings, say, dryRun }, now) {
     // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
     const on = runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
     if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
-    const last = Math.max(0, ...runs.map(at));
-    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return null; }
+    const newest = runs.reduce((a, b) => (at(b) > at(a) ? b : a), {});
+    const last = at(newest);
+    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone)) && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
     return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
