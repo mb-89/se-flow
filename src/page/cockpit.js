@@ -20,8 +20,9 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', mvps: 'se-flow.mvps', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
-  // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', mvps: 'se-flow.mvps', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
+  // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
+  // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
   // for. The page finds that itself: per repository, the first token GitHub lets in, remembered in KEY.tokenFor.
@@ -37,11 +38,14 @@ function startCockpit() {
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
   const loadJson = (k, empty) => { try { const v = JSON.parse(load(k) || 'null'); return v == null ? empty : v; } catch (e) { return empty; } };
-  // The list of tokens. The old single token (this page's, or SE's cockpit's) is read as its first entry, once.
+  // The list of tokens. The old single token of this page is read as its first entry, once. An empty list takes the one
+  // of SE's cockpit, whatever emptied it, except the person: "Forget tokens", or Remove of the last one.
+  let given = [];                  // for a browser that keeps nothing
   function tokens() {
-    let list = loadJson(KEY.tokens, []).filter((t) => typeof t === 'string' && t);
+    const kept = loadJson(KEY.tokens, given);
+    let list = (Array.isArray(kept) ? kept : []).filter((t) => typeof t === 'string' && t);
     const own = load(KEY.token);
-    const theirs = load(KEY.tokens) == null ? load(OLD_TOKEN) : null;
+    const theirs = !list.length && !load(KEY.noTokens) ? load(OLD_TOKEN) : null;
     const old = own || theirs;
     if (old) {
       if (!list.includes(old)) list = [old].concat(list);
@@ -51,8 +55,9 @@ function startCockpit() {
     return list;
   }
   function setTokens(list) {
-    // An empty list stays stored, so the old single token is not taken over again.
+    given = list;
     store(KEY.tokens, JSON.stringify(list));
+    store(KEY.noTokens, list.length ? null : '1');
     // A repository whose token went keeps no mapping.
     const map = tokenMap();
     for (const r of Object.keys(map)) if (!list.includes(map[r])) delete map[r];
@@ -121,7 +126,7 @@ function startCockpit() {
   // The connection state of the whole page (idle, live, paused, offline, error) is on <body data-conn>. It shows only
   // in the light of each repository (CP1.6): the page has no second light.
   const statusEl = document.body;
-  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); }
+  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); }
   let emptyRepos = [];
   const banner = $('#banner');
   // Three collapsible queues, each in parts. A part with a heading hides while it is empty. classify() names the part.
@@ -144,7 +149,7 @@ function startCockpit() {
     d.open = true;
     const sep = el('span', { class: 'sep', text: ' · ' });
     sep.hidden = true;
-    d.append(el('summary', {}, q.name + ' ', el('span', { class: 'count', text: '0' }), sep, el('span', { class: 'qtime' })));
+    d.append(el('summary', {}, q.name + ' ', el('span', { class: 'count', text: '–' }), sep, el('span', { class: 'qtime' })));
     for (const pt of q.parts) {
       // A part with a heading is a fold group, open at each start (CP1.6). The draw never opens or folds it.
       const box = el(pt.head ? 'details' : 'div', { class: 'part', 'data-part': pt.id });
@@ -200,7 +205,7 @@ function startCockpit() {
         if (now[repo] === known) { delete now[repo]; setTokenMap(now); }
       }
     }
-    let last = new HttpError(401, 'no token: paste one in the help');
+    let last = new HttpError(401, 'this browser has no token');
     for (const t of list.filter((x) => x !== known)) {
       try {
         const r = await ghWith(path, o, t);
@@ -271,7 +276,10 @@ function startCockpit() {
     const its = iterations(repo, true);
     return its.length ? its[its.length - 1] : null;
   }
-  function inIter(i, it) { return it == null || labelsOf(i).includes(ITER + it); }
+  // The newest iteration is the page's own choice, so it hides no card that waits for the person; one they set does.
+  function inIter(i, it) {
+    return it == null || labelsOf(i).includes(ITER + it) || (!load(KEY.iter) && stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']));
+  }
   // The queue and part of an item. The item checks are the shared ones (src/template/checks.js), as `check` runs them.
   function classify(i) {
     if (i.state === 'closed') return { q: 'done' };
@@ -538,7 +546,7 @@ function startCockpit() {
           if (!st.read) { await readRepo(repo); changed = true; continue; }
           if (await readChanges(repo)) { last = 200; changed = true; }
           if (listDue(st) && await openList(repo)) { last = 200; changed = true; }
-          if (st.error) { st.error = null; changed = true; }
+          if (st.error || st.conn !== 'ok') { st.error = null; st.conn = 'ok'; changed = true; }
         } catch (e) {
           if (!repoError(e)) throw e;
           const t = repoErrorText(e);
@@ -558,7 +566,7 @@ function startCockpit() {
   }
   let rr = 0;
   function tickMs() { return pollMs() / Math.max(1, repos().length); }
-  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused) timer = setTimeout(poll, ms != null ? ms : tickMs()); }
+  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused && tokens().length) timer = setTimeout(poll, ms != null ? ms : tickMs()); }
   function setLive() {
     if (banner.dataset.kind === 'paused' || banner.dataset.kind === 'offline') setBanner('');
     setConn('live');
@@ -569,7 +577,17 @@ function startCockpit() {
     banner.dataset.kind = kind || '';
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
   }
+  // Without a token nothing is asked: the page shows the copy it saved, if there is one (SPEC R5.k).
+  function noToken() {
+    stop();
+    setConn('idle');
+    setBanner('', 'token');
+    const b = el('button', { type: 'button', text: 'Paste the token' });
+    b.addEventListener('click', () => showFirst());
+    banner.append(b);
+  }
   function handleError(e) {
+    if (e.status === 401 && !tokens().length) { noToken(); return; }
     if (e.status === 401) { setConn('error'); stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
     if (e.status === 403 || e.status === 429) {
       const h = e.headers;
@@ -722,7 +740,7 @@ function startCockpit() {
         for (const child of [...box.children]) if (!rows.includes(child)) child.remove();
         if (pt.head) partEl.hidden = plist.length === 0;
       }
-      $('.count', qEls[q.id]).textContent = String(buckets[q.id].length);
+      $('.count', qEls[q.id]).textContent = countText(buckets[q.id].length);
     }
     for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
     // Times: each header is the sum of the times its rows show (CP1.9), all parts and states included. An empty
@@ -740,14 +758,14 @@ function startCockpit() {
     // Blocked and Problems: each its own list with its count (CP1.4). The draw never opens or closes them:
     // they start folded at each start, and only the person's click opens one.
     const link = (iss) => el('a', { href: iss.html_url, target: '_blank', rel: 'noopener noreferrer', text: iss._repo + ' #' + iss.number });
-    $('#blocked-list .count').textContent = String(blockedList.length);
+    $('#blocked-list .count').textContent = countText(blockedList.length);
     const bl = $('#blocked');
     bl.textContent = '';
     for (const iss of blockedList) {
       const n = (iss.issue_dependencies_summary || {}).blocked_by || 0;
       bl.append(el('li', { 'data-blocked-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ' (' + n + ' open ' + (n === 1 ? 'blocker' : 'blockers') + ')'));
     }
-    $('#problems-list .count').textContent = String(problems.length);
+    $('#problems-list .count').textContent = countText(problems.length);
     const pl = $('#problems');
     pl.textContent = '';
     for (const [iss, why] of problems) pl.append(el('li', { 'data-problem-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + why + '.'));
@@ -769,6 +787,11 @@ function startCockpit() {
     drawSwipe();
     info();
   }
+  // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
+  const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
+  const countText = (n) => (n || allRead() ? String(n) : '–');
+  const drawEmpty = () => { $('#sw-empty').textContent = allRead() ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
+  const unreadText = () => (tokens().length && repos().length && ['idle', 'live'].includes(statusEl.dataset.conn) && !repos().some((r) => rs(r).error) ? 'Reading…' : 'Not read yet');
   // Draws coalesce: many answers in one moment give one draw.
   let renderTimer = null;
   function renderSoon() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 0); }
@@ -779,12 +802,14 @@ function startCockpit() {
   function repoStatus(repo) {
     const st = rs(repo), page = statusEl.dataset.conn, trace = traces.get(repo) || {};
     const yours = { text: 'Your tokens on GitHub', href: SETUP.TOKENS_URL };
+    if (!tokens().length) return { state: 'checking', why: 'Not read yet.' };
     if (page === 'offline') return { state: 'error', why: 'GitHub does not answer. The page tries again by itself.' };
     if (st.error) return { state: 'error', why: st.error[0].toUpperCase() + st.error.split(' Remedy:')[0].slice(1), fix: yours };
     if (st.noWrite) return { state: 'error', why: 'The token may read it, not write. It needs "Issues: Read and write".', fix: yours };
     if (page === 'error') return { state: 'error', why: refused.size ? 'GitHub refused the token.' : 'GitHub answered with an error.', fix: refused.size ? yours : { text: 'What each message means', run: () => showHelp('', 'problems') } };
     if (page === 'paused') return { state: 'warn', why: 'GitHub asked the page to wait. It goes on by itself.' };
     if (st.conn !== 'ok') return { state: 'checking', why: 'The page asks GitHub.' };
+    if (!st.read) return { state: 'checking', why: 'Not read yet.' };
     const lacks = setupOf(repo).missing || [];
     if (lacks.length) return { state: 'warn', why: 'Its setup lacks ' + lacks.join(', ') + '.', fix: { text: 'Finish the setup', run: () => showAdd(repo) } };
     if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no card of the flow. Is this the right repository?' };
@@ -801,7 +826,7 @@ function startCockpit() {
   async function lookAt(repo) {
     rs(repo).looked = Date.now();
     const f = await SETUP.look(async (path) => (await gh(repoPath(repo) + path, { once: !!path })).data);
-    setSetup(repo, { at: Date.now(), missing: SETUP.missing(f) });
+    setSetup(repo, { at: f.found ? Date.now() : 0, missing: SETUP.missing(f) });
     drawWhere();
     return f;
   }
@@ -885,7 +910,7 @@ function startCockpit() {
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
-      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + rows.length + (rows.length === 1 ? ' package' : ' packages') })));
+      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rows.length === 1 ? ' package' : ' packages') : 'not read yet') })));
       const box = el('div', { class: 'plan-list' });
       group.append(box);
       list.append(group);
@@ -1739,7 +1764,7 @@ function startCockpit() {
       const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
       opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
       drawPanel(k);
-    } catch (e) { p.textContent = 'Could not read the issue: ' + e.message; handleError(e); }
+    } catch (e) { p.textContent = tokens().length ? 'Could not read the issue: ' + e.message : unreadText(); handleError(e); }
   }
   const repliesMark = (k) => String((notes.get(k) || []).length);
   function drawPanel(k, note, text) {
@@ -1992,6 +2017,7 @@ function startCockpit() {
     const parked = !!i && labelsOf(i).includes(PARKED);
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
+    drawEmpty();
     $('#sw-bar').hidden = !i;
     if (!i) { swEl.card.dataset.card = ''; swDrawn = ''; return; }
     swEl.card.dataset.card = String(i.number);
@@ -2009,7 +2035,7 @@ function startCockpit() {
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
       if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
-      if (!o || !d) swEl.body.append(el('p', { class: 'meta', text: 'Loading…' }));
+      if (!o || !d) swEl.body.append(el('p', { class: 'meta unread', text: unreadText() }));
       else {
         const replies = repliesEl(swTop);
         if (replies) swEl.body.append(replies);
@@ -2234,7 +2260,23 @@ function startCockpit() {
     $('#f-token').value = '';
     if (!help.open) help.showModal();
   }
-  for (const dlg of [help, settings, $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
+  // A browser with no token (SPEC R5.k): one short box, not the manual. It says what this browser is only where the page
+  // can know it: Android names its WebView; on an iPhone each browser says "Safari/", and most other apps do not.
+  const insideApp = () => /; wv\)/.test(navigator.userAgent) || (/\((iPhone|iPad|iPod)/.test(navigator.userAgent) && !/ Safari\//.test(navigator.userAgent) && !navigator.standalone);
+  const keepsNothing = () => { try { localStorage.setItem('se-flow.try', '1'); localStorage.removeItem('se-flow.try'); return false; } catch (e) { return true; } };
+  function showFirst() {
+    $('#t-app').hidden = !insideApp();
+    $('#t-store').hidden = !keepsNothing();
+    $('#t-err').textContent = linkNote();
+    $('#t-token').value = '';
+    if (!$('#first').open) $('#first').showModal();
+  }
+  $('#t-save').addEventListener('click', async () => {
+    if (!$('#t-token').value.trim()) { $('#t-err').textContent = 'Paste the token.'; return; }
+    addTokens($('#t-token').value);
+    await start();
+  });
+  for (const dlg of [help, settings, $('#first'), $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
   $('#f-save').addEventListener('click', async () => {
     const list = parseRepos($('#f-repo').value);
     const tok = $('#f-token').value.trim();
@@ -2266,7 +2308,7 @@ function startCockpit() {
   }
   function readNow(repo) {
     if (!tokens().length) return;
-    if (!document.body.dataset.ready) { start(); return; }
+    if (!document.body.dataset.ready || !me) { start(); return; }
     rs(repo).error = null;
     render();
     rr = repos().indexOf(repo);    // the next one the poll asks
@@ -2279,7 +2321,7 @@ function startCockpit() {
     try {
       const f = await lookAt(repo);
       if (adding !== repo) return;
-      drawSteps(repo, SETUP.steps(repo, f, { token: tail(tokenMap()[repo] || ''), wrote: setupOf(repo).wrote === true, refused: setupOf(repo).wrote === false }));
+      drawSteps(repo, SETUP.steps(repo, f, { none: !tokens().length, token: tail(tokenMap()[repo] || ''), wrote: setupOf(repo).wrote === true, refused: setupOf(repo).wrote === false }));
       said.textContent = repo + ' is on your list. What the flow needs there, in order:';
     } catch (e) { if (adding === repo) said.textContent = repo + ' is on your list. GitHub does not answer now (' + e.message + '); look again later.'; }
   }
@@ -2297,7 +2339,7 @@ function startCockpit() {
       if (x.act === 'labels') body.append(button('labels', 'Make the labels', async (b) => { b.disabled = true; await makeLabels(repo); }));
       if (x.act === 'token') {
         const t = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'github_pat_...', 'aria-label': 'A new token', 'data-token-for': repo });
-        body.append(t, button('token', 'Keep the token', () => { if (!t.value.trim()) return; addTokens(t.value); setSetup(repo, { wrote: undefined }); rs(repo).noWrite = false; readNow(repo); showSteps(repo); }));
+        body.append(t, button('token', 'Keep the token', () => { if (!t.value.trim()) return; if (!tokens().length) me = null; addTokens(t.value); setSetup(repo, { wrote: undefined }); rs(repo).noWrite = false; readNow(repo); showSteps(repo); }));
       }
       const d = el('details', { 'data-step': x.id, 'data-done': String(x.done) }, el('summary', {}, el('span', { class: 'sign', role: 'img', 'aria-label': word, text: sign }), ' ' + x.title, el('span', { class: 'word', text: word })), body);
       return el('li', {}, d);
@@ -2394,8 +2436,8 @@ function startCockpit() {
       stop(); me = null;
       for (const q of QUEUES) $('.items', qEls[q.id]).textContent = '';
       issues.clear(); itemEls.clear(); opened.clear(); proof.clear(); repoState.clear();
-      $('#plan-list').textContent = ''; emptyRepos = []; $('#repo-errors').textContent = '';
-      setConn('idle');
+      render();
+      noToken();
       showHelp('The token is removed from this browser. To make it useless everywhere, revoke it on GitHub.');
     }
   });
@@ -2468,7 +2510,14 @@ function startCockpit() {
       setBanner('The API address in the page link was refused: only GitHub or a local test server is allowed. Nothing was sent.', 'error');
       return;
     }
-    if (!tokens().length || !repos().length) { showHelp(); return; }
+    if (!tokens().length || !repos().length) {
+      const snap = issues.size ? null : await loadSnap();
+      if (snap && snap.repos === repos().join('\n')) restore(snap);
+      render();
+      if (tokens().length) { $('#first').close(); showHelp(); } else { noToken(); showFirst(); }
+      return;
+    }
+    $('#first').close();
     setBanner('');
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();

@@ -55,7 +55,7 @@ Never ask me for a secret, and write none into a file.`;
 
 // The steps: { id, title, done: true | false | null (the page cannot see it), says: [text], links: [{ text, href }],
 // copy: a text to copy, act: what the page can do itself }. know.token: the tail of the token that serves the repository;
-// know.wrote: the page has written there; know.refused: a write was refused.
+// know.none: this browser has no token; know.wrote: the page has written there; know.refused: a write was refused.
 function steps(repo, f, know = {}) {
   const at = 'https://github.com/' + repo, on = f.found;
   const open = (l) => (!on || !l ? null : l.length === 0);
@@ -63,12 +63,12 @@ function steps(repo, f, know = {}) {
   const reached = on && !know.refused && (f.hidden || know.wrote);
   const rule = open(f.rules && ['pull_request', 'required_status_checks'].filter((t) => !f.rules.includes(t)));
   return [
-    { id: 'name', title: 'The repository', done: on && f.issues,
-      says: [!on ? 'GitHub shows no ' + repo + '. The name is wrong, or it is private and no token reaches it yet.' : f.issues ? 'It is there, and it is ' + (f.hidden ? 'private.' : 'public.') : 'Its issues are off, and a card is an issue. Tick "Issues" under Features.'],
+    { id: 'name', title: 'The repository', done: know.none ? null : on && f.issues,
+      says: [know.none ? 'Not looked at yet: this browser has no token.' : !on ? 'GitHub shows no ' + repo + '. The name is wrong, or it is private and no token reaches it yet.' : f.issues ? 'It is there, and it is ' + (f.hidden ? 'private.' : 'public.') : 'Its issues are off, and a card is an issue. Tick "Issues" under Features.'],
       links: on && !f.issues ? [{ text: 'Settings of ' + repo, href: at + '/settings' }] : on ? [] : [{ text: 'Look at it on GitHub', href: at }] },
     { id: 'token', title: 'A GitHub token', done: !on || know.refused ? false : reached ? true : null,
       says: reached ? ['Your token ' + (know.token || '') + ' reaches it. You need no new one.'] : [
-        !on ? 'No token you gave reaches it.' : know.refused ? 'Your token may read it, not write.' : 'It is public, so each token can read it. Whether yours may write there, the page learns when it writes: with the labels below, or with your first answer.',
+        know.none ? 'This browser has no token yet. The one from your other browser works here too.' : !on ? 'No token you gave reaches it.' : know.refused ? 'Your token may read it, not write.' : 'It is public, so each token can read it. Whether yours may write there, the page learns when it writes: with the labels below, or with your first answer.',
         'If you have a token for ' + repo.split('/')[0] + ', open it on GitHub, choose Edit, and add the repository to it. The token stays the same, so you paste nothing.',
         'Else make a new one. Its page opens filled in. Choose "Only select repositories" and ' + repo + '; the rights are ' + right + '. Then paste it here.'],
       links: reached ? [] : [{ text: 'Your tokens', href: TOKENS_URL }, { text: 'A new token, filled in', href: tokenUrl(repo, on ? f.hidden : true) }], act: reached ? null : 'token' },

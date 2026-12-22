@@ -130,7 +130,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
   back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
   the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
-  page goes on with what it holds. (UC5)
+  page goes on with what it holds. A browser with no token takes the one that an earlier cockpit left there, unless the
+  person took it away; else one short dialog asks for it, and without it the page shows its saved copy. The page says
+  that nothing waits only when it has read every repository; else it says what is not read. (UC5)
 - l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
   After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
   restart of the page, and go out when it is back. So does what the person has typed. Right before it writes, the page

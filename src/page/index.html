@@ -501,6 +501,10 @@ dialog ol li { margin: 4px 0; }
 dialog label { display: block; margin: 10px 0 2px; font-weight: 600; }
 dialog input, dialog select, dialog textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.secret { -webkit-text-security: disc; }
+#first .row { justify-content: space-between; align-items: center; }
+#first .row button { min-height: 44px; }
+#first .small-link { background: none; border: 0; padding: 0; font-size: 14px; color: var(--accent); text-decoration: underline; }
 dialog .err:not(:empty) { color: var(--bad); margin: 8px 0; }
 code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); padding: 0 4px; border-radius: 4px; }
 #tabs { display: flex; gap: 4px; max-width: 980px; margin: 0 auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); }
@@ -666,8 +670,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <div id="view-queues">
     <div id="q-list">
       <div id="queues"></div>
-      <details id="blocked-list" class="side-list"><summary>Blocked <span class="count">0</span></summary><ul id="blocked"></ul></details>
-      <details id="problems-list" class="side-list"><summary>Problems <span class="count">0</span></summary><ul id="problems"></ul></details>
+      <details id="blocked-list" class="side-list"><summary>Blocked <span class="count">–</span></summary><ul id="blocked"></ul></details>
+      <details id="problems-list" class="side-list"><summary>Problems <span class="count">–</span></summary><ul id="problems"></ul></details>
       <div id="footer" data-blocked="0"><span id="footer-text"></span></div>
     </div>
   </div>
@@ -686,7 +690,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <div class="sw-head"><p class="meta" id="sw-meta"></p><h2 id="sw-title"></h2></div>
       <div class="sw-body" id="sw-body"></div>
     </div>
-    <p id="sw-empty" class="meta" hidden>Nothing waits for you.</p>
+    <p id="sw-empty" class="meta" hidden></p>
   </div>
   <div id="plan" hidden>
     <div id="plan-filters" role="group" aria-label="Show states">
@@ -736,7 +740,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <li><b>Account permissions:</b> none. "Issue fields" and "Issue types" are not needed.</li>
       <li>Click <b>Generate token</b> and copy it. It starts with <code>github_pat_</code>. GitHub shows it only once.</li>
       <li>Paste it below, with the repository as <code>owner/name</code>, and click <b>Save</b>.</li>
-      <li><b>Several tokens:</b> paste another one the same way; it adds to those you gave. You never say which
+      <li><b>Several tokens:</b> one per line, like the repositories. A new one adds to those you gave. You never say which
           repository a token is for: the page tries them in order and keeps, for each repository, the first one GitHub
           lets in. <b>Settings</b> show each token by its last four characters, with its repositories.</li>
     </ol>
@@ -754,8 +758,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <form id="help-form" method="dialog">
       <label for="f-repo">Repositories (one owner/name per line)</label>
       <textarea id="f-repo" data-dictate="off" rows="3" autocomplete="off" spellcheck="false" placeholder="owner/name"></textarea>
-      <label for="f-token">Token (one more adds to those you gave; several: separate them with spaces)</label>
-      <input id="f-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+      <label for="f-token">Tokens (one per line; a new one adds to those you gave)</label>
+      <textarea id="f-token" class="secret" data-dictate="off" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..."></textarea>
       <div class="row">
         <button type="button" id="f-save">Save</button>
       </div>
@@ -977,6 +981,18 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        <code>&lt;script type="text/llms.txt" id="for-agents"&gt;</code>, where agents look for it.</p>
     <pre id="agents-text"></pre>
   </section>
+</dialog>
+
+<dialog id="first" aria-labelledby="first-title">
+  <div class="dlg-x"><button type="button" data-action="close" aria-label="Close without a token" title="Close (Esc)">×</button></div>
+  <h2 id="first-title">Paste your token</h2>
+  <p>This browser does not know your token yet. The one from your other browser works here too, for all the same repositories.</p>
+  <p id="t-app" hidden>The page is open inside another app. Open it in your normal browser: the token may be there already.</p>
+  <p id="t-store" hidden>This browser blocks storage, so it forgets the token when you close the page. Open the page in your normal browser.</p>
+  <label for="t-token">Token (several: one per line)</label>
+  <textarea id="t-token" class="secret" data-dictate="off" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..." autofocus></textarea>
+  <p class="err" id="t-err" role="alert"></p>
+  <div class="row"><button type="button" class="small-link" data-help="token">I have no token yet</button><button type="button" id="t-save">Go on</button></div>
 </dialog>
 
 <dialog id="renew" aria-labelledby="renew-title">

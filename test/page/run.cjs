@@ -112,8 +112,11 @@ test('T1 opens from disk, one file, no other host', async (b, fake) => {
   eq(errors.length, 0, 'page errors ' + errors.join(' '));
 });
 
-test('T2 first use shows the token help; menu reopens it; forget token', async (b, fake) => {
+test('T2 first use shows a short box, and the help one tap away; menu reopens the help; forget token', async (b, fake) => {
   const { page } = await open(b, fake, { fresh: true });
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  assert(!(await page.$('#help[open]')), 'not the manual');
+  await page.click('#first [data-help="token"]');
   await page.waitForSelector('#help[open]', { timeout: 5000 });
   eq((await page.textContent('#menu [data-action="help"]')).trim(), 'Help', 'the help button reads just Help, before first use too');
   const text = await page.textContent('#help');
@@ -1209,7 +1212,7 @@ test('T40 the connection mark comes first; the queues fill page by page and item
   await page.waitForSelector('body[data-conn="live"]');
   await page.waitForSelector('#where .conn[data-repo="acme/proj"][data-state="ok"]', { state: 'attached' });
   eq((await page.$$('[data-item]')).length, 0, 'connection mark before any item');
-  eq(await page.textContent('[data-queue="waiting"] .count'), '0', 'count 0 before the first page');
+  eq(await page.textContent('[data-queue="waiting"] .count'), '–', 'no count before the first page');
   // An empty queue shows its heading and its count, nothing else.
   for (const q of ['waiting', 'working', 'buffer']) assert(!(await page.textContent('[data-queue="' + q + '"]')).includes('Nothing here'), 'no "Nothing here" in ' + q);
   // Page 1 (25 items) is drawn while page 2 is still on its way.
@@ -3891,6 +3894,144 @@ test('T105 a repository that no token reaches is named, with the remedy; the oth
   eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'the reachable repository is shown');
   const t = await page.textContent('#repo-errors');
   assert(t.includes('acme/obs') && t.includes('no token reaches it') && t.includes('Issues: Read and write'), 'named with the remedy: ' + t);
+});
+
+// ---------- A browser with no token, and what is not read (SPEC R5.k) ----------
+const emptyText = (page) => page.textContent('#sw-empty');
+const LIST = { 'se-flow.token': '', 'se-flow.repo': '', 'se-flow.repos': 'acme/proj' };
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ';
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
+
+test('R5.k: a browser with no token gets one short box, asks GitHub nothing, and no tab says that nothing waits', async (b, fake) => {
+  seedStates(fake);
+  const { page, errors } = await open(b, fake, { storage: LIST, view: 'mvp', viewport: { width: 390, height: 844 }, touch: true });
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  eq(await page.$('#help[open]'), null, 'no manual');
+  assert((await page.textContent('#first')).includes('This browser does not know your token yet.'), 'says what is the case');
+  eq(await page.isVisible('#t-app') || await page.isVisible('#t-store'), false, 'no guess about the browser');
+  await page.click('#first [data-action="close"]');
+  assert((await page.textContent('#banner')).includes('no token'), 'the page says why');
+  for (const tab of ['mvp', 'groups', 'queues', 'plan']) {
+    await page.click('[data-tab="' + tab + '"]');
+    const t = (await page.innerText('main')).replace('0 answered today', '');
+    assert(!/nothing (else )?wait|no card|\b0\b/i.test(t), tab + ': ' + t);
+    assert(/not read yet|–/i.test(t), tab + ' says it is not read: ' + t);
+  }
+  eq(await page.getAttribute('#where .conn', 'data-state'), 'checking', 'no green light');
+  assert((await page.textContent('#where .conn')).includes('no token'), 'and why');
+  eq(fake.log.length, 0, 'GitHub is not asked');
+  // One token per line, with what a paste brings along.
+  await page.click('#banner button');
+  await page.fill('#t-token', '\n   ' + TOKEN + '  \n\n tok-second \n');
+  await page.click('#t-save');
+  await ready(page);
+  eq(await page.evaluate(() => localStorage.getItem('se-flow.tokens')), JSON.stringify([TOKEN, 'tok-second']), 'the tokens are stored');
+  eq(await page.$('dialog[open]'), null, 'the box is closed');
+  eq((await page.textContent('#banner')).trim(), '', 'and the line is gone');
+  eq(errors.length, 0, errors.join(' '));
+});
+
+test('R5.k: the box names another app or blocked storage only where the page knows it', async (b, fake) => {
+  seedStates(fake);
+  for (const [ua, app] of [[ANDROID, true], [IPHONE + 'Mobile/15E148 [FBAN/FBIOS]', true], [IPHONE + 'Version/18.0 Mobile/15E148 Safari/604.1', false], [ANDROID.replace('; wv', ''), false]]) {
+    const ctx = await b.newContext({ userAgent: ua });
+    const page = await ctx.newPage();
+    await page.goto(PAGE_URL + '#api=' + fake.url + '&repos=acme/proj');
+    await page.waitForSelector('#first[open]', { timeout: 5000 });
+    eq(await page.isVisible('#t-app'), app, ua);
+    eq(await page.isVisible('#t-store'), false, 'storage works');
+    await ctx.close();
+  }
+  // Blocked storage: said, and the token still works until the page closes.
+  const ctx = await b.newContext();
+  await ctx.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
+  const page = await ctx.newPage();
+  await page.goto(PAGE_URL + '#api=' + fake.url + '&view=queues&repos=acme/proj');
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  eq(await page.isVisible('#t-store'), true, 'says that storage is blocked');
+  await page.fill('#t-token', TOKEN);
+  await page.click('#t-save');
+  await until(async () => (await items(page, 'waiting')).length === 2, 5000, 'the cards are read');
+  eq(await page.$('dialog[open]'), null, 'the box does not come back');
+});
+
+test('R5.k: the token of an earlier cockpit is found, also after a stored list went empty or broke; not after the person took it away', async (b, fake) => {
+  seedStates(fake);
+  for (const list of [null, '[]', '["tok', '{}', '[""]']) {
+    const { page, ctx } = await open(b, fake, { storage: Object.assign({}, LIST, { 'se-cockpit.token': TOKEN }, list == null ? {} : { 'se-flow.tokens': list }) });
+    await ready(page);
+    eq(JSON.stringify(await items(page, 'waiting')), '[4,7]', 'read with the old token, list ' + list);
+    eq(await page.$('dialog[open]'), null, 'nothing asked, list ' + list);
+    await ctx.close();
+  }
+  const old = Object.assign({}, LIST, { 'se-cockpit.token': TOKEN });
+  const { page } = await open(b, fake, { storage: old });
+  await ready(page);
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="forget"]');
+  await page.waitForSelector('#help[open]');
+  eq(await page.textContent('[data-queue="waiting"] .count'), '–', 'no count of what is gone');
+  await page.reload();
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  // The same for Remove of the last one.
+  const { page: p2 } = await open(b, fake, { storage: old });
+  await ready(p2);
+  await p2.click('#menu > summary');
+  await p2.click('#menu [data-action="settings"]');
+  await p2.click('#s-tokens [data-remove-token]');
+  assert((await p2.textContent('#s-tokens')).includes('No token'), 'it stays away');
+});
+
+test('R5.k: with no token the saved copy shows and says so; the answer waits, and goes out with the token', async (b, fake) => {
+  seedStates(fake);
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await openItem(page, 4);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await page.evaluate(() => { localStorage.setItem('se-flow.tokens', '[]'); });
+  const n = fake.log.length;
+  await page.reload();
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  await page.click('#first [data-action="close"]');
+  eq(JSON.stringify(await items(page, 'waiting')), '[4,7]', 'the saved cards');
+  assert((await page.textContent('#banner')).includes('saved at its last read'), 'says that it is the saved copy');
+  await page.click('[data-item="7"] button[data-act="park"]');
+  await page.waitForTimeout(300);
+  eq(await page.$('dialog[open]'), null, 'no box comes back');
+  eq(fake.log.length, n, 'GitHub is not asked');
+  await page.click('#banner button');
+  await page.fill('#t-token', TOKEN);
+  await page.click('#t-save');
+  await until(() => fake.issues.get(7).labels.includes('se:parked'), 5000, 'the answer goes out');
+});
+
+test('R5.k: "Nothing waits for you" needs a read of every repository; a failed read says so', async (b, fake) => {
+  fake.add({ number: 1, title: 'Ready one' });
+  const at = { storage: { 'se-flow.token': '', 'se-flow.tokens': JSON.stringify(['tok-person']), 'se-flow.repos': 'acme/proj' }, view: 'mvp' };
+  // While the read runs.
+  let go; const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (r.path.endsWith('/issues') && r.query.per_page !== '1' ? held : 0);
+  const { page, ctx } = await open(b, fake, at);
+  await page.waitForSelector('body[data-conn="live"]');
+  eq(await emptyText(page), 'Reading the cards…', 'while it reads');
+  go(); fake.delayFn = null;
+  await until(async () => (await emptyText(page)) === 'Nothing waits for you.', 5000, 'once it is read');
+  // The network goes: it was so at the last read.
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  await ctx.route(fake.url + '/**', (r) => r.abort('internetdisconnected'));
+  await until(async () => (await emptyText(page)) === 'Nothing waited for you at the last read.', 5000, 'offline: ' + await emptyText(page));
+  await page.reload();
+  await until(async () => (await emptyText(page)) === 'Nothing waited for you at the last read.', 5000, 'offline from the copy');
+  await ctx.unroute(fake.url + '/**');
+  await until(async () => (await emptyText(page)) === 'Nothing waits for you.', 5000, 'back');
+  await ctx.close();
+  // No first read at all: refused, or offline.
+  const { page: p2 } = await open(b, fake, Object.assign({}, at, { storage: Object.assign({}, at.storage, { 'se-flow.tokens': '["wrong"]' }) }));
+  await p2.waitForSelector('#renew[open]');
+  assert((await emptyText(p2)).startsWith('Not read yet'), 'refused: ' + await emptyText(p2));
+  // One of two repositories cannot be read.
+  const { page: p3 } = await open(b, fake, Object.assign({}, at, { storage: Object.assign({}, at.storage, { 'se-flow.repos': 'acme/proj\nacme/gone' }) }));
+  await until(async () => (await emptyText(p3)).startsWith('Not read yet: acme/gone.'), 5000, 'names the one not read');
 });
 
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
