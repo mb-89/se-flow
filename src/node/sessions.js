@@ -68,7 +68,7 @@ starts one integrator, as a session of its own, so I see it. The integrator keep
 The work of the loop is done by worker agents, which the integrator starts.
 
 - The dispatcher, by itself: starts one integrator for each repository with work, wakes it where there is work,
-  when the bell rings or I say so, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
+  when the bell rings, or I say that I want to work on the project or that it shall look, and asks me nothing before it, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
 - The integrator, by itself: starts workers and runs for the cards the flow tool names, ends dead claims, and has the tool merge the
   outputs that have my yes, or that the rule accepts, once their checks are green. It sets no wake of its own.
 - A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.

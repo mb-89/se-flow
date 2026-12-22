@@ -820,7 +820,7 @@
         },
         {
           "id": "talk",
-          "label": "The person comes first: answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
+          "label": "The person comes first. They want to work on a project or its issues? That sentence is the go: do the look at once, with no question. Else answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
           "new": true
         },
         {
@@ -830,12 +830,12 @@
         },
         {
           "id": "work",
-          "label": "The bell rings (the person says look, or the timer they switched on): which repositories have work for an agent?",
+          "label": "The bell rings (the person wants to work on a project, says look or go on, asks later how it stands, or the timer they switched on): which repositories have work for an agent?",
           "new": true
         },
         {
           "id": "wake",
-          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees",
+          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: the bell was the go",
           "new": true
         },
         {
