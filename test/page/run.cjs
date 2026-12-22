@@ -4478,6 +4478,7 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
   const { page, errors } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true });
   await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
   await phoneCheck(page, 'the list');
+  eq((await page.$$eval('#queues .cell[data-col="rank"]', (l) => l.filter((x) => x.checkVisibility() && x.scrollWidth > x.clientWidth).map((x) => x.textContent))).join(), '', 'no rank is cut, 200 and more neither');
   const small = () => page.$$eval('#queues button, #queues summary', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.className || x.dataset.sort || x.tagName, x.textContent.slice(0, 20), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[2] < 44).slice(0, 5));
   eq(JSON.stringify(await small()), '[]', 'at least 44 px high');
   const [w, h, gap] = await page.evaluate(() => { const f = document.querySelector('.list-options').getBoundingClientRect(); return [f.width, f.height, f.left - document.querySelector('[data-sort="group"]').getBoundingClientRect().right]; });
