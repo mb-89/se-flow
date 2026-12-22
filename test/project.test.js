@@ -137,7 +137,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   }
   assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
   assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
-  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Start the integrator in claude\.ai\/code/);
+  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Then start the dispatcher in the Claude app/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);
   const file = (await setup.walk({ root: lacking, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
@@ -145,7 +145,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   assert.match(file.says.join(' '), /agent_setup names tools\/cloud-setup\.sh, which is not in the project/);
 });
 
-test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each only starts its role\'s how; no relay, no doorbell', async () => {
+test('R9.d: setup checks the integrator\'s and the worker\'s agent files: one it did not write is named and stays; no relay, no doorbell', async () => {
   const dir = seProject([]);
   fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'integrator.md'), 'You are the integrator. Integrate as you see fit.');
@@ -153,9 +153,8 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each o
   const sessions = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions');
   const said = sessions.says.join(' ');
   assert.strictEqual(sessions.status, 'todo');
-  assert.match(said, /\.claude\/agents\/integrator\.md does not run how integrator/);
-  assert.doesNotMatch(said, /worker\.md/);
-  assert.match(said, /the agent integrator, on Opus, effort high, in Auto mode/);
+  for (const n of ['integrator', 'worker']) assert.match(said, new RegExp(`agents/${n}\\.md is not setup's`));
+  assert.match(said, /the agent dispatcher, in Auto mode/);
   assert.ok(!/relay|API trigger|FLOW_INTEGRATOR_FIRE/.test(said), 'no relay and no doorbell');
 });
 

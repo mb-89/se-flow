@@ -762,10 +762,10 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'labels', 'sign-in', 'sessions', 'work-model', 'pull-requests', 'dry-run']);
 });
 
-test('R9.d: setup checks the sign-in, the agent files and the allow list, and makes the missing labels', async () => {
+test('R9.d: setup checks the sign-in and names the missing labels', async () => {
   const project = tmp();
   fs.writeFileSync(path.join(project, 'flow.html'), 'x');
   const made = [];
@@ -781,24 +781,6 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   const signIn = steps.find((s) => s.id === 'sign-in');
   assert.strictEqual(signIn.status, 'ok');
   assert.match(signIn.says[0], /^Signed in with GitHub's identity token\.$/);
-  const sessions = steps.find((s) => s.id === 'sessions');
-  assert.strictEqual(sessions.status, 'todo');
-  assert.match(sessions.says.join(' '), /\.claude\/agents\/integrator\.md is missing: copy it from SE/);
-  assert.match(sessions.says.join(' '), /\.claude\/settings\.json does not allow mcp__claude-code-remote__list_sessions, /);
-  assert.match(sessions.says.join(' '), /in Auto mode \(in Accept edits every create_session asks\)/);
-  // With the two agent files and the allow list, the step is done.
-  fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node .flow/flow.html how integrator and follow it');
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node .flow/flow.html how agent');
-  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
-  const noEnv = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
-  assert.match(noEnv.says.join(' '), /env does not set NODE_USE_ENV_PROXY=1, NODE_EXTRA_CA_CERTS=\/root\/\.ccr\/ca-bundle\.crt/);
-  fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ env: setup.SESSION_ENV, permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
-  const done = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
-  assert.strictEqual(done.status, 'ok', done.says.join(' '));
-  assert.ok(!setup.SESSION_ALLOW.some((t) => /create_trigger/.test(t)), 'no session makes a scheduled task');
-  assert.ok(setup.SESSION_ALLOW.includes('Bash(node /tmp/flow.html:*)'), 'Auto mode keeps only narrow rules');
-  assert.ok(!setup.SESSION_ALLOW.some((t) => /^Bash\([A-Z_]+=/.test(t)), 'a command that starts with an assignment matches no rule');
   assert.deepStrictEqual(made, []);
 });
 

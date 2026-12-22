@@ -1,5 +1,5 @@
 // `setup` (SPEC R9.d, UC9): walks the person through putting the runner into a project: the file, the
-// file of the sessions, the workflows, the old workflows, the labels, the Claude sign-in, the integrator and its workers, the pull requests by Actions and a
+// file of the sessions, the workflows, the old workflows, the labels, the Claude sign-in, the three agents, the person's words, the pull requests by Actions and a
 // dry run. It
 // checks each step and writes nothing without saying what: without `write` it only says what it would write.
 const fs = require('fs');
@@ -9,38 +9,12 @@ const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
-const { FILE } = require('../../manifest.js');
+const sessions = require('../sessions.js');
 const yaml = require('../../yaml.js');
 
 // The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
 // it never deletes a file of the project.
 const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
-
-// What the repository's .claude/settings.json allows, so the integrator and its workers run without asking (SE #2954,
-// without create_trigger: no session makes a scheduled task). Held here once; setup checks the project's file against
-// it. Every session runs in Auto mode (the person, 21 Dec): the person starts the integrator in the app, and the
-// integrator starts each worker with permission_mode auto. Claude Code's pages say that a cloud session may give an allow rule of a
-// repository no effect, and that a session with several repositories reads none of its settings (`platform`, the rows
-// session-*): so Auto mode carries the integrator, and the list only saves questions where it counts.
-const SESSION_ALLOW = [
-  ...['list_sessions', 'get_session', 'list_events', 'create_session', 'send_message', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`),
-  'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)',
-  // Auto mode drops broad interpreter rules such as Bash(node:*) and keeps narrow ones (SE #2958): the flow tool's own.
-  // A command that starts with a variable assignment matches no rule (SE #2959), so the flow command has no prefix.
-  'Bash(node /tmp/flow.html:*)',
-  'Bash(node:*)',
-  'Bash(npm:*)',
-  'Bash(git:*)',
-  'Bash(gh api:*)',
-  'Bash(sh RUNME.cmd:*)',
-];
-
-// The environment .claude/settings.json gives every session: node takes the proxy and its CAs from it, so the flow
-// command needs no prefix (SE #2959).
-const SESSION_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' };
-
-// The agent files that start the integrator and a worker; each only starts its role's `how` (SE #2955).
-const AGENTS = { integrator: 'how integrator', worker: 'how agent' };
 
 // The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.
@@ -184,33 +158,13 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
 
-  // The integrator and its workers (how integrator): the person, or the project's agent, starts the integrator, which
-  // starts each worker itself. Two agent files start them, and .claude/settings.json allows what they call.
-  const sessions = step('sessions', 'The integrator and its workers');
-  for (const [name, how] of Object.entries(AGENTS)) {
-    const file = path.join('.claude', 'agents', `${name}.md`);
-    let text = '';
-    try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (e) { text = ''; }
-    if (!text) { sessions.status = 'todo'; sessions.says.push(`${file} is missing: copy it from SE (https://github.com/mb-89/SE/blob/main/${file}) and put this repository's name in it.`); } else if (!text.includes(how)) { sessions.status = 'todo'; sessions.says.push(`${file} does not run ${how}; it only starts the role, and se-flow's ${how} is the procedure.`); }
-    const loads = text.split('\n').filter((l) => l.includes(workflows.DEV_URL) || l.includes('/tmp/flow.html'));
-    if (loads.length) { sessions.status = 'todo'; sessions.says.push(`${file} takes the tool from elsewhere ("${loads[0].trim().slice(0, 120)}"), so each session downloads it; expected node ${FILE} ${how}, the file of the project.`); }
-  }
-  let cfg = {};
-  try { cfg = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')) || {}; } catch (e) { cfg = {}; }
-  const allowed = (cfg.permissions || {}).allow || [];
-  const missing = SESSION_ALLOW.filter((t) => !allowed.includes(t));
-  if (missing.length) {
-    sessions.status = 'todo';
-    sessions.says.push(`.claude/settings.json does not allow ${missing.join(', ')}; add them to permissions.allow and commit it: where the session reads the file, each other call asks.`);
-  }
-  const env = cfg.env || {};
-  const unset = Object.entries(SESSION_ENV).filter(([k, v]) => env[k] !== v).map(([k, v]) => `${k}=${v}`);
-  if (unset.length) {
-    sessions.status = 'todo';
-    sessions.says.push(`.claude/settings.json's env does not set ${unset.join(', ')}; add them, so node reaches GitHub through the proxy and the flow command needs no prefix.`);
-  }
-  if (sessions.status === 'ok') sessions.says.push('The agent files and .claude/settings.json are in place.');
-  sessions.says.push(`Start the integrator in claude.ai/code: a cloud session with the repository ${repo || '<owner>/<name>'} as its only source (with several, a session reads no repository's settings), the agent integrator, on Opus, effort high, in Auto mode (in Accept edits every create_session asks). It runs until you close it.`);
+  // The three agents (src/node/sessions.js). Claude Code's pages: a session with several repositories reads none of their
+  // settings and servers, and a session on Anthropic's machines gives an allow rule of the repository no effect
+  // (`platform`, the rows session-*). So setup promises no start without a question.
+  const agents = step('sessions', 'The three agents');
+  Object.assign(agents, sessions.look({ root, write }));
+  agents.says.push(`Then start the dispatcher in the Claude app: a session with the agent dispatcher, in Auto mode. It starts one integrator for each repository with work, with ${repo || '<owner>/<name>'} as the only source, and the integrator starts the workers. What Auto mode may refuse them, and what they do then, is in how dispatcher, how integrator and how agent.`);
+  Object.assign(step('work-model', 'Who works here, in your words'), sessions.lookAtModel({ root, write }));
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';
@@ -228,4 +182,4 @@ function text(steps) {
   return steps.map((s, i) => [`${i + 1}. ${s.title}: ${mark[s.status]}`, ...s.says.map((l) => `   ${l}`)].join('\n')).join('\n');
 }
 
-module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS, SESSION_ALLOW, SESSION_ENV, AGENTS };
+module.exports = { walk, text, files, labelsOf, OLD_WORKFLOWS };
