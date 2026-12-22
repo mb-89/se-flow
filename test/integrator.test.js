@@ -38,6 +38,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /mcp__claude-code-remote__create_trigger with that name, cron_expression 0 \* \* \* \*/,
     /"work" in the answer of mcp__flow__waiting/,
     /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
+    /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
     /end your turn, so you are free/,
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
   const h = roles.how('dispatcher', values);
@@ -53,6 +54,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /Ask for the round: it does all that needs no session, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
+    /Where "then" says that the tool on the base is newer, .*send_message to the dispatcher, and do no more rounds/,
     /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/,
     /Set no wake, make no scheduled task and never end yourself: the person closes you/);
   assert.doesNotMatch(t, /send_later|create_trigger|integrator_check_min/, 'it sets no wake');

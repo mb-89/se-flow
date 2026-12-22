@@ -213,7 +213,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
   the dispatcher to look. At a look `waiting` names where an agent has work, an output that a round can merge too; the dispatcher wakes the
   integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
-  and the reports of its workers start its rounds. (UC6)
+  and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
+  on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
+  tells the dispatcher, which starts a new one in its place. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)

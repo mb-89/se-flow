@@ -72,6 +72,30 @@ test('R9.e: setup --write never puts an older file over a newer one, and replace
   assert.strictEqual(toolfile.look({ root: p.root, running: null, dev: '' }).status, 'unknown', 'from the sources there is no file to copy');
 });
 
+test('R6.e: the tool that runs is old where the base holds another one; any other file, and no answer, say nothing', async () => {
+  const p = project(page('0.1.0', D1), page('0.1.0', D1));
+  const at = path.join(p.root, FILE);
+  // A process of its own for each question, as it keeps what it loaded.
+  const ask = (file, list) => {
+    const code = `const t = require(${JSON.stringify(path.join(__dirname, '../src/node/toolfile.js'))}); const asked = [];
+      t.running(${JSON.stringify(p.root)}, ${JSON.stringify(file)}); require('fs').appendFileSync(${JSON.stringify(at)}, ' ');
+      const api = async (m, x) => { asked.push(x); const l = ${list}; if (!l) throw new Error('down'); return l; };
+      t.isOld({ api }, 'o/r', 'a/b', ${JSON.stringify(p.root)}).then((old) => console.log(JSON.stringify([old, asked])));`;
+    const kept = p.now();
+    const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' });
+    fs.writeFileSync(at, kept);
+    return JSON.parse(r.stdout || JSON.stringify(r.stderr));
+  };
+  spawnSync('git', ['init', '-q', p.root]);
+  const sha = spawnSync('git', ['-C', p.root, 'hash-object', FILE], { encoding: 'utf8' }).stdout.trim();
+  const path1 = 'repos/o/r/contents/.flow?ref=a%2Fb';
+  assert.deepStrictEqual(ask(at, `[{ name: 'flow.html', sha: '${sha}' }]`), [false, [path1]], 'the checkout moved on, and the process did not');
+  assert.deepStrictEqual(ask(at, "[{ name: 'flow.html', sha: 'x' }]"), [true, [path1]]);
+  assert.deepStrictEqual(ask(at, '[]'), [false, [path1]]);
+  assert.deepStrictEqual(ask(at, 'null'), [false, [path1]]);
+  assert.deepStrictEqual(ask(p.file, "[{ name: 'flow.html', sha: 'x' }]"), [false, []], 'it is not the file of the project');
+});
+
 test('R9.e: a .gitignore that leaves the file out is named, for then no session gets it', () => {
   const p = project(page('0.1.0', D1), page('0.1.0', D1));
   spawnSync('git', ['init', '-q', p.root]);

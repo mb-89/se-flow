@@ -3,6 +3,7 @@
 // when it is older than the file that runs. The jobs of the workflows take se-flow's dev file (workflows.js).
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { FILE } = require('../manifest.js');
 
@@ -30,6 +31,33 @@ function compare(there, running) {
   const [a, b] = [numbers(there.version), numbers(running.version)];
   const d = [0, 1, 2].map((i) => order(a[i], b[i])).find(Boolean) || (there.built && running.built ? order(there.built, running.built) : !there.built && running.built ? -1 : 0);
   return d < 0 ? 'older' : d > 0 ? 'newer' : 'other';
+}
+
+// The file of the project that this process runs, as Git names its content: the SHA of its blob; '' where another file runs, or
+// the sources. A server keeps what it loaded while its checkout moves on, so `mcp` asks at its start.
+let blob = null;
+function running(root, file = process.argv[1]) {
+  if (blob !== null) return blob;
+  try {
+    const at = path.join(root, FILE);
+    const text = fs.realpathSync(at) === fs.realpathSync(file) ? fs.readFileSync(at) : null;
+    blob = text ? crypto.createHash('sha1').update(`blob ${text.length}\0`).update(text).digest('hex') : '';
+  } catch (e) { blob = ''; }
+  return blob;
+}
+
+// Whether the branch `ref` holds another tool than the one that runs (SPEC R6.e). A session takes the tool with its checkout, so
+// one that differs came to the branch after it. One small question, the list of the folder, through the saved copy, so its ETag
+// makes an unchanged answer free. Without an answer nothing is said.
+async function isOld({ api, save }, repo, ref, root) {
+  const mine = running(root);
+  if (!mine || !api) return false;
+  const [folder, name] = [path.posix.dirname(FILE), path.posix.basename(FILE)];
+  try {
+    const there = (await api('GET', `repos/${repo}/contents/${folder}?ref=${encodeURIComponent(ref)}`)).find((f) => f.name === name);
+    if (save) save();
+    return !!there && there.sha !== mine;
+  } catch (e) { return false; }
 }
 
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).
@@ -83,4 +111,4 @@ function asRun(text, file = process.argv[1], cwd = process.cwd()) {
   return String(text).split('node flow.html').join(`node ${/\s/.test(at) ? `"${at}"` : at}`);
 }
 
-module.exports = { about, compare, look, ignored, asRun };
+module.exports = { running, isOld, about, compare, look, ignored, asRun };

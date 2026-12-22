@@ -6,6 +6,7 @@ const rest = require('../node/runner/rest.js');
 const settingsOf = require('../node/runner/settings.js');
 const { ownerHere } = require('../node/act.js');
 const { repoOf } = require('../node/github-write.js');
+const { isOld } = require('../node/toolfile.js');
 const { real } = require('../node/runner/deps.js');
 const signIn = require('../node/runner/sign-in.js');
 const { round, storeOf } = require('../node/round.js');
@@ -26,7 +27,7 @@ module.exports = {
     const { root, values } = project.load(o.dir);
     const r = await round({
       repo, gh, deps: real(), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, wait: !!o.wait, started: o.started, ended: o.ended, again: o.again,
-      ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root),
+      ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), toolIsOld: (src, base) => isOld(src, repo, base, root),
     });
     if (o.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
     console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));

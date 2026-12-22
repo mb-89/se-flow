@@ -86,7 +86,7 @@ async function settledMerge(gh, { id }, { now = () => Date.now(), sleep = (s) =>
   } while (now() < until);
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, started = '', ended = '', again = '', now = () => Date.now() }) {
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, started = '', ended = '', again = '', toolIsOld = async () => false, now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
   // `named`: what `again` named, until a round has read the cards. `lost`: the sessions that ended with no claim, by card.
@@ -108,6 +108,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   did.push(...(await deps.watchdog(repo)).filter((l) => !l.includes(': held by ')));
 
   const src = await deps.read(repo);
+  // The base has a newer tool than this session, which keeps the one of its checkout: it starts no worker, and hands over once
+  // each session it started holds its card, for no other integrator knows of those.
+  const old = await toolIsOld(src, ref);
   const own = (c) => c.kind === 'card' && c.open && (!c.repo || c.repo === repo.toLowerCase());
   const cards = src.cards.filter(own);
   const by = new Map(cards.map((c) => [c.number, c]));
@@ -194,7 +197,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     did.push(`Asked whether the runs have a Claude sign-in${r.run ? ` (run ${r.run}, a dry run)` : ''}: ${r.signedIn ? 'yes' : r.signedIn === false ? signIn.NONE : 'no answer yet'}.`);
     return r.signedIn ? '' : r.signedIn === false ? signIn.because(r.run) : 'the check of its sign-in has not said yet whether it has one';
   }
-  const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || [])), sessions: Math.max(0, settings.max_workers - held) };
+  const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || [])), sessions: old ? 0 : Math.max(0, settings.max_workers - held) };
   const [chosen, batch] = [[], []];
   let more = 0;
   for (const x of want) {
@@ -249,7 +252,8 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   // What comes next, so that the integrator judges nothing. A round that would only find the same again is not asked for.
   const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', merging && 'wait'].filter(Boolean).join(', ');
-  const then = [
+  const handOver = old && !Object.keys(st.sessions).length;
+  const then = handOver ? `The tool on ${ref} is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, and do no more rounds.` : [
     start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".',
     !say ? 'End your turn: only sessions, runs or the person are waited for.'
       : merging ? `Then call round with ${say}: it returns when ${WORKFLOWS.merge.name} has ended, or after ${WAIT_MIN} minutes, and does the next round.`
@@ -258,7 +262,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   store.set({ ...st, merging, told: words, closed: !proposal.api.open });
   return {
     repo, did, start, look, released, tell,
-    waits: more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
+    waits: more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
     then,
     idle: !start.length && !look.length && !released.length && !held && !ready.length && !live(runs),
   };

@@ -69,6 +69,25 @@ test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no lin
   assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link/.test(t)), []);
 });
 
+test('R6.e, R6.g: a session whose tool is older than the one on the base starts no worker, and hands over to a new integrator', async () => {
+  const h = hub([[1, HARD], [2, HARD]], { settings: { max_workers: 1 } });
+  const asked = [];
+  let old = false;
+  const go = (o) => h.go({ ref: 'trunk', toolIsOld: async (src, ref) => { asked.push(ref); return old; }, ...o });
+  assert.strictEqual((await go()).start.length, 1, 'the same tool: as ever');
+  old = true;
+  // A session it started has not claimed yet, and no other integrator would know of it.
+  const first = await go({ started: '1=session_a' });
+  assert.deepStrictEqual(first.start, []);
+  assert.doesNotMatch(first.then, /new integrator/);
+  h.issues.get(1).labels.push({ name: 'se:design' });
+  h.notes.get(1).push(claimed('session:session_a'));
+  const r = await go();
+  assert.deepStrictEqual([r.start, r.waits], [[], '1 more card(s) wait for the new integrator.']);
+  assert.strictEqual(r.then, 'The tool on trunk is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, and do no more rounds.');
+  assert.deepStrictEqual(asked, ['trunk', 'trunk', 'trunk']);
+});
+
 test('R6.g: a started session holds its place until it claims; one that does not claim in start_check_min is named', async () => {
   const h = hub([1, 2, 3].map((n) => [n, HARD]), { settings: { max_workers: 2 } });
   await h.go();

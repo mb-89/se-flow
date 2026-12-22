@@ -7,7 +7,7 @@ const path = require('path');
 const readline = require('readline');
 const cache = require('../node/cache.js');
 const { ownerHere } = require('../node/act.js');
-const { asRun } = require('../node/toolfile.js');
+const { asRun, running } = require('../node/toolfile.js');
 
 // The protocol's revisions this server speaks, newest first; the handshake is the same in all of them.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -74,6 +74,7 @@ module.exports = {
     if (args.length && (args.length !== 2 || !roles().includes(role))) throw new Error(`mcp takes --role with one of ${roles().join(', ')}, or nothing, got ${args.join(' ')}; expected an MCP client on standard input; remedy: name it in .mcp.json (node flow.html setup)`);
     // Claude Code names the project's folder; a server it starts elsewhere works there all the same.
     if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
+    running(require('../node/project.js').find().root || process.cwd());
     process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
