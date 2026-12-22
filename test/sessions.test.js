@@ -39,16 +39,17 @@ test('R9.f, R8.d: the server that .mcp.json names starts as Claude Code starts i
   const s = json(p, '.mcp.json').mcpServers.flow;
   // Claude Code fills ${CLAUDE_PROJECT_DIR:-.} in the file, and names the folder to the server.
   const args = s.args.map((a) => a.replace('${CLAUDE_PROJECT_DIR:-.}', p.root));
-  const r = spawnSync(s.command, args, { cwd: '/', encoding: 'utf8', env: { ...p.env, CLAUDE_PROJECT_DIR: p.root }, input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"propose","arguments":{}}}\n' });
-  const [list, propose] = r.stdout.trim().split('\n').map((l) => JSON.parse(l).result);
+  const r = spawnSync(s.command, args, { cwd: '/', encoding: 'utf8', env: { ...p.env, CLAUDE_PROJECT_DIR: p.root }, input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"how","arguments":{"role":"integrator"}}}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"round","arguments":{}}}\n' });
+  const [list, , , done] = r.stdout.trim().split('\n').map((l) => JSON.parse(l).result);
   assert.strictEqual(list.tools.length, tools.list().length);
-  assert.strictEqual(JSON.parse(propose.content[0].text).repo, 'o/r', 'it works in the project');
+  assert.strictEqual(JSON.parse(done.content[0].text).repo, 'o/r', 'it works in the project');
 });
 
 test('R9.f: the allow rules name each tool one by one, with no wildcard; the deny rules hold the person\'s acts', () => {
   const p = project();
   setup(p, '--write');
   const { allow, deny } = json(p, '.claude/settings.json').permissions;
+  assert.match(step(setup(p), 'sessions').says.join(' '), /In a cloud session the allow rules do not count/);
   assert.ok(allow.every((r) => /^mcp__(flow|claude-code-remote)__[a-z_]+$/.test(r)), allow.join(' '));
   assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`));
   // Each tool the three roles' texts name is allowed, and each session tool that is allowed is named there.
@@ -58,6 +59,14 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   assert.ok(!allow.some((r) => /trigger|archive|delete/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);
   assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length);
+});
+
+test('R9.f: a GitHub that does not answer costs no file of the project', async () => {
+  const p = project();
+  const gh = { labels: async () => { throw new Error('API rate limit exceeded'); }, variables: async () => [], secrets: async () => [] };
+  const steps = await require('../src/node/runner/setup.js').walk({ root: p.root, repo: 'o/r', gh, write: true });
+  assert.ok(fs.existsSync(path.join(p.root, '.mcp.json')));
+  assert.match(step(steps, 'labels').says.join(' '), /rate limit exceeded.*Remedy: /);
 });
 
 test('R9.f: setup merges: what the project has stays; only the wildcard rules that Auto mode drops go', () => {
@@ -92,17 +101,13 @@ test('R9.f: setup leaves what it cannot read or did not write, and says so', () 
   assert.doesNotMatch(p.read(AGENTS[0]), /old$/);
 });
 
-test('R9.f: each agent file only starts its role, and takes away what the role never does', () => {
+test('R9.f: each agent file only starts its role; the server keeps it to the role', () => {
   const p = project();
   setup(p, '--write');
   const [dispatcher, integrator, worker] = AGENTS.map(p.read);
   assert.match(dispatcher, /mcp__flow__how with role dispatcher/);
   assert.match(integrator, /mcp__flow__how with role integrator/);
   assert.match(worker, /mcp__flow__how with role agent/);
-  const off = (t) => ((/^disallowedTools: (.*)$/m.exec(t) || [])[1] || '').split(', ').filter(Boolean);
-  assert.deepStrictEqual(off(dispatcher), ['claim', 'release', 'end_dead_claims', 'push', 'start', 'start_sweep'].map((n) => `mcp__flow__${n}`).concat('mcp__claude-code-remote__subscribe_pr_activity'));
-  assert.deepStrictEqual(off(worker), ['end_dead_claims', 'start', 'start_sweep'].map((n) => `mcp__flow__${n}`).concat(['list_sessions', 'get_session', 'create_session', 'send_later', 'subscribe_pr_activity'].map((n) => `mcp__claude-code-remote__${n}`)));
-  assert.deepStrictEqual(off(integrator), []);
   for (const t of [dispatcher, integrator, worker]) {
     assert.doesNotMatch(t, /\/tmp\/|curl/);
     assert.match(t, /^---\nname: /);

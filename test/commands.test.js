@@ -60,8 +60,8 @@ test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.j
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /each as a session of its own that the person sees, titled integrator \S+\/\S+ and tagged integrator/);
   assert.match(r.stdout, /integrators_per_repo is 1/);
-  assert.match(flow('how', 'integrator').stdout, /review_ceiling is 10/);
-  assert.match(r.stdout, /node \S*flow.html pull --as agent --json/);
+  assert.match(flow('how', 'integrator').stdout, /integrator_check_min\), 45 min|45 min \(integrator_check_min\)/);
+  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(flow('how', role).stdout, /\bnode \S|flow\.html/, 'they use no shell');
   // The older name of the dispatcher gives the same steps.
   const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];
   assert.deepStrictEqual([old.role, old.procedures], ['loop-runner', now.procedures]);

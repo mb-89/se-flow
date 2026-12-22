@@ -9,7 +9,6 @@ const { settled } = require('../node/runner/propose.js');
 
 module.exports = {
   name: 'propose',
-  tool: { input: { lift: args.LIFT }, args: (i) => (i.lift ? ['--lift'] : []) },
   async run(argv) {
     const o = args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'lift'], ['json', 'lift']);
     // Every setting, with a repository variable FLOW_<NAME> over the project's section, as the runner reads them.

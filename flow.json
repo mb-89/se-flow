@@ -888,11 +888,6 @@
           "new": true
         },
         {
-          "id": "title",
-          "label": "Title the session integrator <owner>/<name> and tag it integrator",
-          "new": true
-        },
-        {
           "id": "twin",
           "label": "More living sessions with the same title than integrators_per_repo, without the one you replace?",
           "kind": "decision",
@@ -905,64 +900,44 @@
         },
         {
           "id": "wake",
-          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now",
+          "label": "Set the next wake: one scheduled message to this session, integrator_check_min from now, where none is set",
           "new": true
         },
         {
-          "id": "look",
-          "label": "Look: the claims whose owner has ended, the runs you started, the cards changed since the last look, and what the tool proposes",
-          "new": true
-        },
-        {
-          "id": "api",
-          "label": "Did the API open or close since the last look?",
-          "kind": "decision",
-          "new": true
-        },
-        {
-          "id": "tell",
-          "label": "Tell the person once: the API takes no work now, or takes work again",
-          "new": true
-        },
-        {
-          "id": "act",
-          "label": "Act: take the cards sent back twice, a stop, a failure or an escalation, and what the tool could not merge; subscribe to each new pull request of a card. The tool merges the blessed outputs (flow-merge)",
+          "id": "round",
+          "label": "Ask for the round: it does all that needs no session, and answers with a short list",
           "new": true
         },
         {
           "id": "start",
-          "label": "Start what the tool proposes: its sessions, its sweep, its probe, and the cards of either box, split evenly",
+          "label": "Start each worker of the list, as it stands there",
           "new": true
         },
         {
-          "id": "check",
-          "label": "The start check: within start_check_min, each worker you started runs, or you know why not",
+          "id": "look",
+          "label": "Look at each session of the list: does it live?",
           "new": true
         },
         {
-          "id": "idle",
-          "label": "Nothing to do? No card waits for a worker, no worker runs, no pull request is open",
+          "id": "tell",
+          "label": "Tell the person each line of the list",
+          "new": true
+        },
+        {
+          "id": "again",
+          "label": "Did you start a session, or find one that has ended? Then ask for the round once more, and tell it",
           "kind": "decision",
           "new": true
         },
         {
-          "id": "quiet",
-          "label": "Say so in one line",
-          "new": true
-        },
-        {
           "id": "sleep",
-          "label": "Sleep until the wake, a worker's message, or an event of a subscribed pull request. Never end yourself and make no scheduled task but the wake: the person closes you",
+          "label": "End your turn, in one line. The wake or a worker's message starts the next round. Never end yourself and make no scheduled task but the wake: the person closes you",
           "new": true
         }
       ],
       "edges": [
         [
           "started",
-          "title"
-        ],
-        [
-          "title",
           "twin"
         ],
         [
@@ -977,51 +952,33 @@
         ],
         [
           "wake",
-          "look"
+          "round"
         ],
         [
-          "look",
-          "api"
-        ],
-        [
-          "api",
-          "tell",
-          "yes"
-        ],
-        [
-          "api",
-          "act",
-          "no"
-        ],
-        [
-          "tell",
-          "act"
-        ],
-        [
-          "act",
+          "round",
           "start"
         ],
         [
           "start",
-          "check"
+          "look"
         ],
         [
-          "check",
-          "idle"
+          "look",
+          "tell"
         ],
         [
-          "idle",
-          "quiet",
+          "tell",
+          "again"
+        ],
+        [
+          "again",
+          "round",
           "yes"
         ],
         [
-          "idle",
+          "again",
           "sleep",
           "no"
-        ],
-        [
-          "quiet",
-          "sleep"
         ],
         [
           "sleep",
@@ -1176,6 +1133,13 @@
       "new": true
     },
     {
+      "cmd": "round",
+      "who": "integrator",
+      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, asks flow-next to start the runs and the merges, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "propose",
       "who": "integrator",
       "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
@@ -1193,13 +1157,6 @@
       "cmd": "watch",
       "who": "integrator",
       "says": "The state of a run of the runner, by its id or its ask: queued, starting, started, or how it ended (claim-lost, api-closed, sign-in-refused, budget-out, released, stopped, done).",
-      "json": true,
-      "new": true
-    },
-    {
-      "cmd": "start-sweep <cards>",
-      "who": "integrator",
-      "says": "Start the workflow of the batch for the cards propose names in start.sweep; refused while another sweep waits or runs.",
       "json": true,
       "new": true
     },
@@ -1319,5 +1276,32 @@
       "json": false,
       "new": true
     }
-  ]
+  ],
+  "tools": {
+    "dispatcher": [
+      "how",
+      "waiting",
+      "new",
+      "settings"
+    ],
+    "integrator": [
+      "how",
+      "round",
+      "watch",
+      "settings"
+    ],
+    "agent": [
+      "how",
+      "pull",
+      "claim",
+      "template",
+      "check",
+      "moves",
+      "why",
+      "push",
+      "release",
+      "new",
+      "settings"
+    ]
+  }
 }

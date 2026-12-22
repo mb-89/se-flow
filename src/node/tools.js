@@ -3,7 +3,9 @@
 //   tool: { input: { <name>: JSON schema }, needs: [names], args: (input) => the command's arguments,
 //           writes: 'what it writes' (none: it only reads), text: true where the answer is a text and no JSON }
 // What a tool says comes from flow.json's `commands`. The acts that are the person's (`reserved` there) are never a tool.
-//   list(commands)     the tools as the MCP server lists them, each with its `command`
+//   list({ role, commands, repo })  the tools as the MCP server lists them, each with its `command`; of one role (flow.json's
+//                      `tools`), or of all
+//   whose(command)     the roles that have it
 //   call(name, input)  runs one: { text, refused }
 //   lines(names)       each tool as the command a person types: "mcp__flow__why: node flow.html why <n> --json"
 'use strict';
@@ -11,21 +13,23 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const def = require('../definition.js');
-const { SERVER, toolName } = require('../manifest.js');
+const { toolName } = require('../manifest.js');
 
 // The commands require this module for `how`, so the table is read when it is needed.
 const table = () => require('../commands/index.js');
 const entryOf = (c) => def.commands.find((x) => x.cmd.split(' ')[0] === c.name);
 const short = (c) => toolName(c.name).slice(toolName('').length);
 
-function list(commands = table()) {
-  return commands.filter((c) => c.tool).map((c) => {
+const whose = (command) => Object.keys(def.tools).filter((r) => def.tools[r].includes(command));
+
+function list({ role, commands = table(), repo } = {}) {
+  return commands.filter((c) => c.tool && (!role || def.tools[role].includes(c.name))).map((c) => {
     const entry = entryOf(c);
     if (!entry || entry.reserved) throw new Error(`the command ${c.name} names itself a tool, and ${entry ? 'it is an act of the person\'s' : 'flow.json does not list it'}; expected a command an agent may run; remedy: take "tool" out of src/commands/${c.name}.js`);
     const reads = !c.tool.writes;
     return {
       name: short(c), command: c.name,
-      description: `${entry.says} ${reads ? 'It writes nothing.' : `Writes: ${c.tool.writes}.`}`,
+      description: `${entry.says} ${reads ? 'It writes nothing.' : `Writes: ${c.tool.writes}.`}${repo ? ` Repository: ${repo}.` : ''}`,
       inputSchema: { type: 'object', properties: Object.fromEntries(Object.entries(c.tool.input).map(([k, { sample, ...schema }]) => [k, schema])), required: c.tool.needs || [], additionalProperties: false },
       annotations: { title: `se-flow: ${c.name}`, readOnlyHint: reads, destructiveHint: false, openWorldHint: true },
     };
@@ -80,4 +84,4 @@ function lines(names) {
   });
 }
 
-module.exports = { list, call, lines, SERVER };
+module.exports = { list, call, lines, whose };

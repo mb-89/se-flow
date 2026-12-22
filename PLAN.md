@@ -76,6 +76,9 @@ file. SE takes it in through one dependency list, with no second mechanism:
 
 ## How the work runs: the integrator and its workers (the person, 21 Dec, 18:25 and 22:00)
 
+Changed on 22 Dec by the person, and SPEC R6.e to R6.g hold where this section differs: the person starts one dispatcher, which
+starts the integrators; the integrator asks for one `round`, works no card and merges nothing.
+
 One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
 picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
 

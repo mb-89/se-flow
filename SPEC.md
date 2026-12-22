@@ -76,7 +76,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay while another sweep waits or
   runs. The tool cannot know whether a session lives: it ends no session's claim by itself. The look names the claim
-  and its session; the integrator looks at the session and ends the claim with `release`, and a worker that stops
+  and its session; the integrator looks at the session and tells `round` that it has ended, and a worker that stops
   releases its own. A pull and a push leave no mark of an earlier claim on the card. (UC3, UC6, UC7)
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
@@ -150,6 +150,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
+- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, asks `flow-next` for a look
+  where a run or a merge may start, and answers with what only a session can do: the workers to start, each with its title,
+  model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once. The
+  integrator tells the next `round` which sessions it started and which have ended. A card that a look left, and one of a
+  project with no `flow-next`, goes to a session. The integrator works no card: one that was sent back `sent_back_limit` times
+  goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a shell in any step. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
 - a. A run works one card. It takes that card or none, and picks no other. The integrator starts it, a person by
@@ -220,6 +226,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   person's (`reserved`: bless, send back, park, urgent) is no tool, and the server speaks for an agent whatever its
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
   the project's repository. (UC3, UC4, UC8)
+- f. The server serves one role: `how` sets it, or `mcp --role`. Then it has the tools `flow.json` names for that role, and
+  refuses any other, with whose it is. The rules of a project may not count in a cloud session, and an agent file is only a
+  text there, so the server keeps each agent to its work. (UC6, UC8)
 - e. A command with no `--repo` works on the project's repository: `GITHUB_REPOSITORY`, else the Git remote. A command that
   `how` lists for a session runs as it is printed, in the project. (UC8)
 

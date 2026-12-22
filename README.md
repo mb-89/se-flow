@@ -20,17 +20,17 @@ through the same checks: the workflow `flow-gate` undoes a write that fails them
 **2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
 (`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
 session titled `integrator <owner>/<name>`, which the person sees in the list. It replaces one that is dead. The integrator
-starts the workers, keeps the hard cases moving (`how integrator`). A project goes on without one: see "With no integrator". It wakes itself every `integrator_check_min` minutes
-and follows the pull requests of its cards. When no work waits it says so in one line and sleeps. It starts each
-worker session itself, with the repository as its source: without it a session cannot reach GitHub. Within
-`start_check_min` minutes it knows that each worker it started runs, or why not. The person can start an integrator by hand
-too, and only the person closes one.
+starts the workers, keeps the hard cases moving (`how integrator`). A project goes on without one: see "With no integrator". It wakes
+itself every `integrator_check_min` minutes and asks for one `round`: the tool ends dead claims and has `flow-next` start the
+runs and the merges, and answers with the few things that only a session can do: which worker to start, which session to look
+at, what to tell the person. It works no card, and neither it nor the dispatcher uses a shell. The person can start an
+integrator by hand too, and only the person closes one.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
 request, and the integrator reads them when it looks: work waits at most `integrator_check_min` minutes. Why there is
 no relay and no doorbell: PLAN.md, "Limits of today".
 
 **3. A worker in one of three boxes.** Agents call the commands as tools
-(`mcp__flow__propose`), people type them. The integrator asks `propose` what to start, and the tool
+(`mcp__flow__round`), people type them. `node flow.html propose` shows what may start now, and the tool
 proposes a box for each card:
 - **a session** (the subscription): a cloud session that claims the card, for a card that may need a person;
 - **its own run** (API credits): the workflow `flow-runner`, one card per run (`node flow.html run`);
@@ -59,7 +59,7 @@ person makes these moves; the comment the page writes is the record.
 **5. The loop.** A blessed design goes back to step 3 as a build, on the branch `work/<id>`; a pushed build opens a
 pull request, and after the person blesses the output the workflow `flow-merge` merges it once the check is green on the
 merge. A card sent back goes
-back to its phase; after `sent_back_limit` send-backs the integrator takes it itself. `node flow.html why <card>`
+back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html why <card>`
 says what keeps a card from being pulled now.
 
 **With no integrator.** The person only answers cards; the workflows do the rest. `flow-next` starts designs and builds,
@@ -110,18 +110,18 @@ Then run `node flow.html setup` again: every step should say done or check by ha
 
 ## What Auto mode may still refuse
 
-Auto mode checks each call that no rule decides. By Claude Code's pages (read on 22 Dec 2026) an allow rule that names a tool
-decides, but the allow rules of a repository have no effect in a session on Anthropic's machines; there the check looks at
-every call below. Deny rules count everywhere. What each agent does when a call is refused is in its `how`.
+In a cloud session the allow rules of `.claude/settings.json` do not count. Claude Code's page cloud-environments says so, and a
+trial on 22 Dec 2026 showed it: each call of a tool that acts went to the check of Auto mode. So the agents do not depend on
+the rules; they help where a session runs on a machine whose folder you trust. The deny rules count everywhere. What each
+agent does when a call is refused is in its `how`.
 
-| Call | Who | Does a rule cover it? |
+| Call | Who | What Claude Code's pages say |
 |---|---|---|
-| Start a session (create_session) | dispatcher, integrator | Yes, with the limit above. A session that another session started may have to ask each time |
-| Send a message, set a wake (send_message, send_later) | all three | Yes, with the limit above |
-| The flow's own tools (`mcp__flow__...`) | all three | Yes, with the limit above |
-| Push a work branch (`git push`) | worker | None is needed: Auto mode allows a push to the repository you work in, and still looks at its content |
-| Open a pull request | worker | The tool `push` opens it, so its rule covers it |
-| Merge a pull request | integrator | No rule: the check decides each time |
+| Start a session (create_session) | dispatcher, integrator | The check decides. A session that another session started may have to ask each time |
+| Send a message, set a wake (send_message, send_later) | all three | The check decides |
+| The flow's own tools (`mcp__flow__...`) | all three | The check decides, by what the tool says it does. The server gives each role only its own tools |
+| Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |
+| Open a pull request | worker | The tool `push` opens it |
 
 ## For the people who build se-flow
 

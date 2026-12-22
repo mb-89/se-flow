@@ -38,18 +38,16 @@ const DROPPED = ['Bash(node:*)', 'Bash(npm:*)', 'Bash(node /tmp/flow.html:*)', '
 const WIDE = ['Bash(git:*)', 'Bash(gh api:*)'];
 
 const BY = '<!-- Written by se-flow (setup --write). It only starts the role: change the procedure in se-flow, not here. --' + '>';
-// `as`: the roles whose tools the agent keeps; the integrator takes the hard cards itself, as a worker does.
+// `as`: the role in flow.json. The server keeps the agent to that role's tools (src/commands/mcp.js): a session that another one
+// starts reads this file as a text, so a list of tools in it would hold nobody.
 const AGENTS = {
-  dispatcher: { as: ['dispatcher'], says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself.' },
-  integrator: { as: ['integrator', 'agent'], model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until the person closes you.' },
-  worker: { as: ['agent'], says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
+  dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself.' },
+  integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until the person closes you.' },
+  worker: { as: 'agent', says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
 };
 function agentFile(name) {
   const a = AGENTS[name];
-  const mine = named(...a.as);
-  const writing = tools.list().filter((t) => !t.annotations.readOnlyHint).map((t) => toolName(t.command));
-  const off = [...writing, ...sessionTools()].filter((t) => !mine.includes(t));
-  return `---\nname: ${name}\ndescription: ${a.says}\n${a.model ? `model: ${a.model}\n` : ''}${off.length ? `disallowedTools: ${off.join(', ')}\n` : ''}---\n\n${BY}\n\n${a.text}\n\nCall ${toolName('how')} with role ${a.as[0]} and follow it. It is the one source of your steps.\nThe session has no such tool? Say so in one sentence, and run node ${FILE} how ${a.as[0]} instead.\n`;
+  return `---\nname: ${name}\ndescription: ${a.says}\n${a.model ? `model: ${a.model}\n` : ''}---\n\n${BY}\n\n${a.text}\n\nCall ${toolName('how')} with role ${a.as} and follow it. It is the one source of your steps.\nThe session has no such tool? Say so in one sentence, and stop: the project needs se-flow's setup.\n`;
 }
 
 // The statement is the person's, so setup writes a draft beside the project's texts and never into CLAUDE.md: Claude Code

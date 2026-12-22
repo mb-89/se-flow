@@ -38,7 +38,6 @@ const watch = {
 
 const start = {
   name: 'start',
-  tool: { writes: 'the start of one run of the workflow flow-runner, which spends API credits', input: { card: args.CARD, lift: args.LIFT }, needs: ['card'], args: (i) => [i.card, ...(i.lift ? ['--lift'] : [])] },
   async run(argv) {
     const o = args.parse(argv, ['repo', 'dir', 'within', 'ask', 'ref', 'json', 'dry-run', 'lift'], ['json', 'dry-run', 'lift']);
     const card = args.number(o._[0]);

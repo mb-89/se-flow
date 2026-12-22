@@ -291,6 +291,8 @@ setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/wo
 		reserved?: bool
 		new?:      bool
 	}]
+	// The commands each of the three agents gets as tools.
+	tools: {[string]: [...string]}
 	pull: {[string]: {by: [...string], order: string, ...}}
 	order: {
 		algorithm: string

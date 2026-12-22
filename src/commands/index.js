@@ -28,7 +28,7 @@ module.exports = [
   require('./serve.js'),
   require('./mcp.js'),
   require('./propose.js'),
+  require('./round.js'),
   require('./watch.js').watch,
   require('./watch.js').start,
-  require('./start-sweep.js'),
 ];

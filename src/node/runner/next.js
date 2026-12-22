@@ -228,4 +228,4 @@ async function ask(event, { repo, api, settings, gh, ref }) {
   return `${work}: ${w.name} looks for what to ${blessed ? 'merge' : 'start'}.`;
 }
 
-module.exports = { next, pick, room, heldBack, makesWork, ask, ASK, GIVEN_BACK };
+module.exports = { going, next, pick, room, heldBack, makesWork, ask, ASK, GIVEN_BACK };

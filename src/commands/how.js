@@ -19,8 +19,8 @@ module.exports = {
     let repo = o.repo;
     if (!repo) try { repo = repoOf('', process.env, o.dir).full; } catch (e) { /* outside a project */ }
     const h = roles.how(role, project.load(o.dir).values, repo || undefined);
-    // The tools its text names, each as the command it is.
-    h.commands = tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
+    // The tools a worker's text names, each as the command it is: the other two agents use no shell.
+    h.commands = role !== 'agent' ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
     console.log(o.json ? JSON.stringify(h, null, 2) : roles.text(h));
     return 0;
   },

@@ -123,11 +123,20 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
 
   Object.assign(step('check', 'The check of a pull request'), checkStep(root, values.runner_check));
 
+  // What is in the project comes before what GitHub must answer: a used-up rate limit costs no file.
+  // The three agents (src/node/sessions.js). Claude Code's pages: a session with several repositories reads none of their
+  // settings and servers, and a session on Anthropic's machines gives an allow rule of the repository no effect
+  // (`platform`, the rows session-*). So setup promises no start without a question.
+  const agents = step('sessions', 'The three agents');
+  Object.assign(agents, sessions.look({ root, write }));
+  agents.says.push(`Then start the dispatcher in the Claude app: a session with the agent dispatcher, in Auto mode. It starts one integrator for each repository with work, with ${repo || '<owner>/<name>'} as the only source, and the integrator starts the workers. In a cloud session the allow rules do not count (seen on 22 Dec 2026, as Claude Code's page cloud-environments says): Auto mode checks each call by what the tool says of itself, and the agents do not depend on the rules. What Auto mode may refuse them, and what they do then, is in how dispatcher, how integrator and how agent.`);
+  Object.assign(step('work-model', 'Who works here, in your words'), sessions.lookAtModel({ root, write }));
+
   const labels = step('labels', 'The labels');
   const wanted = labelsOf();
   if (!wanted.length) labels.says.push('flow.json names no labels yet (card A2 adds them); nothing to make.');
   else if (!gh) { labels.status = 'unknown'; labels.says.push(`Without a token setup cannot read the labels. Remedy: set GH_TOKEN and pass --repo; it makes ${wanted.length} labels.`); }
-  else {
+  else try {
     const have = new Set((await gh.labels()).map((l) => l.name));
     const missing = wanted.filter((l) => !have.has(l.name));
     if (!missing.length) labels.says.push(`All ${wanted.length} labels are there.`);
@@ -135,7 +144,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
       if (write) { await gh.addLabel(l.name, l.color || 'ededed', l.description || ''); labels.status = 'wrote'; labels.says.push(`${l.name}: made.`); }
       else { labels.status = 'todo'; labels.says.push(`${l.name}: missing; setup --write makes it.`); }
     }
-  }
+  } catch (e) { labels.status = 'todo'; labels.says.push(`GitHub did not answer for the labels: ${e.message}. Remedy: run setup again later; the files above are done.`); }
 
   const signIn = step('sign-in', 'The Claude sign-in for the runner');
   let names = null;
@@ -157,14 +166,6 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
     if (identity || key) signIn.says.push(`Signed in with ${[identity && "GitHub's identity token", key && 'the key ANTHROPIC_API_KEY'].filter(Boolean).join(' and ')}.`);
     else { signIn.status = 'todo'; signIn.says.push(...how); }
   }
-
-  // The three agents (src/node/sessions.js). Claude Code's pages: a session with several repositories reads none of their
-  // settings and servers, and a session on Anthropic's machines gives an allow rule of the repository no effect
-  // (`platform`, the rows session-*). So setup promises no start without a question.
-  const agents = step('sessions', 'The three agents');
-  Object.assign(agents, sessions.look({ root, write }));
-  agents.says.push(`Then start the dispatcher in the Claude app: a session with the agent dispatcher, in Auto mode. It starts one integrator for each repository with work, with ${repo || '<owner>/<name>'} as the only source, and the integrator starts the workers. What Auto mode may refuse them, and what they do then, is in how dispatcher, how integrator and how agent.`);
-  Object.assign(step('work-model', 'Who works here, in your words'), sessions.lookAtModel({ root, write }));
 
   const prs = step('pull-requests', 'Pull requests by Actions');
   prs.status = 'unknown';

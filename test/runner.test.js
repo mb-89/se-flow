@@ -762,7 +762,7 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'labels', 'sign-in', 'sessions', 'work-model', 'pull-requests', 'merge', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'check', 'sessions', 'work-model', 'labels', 'sign-in', 'pull-requests', 'merge', 'dry-run']);
 });
 
 test('R9.d: setup checks the sign-in and names the missing labels', async () => {

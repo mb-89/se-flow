@@ -7,7 +7,6 @@ const { real } = require('../node/runner/deps.js');
 
 module.exports = {
   name: 'end-dead-claims',
-  tool: { writes: 'on each card whose claim it ends, a comment that says so, and its labels', input: {}, args: () => [] },
   async run(argv, deps = real()) {
     const o = args.parse(argv, ['repo', 'json', 'dry-run'], ['json', 'dry-run']);
     const repo = repoOf(o.repo).full;
