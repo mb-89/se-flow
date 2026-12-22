@@ -28,11 +28,22 @@ const released = (run, t, kind = 'platform') => said(`${WORDS.released} (${kind}
 
 // A repository: cards (the arguments of mk), its settings, and its runs. Each start becomes a run on its way.
 function repository(cards, section = {}) {
-  const r = { now: T0, runs: { 'flow-runner.yml': [], 'flow-sweep.yml': [] }, started: [], looks: 0, notes: new Map(), cards };
+  const r = { now: T0, runs: { 'flow-runner.yml': [], 'flow-sweep.yml': [], 'flow-merge.yml': [] }, started: [], again: 0, looks: 0, notes: new Map(), cards };
   r.add = (file, name, t, status = 'completed') => { const run = { id: 1000 + r.runs['flow-runner.yml'].length + r.runs['flow-sweep.yml'].length, name, created_at: iso(t), status }; r.runs[file].unshift(run); return run; };
+  // The lists of issues and comments that the look reads past the plan: `issues` by label, `costs` as comments.
+  r.issues = [];
+  r.costs = [];
   r.gh = {
+    api: async (method, p, body) => {
+      if (method === 'POST') { r.costs.push(Object.assign({ on: Number(p.split('/')[4]) }, said(body.body, r.now))); return {}; }
+      if (/issues\/comments\?since=/.test(p)) return /page=1$/.test(p) ? r.costs : [];
+      const label = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(',').pop();
+      return r.issues.filter((i) => i.labels.some((l) => l.name === label));
+    },
     runs: async (file) => r.runs[file].map((x) => ({ ...x })),
     dispatch: async (file, ref, inputs) => {
+      if (file === 'flow-next.yml') { r.again += 1; return; }
+      if (file === 'flow-merge.yml') { r.add(file, 'flow-merge', r.now, 'queued'); return; }
       const name = file === 'flow-sweep.yml' ? `flow-sweep ${inputs.cards}` : `flow-runner #${inputs.card} ${inputs.ask}`;
       r.started.push({ file, ref, inputs, at: r.now, run: r.add(file, name, r.now, 'queued') });
     },
@@ -345,7 +356,7 @@ test('R7.g: the job of flow-next starts the ready cards, with the settings the c
   const r = await job('next', { cards, comments });
   assert.strictEqual(r.code, 0);
   assert.deepStrictEqual(starts(r).sort(), [['flow-runner', { card: '3', ask: ASK }], ['flow-sweep', { cards: '1 2' }]], r.said);
-  assert.strictEqual(r.calls.filter((c) => /labels=se%3Apackage/.test(c)).length, 1, 'one look reads the plan once');
+  assert.strictEqual(r.calls.filter((c) => /labels=se%3Apackage&/.test(c)).length, 1, 'one look reads the plan once');
   const off = await job('next', { cards, comments, env: { VARS: '{"FLOW_BATCH":"off"}' } });
   assert.deepStrictEqual(starts(off).map(([w, i]) => [w, i.card]).sort(), [['flow-runner', '1'], ['flow-runner', '2'], ['flow-runner', '3']]);
 });
@@ -382,4 +393,74 @@ test('R7.g: a person who changes a label of a card that runs gave back sets it f
   assert.deepStrictEqual(starts(await job('next', { cards: [[1, []]], comments, events: events('github-actions[bot]') })), []);
   const r = await job('next', { cards: [[1, []]], comments, events: events('me') });
   assert.deepStrictEqual(starts(r), [['flow-sweep', { cards: '1' }]], r.said);
+});
+
+// ---------- the merge, the day's money, and the waits for time alone ----------
+
+const cost = (usd, t, on = 90) => Object.assign({ on }, said(`Handed in by the runner (build).\n\nAn agent wrote: Cost: $9999.00 of API credits.\n\nCost: $${usd.toFixed(2)} of API credits, 3 turns. Run: x`, t));
+const waiting = (n, label, t, body = '') => ({ number: n, body, updated_at: iso(t), labels: ['se:package', label].map((name) => ({ name })) });
+
+test('R5.k, R7.g: a look starts one merge where a yes waits, and no second one while it runs or while nothing has changed for an hour', async () => {
+  const r = repository([build(1)], { runs_per_hour: 0 });
+  await r.look();
+  assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
+  r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
+  assert.match(await r.look(), /Started flow-merge for #5/);
+  assert.match(await r.look(), /flow-merge is on its way for #5/);
+  r.runs['flow-merge.yml'][0].status = 'completed';
+  r.now += 5 * MIN;
+  assert.match(await r.look(), /looked at #5 within the hour/);
+  r.issues.push(waiting(7, 'se:wait-output', r.now, '---\nimplementation_trivial: true\n---\n'));
+  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'a trivial output may need no yes');
+  r.runs['flow-merge.yml'][0].status = 'completed';
+  r.now += 61 * MIN;
+  assert.match(await r.look(), /Started flow-merge/, 'what GitHub did not answer is tried again');
+  const off = repository([build(1)], { runs_per_hour: 0, merge: 'off' });
+  off.issues = r.issues;
+  assert.doesNotMatch(await off.look(), /flow-merge/);
+});
+
+test('R7.i: a day that cost day_budget_usd starts nothing more by itself: one card says so once, and the looks go on until the oldest cost is a day old', async () => {
+  const r = repository([build(1), build(2)], { day_budget_usd: 100 });
+  r.costs = [cost(30, T0 - 25 * HOUR), cost(60, T0 - 23 * HOUR), cost(45, T0 - 2 * HOUR), { ...cost(500, T0 - HOUR), ...person('Cost: $500.00 of API credits', T0 - HOUR) }];
+  const text = await r.look();
+  assert.match(text, /the runs of the last 24 hours cost \$105\.00, and the ceiling is \$100\.00 \(day_budget_usd\)\. It goes on by itself at 2026-12-21 11:00 UTC/);
+  assert.deepStrictEqual([r.started.length, r.again], [0, 1], 'it asks for the next look itself');
+  assert.strictEqual(Math.round((r.now - T0) / MIN), 60);
+  assert.strictEqual(r.costs.filter((c) => c.on === 1).length, 1, 'the card says so');
+  await r.look();
+  assert.strictEqual(r.costs.filter((c) => c.on === 1).length, 1, 'once');
+  assert.deepStrictEqual(r.numbers(), ['1', '2'], 'the oldest cost is a day old');
+  const free = repository([build(1)], { day_budget_usd: 0 });
+  free.costs = [cost(9000, T0 - HOUR)];
+  await free.look();
+  assert.strictEqual(free.started.length, 1, '0: no ceiling');
+});
+
+test('R7.g, R7.d: a closed API is tried again with no schedule and no event: the look waits, and asks for the next one', async () => {
+  const shut = said(`${WORDS.apiClosed}: the API credits are used up. The card is back in its queue.\n\n${mark(API_CLOSED)}`, T0 - 30 * MIN);
+  const r = repository([[1, ['se:input-blessed'], { comments: [person('Blessed by the integrator', T0 - 5 * HOUR), shut] }]]);
+  assert.match(await r.look(), /1 card\(s\) wait: the API takes no work/);
+  assert.deepStrictEqual([r.started.length, r.again], [0, 1]);
+  assert.match(await r.look(), /as the probe of the API/);
+});
+
+test('R7.i: a run that the tool started gets at most what the day has left, and running out of that is no fault of the card', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const S = settingsOf.load({});
+  const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-day-'));
+  const writes = [];
+  const comments = [cost(88, Date.now() - HOUR)];
+  const ctx = {
+    repo: 'o/r', settings: S, work: dir(), runUrl: 'RUN', path: [], byItself: true, say: () => {}, log: () => {},
+    entry: { card: mk(1, []), phase: 'design', chapters: [] },
+    gh: { comments: async () => [], api: async () => comments },
+    deps: { claim: async () => ({}), release: async (repo, n, o) => { writes.push(o); }, claimOf: async () => ({ held: true, owner: ctx.claim.owner }) },
+  };
+  await runner.steps.claim(ctx);
+  assert.strictEqual(ctx.claim.budget, 12);
+  fs.writeFileSync(path.join(ctx.work, 'out', 'result.json'), JSON.stringify({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }));
+  await runner.handIn(ctx);
+  assert.match(writes[0].note, /^Released by the runner \(budget\): the day had \$12\.00 left for this run/);
+  assert.ok(!writes[0].withPerson && !(writes[0].addLabels || []).length);
 });

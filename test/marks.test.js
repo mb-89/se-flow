@@ -56,7 +56,7 @@ for (const [n, starts] of Object.entries(STARTS)) {
       assert.deepStrictEqual(numbers(o.order), starts, role);
       assert.deepStrictEqual(o.held.filter((h) => h.held.id === 'review_ceiling').length, 3 - starts.length);
       assert.deepStrictEqual([o.review.waiting, o.review.held], [Number(n), 3 - starts.length]);
-      assert.match(o.review.why, /^no more new designs start: \d+ card\(s\) wait for the person.*review_ceiling is 10; remedy: build the blessed inputs, merge the blessed outputs, fix what was sent back; --lift /);
+      assert.match(o.review.why, /^no more new designs start: \d+ card\(s\) wait for the person.*review_ceiling is 10; remedy: build the blessed inputs, fix what was sent back; --lift /);
     }
     assert.deepStrictEqual(numbers(pulled(cards, 'agent', { lift: true }).order), [1, 2, 3], '--lift');
     assert.deepStrictEqual(numbers(pulled(cards, 'person', { queue: 'work' }).order), [1, 2, 3], 'the person is no worker');

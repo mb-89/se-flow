@@ -166,4 +166,4 @@ async function push(clean, commit, branch, repo, token, remote, wait) {
   }, { wait });
 }
 
-module.exports = { git, tip, prepare, pack, take, push, keepOut };
+module.exports = { BOT, BOT_EMAIL, withToken, git, tip, prepare, pack, take, push, keepOut };

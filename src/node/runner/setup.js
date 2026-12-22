@@ -170,6 +170,14 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
   prs.status = 'unknown';
   prs.says.push('In the repository, open Settings, Actions, General. Under "Workflow permissions", tick "Allow GitHub Actions to create and approve pull requests". Without it a build is handed in without its pull request.');
 
+  const merges = step('merge', 'The merge of blessed outputs');
+  if (values.merge !== 'on') merges.says.push('The setting merge is off: somebody merges each blessed output by hand.');
+  else {
+    merges.status = 'unknown';
+    merges.says.push(`${workflows.WORKFLOWS.merge.name} pushes the merge to ${values.runner_base} once ${values.runner_check || 'runner_check'} is green on it. A rule of the branch may ask for that check. A rule that asks for a pull request, or that names who may push, refuses the tool: then each blessed card waits for you, and says so. Look under Settings, Rules, and let GitHub Actions pass such a rule, or take it off.`);
+    if (!values.after_merge) merges.says.push('A push by the tool starts no workflow. Where one runs on each push to the base (Pages, a deploy), give it workflow_dispatch and name it in the setting after_merge.');
+  }
+
   const dry = step('dry-run', 'A dry run');
   dry.status = 'unknown';
   dry.says.push(`In the Actions tab, choose ${workflows.WORKFLOWS.runner.name} and "Run workflow" with a card and dry_run ticked. Its summary says whether the runner would take the card. Here: node flow.html run --card <n> --dry-run.`);

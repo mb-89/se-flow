@@ -1,0 +1,64 @@
+# The merge of se-flow (SPEC R5.k): each blessed output goes into the base, once the check is green on the merge.
+# Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
+# in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
+# A bless and the look for work (flow-next) start it.
+name: flow-merge
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One merge at a time. GitHub keeps one look waiting and drops the others: the one that waits sees all they would have seen.
+concurrency:
+  group: flow-merge
+  cancel-in-progress: false
+
+env:
+  FLOW: .flow-tool/flow.html
+  FLOW_PROJECT: tree
+
+jobs:
+  merge:
+    # actions: start the check, and read how it ended. contents: the base branch. issues: the card.
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: tree
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Take flow.html from se-flow's dev file
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --retry 3 -o "$FLOW" "https://mb-89.github.io/se-flow/dev/"
+          node "$FLOW" help > /dev/null
+      - name: Merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARS: ${{ toJSON(vars) }}
+        run: node "$FLOW" run --job merge
+
+  next:
+    needs: merge
+    if: ${{ always() && !inputs.dry_run }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Look for what is next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"
