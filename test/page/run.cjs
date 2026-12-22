@@ -3245,7 +3245,7 @@ test('R5.q: the repositories are one drop-down: closed a number and a light, ope
   fake.files.set('acme/proj@:flow.yaml', 'depth: 2\ntrace: gone.json\n');
   await page.reload();
   await ready(page);
-  eq(await count(page, 'working'), 1, 'the card in a session');
+  await until(async () => (await count(page, 'working')) === 1, 5000, 'the card in a session, once GitHub has answered: the reload draws the saved state first');
   await until(async () => (await closed(page)) === '2 repositories: 1 green, 1 yellow | warn ▲ 1', 3000, 'a yellow light');
   fake.forbidden.add('acme/obs');
   await until(async () => (await closed(page)) === '2 repositories: 1 yellow, 1 red | warn ▲ 1, error ■ 1', 3000, 'a yellow and a red light');
