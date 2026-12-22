@@ -40,7 +40,7 @@ function github(cards, runs = {}) {
       comments.get(i.number).push(Object.assign({ id: id += 1, created_at: new Date().toISOString(), body: b.body }, gh.as || BOT));
       return comments.get(i.number).at(-1);
     }
-    if (method === 'PATCH') Object.assign(i, b, b.labels ? { labels: b.labels.map((name) => ({ name })) } : {});
+    if (method === 'PATCH') Object.assign(i, b);
     return JSON.parse(JSON.stringify(i));
   };
   gh.labels = (n) => issues.get(n).labels.map((l) => l.name).filter((l) => l !== 'se:package').sort().join(' ');
@@ -64,6 +64,16 @@ test('R3.f: a fresh claim lives through any number of looks, whatever an earlier
   await gh.act(7, 'pull', { role: 'agent', by: 'a worker session' }, session('two'));
   for (let i = 0; i < 3; i += 1) await d.watchdog('o/r');
   assert.strictEqual(gh.labels(7), 'se:build', 'session two works; no pass ends its claim');
+});
+
+test('R5.a: a label that the person sets while an act writes stays: labels go out one by one, never as a whole list', async () => {
+  const acts = [['pull', [], { role: 'agent' }, 'se:design'], ['push', ['se:design'], { role: 'agent', body: require('../src/template/versions.js').stamp(CARD, CARD, { date: '2026-12-21', event: 'Design', model: 'opus', what: 'The design.' }) }, 'se:wait-input'], ['lease ends', ['se:design'], { role: 'tool', owner: 'session:session_a', note: 'It ended.' }, ''], ['bless', ['se:wait-input'], { role: 'person' }, 'se:input-blessed'], ['send back', ['se:wait-input'], { role: 'person', text: 'Name the file.' }, 'se:sent-back']];
+  for (const [name, labels, opts, left] of acts) {
+    const gh = github([[7, labels]]);
+    gh.before = async (method) => { if (method !== 'GET') { gh.before = null; await gh.request('POST', 'issues/7/labels', { labels: ['mine'] }); } };
+    await gh.act(7, name, opts);
+    assert.strictEqual(gh.labels(7), ['mine', left].filter(Boolean).sort().join(' '), name);
+  }
 });
 
 test('R3.f: a pull and a push take the old mark of the watchdog off', async () => {

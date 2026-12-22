@@ -130,7 +130,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (one[2] === 'comments') i.notes.push({ id: i.notes.length + 1, body: body.body, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: now() });
       else if (one[2] === 'labels' && method === 'POST') i.labels.push(...body.labels.filter((name) => !names(i).includes(name)).map((name) => ({ name })));
       else if (one[2] === 'labels') i.labels = i.labels.filter((l) => l.name !== decodeURIComponent(one[3]));
-      else Object.assign(i, body, body.labels ? { labels: body.labels.map((name) => ({ name })) } : {});
+      else Object.assign(i, body);
       return [200, {}];
     }
     if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }

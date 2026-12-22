@@ -101,7 +101,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   an agent and a job, counts its own calls of the last hour as totals: how many, how many were conditional, and how many GitHub
   answered with "not changed", and it keeps what GitHub said last of the hour. `calls` says it for the doors of a machine, and a
   job writes it into its log. A read of all cards takes a blocker from the card's text where GitHub's counts at both ends agree
-  with it. A round's own questions are conditional too. A text and labels that change together go out in one call. (UC3, UC5)
+  with it. A round's own questions are conditional too. Labels go out as those to add and those to remove,
+  never as the whole list: a label that the person sets in that moment stays. (UC3, UC5)
 - h. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
   takes one that was sent back, to repair it. (UC3, UC5)
 

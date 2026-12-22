@@ -95,6 +95,7 @@ class From { constructor(ref) { this.ref = ref; } }
 const from = (ref) => new From(ref);
 // A text with such values in it; one that no step answered leaves the whole text out.
 class Text { constructor(parts) { this.parts = parts; } }
+// Labels change one by one, never as a whole list: a list drops the label that the person sets between our read and our write.
 const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
   const out = [];
@@ -280,10 +281,8 @@ const ACTS = {
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
       });
     }
-    // A text and its labels go out in one call, which the card shows as one change; the labels are those of the card as it was read just now.
-    const [on, off] = [[labelOf(t.to)].filter(Boolean), [labelOf(card.state), ...claimLabels(card)]];
-    if (body === card.body) steps.push(...relabel(n, on, off));
-    else steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body, labels: [...new Set((card.labels || []).filter((l) => !off.includes(l)).concat(on))] } });
+    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
+    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
