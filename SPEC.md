@@ -121,7 +121,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
-  by itself (k) is a record of the tool, and says so. (UC5, UC2)
+  by itself (o, s) is a record of the tool, and says so: nobody else's yes is ever written as the person's. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
@@ -164,7 +164,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
 - o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. One
-  rule accepts it without: the person blessed its design, each check of it is green, and nothing a person sees has changed.
+  rule accepts it without: its design has its yes, of the person or by the rule (s), each check of it is green, and nothing a person sees has changed.
   The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
   sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is never seen, whatever
   a path of the setting says: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
@@ -211,6 +211,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
+
+- s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
+  its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
+  asks the person; it says itself what a person would notice, and says `noticed: nothing`; a second agent, not its author, looked for something and found
+  nothing, and its word with its evidence stands on the card for this text; no file it names is a document, a page or a text of rules that
+  a person sees (`visible`); and the person marked, parked or sent back neither the card nor one of its group (the first part of its id). The round
+  asks, and starts one session of a small model for the second looks. A design that says "nothing" and still waits is named with the reason. The build is judged
+  as every other (o): one that changes something a person sees waits for them. (UC4, UC5, UC7)
+- t. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
+  corrected by a card that says so with `corrects`), with the kind of decision. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
+  path or group, for designs and builds, from the next round on. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

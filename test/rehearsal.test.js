@@ -67,7 +67,7 @@ async function rehearsal(cards, { shared = [], settings = '', files = {} } = {})
       const text = r.jobs.merge.log;
       world.lines.push(text);
       assert.strictEqual(r.jobs.merge.result, 'success', text);
-      for (const x of JSON.parse(text.slice(text.indexOf('\n{\n') + 1)).start) world.dispatch('flow-runner.yml', 'main', { card: String(x.card), ask: 'session' });
+      for (const x of JSON.parse(text.slice(text.indexOf('\n{\n') + 1)).start) if (!/second look/.test(x.title)) world.dispatch('flow-runner.yml', 'main', { card: String(x.card), ask: 'session' });
       if (!world.queue.length) return;
     }
   };
@@ -140,6 +140,25 @@ async function built(o = {}, cards = [cardOf(1)]) {
   await w.settle();
   return w;
 }
+
+test('R5.s, R5.o: a card that nobody would notice goes from ready to merged with no word of the person: a second agent looks, the rule lets the design start, and the build merges', async () => {
+  const c = cardOf(1, { plain: true });
+  c.body = c.body.replace('refs:', 'noticed: nothing\nrefs:');
+  const w = await rehearsal([c], { files: { 'SPEC.md': '**Q5 Errors.** Each error names its remedy.\n' } });
+  try {
+    await w.look();
+    assert.strictEqual(w.at(1), 'se:wait-input', w.log.join('\n'));
+    assert.match(w.lines.join('\n'), /\(second look\)/, 'the round asks for a second agent');
+    w.issues[1].notes.push({ id: 900, body: require('../src/design-rule.js').lookRecord({ by: 'session:second', body: w.issues[1].body, nothing: true, evidence: 'It adds one file that nothing shows.' }), author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    w.issues[1].updated_at = new Date(Date.now() + 1000).toISOString();
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', `${w.log.join('\n')}\n${w.words(1)}`);
+    assert.deepStrictEqual(w.main(), ['ER1.1.txt', 'shared.txt']);
+    assert.match(w.words(1), /\*\*Passed by the tool\*\* \(design input\)[\s\S]*Started by the rule[\s\S]*session:second/);
+    assert.match(w.words(1), /\*\*Passed by the tool\*\* \(design output\)[\s\S]*Its design started by the rule/);
+    assert.doesNotMatch(w.words(1), /\*\*Blessed\*\*/, 'nobody writes the yes of the person');
+  } finally { await w.close(); }
+});
 
 test('R5.o: a red check sends the card back twice; then it waits for the person with one sentence, and nothing goes on by itself', async () => {
   const w = await built();

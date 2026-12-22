@@ -39,8 +39,8 @@ test('R5.o: an output is accepted by one rule: its design has the yes, its check
   assert.match(why(at0(PLAIN), { files: [diff('README.md')] }), /wait: a person may see what it changes: README\.md/);
   assert.match(why(at0(PLAIN), { visible: '' }), /wait: .*setting visible/);
   assert.match(why(at0(PLAIN), { files: [] }), /wait: it changes nothing/);
-  assert.match(why(c('se:wait-output', PLAIN, [])), /wait: no bless of the person/);
-  assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /wait: no bless/);
+  assert.match(why(c('se:wait-output', PLAIN, [])), /wait: neither the person nor the rule let its design start/);
+  assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /wait: neither the person nor the rule/);
   assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /wait: the person sent it back before/);
 });
 

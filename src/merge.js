@@ -37,8 +37,11 @@ const GUARDED = ['.flow/', '.github/workflows/'];
 // What the person may see of a change: a sentence for each file, [] where nothing. `files`: [{ file, text: its changed lines,
 // whole: the file before and after }]. `setting` (visible): the paths a person sees, separated by spaces; one with ! before
 // it names what nobody sees; the last that fits counts. A test is never seen, whatever a path says. Every other file is judged by its text; in doubt it is seen.
+function rulesOf(setting) {
+  return String(setting || '').split(/\s+/).filter(Boolean).concat(TESTS.map((p) => `!${p}`), GUARDED).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
+}
 function visible(files, setting) {
-  const rules = String(setting || '').split(/\s+/).filter(Boolean).concat(TESTS.map((p) => `!${p}`), GUARDED).map((p) => ({ seen: !p.startsWith('!'), re: glob(p.replace(/^!/, '')) }));
+  const rules = rulesOf(setting);
   return files.flatMap(({ file, text, whole }) => {
     const rule = rules.filter((r) => r.re.test(file)).pop();
     if (rule) return rule.seen ? [file] : [];
@@ -72,14 +75,15 @@ const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
-//   accept  its design has the yes of the person, each check of it is green, and nothing a person sees has changed
+//   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed
 //   back    a check that is not green, or no branch: a worker gets it back, once
 //   ask     the same once more: the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
 //   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '' } = {}) {
+// `byRule`: why the setting by_rule leaves it to the person, or ''.
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '' } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
   if (card.marks.withPerson && marked !== 'tool') return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
@@ -89,19 +93,22 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
   const bad = red.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${String(l.evidence || '').slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']);
   if (bad.length) return { to: tries(card.comments) ? 'ask' : 'back', why: bad.join('; '), notes: [] };
-  const mine = answers.records(card.comments).filter(ofPerson);
+  const said = answers.records(card.comments);
+  const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
-  const design = mine.filter((r) => r.tab === 'input').pop();
-  if (!design || !saysYes(design)) return wait('no bless of the person covers its design');
-  if (!bless.standsFor(card.body, design)) return wait('its design has changed since the person blessed it');
+  // The yes to the design: the person's, or the tool's by the rule (src/design-rule.js), whichever came last.
+  const design = said.filter((r) => !r.bad && !r.integrator && r.tab === 'input').pop();
+  if (!design || !saysYes(design)) return wait('neither the person nor the rule let its design start');
+  if (!bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
+  if (byRule) return wait(byRule);
   if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
   const seen = visible(files, setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word) };
+  return { to: 'accept', why: '', notes: lines.map(word), design: byTool(design) ? 'rule' : 'person' };
 }
 
 // The open cards that the merge looks at: those with the yes, and those that wait and may need none.
@@ -179,4 +186,4 @@ function again(card) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
