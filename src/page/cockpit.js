@@ -128,6 +128,7 @@ function startCockpit() {
       parts: [{ id: 'mvps', head: 'Most important' },
               { id: 'input', head: 'Design inputs: bless the plan' },
               { id: 'output', head: 'Design outputs: bless the result' },
+              { id: 'later', head: 'Later: they wait for another card' },
               { id: 'parked', head: 'Parked' }] },
     { id: 'working', name: 'Being worked on', parts: [{ id: 'all', head: null }] },
     { id: 'buffer', name: 'Buffer',
@@ -283,7 +284,7 @@ function startCockpit() {
     if (!why) return { q: 'pending' };
     if (why.length) return { q: 'problem', why: why.join('; ') };
     if (st === LABEL['wait-input'] || st === LABEL['wait-output']) {
-      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : st === LABEL['wait-input'] ? 'input' : 'output' };
+      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : ORDER.behind(i) ? 'later' : st === LABEL['wait-input'] ? 'input' : 'output' };
     }
     if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st, part: 'all' };
     // The buffer is work a free worker can start now (DEC-U70): an open blocker puts any item under Blocked.
@@ -431,7 +432,7 @@ function startCockpit() {
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
-          if (!card) { if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
+          if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
         }
         p = nextLink(r.link);
@@ -446,7 +447,8 @@ function startCockpit() {
   // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it goes. Returns
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
-  const listDue = (st) => (!lightView() || view === 'decided') && Date.now() - (st.listAt || 0) >= LIST_MS;
+  // MVP and Groups show the front, which moves when a blocker closes: then the list is asked soon, else seldom.
+  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : lightView() && view !== 'decided' ? LIST_MS * 6 : LIST_MS);
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -469,6 +471,7 @@ function startCockpit() {
     if (pages.length !== old.length) changed = true;
     st.pages = pages;
     st.listAt = Date.now();
+    st.left = false;
     if (!st.since) for (const i of issues.values()) if (i._repo === repo && !(st.since > i.updated_at)) st.since = i.updated_at;
     if (changed) {
       const open = new Set(pages.flatMap((x) => x.keys));
@@ -657,7 +660,7 @@ function startCockpit() {
       else buckets[c.q].push([i, c]);
     }
     // MVPs first (CP1.12): the waiting items of most value, not parked, leave their own part.
-    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked').map(([i]) => i)).slice(0, mvpCount());
+    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked' && c.part !== 'later').map(([i]) => i)).slice(0, mvpCount());
     const mvpSet = new Set(mvps.map((i) => i._key));
     // The swipe deck (CP1.13): every waiting item, the unparked ones by value, then the parked ones.
     swDeck = reviewOrder(buckets.waiting.map(([i]) => i));
@@ -815,7 +818,7 @@ function startCockpit() {
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
   // Card A2's src/pull.js replaces it.
   function reviewOrder(cards) {
-    return ORDER.reviewOrder(cards, { all: [...issues.values()], repos: repos(), parked: (i) => labelsOf(i).includes(PARKED), done: (i) => stateOf(i).includes(LABEL['done']) });
+    return ORDER.reviewOrder(cards, { repos: repos(), parked: (i) => labelsOf(i).includes(PARKED) });
   }
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
@@ -1302,7 +1305,7 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, pages: st.pages, read: true }]),
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
@@ -1428,7 +1431,7 @@ function startCockpit() {
   async function depTask(i) {
     const old = deps.get(i._key);
     const r = await gh(repoPath(i._repo) + '/issues/' + i.number + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
-    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state }));
+    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state, title: b.title }));
     deps.set(i._key, { updated: depMark(i), etag: r.etag, blockers });
     computeFlow();
   }
@@ -1638,7 +1641,7 @@ function startCockpit() {
       // Groups reads the comments of the group on screen only.
       const sw = lightView();
       if (needsComments(i) && (!sw || onScreen().includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if ((!sw || (view === 'decided' && onScreen().includes(i._key))) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+      if ((!sw || onScreen().includes(i._key)) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
@@ -1939,9 +1942,15 @@ function startCockpit() {
     $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
     const i = swTop && issues.get(swTop);
     const parked = !!i && labelsOf(i).includes(PARKED);
-    const unparked = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)).length;
-    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : 'Matters most now:';
-    $('#sw-prog').textContent = !i ? '' : (at + 1) + ' of ' + order.length + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
+    const up = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)), unparked = up.length;
+    const later = !!i && !parked && ORDER.behind(i);
+    const front = up.filter((k) => !ORDER.behind(issues.get(k)));
+    $('#sw-front').textContent = frontLine();
+    const lt = i && !parked ? laterText(i) : '';
+    $('#sw-later').textContent = lt;
+    $('#sw-later').hidden = !lt;
+    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : later ? 'Behind the front:' : 'Matters most now:';
+    $('#sw-prog').textContent = !i ? '' : (parked ? at + 1 - unparked + ' of ' + (order.length - unparked) : later ? at + 1 - front.length + ' of ' + (unparked - front.length) : at + 1 + ' of ' + front.length) + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
     $('#sw-bar').hidden = !i;
@@ -1994,6 +2003,7 @@ function startCockpit() {
           if (r.status !== 304) opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
         }
         if (needsComments(i)) await commentTask(i, false);
+        if (needsDeps(i)) await depTask(i);
         if (k === swTop) drawSwipe();
       }
     } catch (e) { handleError(e); }
@@ -2071,13 +2081,13 @@ function startCockpit() {
     if (a) { e.preventDefault(); swAct(a); }
   });
   // ---------- Groups (SPEC R5.e to R5.h): the waiting cards of one group on one screen, src/page/group-view.js ----------
-  // The cards that wait on each card, from the front matter and the links read so far; made again after each draw.
+  // The open cards that wait on each card, as far as GitHub's links are read; made again after each draw.
   let waiters = null;
   const blocking = new Map();      // key -> {mark, list: [{key, title}]}: the cards that wait on a card, as GitHub links them
   function waitersNow() {
     if (waiters) return waiters;
-    const links = new Map([...deps].map(([k, d]) => [k, d.blockers.map((b) => b.key)]));
-    waiters = ORDER.waitersOf([...issues.values()], (i) => stateOf(i).includes(LABEL['done']), links);
+    waiters = new Map();
+    for (const k of deps.keys()) if (issues.has(k)) for (const b of openBlockers(k)) { if (!waiters.has(b)) waiters.set(b, new Set()); waiters.get(b).add(k); }
     for (const [k, b] of blocking) { if (!waiters.has(k)) waiters.set(k, new Set()); for (const x of b.list) waiters.get(k).add(x.key); }
     return waiters;
   }
@@ -2090,6 +2100,7 @@ function startCockpit() {
       const i = issues.get(k);
       if (!i) continue;
       if (needsComments(i)) tasks.push(() => commentTask(i, false));
+      if (needsDeps(i)) tasks.push(() => depTask(i));
       const n = (i.issue_dependencies_summary || {}).blocking || 0;
       const mark = i.updated_at + '|' + n;
       if (n > (waitersNow().get(k) || new Set()).size && (blocking.get(k) || {}).mark !== mark) tasks.push(async () => {
@@ -2243,7 +2254,22 @@ function startCockpit() {
       box.append(SEChecks.isWorkItem(o.issue.body) ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tabOf(o.issue), cc && cc.comments));
     } catch (e) { box.textContent = 'Could not read the card: ' + e.message; handleError(e); }
   }
+  // ---------- The front (SPEC R5.n) ----------
+  function openBlockers(k) { return ((deps.get(k) || {}).blockers || []).filter((b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; }).map((b) => b.key); }
+  function frontLine() {
+    const f = ORDER.front(swDeck.filter((i) => !labelsOf(i).includes(PARKED)));
+    return 'Front: ' + (f.front ? f.front + (f.front === 1 ? ' card' : ' cards') + (f.open ? ', of these ' + f.open + ' open others' : '') : 'no card') + '.' + (f.later ? ' Later: ' + f.later + '.' : '');
+  }
+  // For what a card behind the front waits; empty for a card of the front.
+  function laterText(i) {
+    if (!ORDER.behind(i)) return '';
+    const by = openBlockers(i._key), n = Math.max(by.length, i.issue_dependencies_summary.blocked_by);
+    const x = by.map((k) => issues.get(k)).filter(Boolean)[0];
+    const name = x ? x.title + ' (' + planState(x)[1] + ')' : by.length ? deps.get(i._key).blockers.find((b) => b.key === by[0]).title : '';
+    return 'Later: it waits for ' + (name ? name + (n > 1 ? ' and ' + (n - 1) + ' more' : '') : n + ' open ' + (n === 1 ? 'card' : 'cards')) + '.';
+  }
   const groupsView = groupView({
+    front: frontLine, later: laterText,
     $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, said: lastSaid, issues: () => [...issues.values()], canWrite: writeBlock, quick, undo, canUndo, typed: typed.notes, unsent: (k) => { const e = outbox.find(k); return !!e && (Date.now() - e.at > HOLD_MS + 1500 || statusEl.dataset.conn === 'offline'); }, full: groupFull, read: groupRead,
     ready: () => document.body.dataset.ready === '1',
     deck: () => swDeck.filter((i) => !labelsOf(i).includes(PARKED)),
@@ -2254,7 +2280,7 @@ function startCockpit() {
   const theDecided = decidedView({
     $, el, decided, undo, canUndo, issue: (k) => issues.get(k), state: (i) => { const s = stateOf(i); return s.length === 1 ? s[0] : null; }, labelsOf, LABEL, PARKED, WITH_PERSON,
     all: () => [...issues.values()].filter((i) => repos().includes(i._repo)), unsent: (k) => outbox.find(k), offline: () => statusEl.dataset.conn === 'offline',
-    blockers: (k) => ((deps.get(k) || {}).blockers || []).filter((b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; }).map((b) => b.key),
+    blockers: openBlockers,
     comments: (k) => (ccache.get(k) || {}).comments || null, planState, ready: () => document.body.dataset.ready === '1',
     read: () => { if (!running) fillDetails(false).then(() => { render(); saveSoon(); }, handleError); },
     show: (k) => { showView('groups'); groupsView.open(k); },

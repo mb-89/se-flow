@@ -5,6 +5,7 @@
 const { SILENT } = require('../template/checks.js');
 const G = require('./groups.js');
 const PACE = require('./pace.js');
+const { behind } = require('./order.js');
 
 const DONE_WORD = { bless: 'Blessed', 'bless-with-changes': 'Blessed with your note', 'send-back': 'Sent back', later: 'Set aside for later', drop: 'Dropped into the backlog', gone: 'Moved on before your answer, so nothing was written' };
 const KEYS = [['j k', 'next and previous card'], ['y', 'yes to its next question'], ['b', 'bless'], ['n', 'note'], ['s', 'send back'], ['l', 'later'], ['x', 'in or out of the group'], ['o', 'full text'], ['Shift B', 'bless the group'], ['[ ]', 'other group']];
@@ -97,6 +98,8 @@ function groupView(p) {
       el('label', { class: 'gc-in' }, c.inText, c.tick)), el('h3', { id, text: i.title }));
     if (c.changed) e.append(el('p', { class: 'gc-changed', text: 'The text changed since you read it here. This is the new version.' }));
     e.append(...gist(b, c.tab));
+    c.later = el('p', { class: 'gc-later' });
+    e.append(c.later);
     c.replies = el('div');
     e.append(c.replies);
     if (b.summary) e.append(el('ul', { class: 'gc-sum' }, ...b.summary.map((x) => rich('li', x))));
@@ -195,6 +198,8 @@ function groupView(p) {
       c.acts.bless.title = ok ? '' : 'Waits for your answer to ' + waits.join(', ');
       if (c.acts.drop) c.acts.drop.textContent = c.sure ? 'Drop it: tap again' : 'Drop';
       for (const x of ['bless', 'send-back', 'later', 'drop']) if (c.acts[x]) c.acts[x].disabled = !!block;
+      c.later.textContent = p.later(c.issue);
+      c.later.hidden = !c.later.textContent;
       const u = G.unlockOf(c.issue, p.waiters());
       const names = [...u.keys].map(p.titleOf).filter(Boolean);
       c.waits.textContent = !u.n ? '' : many(u.n, 'card waits', 'cards wait') + ' on it' + (names.length ? ': ' + names.slice(0, 3).join('; ') + (u.n > Math.min(3, names.length) ? ' and ' + (u.n - Math.min(3, names.length)) + ' more' : '') : '') + '.';
@@ -250,6 +255,7 @@ function groupView(p) {
     const wait = p.deck().filter((i) => !answered.has(i._key));
     const t = PACE.left(log, wait.length, wait.reduce((n, i) => n + G.wordsOf(briefOf(i)), 0));
     const later = p.parked();
+    $('#g-front').textContent = p.front();
     $('#g-progress').textContent = !wait.length ? PACE.today(log, now) + ' answered today' + (later ? ' · ' + later + ' for later' : '')
       : wait.length + ' wait · ' + PACE.today(log, now) + ' answered today · about ' + minutes(t.min) + (t.guess ? ' to read' : ' at your pace') + (later ? ' · ' + later + ' for later' : '');
   }
@@ -370,7 +376,8 @@ function groupView(p) {
         const n = { key: k, issue: i, tab: p.tabOf(i), brief: briefOf(i), changed: seen.has(k) && seen.get(k) !== i.body };
         // A new text needs a new look, and text no button answers needs one too: the card is not in the group's bless
         // until the person puts it there.
-        if (n.changed || (n.brief.loose.length && !seen.has(k))) out.add(k);
+        // So does a card behind the front: the person works layer by layer.
+        if (n.changed || ((n.brief.loose.length || behind(i)) && !seen.has(k))) out.add(k);
         seen.set(k, i.body);
         cards.set(k, n);
         const e = draw(n);

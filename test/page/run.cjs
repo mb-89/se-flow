@@ -2013,24 +2013,24 @@ test('T74 an answer still points at its line after the agent edits the body (PS2
 // A body with its estimate and its blocked_by in the front matter.
 const VAL = (est, blocked, rest) => '---\nid: X\nestimate_min: ' + est + '\n' + (blocked ? 'blocked_by: [' + blocked.map((x) => '"' + x + '"').join(', ') + ']\n' : '') + '---\n' + (rest || '# T\n');
 // Items 1..12 wait (odd: design input, even: output), 13 is parked; 20..26 and a closed card wait on them.
-// Values: 12:3 (20, 21 through 20, 22), 10:2 (24 and 25, in a cycle), 3:1 (by its package id), 11:1, 6:1 (item 5),
-// 13:1 but parked; the closed card counts for nothing. Ties: 3 and 11 have 20 min, 3 waits longer; 2 has 10 min.
+// Values, by GitHub's links: 12:2 (20, 22), 10:1 (25), 3:1, 11:1, 6:1 (item 5, so 5 is behind the front), 13:1 but
+// parked; the closed card counts for nothing. Ties: 3 and 11 have 20 min, 3 waits longer; 2 has 10 min.
 function seedValues(fake) {
   const est = { 2: 10, 3: 20, 11: 20, 6: 50 };
   const by = { 5: ['#6'] };
   for (let n = 1; n <= 12; n++) {
     const out = n % 2 === 0;
     const rest = (out ? OUTPUT_BODY : INPUT_BODY).replace(/^---[\s\S]*?---\n/, '');
-    fake.add({ number: n, title: (n === 3 ? 'CP1.3' : 'ZZ' + n) + ' Item ' + n, labels: ['se:package', 'se:iter-2', out ? 'se:wait-output' : 'se:wait-input'], body: VAL(est[n] || 30, by[n], rest) });
+    fake.add({ number: n, title: (n === 3 ? 'CP1.3' : 'ZZ' + n) + ' Item ' + n, labels: ['se:package', 'se:iter-2', out ? 'se:wait-output' : 'se:wait-input'], body: VAL(est[n] || 30, by[n], rest), blockedBy: n === 5 ? [6] : undefined });
   }
   fake.add({ number: 13, title: 'ZZ13 Parked', labels: ['se:package', 'se:iter-2', 'se:wait-input', 'se:parked'], body: VAL(5, null, INPUT_BODY.replace(/^---[\s\S]*?---\n/, '')) });
-  fake.add({ number: 20, title: 'ZZ20 Card', body: VAL(10, ['#12']) });
-  fake.add({ number: 21, title: 'ZZ21 Card', body: VAL(10, ['20']) });
-  fake.add({ number: 22, title: 'ZZ22 Card', body: VAL(10, ['#11', 'acme/proj#12']) });
-  fake.add({ number: 23, title: 'ZZ23 Card', body: VAL(10, ['CP1.3']) });
-  fake.add({ number: 24, title: 'ZZ24 Card', body: VAL(10, ['#25']) });
-  fake.add({ number: 25, title: 'ZZ25 Card', body: VAL(10, ['#24', '#10']) });
-  fake.add({ number: 26, title: 'ZZ26 Card', body: VAL(10, ['#13']) });
+  fake.add({ number: 20, title: 'ZZ20 Card', body: VAL(10, ['#12']), blockedBy: [12] });
+  fake.add({ number: 21, title: 'ZZ21 Card', body: VAL(10, ['20']), blockedBy: [20] });
+  fake.add({ number: 22, title: 'ZZ22 Card', body: VAL(10, ['#11', 'acme/proj#12']), blockedBy: [11, 12] });
+  fake.add({ number: 23, title: 'ZZ23 Card', body: VAL(10, ['CP1.3']), blockedBy: [3] });
+  fake.add({ number: 24, title: 'ZZ24 Card', body: VAL(10, ['#25']), blockedBy: [25] });
+  fake.add({ number: 25, title: 'ZZ25 Card', body: VAL(10, ['#24', '#10']), blockedBy: [24, 10] });
+  fake.add({ number: 26, title: 'ZZ26 Card', body: VAL(10, ['#13']), blockedBy: [13] });
   fake.add({ number: 27, title: 'ZZ27 Closed', state: 'closed', body: VAL(10, ['#9']) });
 }
 const partItems = (page, name) => page.$$eval('[data-queue="waiting"] [data-part="' + name + '"] [data-item]', (els) => els.map((e) => Number(e.dataset.item)));
@@ -2039,14 +2039,14 @@ test('T75 MVPs: the ten waiting items of most value, inputs and outputs mixed; t
   seedValues(fake);
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
-  eq(JSON.stringify(await partItems(page, 'mvps')), '[12,10,3,11,6,2,1,4,5,7]', 'the ten of most value, in order');
+  eq(JSON.stringify(await partItems(page, 'mvps')), '[12,3,11,10,6,2,1,4,7,8]', 'the ten of most value, in order');
   eq((await page.textContent('[data-queue="waiting"] [data-part="mvps"] .part-head')).trim(), 'Most important', 'the head');
   const help = await page.textContent('#help [data-chapter-body="queues"]');
-  assert(help.includes('Most important') && help.includes('blocked_by') && help.includes('estimate_min') && help.includes('longer wait'), 'the help states the formula');
+  assert(help.includes('Most important') && help.includes('GitHub') && help.includes('estimate_min') && help.includes('longer wait'), 'the help states the formula');
   // The number is a setting: 3 shows three.
   const { page: p3 } = await open(b, fake, { poll: 60000, storage: { 'se-flow.mvps': '3' } });
   await ready(p3);
-  eq(JSON.stringify(await partItems(p3, 'mvps')), '[12,10,3]', 'the setting gives three');
+  eq(JSON.stringify(await partItems(p3, 'mvps')), '[12,3,11]', 'the setting gives three');
 });
 
 test('T76 MVPs: answering one fills the list from the bottom (CP1.12, F56.a)', async (b, fake) => {
@@ -2054,7 +2054,7 @@ test('T76 MVPs: answering one fills the list from the bottom (CP1.12, F56.a)', a
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   await page.click('[data-item="12"] > summary button[data-act="bless"]');
-  await until(async () => JSON.stringify(await partItems(page, 'mvps')) === '[10,3,11,6,2,1,4,5,7,8]', 3000, 'refilled from the bottom');
+  await until(async () => JSON.stringify(await partItems(page, 'mvps')) === '[3,11,10,6,2,1,4,7,8,9]', 3000, 'refilled from the bottom');
   await until(() => fake.issues.get(12).labels.includes('se:output-blessed'), 3000, 'the bless is written');
   eq(JSON.stringify(await partItems(page, 'output')), '[]', 'the item that moved up is not listed below');
 });
@@ -2064,9 +2064,10 @@ test('T77 the parts of "Waiting for you": MVPs, Design inputs, Design outputs, P
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   const parts = await page.$$eval('[data-queue="waiting"] details.part', (ds) => ds.map((d) => d.dataset.part + ':' + d.querySelector('.part-head').textContent.trim()));
-  eq(JSON.stringify(parts), JSON.stringify(['mvps:Most important', 'input:Design inputs: bless the plan', 'output:Design outputs: bless the result', 'parked:Parked']), 'the order of the parts');
+  eq(JSON.stringify(parts), JSON.stringify(['mvps:Most important', 'input:Design inputs: bless the plan', 'output:Design outputs: bless the result', 'later:Later: they wait for another card', 'parked:Parked']), 'the order of the parts');
   eq(JSON.stringify(await partItems(page, 'input')), '[9]', 'the inputs below');
-  eq(JSON.stringify(await partItems(page, 'output')), '[8]', 'the outputs below');
+  eq(JSON.stringify(await partItems(page, 'output')), '[]', 'no output below');
+  eq(JSON.stringify(await partItems(page, 'later')), '[5]', 'the card behind the front is later');
   eq(JSON.stringify(await partItems(page, 'parked')), '[13]', 'a parked item stays parked, whatever its value');
   const all = await items(page, 'waiting');
   eq(all.length, new Set(all).size, 'each item once');
@@ -2128,13 +2129,13 @@ test('T79 MVP is the first tab and the cockpit opens on it at every size: one ca
   const { page, errors } = await inSwipe(b, fake);
   eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","groups:false","decided:false","queues:false","plan:false"]', 'MVP is the first tab, and open');
   eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent)).then((x) => x.slice(0, 2))), '["Now","Groups"]', 'its name says what it is');
-  assert((await page.textContent('.sw-top')).includes('Matters most now'), 'and so does its head: ' + await page.textContent('.sw-top'));
+  assert((await page.textContent('#sw-bar')).includes('Matters most now'), 'and so does its head: ' + await page.textContent('#sw-bar'));
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'Queues is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
   eq(await swCard(page), 12, 'the card of most value first');
-  eq(await swDeck(page), '12,10,3,11,6,2,1,4,5,7,8,9,13', 'every waiting card by value, the parked one last');
-  assert((await page.textContent('#sw-prog')).startsWith('1 of 13'), 'the progress');
+  eq(await swDeck(page), '12,3,11,10,6,2,1,4,7,8,9,5,13', 'every waiting card by value, the parked one last');
+  assert((await page.textContent('#sw-prog')).startsWith('1 of 11'), 'the progress in the front');
   eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll at 390 px');
   eq(errors.length, 0, 'page errors ' + errors.join(' '));
   await phoneCheck(page, 'mvp');
@@ -2153,7 +2154,7 @@ test('T80 Bless on MVP writes the same bless record as the Bless button of a row
   const green = wiEdit(WI_BODY, '| D4 | Will the implementation be trivial? | no | ! |', '| D4 | Will the implementation be trivial? | no | |');
   fake.add({ number: 1, title: 'ER1.5 One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: green });
   fake.add({ number: 2, title: 'ER1.6 Twin', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: green });
-  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']) });
+  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']), blockedBy: [1] });
   const { page } = await inSwipe(b, fake);
   eq(await swCard(page), 1, 'the card of most value: #9 waits on it');
   await page.click('#sw-acts [data-act="bless"]');
@@ -2207,7 +2208,7 @@ test('T83 a scroll or a drag up never parks, also at the end of the text; Park p
   const body = LONG(WI_BODY.replace('| D4 | Will the implementation be trivial? | no | ! |', '| D4 | Will the implementation be trivial? | no | |'));
   fake.add({ number: 1, title: 'ER1.4 Long', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: body });
   fake.add({ number: 2, title: 'CP9 Next', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
-  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']) });
+  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']), blockedBy: [1] });
   const { page } = await inSwipe(b, fake);
   eq(await swCard(page), 1, 'the long card first');
   // Open the Overview: the text is now longer than the card.
@@ -2231,7 +2232,7 @@ test('T84 the buttons and the arrow keys answer; a drag sideways, up or down wri
   fake.add({ number: 1, title: 'CP9 One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: VAL(10, ['#9'], INPUT_BODY.replace(/^---[\s\S]*?---\n/, '')) });
   fake.add({ number: 2, title: 'CP9 Two', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
   fake.add({ number: 3, title: 'CP9 Three', labels: ['se:package', 'se:iter-2', 'se:wait-input', 'se:parked'], body: INPUT_BODY });
-  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']) });
+  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']), blockedBy: [1] });
   const { page } = await inSwipe(b, fake);
   for (const [dx, dy] of [[200, 0], [-200, 0], [0, -300], [0, 300]]) await drag(page, dx, dy);
   await new Promise((r) => setTimeout(r, 300));
@@ -2261,7 +2262,7 @@ test('T85 MVP reads comments only for the card on screen and the next one, no de
   const { page } = await inSwipe(b, fake);
   await new Promise((r) => setTimeout(r, 500));
   const nums = (rs) => [...new Set(rs.map((r) => Number(r.path.split('/')[5])))].sort((x, y) => x - y);
-  eq(JSON.stringify(nums(fake.requests((r) => r.method === 'GET' && r.path.endsWith('/comments')))), '[10,12]', 'comments of the card on screen and the next one');
+  eq(JSON.stringify(nums(fake.requests((r) => r.method === 'GET' && r.path.endsWith('/comments')))), '[3,12]', 'comments of the card on screen and the next one');
   eq(fake.requests((r) => r.path.includes('/dependencies/')).length, 0, 'no dependency links');
   // Queues reads the rest when it opens.
   await page.click('#tabs [data-tab="queues"]');
@@ -2293,7 +2294,7 @@ test('T86 on a touch screen: a finger sideways, up or down answers nothing; up a
   const body = LONG(WI_BODY.replace('| D4 | Will the implementation be trivial? | no | ! |', '| D4 | Will the implementation be trivial? | no | |'));
   fake.add({ number: 1, title: 'ER1.4 Long', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: body });
   fake.add({ number: 2, title: 'CP9 Next', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
-  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']) });
+  fake.add({ number: 9, title: 'ZZ9 Card', body: VAL(10, ['#1']), blockedBy: [1] });
   const { page, errors } = await inSwipe(b, fake, { touch: true });
   await page.click('#sw-body details[data-chapter="Overview"] > summary');
   await swipeTouch(page, 250, 0, '#sw-prog');
@@ -3300,6 +3301,45 @@ test('R5.m: Decided says when the runner takes no work', async (b, fake) => {
   assert((await page.textContent('#decided h2')).includes('Yesterday'), 'the day');
   await page.setViewportSize(PHONE);
   await phoneCheck(page, 'decided');
+});
+
+// ---------- The front (SPEC R5.n) ----------
+test('R5.n: the page opens on the front: the cards with no open blocker, those that open most first; what is behind says for what it waits', async (b, fake) => {
+  const add = (n, title, blockedBy, labels = WAITS) => fake.add({ number: n, title, labels, body: gBody(CALM, 'TPL1').replace('blocked_by: ["#2773"]', 'blocked_by: ["#1"]'), blockedBy });
+  add(1, 'TPL1.1 Opens nothing'); add(2, 'TPL1.2 Opens two'); add(3, 'TPL1.3 Behind', [2]); add(4, 'TPL1.4 Opens one');
+  add(5, 'TPL1.5 Behind too', [2, 4], ['se:package', 'se:iter-2']);
+  const { page } = await inSwipe(b, fake, { poll: 200, list: 5000 });
+  eq(await swDeck(page), '2,4,1,3', 'the front by what it opens, whatever the text of a card says; then what is behind');
+  eq(await page.textContent('#sw-front'), 'Front: 3 cards, of these 2 open others. Later: 1.', 'the line at the top');
+  assert((await page.textContent('#sw-prog')).startsWith('1 of 3'), 'the count is of the front');
+  for (const n of [4, 1, 3]) { await page.click('#sw-acts [data-act="bless"]'); await until(async () => (await swCard(page)) === n, 3000, 'the next one comes up: ' + n); }
+  await until(async () => (await page.textContent('#sw-later')).includes('Later: it waits for TPL1.2 Opens two (input blessed)'), 3000, 'what it waits for: ' + await page.textContent('#sw-later'));
+  eq(await page.textContent('#sw-front'), 'Front: no card. Later: 1.', 'the front is empty');
+  // The blocker is done: GitHub changes no text of the card behind it, and yet it comes to the front.
+  fake.change(2, (i) => { i.state = 'closed'; });
+  await until(async () => (await page.textContent('#sw-front')).startsWith('Front: 1 card'), 14000, 'the next layer: ' + await page.textContent('#sw-front'));
+});
+
+test('R5.n: Groups marks a card behind the front, puts it last and leaves it out of the group\'s bless', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add({ number: n, title: 'TPL1.' + n + ' Card', labels: WAITS, body: gBody(CALM, 'TPL1'), blockedBy: n === 1 ? [9] : undefined });
+  for (const n of [4, 5]) fake.add({ number: n, title: 'PG12.' + n + ' Deep', labels: WAITS, body: gBody(CALM, 'PG12'), blockedBy: [9] });
+  for (const n of [6, 7]) fake.add({ number: n, title: 'ZZ' + n + ' Card', body: EST(10), blockedBy: [4] });
+  fake.add({ number: 9, title: 'QQ1 Blocker', labels: ['se:package', 'se:iter-2', 'se:build'], body: EST(10) });
+  fake.add({ number: 30, title: 'A plain issue', labels: [] });
+  const { page } = await inGroups(b, fake);
+  eq(JSON.stringify(await gCards(page)), '[2,3,1]', 'the front first, and the group with a front before the deep one that opens more');
+  await until(async () => (await page.textContent(gc(1) + ' .gc-later')) === 'Later: it waits for QQ1 Blocker (building).', 3000, 'the mark');
+  // The name of the card another group's cards wait for, and of one that is no card of the page.
+  fake.issues.get(4).blockedBy = [30];
+  await page.click('#g-next');
+  await until(async () => (await page.textContent(gc(5) + ' .gc-later')).includes('QQ1 Blocker'), 3000, 'read when its group shows');
+  await until(async () => (await page.textContent(gc(4) + ' .gc-later')).includes('A plain issue'), 3000, 'an issue that is no card has its title too: ' + await page.textContent(gc(4) + ' .gc-later'));
+  await page.click('#g-prev');
+  eq(await page.isVisible(gc(2) + ' .gc-later'), false, 'none on a card of the front');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 2: TPL1.2, TPL1.3', 'the act is for the front');
+  await page.check(gc(1) + ' .gc-in input');
+  eq(await page.textContent('#g-foot [data-group-act="bless"]'), 'Bless these 3: TPL1.2, TPL1.3, TPL1.1', 'the person may put it in');
+  assert((await page.textContent('#g-front')).startsWith('Front: 2 cards'), 'the line: ' + await page.textContent('#g-front'));
 });
 
 // ---------- The link names the repositories (se-flow, PLAN.md "Hosting") ----------

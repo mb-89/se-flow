@@ -571,6 +571,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .g-pick { flex: 1; min-width: 0; }
 .g-pick select { width: 100%; font-weight: 600; font-size: 16px; padding: 0 8px; }
 .g-title { margin: 12px 0 0; font-size: 19px; line-height: 1.25; }
+.gc-later { color: var(--warn); font-weight: 600; margin: 6px 0; }
+.gc-later[hidden] { display: none; }
 .gc-again { border-left: 3px solid var(--accent); padding-left: 12px; }
 .g-line { margin: 6px 0 0; font-size: 14px; }
 .g-keys { margin: 6px 0 0; font-size: 14px; }
@@ -705,6 +707,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
   <div id="swipe" hidden>
     <p id="sw-last" class="sw-last" role="status" hidden><span></span><button type="button" data-act="undo">Undo</button></p>
     <div id="sw-bar" class="sw-bar">
+      <p id="sw-front" class="sw-top"></p>
       <p class="sw-top"><b id="sw-part"></b> <span id="sw-prog"></span></p>
       <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
         <button type="button" data-act="send-back" title="Send back needs a comment (Left arrow)">Send back</button><button type="button" data-act="park">Park</button><button type="button" data-act="comment" aria-expanded="false" aria-controls="sw-reason">Comment</button><button type="button" data-act="bless" title="Bless with a comment = bless with these changes (Right arrow)">Bless</button>
@@ -716,7 +719,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       </div>
     </div>
     <div id="sw-card" class="sw-card" data-card="">
-      <div class="sw-head"><p class="meta" id="sw-meta"></p><h2 id="sw-title"></h2></div>
+      <div class="sw-head"><p class="meta" id="sw-meta"></p><h2 id="sw-title"></h2><p id="sw-later" class="gc-later" hidden></p></div>
       <div class="sw-body" id="sw-body"></div>
     </div>
     <p id="sw-empty" class="meta" hidden>Nothing waits for you.</p>
@@ -728,6 +731,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
       <button type="button" id="g-next" aria-label="The next group">›</button>
     </div>
     <h2 id="g-title" class="g-title"></h2>
+    <p id="g-front" class="g-line"></p>
     <p id="g-progress" class="meta g-line" role="status"></p>
     <p id="g-what" class="meta g-line"></p>
     <details class="meta g-keys"><summary>Keys</summary><p id="g-keys"></p></details>
@@ -862,7 +866,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
           start; the page stores nothing about a fold.</li>
       <li><b>Waiting for you:</b> "Most important" comes first: the items of most value, ten by default (the setting "Most important";
           0 turns the group off), design inputs and outputs mixed. The value of an item is the number of open cards
-          that wait on it, directly or through other cards, by <code>blocked_by</code> in their front matter. Ties go to
+          that wait on it, by the "blocked by" links on GitHub. A card that waits for an open card itself stands below, under "Later". Ties go to
           the shorter estimate (<code>estimate_min</code>), then to the longer wait. When you answer one, the item of
           next value fills the list from the bottom. It is not listed again below.
           "Design inputs: bless the plan" holds what an agent wants to build. "Design outputs: bless the result"
@@ -925,8 +929,8 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
     <p><b>Now</b> is the first tab, and the cockpit opens on it: it shows one card, the one that matters most now.
-       That is the first card in the order of "Most important" over every waiting card that is not parked; the parked ones come
-       last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
+       That is the first card in the order of "Most important" over every waiting card with no open blocker: the front. The line at the top counts
+       it. Then come the cards behind the front, each with the card it waits for, and the parked ones last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
        answers: up and down only scroll. Each button writes the same answer as the button of a queue row.
        <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a

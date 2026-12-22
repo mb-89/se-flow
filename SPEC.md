@@ -127,6 +127,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   not sent yet, waits for a worker, for a session or for another card by its name, runs, waits for the person again,
   merged. It lists the dropped cards and those set aside too, each with its way back. It says when the runner takes no
   work. (UC5)
+- n. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
+  open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
+  line at the top says how many cards the front has, how many of them open others, and how many come later. After an
+  answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
+  card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
+  that blocks others closes, the page reads the links again within a minute. (UC5)
 
 **R6 The loop runner.** The tool shall tell an agent how to run the loop:
 - a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
