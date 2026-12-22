@@ -12,12 +12,14 @@ const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
+const { fitTable } = require('./table.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
+const TRACE = require('./trace.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
@@ -947,7 +949,7 @@ function startCockpit() {
         continue;
       }
       if (DROP.has(t)) continue;
-      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(w); continue; }
+      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(fitTable(w)); continue; }
       if (!KEEP.has(t)) { frag.append(clean(c)); continue; }
       const e = document.createElement(t.toLowerCase());
       if (t === 'A') {
@@ -1324,7 +1326,18 @@ function startCockpit() {
           });
           dl.append(el('dt', { text: f.label }), dd);
         }
-        body.append(dl);
+        // What the card is for, beside the metadata; drawn again when the trace arrives after the card (R5.u).
+        const at = el('div', { class: 'meta-box' }, dl);
+        // A title is "<id> <short title>".
+        const [, id, title] = /^(\S+)\s*(.*)$/s.exec(issue.title.trim()) || [];
+        at.drawTrace = () => {
+          const old = $('.trace', at);
+          const now = TRACE.draw(el, traceOf(d.dataset.repo), { id, title, serves: SEChecks.listOf(w.front.serves), repo: d.dataset.repo }, matchMedia('(max-width: 600px)').matches);
+          if (old) old.remove();
+          if (now) at.append(now);
+        };
+        at.drawTrace();
+        body.append(at);
       }
       const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
       if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
@@ -1655,6 +1668,7 @@ function startCockpit() {
     }
     traces.set(repo, now);
     if (now.trace !== old.trace || now.why !== old.why || !old.values) renderSoon();
+    if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
   async function readCalibration(repo) {
     await readTrace(repo);

@@ -127,6 +127,7 @@ test('R2.a: template gives the template before any writing, every row of it', ()
     for (const q of ch.questions) assert.ok(s.includes(`| ${q.id} | ${q.question} |`), q.id);
   }
   assert.match(s, /^---\ntemplate: work-item\ntemplate_version: 2\n/);
+  assert.match(s, /^serves: <.*first the requirement this issue is for>$/m, 'its order says what the card is for (R5.u)');
   assert.throws(() => template.get('epic'), /no template "epic": the kinds are work-item, milestone; remedy: /);
   assert.strictEqual(template.kindOf(BODY), 'work-item');
 });

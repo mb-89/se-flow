@@ -564,7 +564,17 @@ dialog h3 { font-size: 17px; }
 .ticket .table-wrap { overflow-x: auto; max-width: 100%; }
 .ticket table { border-collapse: collapse; margin: 6px 0; }
 .ticket th, .ticket td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
-.ticket pre { overflow-x: auto; max-width: 100%; }
+.ticket .tight .long { overflow-wrap: anywhere; }
+.ticket .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
+.ticket .stacked tr:not(:has(> td)) { display: none; }
+.ticket .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
+.ticket .stacked :is(th, td) { border: 0; padding: 0; }
+.ticket .stacked td.in-line { display: inline; margin-right: 10px; }
+.ticket .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
+.ticket .stacked td.in-line:first-child { font-weight: 600; }
+.ticket .stacked td:empty { display: none; }
+.ticket .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
+.ticket pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }
 .ticket .summary { border-left: 0; padding: 0; background: none; }
 .ticket > details.group { border-top: 0; }
@@ -614,6 +624,32 @@ dialog h3 { font-size: 17px; }
 .ticket dl.meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
 .ticket dl.meta-list dt { color: var(--muted); }
 .ticket dl.meta-list dd { margin: 0; }
+.trace { position: relative; z-index: 0; max-width: 560px; margin: 10px auto 14px; font-size: 12px; line-height: 14px; overflow-wrap: break-word; }
+.t-plot { position: absolute; inset: 0 0 0 68px; }
+.t-plot > svg { position: absolute; width: 100%; height: 100%; }
+.t-plot path { fill: none; stroke: var(--muted); stroke-opacity: .55; vector-effect: non-scaling-stroke; }
+.t-plot path.t-none { stroke-dasharray: 3 3; }
+.t-plot path.on { stroke: var(--accent); stroke-opacity: 1; }
+.t-level { position: absolute; left: 0; width: 66px; height: var(--box); display: flex; align-items: center; color: var(--muted); font-size: 11px; line-height: 12px; }
+.t-box { position: absolute; display: grid; place-items: center; padding: 0 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; text-align: center; }
+button.t-box { cursor: pointer; }
+.t-box > span { max-width: 100%; box-sizing: border-box; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; padding: 0 4px; }
+.t-box.t-card { border-color: var(--wait); }
+.t-box.t-none { border-style: dashed; border-color: var(--muted); background: var(--panel); }
+.t-box.on, .t-box:focus-visible { border-color: var(--accent); outline: 1px solid var(--accent); }
+.t-tip { position: absolute; z-index: 1; top: calc(var(--top) + var(--box) + 6px); left: -68px; right: 0; max-height: 50vh; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 14px; line-height: 1.45; }
+.t-tip p { margin: 0 0 6px; white-space: pre-line; }
+.t-tip p:last-child { margin: 0; }
+@media (min-width: 601px) and (max-width: 999px) {
+  .t-plot { right: 68px; }
+  .t-tip { right: -68px; }
+}
+@media (min-width: 1000px) {
+  .meta-box:has(.trace) { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+  .meta-box:has(.trace) dl.meta-list { grid-template-columns: fit-content(calc(100% - 9em)) 1fr; }
+  .trace { margin: 6px 0 14px; }
+  .t-tip { top: var(--top); left: auto; right: calc(100% + 76px); width: min(400px, 45vw); }
+}
 .sw-bar { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 #sw-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; }
 .sw-card { position: relative; }
@@ -648,6 +684,7 @@ dialog h3 { font-size: 17px; }
   details.item > summary > .row-acts { padding: 2px 8px 8px; }
   details.item > summary > .row-acts button { flex: 1 1 auto; min-width: 0; }
   .attrs, .panel { padding-left: 12px; padding-right: 12px; }
+  .ticket dl.meta-list { grid-template-columns: fit-content(calc(100% - 9em)) 1fr; }
   .plan-row { grid-template-columns: minmax(0, 1fr) auto; }
   .plan-row a { grid-column: 1 / -1; grid-row: 2; }
   .plan-row .flow { grid-column: 1 / -1; grid-row: 3; }

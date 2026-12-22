@@ -3,9 +3,9 @@
 // Ported from SE's se/process/templates/work-item/work-item.cue (version 2). se-flow has no CUE: this is the data.
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
-// Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not, legacy, metadata: [{ key, label, required }],
-//   chapters: [{ name, writer, review, due: [state ids], shape, questions: [{ id, question, evidence, kinds?, fact?,
-//   flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
+// Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not, legacy,
+//   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
+//   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
 
 const ALL = ['backlog', 'ready', 'design', 'wait-input', 'input-blessed', 'build', 'wait-output', 'sent-back', 'done'];
@@ -42,7 +42,7 @@ module.exports = {
   metadata: [
     { key: 'kind', label: 'Kind', required: true },
     { key: 'element', label: 'Element', required: true },
-    { key: 'serves', label: 'Serves', required: true },
+    { key: 'serves', label: 'Serves', says: 'the requirements, first the requirement this issue is for', required: true },
     { key: 'blocked_by', label: 'Blocked by', required: false },
     { key: 'where', label: 'Where', required: true },
     { key: 'refs', label: 'References', required: false },

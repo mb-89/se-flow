@@ -1952,6 +1952,243 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+// The way of Q5: a use case and a story, and no value that anybody names.
+const CHAIN = {
+  facets: { Q5: 'Test: every stop carries all four', 'Q5.a': 'x', Q6: 'x' }, levels: ['requirement', 'use case', 'story', 'value'],
+  items: {
+    Q5: { kind: 'requirement', text: 'SE shall say `why` it stops.', why: 'Nobody guesses.', path: 'plan/my work.md', up: ['UC1', 'R1'], way: ['UC1', 'Story 1', null] },
+    'Q5.a': { title: 'Cause', text: 'the reason.', up: ['Q5'], way: ['UC1', 'Story 1', null] },
+    R1: { kind: 'risk', text: 'It grows.', up: [] },
+    UC1: { kind: 'use case', title: 'Start', text: 'Start it.', up: ['Story 1'] },
+    'Story 1': { kind: 'story', title: 'first run', text: 'As a user, I want to start.', up: [] },
+  },
+};
+const boxes = (page, n) => page.$$eval('[data-item="' + n + '"] .trace .t-box', (bs) => bs.map((b) => (b.matches('.t-none') ? '[' + b.getAttribute('aria-label') + ']' : b.textContent)));
+const openOverview = async (page, n) => { await openItem(page, n); await page.$eval('[data-item="' + n + '"] details[data-chapter="Overview"]', (d) => { d.open = true; }); };
+
+test('T72d the Overview draws what the card is for, beside the metadata, with an empty box for a missing step; hover, focus and Escape work the details (R5.u)', async (b, fake) => {
+  fake.files.set('acme/proj@:se.yaml', 'components:\n  flow:\n    trace: plan/trace.json\n');
+  fake.files.set('acme/proj@:plan/trace.json', JSON.stringify(CHAIN));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 } });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  eq(JSON.stringify(await boxes(page, 1)), '["[no value]","Story 1 first run","UC1 Start","Q5 say `why` it stops.","ER1.4 Error IDs"]', 'top to bottom');
+  eq(await page.$$eval('[data-item="1"] .t-plot path', (ps) => ps.length + ' ' + ps.filter((p) => p.matches('.t-none')).length), '4 1', 'a line between each two, dashed to the gap');
+  eq(JSON.stringify(await page.$$eval('[data-item="1"] .t-level', (ls) => ls.map((l) => l.textContent))), '["value","story","use case","requirement"]', 'the labels');
+  const [dl, tr] = await Promise.all(['dl.meta-list', '.trace'].map(async (s) => (await page.$('[data-item="1"] ' + s)).boundingBox()));
+  assert(tr.x >= dl.x + dl.width && tr.width <= 400, 'to the right of the table, and small');
+  const tip = '[data-item="1"] .t-tip';
+  eq(await page.$(tip), null, 'no text before it is asked for');
+  await page.hover('[data-item="1"] .t-box[data-box="0:Q5"]');
+  await page.waitForSelector(tip);
+  eq(JSON.stringify(await page.$$eval(tip + ' p', (ps) => ps.map((p) => p.textContent.trim()))), '["Q5","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the full requirement, why, and where it is from');
+  eq(await page.getAttribute(tip + ' a', 'href'), 'https://github.com/acme/proj/blob/HEAD/plan/my%20work.md', 'the link to the file');
+  await page.hover(tip + ' a');
+  await page.waitForTimeout(350);
+  assert(await page.$(tip), 'the mouse can go to the link');
+  await page.mouse.move(2, 2);
+  await until(async () => !(await page.$(tip)), 2000, 'the details go with the mouse');
+  await page.focus('[data-item="1"] .chapter[data-chapter="Overview"] > summary');
+  for (let n = 0; n < 9 && !(await page.$('.t-box:focus')); n++) await page.keyboard.press('Tab');
+  await until(async () => (await page.textContent(tip)).includes('As a user, I want to start.'), 2000, 'the focus shows them');
+  await page.keyboard.press('Escape');
+  eq(await page.$(tip), null, 'Escape closes them');
+  assert(await page.$('[data-item="1"] .t-box:focus'), 'and the focus stays');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72e on a phone the diagram stands under the metadata, in the width of the card, and a tap opens and closes the details (R5.u)', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify(CHAIN));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [Q5.a]').replace(/\(Q5\)/g, '(Q5.a)') });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 390, height: 844 }, touch: true });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  const [dl, tr, card] = await Promise.all(['dl.meta-list', '.trace', '.ticket'].map(async (s) => (await page.$('[data-item="1"] ' + s)).boundingBox()));
+  assert(tr.y >= dl.y + dl.height && tr.x + tr.width <= card.x + card.width, 'under the table, inside the card');
+  eq((await boxes(page, 1))[3], 'Q5.a Cause', 'one part speaks for itself');
+  const box = await page.$('[data-item="1"] .t-box[data-box="0:Q5"]');
+  await box.tap();
+  const tip = '[data-item="1"] .t-tip';
+  assert((await page.textContent(tip)).startsWith('Q5Q5.a Cause: the reason.SE shall say why it stops.'), 'the part, then its requirement: ' + await page.textContent(tip));
+  await box.tap();
+  eq(await page.$(tip), null, 'a second tap closes them');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72f a trace that states no way, and no trace at all, draw nothing: the Overview is as before (R5.u)', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets: CHAIN.facets }));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  // The file as it was before it stated the way: a chain of `up`, which gave a crowded picture.
+  fake.files.set('acme/old@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/old@:t.json', JSON.stringify({ ...CHAIN, items: Object.fromEntries(Object.entries(CHAIN.items).map(([id, { way, ...x }]) => [id, x])) }));
+  fake.add({ repo: 'acme/old', number: 3, title: 'ER1.6 Old', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  fake.add({ repo: 'acme/bare', number: 2, title: 'ER1.5 Bare', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  const { page } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 }, storage: { 'se-flow.repos': 'acme/proj\nacme/bare\nacme/old' } });
+  await ready(page);
+  for (const n of [1, 2, 3]) {
+    await openOverview(page, n);
+    await page.waitForTimeout(300);
+    eq(await page.$('[data-item="' + n + '"] .trace'), null, 'no diagram on ' + n);
+    const [dl, box] = await Promise.all(['dl.meta-list', '.meta-box'].map(async (s) => (await page.$('[data-item="' + n + '"] ' + s)).boundingBox()));
+    eq(dl.width, box.width, 'the metadata keeps the whole width');
+  }
+});
+
+// A page with the Overview of one card open, which serves `serves`; `change` works on the items. Q5 and Q6 lead the same way,
+// Q7 leads another, and Q8 holds for every card.
+async function openTrace(b, fake, { serves = 'Q5, Q6', change = () => {}, viewport = { width: 1280, height: 900 }, touch } = {}) {
+  const { levels, items } = JSON.parse(JSON.stringify(CHAIN));
+  const add = (kind, id, title, text, up, more) => { items[id] = { kind, title, text, up, ...more }; };
+  items.Q5.way = ['UC1', 'Story 1', 'Fast'];
+  items['Story 1'].up = ['Fast'];
+  add('requirement', 'Q6', 'Wait', 'SE shall wait.', ['UC1'], { way: ['UC1', 'Story 1', 'Fast'] });
+  add('requirement', 'Q7', 'Stop', 'SE shall stop.', ['UC2'], { way: ['UC2', 'Story 2', 'Safe'] });
+  add('requirement', 'Q8', 'Log', 'SE shall log.', ['UC1'], { way: ['UC1', 'Story 1', 'Fast'], every: true });
+  add('use case', 'UC2', 'End', 'End it.', ['Story 2']);
+  add('story', 'Story 2', 'last run', 'I want to end.', []);
+  add('value', 'Fast', '', 'It takes no time.', []);
+  add('value', 'Safe', '', 'It breaks nothing.', []);
+  change(items);
+  fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets: Object.fromEntries(Object.keys(items).map((id) => [id, 'x'])), levels, items }));
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [' + serves + ']').replace(/\(Q5\)/g, '(' + serves + ')') });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport, touch });
+  await ready(page);
+  await openOverview(page, 1);
+  await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
+  const tip = '[data-item="1"] .t-tip', box = (key) => '[data-item="1"] .t-box[data-box="' + key + '"]';
+  // The details of a box, one text per paragraph.
+  const details = async (key) => { await page.click(box(key)); const all = await page.$$eval(tip + ' p', (ps) => ps.map((p) => p.textContent.trim())); await page.keyboard.press('Escape'); return JSON.stringify(all); };
+  return { page, errors, tip, box, details };
+}
+
+test('T72g hover on a box lights each way through it, up to the value and down to the card (R5.u)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake);
+  const lit = async (key) => { await page.hover(box(key)); await page.waitForFunction((q) => document.querySelector(q).matches('.on'), box(key)); return page.$$eval('[data-item="1"] .t-plot path', (ps) => ps.filter((p) => p.matches('.on')).length + ' of ' + ps.length); };
+  eq(await lit('0:Q6'), '4 of 6', 'card, Q6, UC1, Story 1, Fast');
+  await page.mouse.move(2, 2);
+  await until(async () => !(await page.$(tip)), 2000, 'the details go with the mouse');
+  eq(await lit('3:Fast'), '6 of 6', 'Fast, Story 1, UC1, both requirements, card');
+});
+
+test('T72h a requirement on another way is not in the picture, and the table still names it; one that holds for every card stands in the details of the card (R5.u)', async (b, fake) => {
+  const { page, details } = await openTrace(b, fake, { serves: 'Q5, Q7, Q8', change: (items) => { items['Story 1'].up = []; items.Q5.quality = 'Interaction: operability'; items.Q8.quality = 'Security: accountability'; } });
+  eq(JSON.stringify(await boxes(page, 1)), '["Fast","Story 1 first run","UC1 Start","Q5 say `why` it stops.","ER1.4 Error IDs"]', 'one way, top to bottom');
+  assert((await page.textContent('[data-item="1"] dl.meta-list')).includes('Q5, Q7, Q8'), 'the table names all');
+  eq(await details('card'), '["ER1.4 Error IDs","As every card, it also keeps:","Q8 Log: SE shall log.","Security: accountability"]', 'what holds for every card');
+  eq(await details('0:Q5'), '["Q5","Interaction: operability","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the quality of its own box');
+  eq(await details('3:Fast'), '["Fast","It takes no time.","Story 1 does not name it."]', 'why its line is dashed');
+  eq(await page.$$eval('[data-item="1"] .t-plot path.t-none', (ps) => ps.length), 1, 'the one dashed line');
+});
+
+test('T72h2 many requirements on the way stand in rows, three side by side, two on a phone; no box lies on another, and no word is cut (R5.u)', async (b, fake) => {
+  for (const [width, side] of [[1280, 3], [390, 2], [360, 2]]) {
+    const { page } = await openTrace(b, fake, { serves: 'Q5, Q6, Q9, Q10', viewport: { width, height: 844 }, touch: width < 600, change: (items) => {
+      items.Q9 = { ...items.Q6, title: 'Operating system' };
+      items.Q10 = { ...items.Q6, title: 'Several package managers' };
+      items.Q5.title = 'Number of workers';
+      items.Q6.title = 'Three timed budgets';
+      items['Story 1'].title = 'build your product on two fronts';
+    } });
+    const all = await page.$$eval('[data-item="1"] .t-box', (es) => es.map((e) => { const r = e.getBoundingClientRect(), t = e.firstChild; return { key: e.dataset.box, x: r.x, y: r.y, r: r.right, b: r.bottom, cut: t.scrollWidth > t.clientWidth || t.scrollHeight > t.clientHeight }; }));
+    const needs = all.filter((e) => e.key.startsWith('0:'));
+    eq(needs.filter((e) => e.y === needs.find((q) => q.key === '0:Q5').y).length + ' of ' + needs.length, side + ' of 4', 'side by side at ' + width + ' px');
+    eq(all.filter((e) => e.cut).map((e) => e.key).join(), '', 'cut at ' + width + ' px');
+    for (const p of all) for (const q of all) assert(p === q || p.r <= q.x || q.r <= p.x || p.b <= q.y || q.b <= p.y, p.key + ' lies on ' + q.key + ' at ' + width + ' px');
+  }
+});
+
+test('T72i the mouse crosses another box on its way to the details, and they stay (R5.u)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake);
+  await page.hover(box('0:Q6'));
+  await page.waitForSelector(tip);
+  // The page's own clock moves the mouse, so a slow machine changes nothing.
+  const cross = (stay) => page.$eval(box('0:Q5'), async (e, ms) => {
+    const go = (type) => e.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse' })), wait = (t) => new Promise((r) => setTimeout(r, t));
+    go('pointerenter');
+    await wait(ms);
+    if (ms < 300) go('pointerleave');
+    await wait(300);
+    return document.querySelector('.t-tip b').textContent;
+  }, stay);
+  eq(await cross(180), 'Q6', 'the details of the first box');
+  eq(await cross(300), 'Q5', 'a box the mouse rests on shows its own');
+});
+
+test('T72j between a phone and a wide page the diagram stands under the metadata, in the middle, and the details stay on the page (R5.u)', async (b, fake) => {
+  const { page, tip, box } = await openTrace(b, fake, { viewport: { width: 900, height: 900 } });
+  const at = async (s) => (await page.$(s)).boundingBox(), mid = (r) => r.x + r.width / 2;
+  const [dl, tr, all, card] = await Promise.all(['dl.meta-list', '.trace', '.meta-box', '.t-card'].map((s) => at('[data-item="1"] ' + s)));
+  assert(tr.y >= dl.y + dl.height && dl.width === all.width, 'the table keeps the whole width');
+  assert(Math.abs(mid(card) - mid(all)) < 1, 'the diagram is in the middle: ' + mid(card) + ' of ' + mid(all));
+  await page.hover(box('0:Q5'));
+  await page.waitForSelector(tip);
+  const t = await at(tip);
+  assert(t.x >= 0 && t.x + t.width <= 900, 'the details are on the page: ' + JSON.stringify(t));
+});
+
+test('T72k a wrong value in the trace file and a very long word break neither the card nor the page (R5.u)', async (b, fake) => {
+  const { page, errors, tip, box } = await openTrace(b, fake, { serves: 'Q5', change: (items) => { Object.assign(items.Q5, { up: 'UC1', path: 7, title: 'W'.repeat(400), way: ['UC1', 7] }); } });
+  eq((await boxes(page, 1)).slice(0, 3).join(), '[no value],[no story],UC1 Start', 'a wrong value counts as none');
+  await page.hover(box('0:Q5'));
+  await page.waitForSelector(tip);
+  assert((await page.textContent(tip)).includes('Nobody guesses.') && !(await page.$(tip + ' a')), 'the details, with no link');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep their room (R5.u)', async (b, fake) => {
+  for (const width of [360, 390]) {
+    const { page } = await openTrace(b, fake, { viewport: { width, height: 844 }, touch: true });
+    const [dl, dd] = await Promise.all(['', ' dd'].map(async (s) => (await page.$('[data-item="1"] dl.meta-list' + s)).boundingBox()));
+    assert(dd.width >= 120 && dd.x + dd.width <= dl.x + dl.width + 1, 'at ' + width + ' px: ' + JSON.stringify([dl, dd]));
+  }
+});
+
+test('T72m on a phone no table of a card scrolls to the side or is cut: the rows of many columns stand as blocks, and a sentence has the whole width; a wide page keeps the table (R5.d)', async (b, fake) => {
+  const word = 'se/internal/a/very/long/path/WithATestNameThatHasNoSpace';
+  const rows = (cell, all) => all.map((r) => '<tr>' + r.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>').join('');
+  const tableOf = (head, ...body) => '<table><thead>' + rows('th', [head]) + '</thead><tbody>' + rows('td', body) + '</tbody></table>';
+  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file.', '']);
+  const two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
+  const rowsOf = tableOf(['ID', 'Question', 'Met', '!', 'Evidence'], ['O1', 'Is it one thing?', 'yes', '', 'It is.'], ['O2', 'Which checks show it is done?', 'partly', '', 'the check <code>' + word + '</code> passes, and ' + word]);
+  fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + two + small });
+  for (const view of ['queues', 'mvp']) {
+    const { page, ctx } = await open(b, fake, { poll: 60000, view, viewport: { width: 1280, height: 900 } });
+    await ready(page);
+    if (view === 'queues') await openItem(page, 1);
+    else await page.waitForSelector('#sw-body .ticket', { timeout: 5000 });
+    await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
+    const look = async (width) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(100);
+      return page.$$eval('.table-wrap', (ws) => ws.filter((w) => w.clientWidth).map((w) => {
+        const cells = [...w.querySelectorAll('td')].filter((c) => c.getClientRects().length), last = cells.filter((c) => /^(Evidence|Proposal)$/.test(c.dataset.head)).pop();
+        return { cols: w.querySelector('tr').children.length, line: cells.filter((c) => c.parentElement === cells[0].parentElement).map((c) => (getComputedStyle(c, '::before').content !== 'none' ? c.dataset.head + ': ' : '') + c.textContent).join(' '), text: w.textContent.slice(0, 20), stacked: w.matches('.stacked'), font: cells.map((c) => getComputedStyle(c).fontSize).join(),
+          cut: [w, ...cells].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline'), share: last ? last.getBoundingClientRect().width / w.clientWidth : 1 };
+      }));
+    };
+    const desk = await look(1280);
+    eq(desk.map((t) => t.stacked).join(), 'false,false,false,false', view + ': a wide page keeps each table');
+    for (const width of [360, 390, 430]) {
+      const got = await look(width);
+      eq(got.length, desk.length, view + ' at ' + width + ' px');
+      for (const [k, t] of got.entries()) {
+        assert(!t.cut && t.share > 0.85, view + ' at ' + width + ' px, cut or narrow: ' + JSON.stringify(t));
+        eq(t.stacked, t.cols > 2, view + ' at ' + width + ' px, ' + t.text);
+        eq(t.font.split(',')[0], desk[k].font.split(',')[0], 'the size of the text');
+        if (t.text.startsWith('IDQuestion')) eq(t.line, 'O1 Is it one thing? Met: yes Evidence: It is.', view + ' at ' + width + ' px: the first row, with no empty cell');
+      }
+    }
+    await ctx.close();
+  }
+});
+
 test('T72c the page says when the trace could not be read, and why; a project that names no trace is not asked for one (R8.c)', async (b, fake) => {
   const said = async (repo) => (await page.textContent('#where .conn[data-repo="' + repo + '"] .why').catch(() => '')) || '';
   const names = (trace) => 'depth: 2\ntrace: ' + trace + '\n';
@@ -3816,33 +4053,27 @@ test('R5.k: "Nothing waits for you" needs a read of every repository; until then
 // ---------- The docs view (se-flow, SPEC R1.d) ----------
 const FLOW = require('../../flow.json');
 const DAGRE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js';
-test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every setting and command; without dagre it says why', async (b) => {
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+// The flow page, with dagre from cdnjs when this machine reaches it, and with none when `dagre` is false.
+let dagreText;
+async function openDocs(b, viewport, dagre = true, device = {}) {
+  if (dagreText === undefined) { try { const r = await fetch(DAGRE_URL); dagreText = r.ok ? await r.text() : null; } catch (e) { dagreText = null; } }
+  const ctx = await b.newContext({ viewport, ...device });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  // dagre from cdnjs when this machine reaches it; else the view without diagrams.
-  let dagre = null;
-  try { const r = await fetch(DAGRE_URL); if (r.ok) dagre = await r.text(); } catch (e) { dagre = null; }
-  await page.route(DAGRE_URL, (route) => (dagre ? route.fulfill({ status: 200, contentType: 'text/javascript', body: dagre }) : route.abort()));
+  await page.route(DAGRE_URL, (route) => (dagre && dagreText ? route.fulfill({ status: 200, contentType: 'text/javascript', body: dagreText }) : route.abort()));
   await page.goto(PAGE_URL + '#docs');
   await page.waitForSelector('body[data-docs]', { timeout: 10000 });
+  return { ctx, page, errors };
+}
+test('T100 R1.d: #docs draws the flow from flow.json: one node per state, every setting and command', async (b) => {
+  const { page, errors } = await openDocs(b, { width: 390, height: 844 });
   eq(await page.isVisible('#view-queues'), false, 'the queues are hidden');
   const settings = await page.$$eval('#t-settings tbody tr code', (cs) => cs.map((c) => c.textContent));
   eq(JSON.stringify(settings), JSON.stringify(FLOW.settings.map((x) => x.id)), 'every setting of flow.json');
   const cmds = await page.$$eval('#t-cmds tbody tr code', (cs) => cs.map((c) => c.textContent));
   eq(JSON.stringify(cmds), JSON.stringify(FLOW.commands.map((c) => 'node flow.html ' + c.cmd)), 'every command of flow.json');
   eq(JSON.parse(await page.textContent('#src')).version, FLOW.version, 'the definition as it is');
-  if (dagre) {
-    eq(await page.getAttribute('body', 'data-docs'), 'drawn', 'drawn with dagre');
-    const labels = await page.$$eval('#f-life .n text:not(.sub)', (ts) => ts.map((t) => t.textContent));
-    for (const st of FLOW.states) assert(labels.includes(st.label), 'the state ' + st.label + ' is drawn');
-    for (const id of ['f-put', 'f-pull', 'f-loop', 'f-runner', 'f-git']) assert((await page.$$('#' + id + ' .n')).length > 2, id + ' is drawn');
-  } else {
-    eq(await page.getAttribute('body', 'data-docs'), 'no-dagre', 'no dagre');
-    assert((await page.textContent('#docs')).includes('needs the layout library dagre'), 'says why');
-  }
-  eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll at 390 px');
   // Back to the queues: the page starts afresh, without the docs.
   await page.click('#docs-back');
   await page.waitForFunction(() => !document.querySelector('#docs'), null, { timeout: 5000 });
@@ -4462,6 +4693,199 @@ test('R5.s: two taps on Bless while the card is still read are one answer, and n
   eq(await page.isVisible('#lost'), false, 'no "changed somewhere else"');
   eq(await page.textContent('#banner'), '', 'no banner');
   eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.includes('se:parked'), '1 false', 'one record');
+});
+
+// ---------- Nothing scrolls to the side (SPEC R5.d) ----------
+const WIDTHS = [360, 390, 768, 1280, 1848];
+// What must be in each drawing, from flow.json: the steps, and the moves as "from to".
+const moves = (list) => list.map(([x, y]) => x + ' ' + y).sort();
+const GIT = FLOW.transitions.filter((t) => t.git).length;
+const DRAWN = {
+  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves(FLOW.transitions.flatMap((t) => [].concat(t.from).map((f) => [f, t.to]))) },
+  'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
+  // pull: its role, the four steps of the review, a question for the state and for each filter, and the five ends of the work.
+  'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
+  'f-git': { count: [2 + 2 * GIT, 1 + 2 * GIT] },
+};
+test('R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too', async (b) => {
+  assert(!require('../../src/page/draw.js').wrap('lease ends · tool', 12).some((l) => l.startsWith('·')), 'the dot stays with the part before it');
+  for (const dagre of [true, false]) {
+    const { page, ctx, errors } = await openDocs(b, { width: WIDTHS[0], height: 900 }, dagre);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const got = await page.$$eval('#docs svg', (all) => all.map((svg) => {
+        const box = svg.getBoundingClientRect(), panel = svg.closest('.panel').getBoundingClientRect();
+        const scale = box.width / svg.viewBox.baseVal.width, seen = svg.getBBox();
+        const boxes = [...svg.querySelectorAll('.n')].map((n) => ({ id: n.dataset.node, r: n.getBoundingClientRect() }))
+          .concat([...svg.querySelectorAll('.lab')].map((n) => ({ id: 'the label ' + n.parentNode.textContent, r: n.getBoundingClientRect() })));
+        const over = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
+        return {
+          id: svg.id, left: box.left - panel.left, right: panel.right - box.right, out: seen.x < -1 || seen.y < -1 || seen.x + seen.width > svg.viewBox.baseVal.width + 1 || seen.y + seen.height > svg.viewBox.baseVal.height + 1,
+          small: Math.min(...[...svg.querySelectorAll('text')].map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
+          nodes: [...svg.querySelectorAll('.n')].map((n) => n.dataset.node), edges: [...svg.querySelectorAll('.e[data-move]')].map((e) => e.dataset.move).sort(),
+          // In a tree, a line leaves and reaches a decision on its outline, not in the air beside a tip.
+          loose: svg.dataset.by !== 'tree' ? [] : [...svg.querySelectorAll('.e[data-move]')].flatMap((e) => {
+            const path = e.querySelector('path'), ends = [path.getPointAtLength(0), path.getPointAtLength(path.getTotalLength())];
+            return e.dataset.move.split(' ').filter((id, i) => {
+              const tip = svg.querySelector('[data-node="' + id + '"] polygon');
+              if (!tip) return false;
+              const o = tip.getBBox(), at = Math.abs(ends[i].x - o.x - o.width / 2) / (o.width / 2) + Math.abs(ends[i].y - o.y - o.height / 2) / (o.height / 2);
+              return Math.abs(at - 1) > 0.03;
+            }).map((id) => e.dataset.move + ' at ' + id);
+          }),
+          // A word that stands alone in a line of a long text, and a label whose line starts with the dot. From 390 px up a box
+          // has the width for its text; only a word as long as the line itself may stand alone.
+          alone: [...svg.querySelectorAll('.n')].concat([...svg.querySelectorAll('.lab')].map((l) => l.parentNode)).flatMap((n) => {
+            const lines = [...n.querySelectorAll('text:not(.sub)')].map((t) => t.textContent), longest = Math.max(...lines.map((l) => l.length));
+            return lines.filter((l) => l.startsWith('·') || (n.dataset.node && lines.length > 2 && !l.includes(' ') && l.length < longest)).map((l) => l + ' in ' + (n.dataset.node || lines.join(' / ')));
+          }),
+          over: boxes.flatMap((p, i) => boxes.slice(i + 1).filter((q) => over(p.r, q.r)).map((q) => p.id + ' and ' + q.id)),
+        };
+      }));
+      eq(got.map((d) => d.id).sort().join(), Object.keys(DRAWN).sort().join(), 'the drawings');
+      for (const d of got) {
+        const where = d.id + ' at ' + width + ' px' + (dagre ? '' : ' without dagre') + ': ', want = DRAWN[d.id];
+        assert(d.left >= 0 && Math.abs(d.left - d.right) <= 2, where + 'not in the middle: ' + d.left + ' left, ' + d.right + ' right');
+        assert(d.small >= 11 - 0.01, where + 'text of ' + d.small + ' px');
+        assert(!d.out, where + 'something lies outside the drawing');
+        eq(d.over.join('; '), '', where + 'boxes or labels that lie over each other');
+        eq(d.loose.join('; '), '', where + 'lines that miss the outline of a decision');
+        if (width >= 390) eq(d.alone.join('; '), '', where + 'words that stand alone');
+        if (want.count) eq(d.nodes.length + ' ' + d.edges.length, want.count.join(' '), where + 'its steps and moves');
+        else {
+          eq(d.nodes.slice().sort().join(), want.nodes.map((n) => n.id || n).sort().join(), where + 'its steps');
+          eq(d.edges.join(), typeof want.edges[0] === 'string' ? want.edges.join() : moves(want.edges).join(), where + 'its moves');
+        }
+      }
+    }
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+    await ctx.close();
+  }
+});
+
+// Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.
+const sideways = (page) => page.evaluate(() => {
+  const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');
+  const out = [], named = [], root = document.documentElement;
+  const say = (e, text) => { named.push(e); out.push(text); };
+  if (root.scrollWidth > root.clientWidth) out.push('the page: ' + root.scrollWidth + ' px');
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.closest('svg') !== null && e.tagName !== 'svg') continue;
+    // A place is named once: what lies inside it follows from it.
+    if (named.some((n) => n.contains(e))) continue;
+    if (!e.checkVisibility({ visibilityProperty: true })) continue;
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    if (!r.width || !r.height) continue;
+    const where = (e.parentElement.closest('[id],[class]') ? name(e.parentElement.closest('[id],[class]')) + ' > ' : '') + name(e);
+    if (e.scrollWidth > e.clientWidth + 1 && cs.overflowX !== 'visible' && cs.textOverflow !== 'ellipsis') say(e, where + ': ' + e.scrollWidth + ' px in ' + e.clientWidth);
+    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+  }
+  return out;
+});
+// A phone whose text is set to 150 %.
+const BIG_TEXT = { content: 'html { -webkit-text-size-adjust: 150% !important; text-size-adjust: 150% !important }' };
+const WORD = 'averyveryverylongwordwithoutspaces'.repeat(3), LONG_PATH = 'packages/some-product/src/node/runner/a-folder-with-a-long-name/another-folder/file.with.a.long.name.test.js';
+const row = (cell, cells) => '<tr>' + cells.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>';
+const WIDE = '<table><thead>' + row('th', ['#', 'Requirement', 'Criticality', 'Responsible', 'Description', 'Verification', 'Location', 'Consequence']) + '</thead><tbody>' +
+  row('td', ['1', 'The importer refuses a broken file', 'high', 'the integrator', 'It names every problem of the file at once, with the line.', '<code>npm run test:importer -- --watch=false</code>', LONG_PATH, 'unrecoverable']) + row('td', ['2', WORD, 'low', 'person', 'short', 'none', '<code>' + LONG_PATH + '</code>', '-']) + '</tbody></table>';
+const WIDE_BODY = H(1, 'CP9 ' + WORD) + H(2, 'For the person') + '<ol><li>One thing in <code>' + LONG_PATH + '</code>.</li></ol>' + H(2, 'Bottom line') + '<p>' + LONG_PATH + ' ' + WORD + '</p>' +
+  H(2, 'Decisions') + WIDE + '<table><tbody>' + row('td', ['Path', LONG_PATH]) + row('td', ['Word', WORD]) + '</tbody></table>' +
+  H(2, 'Tests') + '<pre><code>node flow.html push 123 ./a-file-with-a-long-name.md --repo owner/a-repository-with-a-long-name --as agent --by session_0123456789abcdef\n    ' + WORD + '</code></pre>';
+test('no view of the tool needs a sideways scroll, in the page or in any part of it, from 360 to 1848 px', async (b, fake) => {
+  const found = [];
+  const look = async (page, view, widths = WIDTHS) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => { for (const d of document.querySelectorAll('main details, #docs details, dialog[open] details')) d.open = true; });
+      await page.waitForTimeout(100);
+      for (const f of await sideways(page)) found.push(view + ' at ' + width + ' px: ' + f);
+    }
+  };
+  seedPlan(fake, 100);
+  fake.add({ number: 1, title: 'CP1 A long title with ' + LONG_PATH, body: '---\nestimate_min: 10\n---\nx', body_html: WIDE_BODY, labels: ['se:package', 'se:iter-2', 'se:wait-input'], comments: [{ body: 'A comment with ' + LONG_PATH + ' and ' + WORD }] });
+  fake.add({ number: 2, title: 'CP2 ' + WORD, labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUTPUT_BODY });
+  fake.add({ number: 3, title: 'CP3 A work item', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page, ctx } = await open(b, fake, { view: 'mvp', poll: 60000 });
+  await ready(page);
+  await until(() => page.$('#sw-body .ticket'), 5000, 'the card is read');
+  await look(page, 'MVP');
+  await page.click('#sw-acts [data-act="comment"]');
+  await look(page, 'MVP with the comment open');
+  await page.click('#tabs [data-tab="queues"]');
+  for (const n of [1, 2, 3]) {
+    if (!(await page.isVisible('#panel-' + n))) await page.click('[data-item="' + n + '"] > summary');
+    await page.waitForSelector('#panel-' + n + '[data-loaded="1"]', { timeout: 5000 });
+  }
+  await look(page, 'List with open issues');
+  await page.click('#tabs [data-tab="plan"]');
+  await look(page, 'Plan');
+  await page.click('#where > summary');
+  await look(page, 'the list of repositories');
+  await page.click('#where [data-act="add"]');
+  await look(page, 'the form for a repository');
+  await page.keyboard.press('Escape');
+  for (const [act, box] of [['help', '#help'], ['settings', '#settings']]) {
+    await page.evaluate(() => { document.getElementById('menu').open = true; });
+    if (act === 'help') await look(page, 'the menu');
+    await page.click('#menu [data-action="' + act + '"]');
+    await page.waitForSelector(box + '[open]');
+    for (const c of act === 'help' ? await page.$$('#help [data-chapter]') : [null]) {
+      if (c) await c.click();
+      await look(page, act + (c ? ', ' + await c.textContent() : ''));
+    }
+    await page.keyboard.press('Escape');
+  }
+  await ctx.close();
+  const first = await open(b, fake, { fresh: true });
+  await first.page.waitForSelector('#first[open]');
+  await look(first.page, 'the token form');
+  await first.ctx.close();
+  const docs = await openDocs(b, { width: 360, height: 900 });
+  await look(docs.page, 'the flow page');
+  const phone = await openDocs(b, { width: 360, height: 900 }, true, { isMobile: true, hasTouch: true });
+  await phone.page.addStyleTag(BIG_TEXT);
+  assert(await phone.page.$eval('#t-sample td', (td) => parseFloat(getComputedStyle(td).lineHeight) > 0 && td.getBoundingClientRect().height > 40), 'the text is larger');
+  await look(phone.page, 'the flow page with text at 150 %', [360, 390]);
+  // On a tablet and wider, the name of a setting and of a command stands in one line, and the tables still fit.
+  for (const width of [701, 768, 1280]) {
+    await docs.page.setViewportSize({ width, height: 900 });
+    eq(await docs.page.$$eval('#docs table[data-stack] td:first-child code', (all) => all.filter((c) => c.getClientRects().length > 1).map((c) => c.textContent).join('; ')), '', 'names that break at ' + width + ' px');
+    for (const f of await sideways(docs.page)) found.push('the flow page at ' + width + ' px: ' + f);
+  }
+  assert(!found.length, 'places that need a sideways scroll:\n' + [...new Set(found)].join('\n'));
+});
+test('R5.e: a table of a card that fits stays as it was, also with a path in it, and so do the names of the metadata', async (b, fake) => {
+  const table = '<table><thead>' + row('th', ['File', 'Lines', 'Change']) + '</thead><tbody>' + row('td', ['src/page/cockpit.js', '120', 'Reads the list once']) + row('td', ['test/page/run.cjs', '88', 'Two tests']) + '</tbody></table>';
+  fake.add({ number: 1, title: 'CP1 A table', body: '---\nestimate_min: 10\n---\nx', body_html: H(2, 'Decisions') + table, labels: ['se:package', 'se:iter-2', 'se:wait-input'] });
+  fake.add({ number: 2, title: 'CP2 A work item', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  for (const n of [1, 2]) await openItem(page, n);
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
+    await page.waitForTimeout(100);
+    // Beside it, the same table as it came, in the same box: that is how it looked before.
+    const [now, plain] = await page.$eval('#panel-1 .table-wrap', (wrap, html) => {
+      const box = document.createElement('div');
+      box.className = 'table-wrap'; box.innerHTML = html;
+      wrap.after(box);
+      const cells = (w) => [...w.querySelectorAll('th, td')].map((c) => { const r = c.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }).join(' ');
+      const both = [cells(wrap), box.scrollWidth > box.clientWidth ? 'does not fit' : cells(box)];
+      box.remove();
+      return both;
+    }, table);
+    eq(now, plain, 'the table at ' + width + ' px');
+  }
+  // The names of the metadata stand in one line each wherever 9em are left for the values.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const names = await page.$$eval('#panel-2 dl.meta-list dt', (all) => all.map((dt) => {
+    const lines = document.createRange(); lines.selectNodeContents(dt);
+    return lines.getClientRects().length > 1 ? dt.textContent : '';
+  }));
+  assert(names.length > 3, 'the metadata is read');
+  eq(names.filter(Boolean).join('; '), '', 'names that break at 600 px');
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").

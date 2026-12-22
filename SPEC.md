@@ -116,7 +116,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (k). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
-  GitHub again for cards that have not changed. (UC5, UC2)
+  GitHub again for cards that have not changed. Nothing scrolls to the side, from 360 px up: "I never want to have to
+  scroll to the side" (the person, 22 Dec). A drawing is laid out for the width it has, and stands in the middle:
+  "figures and diagrams should be centered". (UC5, UC2)
 - e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List and
   Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
   drop-down of the repositories, the menu and the buttons, and no other text. (UC5)
@@ -203,6 +205,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that card, for half a second before the finger came down. It does not matter what moved it: a poll, a message, a sort, an
   answer or the person's own scroll. The same holds for the folds beside the buttons, in the list, its opened rows and MVP.
   The keyboard is free of this. (UC5)
+- u. Beside the metadata of the Overview, or under it on a narrow page, a small diagram shows what the card is for: the use
+  case, the story and the value of the first requirement it serves that does not hold for every card. The project's trace
+  file states them (`way`, `every`); a file without them draws nothing. Beside it stands only what is on the same way,
+  with the same use case and the same value; the rest is not drawn, for "Serves" in the metadata names all. What holds for
+  every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
+  through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
+  not one to a value that every story serves without naming it (`implied`). (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
