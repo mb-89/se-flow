@@ -803,6 +803,25 @@ test('T31e a draw asks for the iteration once for each repository, not once for 
   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
 });
 
+test('T31f a card that closes while the list is read page by page hides no other card (R5.i)', async (b, fake) => {
+  for (let n = 1; n <= 130; n++) fake.add({ number: n, title: 'AA' + n + ' One', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
+  const { page } = await open(b, fake, { list: 4000, storage: NO_MVPS });
+  await ready(page);
+  eq(await count(page, 'waiting'), 130, 'all wait');
+  let closed = 0;
+  // The list has changed, so all of it is read again: a card of the first page closes before the second page is sent.
+  fake.failFn = (r) => {
+    if (!closed && isWholeList(r) && r.query.page === '2') { closed = Number(first); fake.change(closed, (i) => { i.state = 'closed'; }); }
+    return null;
+  };
+  let first = 0;
+  fake.onList = (rec, list) => { if (!first && isWholeList(rec) && list.length) first = list[0].number; };
+  fake.change(65, (i) => { i.title = 'AA65 Changed'; });
+  await until(() => closed, 9000, 'the second page is asked for');
+  await page.waitForTimeout(700);
+  eq(await count(page, 'waiting'), 129, 'every open card still waits');
+});
+
 test('T31d a card that waits and is not among the queues is named in each view, never "Nothing waits for you" alone (R5.d, R8.c)', async (b, fake) => {
   const wait = (iter) => ['se:package', 'se:wait-input'].concat(iter ? ['se:iter-' + iter] : []);
   fake.add({ number: 1, title: 'AA1 Bless me', labels: wait(2), body: INPUT_BODY });

@@ -435,7 +435,7 @@ function startCockpit() {
   }
   // The open list with its own ETag, page by page (DEC-U70). A new dependency link does not change an issue's update
   // time, but it changes the list: so the list is asked too, every LIST_MS, and only while a view shows what is
-  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it goes. Returns
+  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it for good goes. Returns
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
   const listDue = (st) => !lightView() && Date.now() - (st.listAt || 0) >= LIST_MS;
@@ -464,7 +464,14 @@ function startCockpit() {
     if (!st.since) for (const i of issues.values()) if (i._repo === repo && !(st.since > i.updated_at)) st.since = i.updated_at;
     if (changed) {
       const open = new Set(pages.flatMap((x) => x.keys));
-      for (const [k, i] of [...issues]) if (i._repo === repo && !open.has(k)) issues.delete(k);
+      // A card that closes while the pages come moves another one to a page already read: one that the list misses goes
+      // only when GitHub says so of the card itself.
+      for (const [k, i] of [...issues]) {
+        if (i._repo !== repo || open.has(k)) continue;
+        const now = await gh(repoPath(repo) + '/issues/' + i.number).then((r) => r.data, (e) => { if (e.status === 404 || e.status === 410) return null; throw e; });
+        if (now && now.state === 'open' && baseLabels(now).includes(PACKAGE)) merge(repo, [now]);
+        else issues.delete(k);
+      }
     }
     return changed;
   }
