@@ -4922,7 +4922,7 @@ test('R5.s: after an answer the next row that shows takes the place of the answe
   await page.evaluate((n) => document.querySelector('[data-item="' + n + '"] > summary [data-act="bless"]').click(), l[20]);
   await until(async () => !(await rows()).includes(l[20]), 5000, 'answered');
   const at = await page.$eval('[data-item="' + l[21] + '"]', (x) => Math.round(x.getBoundingClientRect().top));
-  eq(at, 0, 'the next row is at the top');
+  assert(Math.abs(at) <= 1, 'the next row is at the top, to the pixel a browser scrolls by: ' + at);
   eq(await page.evaluate(() => document.activeElement.closest('.item').dataset.item), l[21], 'with the focus');
 });
 

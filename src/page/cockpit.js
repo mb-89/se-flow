@@ -2026,12 +2026,13 @@ function startCockpit() {
       msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
       return;
     }
+    // Read before the buttons go off: a browser may take the focus from a button that goes off.
+    const hadFocus = d0 && d0.contains(document.activeElement);
     for (const b of buttons.children) b.disabled = true;
     const typed = ta.value;
     // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
     // so the person does not scroll back up after each answer.
     const rowsBefore = waitingRows();
-    const hadFocus = d0 && d0.contains(document.activeElement);
     const y0 = d0 ? Math.max(0, d0.getBoundingClientRect().top) : 0;
     // A row that the filter hides leaves no place.
     const rows = [...$('#queues').querySelectorAll('.queue:not([hidden]), .item:not([hidden])')];
@@ -2065,10 +2066,10 @@ function startCockpit() {
     const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
     if (!i || reading.has(k)) return;
+    const hadFocus = d0 && d0.contains(document.activeElement); // before the buttons go off, as in answer()
     for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
     // Park folds the row and moves it to "Parked"; the rows below move up. The comment text stays for later.
     const rowsBefore = waitingRows();
-    const hadFocus = d0 && d0.contains(document.activeElement);
     let going;
     inPlace(() => {
       if (d0) { d0.open = false; closeBubble(d0, false); }
