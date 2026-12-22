@@ -151,7 +151,8 @@ function startCockpit() {
       // By green: the least green first, for the work is there.
       { key: 'shares', label: '%', menu: '% green', name: 'Green, yellow and red lines', cls: 'flow', shown: true, value: (i) => (sharesOf(i) || {}).g, draw: (cell, i) => drawShares(cell, i) },
       { key: 'group', label: 'Group', cls: 'group', shown: true, pick: true, groups: true, value: (i) => groupOf(i) },
-      { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name },
+      { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name,
+        also: 'state', marks: (i) => [[PARKED, 'parked'], [URGENT, 'urgent']].filter(([l]) => labelsOf(i).includes(l)).map(([, word]) => word) },
       { key: 'step', label: 'Step', pick: true, groups: true, value: (i) => stepOf(i) },
       { key: 'repo', label: 'Repository', pick: true, groups: true, em: 10, value: (i) => i._repo },
       { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },

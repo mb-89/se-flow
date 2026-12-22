@@ -4362,6 +4362,43 @@ test('R5.s: "the filters that are in a small menu": the values of each field wit
   eq(await page.isVisible('.list-clear'), false, 'nothing left to clear');
 });
 
+test('R5.s: "Filter table" reads the filter language; a text that cannot be read keeps the last filter and says why', async (b, fake) => {
+  const { page, errors } = await inTable(b, fake, { viewport: { width: 360, height: 780 } });
+  fake.issues.get(5).labels.push('se:parked');
+  await page.reload();
+  await ready(page);
+  await page.click('[data-item="2"] > summary button[data-act="comment"]');
+  await page.fill('[data-item="2"] .bubble textarea', 'My words');
+  await menuOpen(page, 'Filter');
+  const type = (text) => page.fill('.list-find', text);
+  const why = async () => [await page.isVisible('.list-why'), await page.textContent('.list-why'), await page.getAttribute('.list-find', 'aria-invalid')].join('|');
+  await type('group: tpl2');
+  eq(await rows(page), '1,5', 'a column by its name');
+  eq(await why(), 'false||', 'nothing to explain');
+  await type('group: tpl2 and not parked');
+  eq(await rows(page), '1', 'and, not, a mark');
+  await type('group: tpl2 and not "below the"');
+  eq(await rows(page), '1', 'a phrase');
+  await type('group: tpl2 and not "below the" or group:');
+  eq(await rows(page), '1', 'a text on its way keeps the last filter');
+  eq(await why(), 'true|the value after "group:" is missing|true', 'the reason');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  const box = async (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.right]; });
+  const [field, line] = [await box('.list-find'), await box('.list-why')];
+  eq(line[0] >= field[1] && line[2] <= 360, true, 'it stands below the field, in the menu');
+  await page.reload();
+  await ready(page);
+  eq(await rows(page), '1', 'the device keeps the last filter too');
+  await menuOpen(page, 'Filter');
+  eq(await page.inputValue('.list-find'), 'group: tpl2 and not "below the" or group:', 'and the text');
+  await type('state: waiting tenth');
+  eq(await rows(page), '3', 'the state, and a word anywhere');
+  await type('');
+  eq(await why(), 'false||', 'an empty field shows all');
+  eq(await page.inputValue('[data-item="2"] .bubble textarea'), 'My words', 'the typed comment is there');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.s: the menu shows and hides the columns; the title stays', async (b, fake) => {
   const { page } = await inTable(b, fake);
   const cols = () => page.$$eval('.list-col', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.dataset.col).join());
