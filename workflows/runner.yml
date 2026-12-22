@@ -1,4 +1,4 @@
-# The runner of se-flow (SPEC R7): the integrator starts it for one card; one agent on API credits works it.
+# The runner of se-flow (SPEC R7): started for one card; one agent on API credits works it.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-runner
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       ask:
-        description: "The integrator's id of this start; the run's name carries it (node flow.html watch --run <ask>)"
+        description: "The id of this start; the run's name carries it (node flow.html watch --run <ask>)"
         required: false
         type: string
       dry_run:
@@ -112,3 +112,18 @@ jobs:
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ secrets.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
         run: node "$FLOW" run --job runner --step hand-in
+  next:
+    needs: run
+    if: ${{ always() && !inputs.dry_run }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Look for what is next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"

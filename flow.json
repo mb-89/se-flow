@@ -5,7 +5,7 @@
     "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
     "loop-runner": "an agent in a session told to run the loop",
     "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the person starts it in the Claude app and closes it; it starts the workers the tool proposes, merges, takes the hard cases, and wakes itself every integrator_check_min",
-    "runner": "the runner workflow on GitHub Actions: the integrator starts it for one card of the repository it runs in",
+    "runner": "the runner workflow on GitHub Actions: the integrator, or the look for work, starts it for one card of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -545,7 +545,7 @@
     {
       "id": "max_workers",
       "value": 3,
-      "does": "How many worker sessions the loop runner keeps going at once.",
+      "does": "How many worker sessions the loop runner keeps going at once, and how many runs of the runner the tool starts by itself beside each other.",
       "new": true
     },
     {
@@ -1017,7 +1017,7 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the integrator for one card: the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
+          "label": "Started for one card, by the integrator or by the look for work (flow-next): the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
           "kind": "end",
           "new": true
         },
@@ -1056,7 +1056,7 @@
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
+          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The end of the run asks for the next look. The integrator reads the outcome (watch) and the card's comment",
           "new": true
         }
       ],

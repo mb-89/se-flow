@@ -12,6 +12,7 @@
 const pull = require('../../pull.js');
 const api = require('../../api.js');
 const { modelFor } = require('../../model.js');
+const github = require('../github.js');
 const { urgentPrice } = require('./box.js');
 const { WORKFLOWS } = require('./workflows.js');
 
@@ -57,4 +58,21 @@ function propose({ plan, settings, now = Date.now() }) {
   return { api: { open: state.open, since: state.since, why: state.why }, cards, start };
 }
 
-module.exports = { propose };
+// The proposal over what a read of the cards gave (cards-source.js), with the comments of each card the API would take:
+// a run may have stopped on it. A card whose comments cannot be read (a recording without them) stays as proposed, and
+// `failed` names it.
+async function settled(src, settings, now) {
+  const failed = new Set();
+  let proposal = propose({ plan: src.plan, settings, now });
+  for (let round = 0; round < 3; round += 1) {
+    const unread = proposal.cards.filter((x) => x.box !== 'session' && !failed.has(x.ref)).map((x) => src.plan.card(x.ref)).filter((c) => c && !c.comments && c.commentCount);
+    if (!unread.length || !src.api) break;
+    for (const c of unread) {
+      try { await github.comments(src.repo, src.api, c); } catch (e) { failed.add(c.ref); }
+    }
+    proposal = propose({ plan: src.plan, settings, now });
+  }
+  return { proposal, plan: src.plan, failed: [...failed] };
+}
+
+module.exports = { propose, settled };

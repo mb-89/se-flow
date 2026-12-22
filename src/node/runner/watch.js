@@ -23,6 +23,8 @@ async function find(gh, run) {
 }
 
 const cardOf = (r) => Number((/#(\d+)/.exec(nameOf(r)) || [])[1]) || null;
+// The cards a run works: the runner's one, or those a sweep was given (run-name "flow-sweep <cards>").
+const cardsOf = (r) => (nameOf(r).includes(WORKFLOWS.sweep.name) ? [...new Set((nameOf(r).match(/\b\d+\b/g) || []).map(Number))] : [cardOf(r)].filter(Boolean));
 
 // One look at a run: { run, url, state, card, model, why, steps }.
 async function look(gh, run) {
@@ -36,6 +38,8 @@ async function look(gh, run) {
     const part = RUNNER_STEPS.find((x) => x.name === s.name);
     if (part) out.steps[part.part] = s.conclusion || s.status;
   }
+  // The run goes on for a moment after its work: a second job asks for the next look (workflows.js).
+  const end = job.status === 'completed' ? job : r;
   // The signs, oldest first: the last one is the state.
   const signs = ((await gh.annotations(job.id)) || []).filter((a) => a.title === 'claimed' || STATES.includes(a.title));
   const last = signs[signs.length - 1];
@@ -48,9 +52,9 @@ async function look(gh, run) {
     out.why = last.message || '';
   } else {
     const failed = RUNNER_STEPS.find((x) => out.steps[x.part] === 'failure');
-    if (failed) { out.state = FAILED[failed.part]; out.why = `the step ${failed.name} failed; the card's comments say why`; } else if (r.status === 'completed') { out.state = r.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${r.conclusion}`; } else { out.state = 'starting'; out.why = last ? last.message : 'the run is on its way to the claim'; }
+    if (failed) { out.state = FAILED[failed.part]; out.why = `the step ${failed.name} failed; the card's comments say why`; } else if (end.status === 'completed') { out.state = end.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${end.conclusion}`; } else { out.state = 'starting'; out.why = last ? last.message : 'the run is on its way to the claim'; }
   }
-  if (out.state === 'started' && r.status === 'completed') { out.state = r.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${r.conclusion}`; }
+  if (out.state === 'started' && end.status === 'completed') { out.state = end.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${end.conclusion}`; }
   return out;
 }
 
@@ -78,4 +82,4 @@ async function start(gh, { card, ask, ref, dryRun = false, within, every, now, s
   return Object.assign({ ask }, got);
 }
 
-module.exports = { look, watch, start, find, STATES };
+module.exports = { look, watch, start, find, cardsOf, STATES };

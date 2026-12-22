@@ -4,9 +4,8 @@
 const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
-const github = require('../node/github.js');
 const runnerSettings = require('../node/runner/settings.js');
-const { propose } = require('../node/runner/propose.js');
+const { settled } = require('../node/runner/propose.js');
 
 module.exports = {
   name: 'propose',
@@ -16,19 +15,8 @@ module.exports = {
     const values = project.load(o.dir).values;
     const settings = Object.assign({}, values, runnerSettings.load(process.env, values));
     const src = await source.cardsFor(o);
-    let r = propose({ plan: src.plan, settings });
-    // A run may have stopped on a card the API would take: its comments say so. Read them for those cards only.
-    // A card whose comments cannot be read (a recording without them) stays as proposed, and the answer names it.
-    const failed = new Set();
-    for (let round = 0; round < 3; round += 1) {
-      const unread = r.cards.filter((x) => x.box !== 'session' && !failed.has(x.ref)).map((x) => src.plan.card(x.ref)).filter((c) => c && !c.comments && c.commentCount);
-      if (!unread.length || !src.api) break;
-      for (const c of unread) {
-        try { await github.comments(src.repo, src.api, c); } catch (e) { failed.add(c.ref); }
-      }
-      r = propose({ plan: src.plan, settings });
-    }
-    Object.assign(r, source.gaps({ ...src, unread: src.unread.concat([...failed]) }));
+    const { proposal: r, failed } = await settled(src, settings);
+    Object.assign(r, source.gaps({ ...src, unread: src.unread.concat(failed) }));
     if (src.save) src.save();
     if (o.json) {
       console.log(JSON.stringify(Object.assign({ repo: src.repo }, r), null, 2));
@@ -39,7 +27,7 @@ module.exports = {
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html why <card> says what holds one back.');
     for (const l of source.incomplete(src)) console.log(l);
-    if (failed.size) console.log(`Not complete: could not read the comments of ${[...failed].join(', ')}, so a run may have stopped there. Remedy: run it again later.`);
+    if (failed.length) console.log(`Not complete: could not read the comments of ${failed.join(', ')}, so a run may have stopped there. Remedy: run it again later.`);
     return 0;
   },
 };

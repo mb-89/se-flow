@@ -16,6 +16,7 @@ const RUNNER = [
   { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
+  { id: 'runs_per_hour', value: 6, does: 'The most runs of the runner and the sweep in any 60 minutes, whoever started them, before the tool starts no more by itself (flow-next). 0: nothing starts by itself; the integrator and a run by hand still start one.' },
   { id: 'heartbeat_s', value: 300, does: "Seconds between two updates of a working job's comment with the agent's last steps." },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
   { id: 'batch_poll_s', value: 60, does: 'Seconds between two polls of a batch.' },

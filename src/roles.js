@@ -50,7 +50,7 @@ const steps = {
     api: () => 'propose\'s api.open, against the last look',
     tell: () => 'in this session, and in the notice of the page (it reads the same comments); api.why says why',
     act: (v) => `subscribe_pr_activity for each pull request of a card: that is how GitHub's events reach you; a card sent back ${v.sent_back_limit} times is yours`,
-    start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'; only while no other sweep waits or runs: they run one after the other, and a waiting one goes on with the answers of the one before it), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. `
+    start: () => `propose's start: each session (start.sessions), the sweep (start.sweep: gh workflow run flow-sweep.yml -f cards='<its cards>'; only while no other sweep waits or runs: they run one after the other, and a waiting one goes on with the answers of the one before it), the probe (start.probe: ${flow} start <card>); each card of start.either goes to the box that has fewer running: count your live worker sessions and the running runner workflows. The look for work (flow-next) starts cards of start.either and the sweep by itself too, after each run and each event, at most runs_per_hour runs in an hour: what it started is claimed or has a run on its way, and is not yours to start. `
       + 'You start each worker session yourself: create_session on the model propose names, with permission_mode auto (every session runs in Auto mode), source_url https://github.com/<owner>/<name> (without it the worker cannot reach GitHub), title worker <owner>/<name>#<n>, and the worker\'s prompt below. Workers start no sessions',
     check: (v) => `start_check_min is ${v.start_check_min}. A runner workflow: ${flow} start <card> --json waits, and answers started or why not (claim-lost, api-closed, sign-in-refused, released). `
       + `A worker session messages you at once with its sign (claimed and its model, or why not); no sign within ${v.start_check_min} min: look at the session, and release a dead one's card (released, not failed)`,
@@ -59,14 +59,14 @@ const steps = {
     sleep: () => 'end your turn: the wake, a message or a pull request\'s event starts the next one',
   },
   runner: {
-    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask; GitHub runs one run per card at a time',
+    started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-itself: the look for work started it); GitHub runs one run per card at a time',
     may_take: () => `${flow} pull --as runner --card <n>, at the claim, right before the agent starts`,
     claim_lost: () => 'the step Claim fails, with the state claim-lost and why',
     claim: () => 'the claim ends with this run: any later start of the runner sees that it has ended',
     signed_in: () => 'by the identity or the key; the states api-closed and sign-in-refused end the run here',
     acknowledged: (v) => `within start_check_min (${v.start_check_min} min) of the start: the state started`,
     work: (v) => `work_minutes is ${v.work_minutes}; heartbeat_s is ${v.heartbeat_s}`,
-    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped`,
+    hand_in: () => `${flow} push <card> <file>; the states done, released, api-closed or stopped; a run that dies here or before asks for the next look too, which ends its claim`,
   },
 };
 

@@ -113,7 +113,7 @@ test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when i
 
 test('R9.a: every workflow job takes flow.html from se-flow\'s dev file and hands its event to it; no setting is in a file', () => {
   assert.strictEqual(workflows.DEV_URL, 'https://mb-89.github.io/se-flow/dev/');
-  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate() };
+  const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), next: workflows.next() };
   for (const [name, text] of Object.entries(texts)) {
     const fetches = text.split(`curl -fsSL --retry 3 -o "$FLOW" "${workflows.DEV_URL}"`).length - 1;
     assert.strictEqual(fetches, 1, `${name}: its job fetches the file`);

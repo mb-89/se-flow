@@ -122,8 +122,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - c. No number splits designers from builders: the order decides. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
-- a. The integrator starts a run for one card. The run takes that card or none; it picks no other card and starts
-  no other run. A run by hand works too. (UC7)
+- a. A run works one card. It takes that card or none, and picks no other. The integrator starts it, a person by
+  hand, or the look for work (g). (UC7)
 - b. The run claims its card when it runs, right before the agent starts. A card the runner may not take then is not
   taken (claim-lost). (UC7)
 - c. Within `start_check_min` of a start, the integrator knows that the run works the card, or why not: each part
@@ -146,6 +146,16 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
   broken. What only a session shows is not probed, and its row names the steps by hand. The runner installs one named
   version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
+- g. The runner starts on its own, and leans on no schedule. The look for work (`flow-next`) ends the claims of ended
+  runs and starts what `propose` gives the API box. The end of each run asks for a look, also of a run that died. An
+  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker. A schedule at
+  minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
+  events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
+  at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,
+  or that two runs gave back, is not started again by itself before it is handed in or a person writes on it.
+  When nothing at all happens in a repository (no run, no event, no wake of the integrator, and GitHub drops the
+  schedule), a dead claim stays: it holds only its own card, and the first of these ends it, or by hand
+  `run --stage watchdog` or `release`. (UC7)
 
 **R8 Ask the tool.** The tool shall answer every role with node:
 - a. `how <role>` gives the role's steps; `moves <card>` the open moves and who may make each; `why <card>` the

@@ -1,4 +1,4 @@
-# The events of the issues: the gate on card writes from outside.
+# The events of the issues: the gate on card writes from outside, and the look for work a card made ready.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 # A workflow's own writes start no workflow, so the gate's revert does not loop.
@@ -9,6 +9,7 @@ on:
     types: [opened, edited, labeled, unlabeled, closed, reopened]
 
 permissions:
+  actions: write
   contents: read
   issues: write
 

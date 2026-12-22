@@ -116,14 +116,17 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
    claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
    card to claim.
-5. **No rings.** Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
+5. **No rings, and no waiting for a schedule.** The runner starts on its own (SPEC R7.g; the person, 22 Dec: a
+   cron did not fire once in five hours, while 17 dispatched runs worked). The end of each run and each event that makes a
+   card ready start `flow-next`, which looks for work and starts it, within `runs_per_hour`. Its schedule is the last
+   net. Nothing rings a session: a fire starts a fresh session without tools (below). What carries the work:
    the integrator's own wake every `integrator_check_min` minutes, and the pull requests it subscribes to
    (`subscribe_pr_activity`). A workflow run reports on the card's issue and its pull request, and the integrator reads
    them when it looks (`watch`). The doorbell's code is gone (the person, 21 Dec, 22:00); the page never rang (the fire
    endpoint answers no browser: no CORS, A1's measurement).
-6. **The repository keeps three thin files**, `flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`. Each takes
+6. **The repository keeps four thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`. Each takes
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
-   update. No file holds a schedule and no job rings. `flow-doorbell.yml` goes.
+   update. Only `flow-next.yml` holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
 
 **Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first
 draft is gone too, see point 2):
@@ -148,7 +151,7 @@ draft is gone too, see point 2):
    roles, the settings, and each step as SIPOC (supplier, input, process, output, customer). CUE validates it, so
    se-flow writes no validator of its own; for example, every input of a step is the output of an earlier step, and
    every move has one owner. From it come, generated and never written by hand: `flow.json`, which the tool reads;
-   the three thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
+   the thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
    behaviour stays in `flow.html`. `contract/flow.cue` stays the contract toward the projects and takes its types
    from the same definition.
 

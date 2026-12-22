@@ -1,5 +1,6 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
-// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events. By hand,
+// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, hand-in), sweep, events, next (the look that starts what is ready,
+// src/node/runner/next.js). By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
 // nothing. The stages: heartbeat (the comment with the agent's last steps), watchdog (the look at the claims by hand:
 // it ends those whose owner has ended).
@@ -14,10 +15,14 @@ const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
 const heartbeat = require('../node/runner/heartbeat.js');
 const event = require('../node/runner/event.js');
+const nextLook = require('../node/runner/next.js');
+const github = require('../node/github.js');
+const source = require('../node/cards-source.js');
+const { WORKFLOWS } = require('../node/runner/workflows.js');
 
 const STAGES = ['all', 'heartbeat', 'watchdog'];
 // The stages of the workflow files before the thin ones (SE's files until it runs setup --write again): they keep
-// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing; ring
+// working with the dev file. pick claims the card a run by hand names, and nothing else; next starts nothing (flow-next does); ring
 // rings nothing (there is no doorbell, PLAN.md "Limits of today").
 const OLD_STAGES = ['pick', 'work', 'hand-in', 'next', 'ring'];
 // The parts of the runner's job, each its own step of the workflow, and the nodes each walks.
@@ -98,7 +103,7 @@ function print(ctx, v, code) {
   return code;
 }
 
-const JOBS = ['runner', 'sweep', 'events'];
+const JOBS = ['runner', 'sweep', 'events', 'next'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
@@ -111,6 +116,7 @@ async function job(v) {
   v.ref = env.GITHUB_REF_NAME || v.ref;
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
+  if (v.job === 'next') return nextJob(v);
   const signed = await event.signIn(env);
   try {
     if (v.job === 'sweep') return await sweepJob(v, inputs, signed);
@@ -187,7 +193,7 @@ async function sweepJob(v, inputs, signed) {
   const gh = token && v.repo ? rest.door(v.repo, token) : null;
   const dryRun = signed.way === 'none' || inputs.dry_run === true || inputs.dry_run === 'true';
   // The workflow asks for its cards at every start; a sweep that resumes reads them from the artifact.
-  const next = async (cards) => gh && gh.dispatch(require('../node/runner/workflows.js').WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
+  const next = async (cards) => gh && gh.dispatch(WORKFLOWS.sweep.file, v.ref || 'main', { cards: cards.join(' '), resume: String(env.GITHUB_RUN_ID || ''), door, ...(dryRun ? { dry_run: 'true' } : {}) });
   const r = await sweeps.sweepOn({
     repo: v.repo, deps, settings: settingsOf.load(env, deps.settings()), out, door, resume: !!resume, numbers, runUrl: v['run-url'], gh, dryRun,
   }, next);
@@ -196,23 +202,37 @@ async function sweepJob(v, inputs, signed) {
   return 0;
 }
 
-// The events of the repository's issues (the gate's workflow): each goes to the gate. Any other event asks nothing.
+// The look for what is next (flow-next): it ends the claims of ended runs and starts what is ready.
+async function nextJob(v) {
+  const ctx = context(v);
+  ctx.path = [];
+  const read = () => source.cardsFor({ repo: v.repo });
+  await nextLook.next({ repo: v.repo, ref: v.ref, gh: ctx.gh, deps: ctx.deps, settings: ctx.settings, signedIn: event.hasSignIn(process.env), dryRun: ctx.dryRun, say: ctx.say, read });
+  return print(ctx, v, 0);
+}
+
+// The events of the repository's issues (the gate's workflow): each goes to the gate, and one that makes a card ready
+// asks for a look. Any other event asks nothing.
 async function events(v) {
   const file = process.env.GITHUB_EVENT_PATH;
-  if (v.event === 'issues') return require('./gate.js').run(['--event', file, '--repo', v.repo]);
   const ctx = context(v);
+  if (v.event === 'issues') {
+    await require('./gate.js').run(['--event', file, '--repo', v.repo]);
+    ctx.say(await nextLook.ask(JSON.parse(fs.readFileSync(file, 'utf8')), { repo: v.repo, api: github.restApi(ctx.token), settings: ctx.settings, gh: ctx.gh, ref: v.ref }));
+    return print(ctx, v, 0);
+  }
   ctx.say(`The event ${v.event} asks nothing of the tool now.`);
   return print(ctx, v, 0);
 }
 
-// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: the integrator starts each run.
+// A stage of the older workflow files. Their hourly pick only ends the claims whose owner has ended: flow-next starts the runs.
 async function oldStage(ctx, v) {
-  if (v.stage === 'next') { ctx.say('Nothing to start: the integrator starts each run now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
+  if (v.stage === 'next') { ctx.say('Nothing to start: the workflow flow-next starts the runs now (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'ring') { ctx.say('Nothing rings: there is no doorbell (node flow.html setup --write writes the new workflows).'); return print(ctx, v, 0); }
   if (v.stage === 'pick') {
     if (!ctx.wanted) {
       if (ctx.gh) await runner.lookAtClaims(ctx.deps, ctx.repo, { dryRun: ctx.dryRun }, ctx.say);
-      ctx.say('Nothing to pick: the integrator starts each run for one card now (node flow.html setup --write writes the new workflows).');
+      ctx.say('Nothing to pick: the workflow flow-next starts each run for one card now (node flow.html setup --write writes the new workflows).');
       return print(ctx, v, 0);
     }
     ctx.path = [];

@@ -35,6 +35,10 @@ function inputsOf(env) {
 
 const AUDIENCE = 'https://api.anthropic.com';
 
+// Whether the environment holds what a run signs in with, by the rule of signIn: a look that starts runs asks it, and
+// takes no identity token for that.
+const hasSignIn = (env) => !!((env.ANTHROPIC_FEDERATION_RULE_ID && env.ANTHROPIC_ORGANIZATION_ID) || env.ANTHROPIC_API_KEY);
+
 // Signs the job in to the Claude API (as SE's card-runner.yml did in shell): by GitHub's identity token where the
 // federation rule and the organization are set and the job may ask for an identity token; else with the key; else
 // none (every run is then a dry run). The API takes each identity token once, so a fresh one goes into the file
@@ -106,4 +110,4 @@ function withDeadline(minutes, base = spawn) {
   };
 }
 
-module.exports = { applyVars, inputsOf, signIn, installAgent, startHeartbeat, withDeadline, AUDIENCE };
+module.exports = { applyVars, inputsOf, hasSignIn, signIn, installAgent, startHeartbeat, withDeadline, AUDIENCE };

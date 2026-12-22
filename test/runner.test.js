@@ -154,7 +154,7 @@ test('R7.c: an agent that cannot start releases the card (setup), and a sign-in 
   assert.strictEqual(silent.ctx.state.state, 'api-closed', 'the acknowledgement finds the API closed too');
 });
 
-test('R7.a: the runner workflow takes one card from the integrator: no schedule, no chain; one run per card at a time', () => {
+test('R7.a: the runner workflow takes one card: no schedule, and it picks no next one; one run per card at a time', () => {
   const text = workflows.runner();
   assert.doesNotMatch(text, /schedule|cron|chain|slot/);
   assert.match(text, /card:\n {8}description: "The card to work \(issue number\)"\n {8}required: true/);
@@ -591,7 +591,7 @@ test('R7.a: the older workflow files keep working until setup --write: pick clai
   const flowRun = (...a) => spawnSync(process.execPath, [path.join(root, 'flow.html'), 'run', ...a], { encoding: 'utf8', env });
   const hourly = flowRun('--stage', 'pick', '--event', 'schedule', '--chained', '', '--card', '', '--work', tmp(), '--run-url', 'R', '--batch-key', 'no', '--dry-run');
   assert.strictEqual(hourly.status, 0, hourly.stderr);
-  assert.match(hourly.stdout, /Nothing to pick: the integrator starts each run for one card now/);
+  assert.match(hourly.stdout, /Nothing to pick: the workflow flow-next starts each run for one card now/);
   const named = flowRun('--stage', 'pick', '--event', 'workflow_dispatch', '--card', '13', '--dry-run', '--fixture', path.join(__dirname, 'fixtures', 'runner-cards.json'));
   assert.match(named.stdout, /a real run would claim #13/);
   const next = flowRun('--stage', 'next', '--run-id', '1', '--failed', 'false', '--chain', 'true', '--slot', '0', '--event', 'schedule', '--repo', 'o/r');
@@ -675,8 +675,9 @@ test('R9.a: the workflows in workflows/ are the ones the file writes', () => {
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'runner.yml'), 'utf8'), workflows.runner());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'sweep.yml'), 'utf8'), workflows.sweep());
   assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'gate.yml'), 'utf8'), workflows.gate());
+  assert.strictEqual(fs.readFileSync(path.join(root, 'workflows', 'next.yml'), 'utf8'), workflows.next());
   assert.ok(!fs.existsSync(path.join(root, 'workflows', 'doorbell.yml')), 'there is no doorbell');
-  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
+  for (const w of [workflows.runner(), workflows.sweep(), workflows.gate(), workflows.next()]) assert.doesNotMatch(w, /\bring\b|FIRE/, 'no ring job, no fire token');
 });
 
 test('R7.d: no sweep and no event is dropped while another one waits: their groups queue', () => {

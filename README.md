@@ -38,6 +38,11 @@ A worker pulls with `node flow.html pull --as agent`, which names the card, the 
 hands in with `node flow.html push <card> <file>`. The push checks the chapters and refuses with every gap; each
 update adds a row to the card's `## Versions` table with the model that wrote it. A claim names the run or the session
 that holds it and ends with it; `node flow.html release <card>` ends one by hand.
+The API box starts on its own: the end of each run, and each label or closed blocker that makes a card ready, start the
+workflow `flow-next`. It ends the claims of ended runs and starts what waits, at most `runs_per_hour` runs in an hour (0:
+nothing starts by itself). Its schedule is only the last net, for GitHub may run one late or never. When nothing at all
+happens in the repository, a claim of a dead run stays on its card until the next event or run, the integrator's next wake,
+or `node flow.html run --stage watchdog`.
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
 
@@ -63,7 +68,7 @@ nothing until you add `--write`.
 
 1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` (any folder; it is not committed).
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml` and `flow-gate.yml`, and makes the labels. Commit the
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-next.yml`, and makes the labels. Commit the
    workflows. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
    `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,

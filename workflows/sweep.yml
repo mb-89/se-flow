@@ -2,6 +2,7 @@
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 name: flow-sweep
+run-name: "flow-sweep ${{ inputs.cards }}"
 
 on:
   workflow_dispatch:
@@ -74,3 +75,18 @@ jobs:
           name: sweep
           path: ${{ runner.temp }}/sweep
           if-no-files-found: ignore
+  next:
+    needs: sweep
+    if: ${{ always() && !inputs.dry_run }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - name: Look for what is next
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $GH_TOKEN" -d "{\"ref\":\"$GITHUB_REF_NAME\"}" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/flow-next.yml/dispatches"
