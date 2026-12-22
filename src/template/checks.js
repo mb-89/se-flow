@@ -136,7 +136,7 @@ function workItem(body) {
           r.important = r.mark === '!';
           const q = ch.def.questions.find((x) => x.id === r.id);
           r.fact = !!(q && q.fact);
-          r.chapter = ch.name; r.seq = seq++;
+          r.cells = c; r.chapter = ch.name; r.seq = seq++;
           ch.rows.push(r);
         }
       } else if (POINT_SHAPES.includes(shape)) {
@@ -161,6 +161,14 @@ function workItem(body) {
     }
   }
   return w;
+}
+// The deviation a point names in place of a text of its own (PS2.11), or null: that point says what the deviation says.
+const deviationOf = (w, p) => Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.shape === 'deviations' && x.id === p.text.trim()) || null;
+// What each row and point of a body says, by its ID: { id: text }. An answer to one holds while its text stays (SPEC R5.g).
+function sayings(body) {
+  const w = workItem(body);
+  const all = Object.values(w.chapters).flatMap((c) => [...c.rows, ...c.points]);
+  return Object.fromEntries(all.map((x) => [x.id, JSON.stringify([x.cells, x.kind === 'point' && (deviationOf(w, x) || {}).cells])]));
 }
 const questionsOf = (def, kind) => def.questions.filter((q) => !q.kinds || q.kinds.includes(kind));
 const DISPOSITION = /^(#\d+|[\w.-]+\/[\w.-]+#\d+|none)$/;
@@ -310,8 +318,7 @@ function workItemProblems(body, st) {
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
         if (!legacy) out.push(...whyNotProblems(p, w));
-        const dv = /^DV\d+$/.exec(p.text.trim());
-        if (dv && !Object.values(w.chapters).some((c) => c.points.some((x) => x.shape === 'deviations' && x.id === dv[0]))) out.push('open point ' + p.id + ' names ' + dv[0] + ', which is no deviation of this card');
+        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this card');
       } else {
         if (!TEMPLATE.legacy.criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
         if (!p.disp) out.push('point ' + p.id + ' has no disposition: an issue such as #12, or none');
@@ -401,5 +408,5 @@ function swipeOrder(items, isParked, order) {
   return order(items.filter((i) => !isParked(i))).concat(order(items.filter(isParked)));
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  judge, problems, isWorkItem, workItem, workItemProblems, traceProblems, colourOf, isQuestion,
+  judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
   bottomLine, silent, SILENT, blockers, lineAnswers, listOf, partsOf, swipeOrder };

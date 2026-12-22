@@ -1069,19 +1069,29 @@ function startCockpit() {
   // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
   // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
-  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs }
+  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
+  // note are for the text the person read: with another text of the line, they are gone.
+  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
   const REVIEW = { input: 'design', output: 'implementation' };
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
-  function linesOf(k) { if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set() }); return lineState.get(k); }
+  function linesOf(k, issue) {
+    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
+    const ls = lineState.get(k);
+    if (ls.body !== issue.body) {
+      const says = SEChecks.sayings(issue.body);
+      for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
+      Object.assign(ls, { body: issue.body, says });
+    }
+    return ls;
+  }
   // The lines of an issue's review and the lines that keep Bless greyed out.
   function wiLines(issue) {
     const b = SEChecks.bottomLine(SEChecks.workItem(issue.body), REVIEW[tabOf(issue)]);
     return b.lines;
   }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k).ans); }
+  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k, issue).ans); }
   function lineDetail(l) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
@@ -1112,8 +1122,8 @@ function startCockpit() {
     }
     return box;
   }
-  function lineRow(k, d, l, last) {
-    const st = linesOf(k);
+  function lineRow(k, d, l, last, issue) {
+    const st = linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
@@ -1143,6 +1153,8 @@ function startCockpit() {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
+      // The page may hold a newer text by now: the answer is for the one this row shows.
+      linesOf(k, issue);
       // A second click on a pressed answer takes it back.
       if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
@@ -1198,13 +1210,13 @@ function startCockpit() {
     const rest = b.lines.filter((l) => !shown.includes(l));
     if (shown.length) {
       const box = el('div', { class: 'lines' });
-      for (const l of shown) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(box);
     } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
       const box = el('div', { class: 'lines' });
-      for (const l of rest) box.append(lineRow(k, d, l, last[l.id]));
+      for (const l of rest) box.append(lineRow(k, d, l, last[l.id], issue));
       top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
     }
     for (const x of b.loose) top.append(el('p', { class: 'loose', text: 'Outside the table of ' + x.list + ': ' + x.text }));
@@ -1763,7 +1775,7 @@ function startCockpit() {
   function lineOpts(k, issue, act) {
     if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
     const all = wiLines(issue);
-    const ls = lineState.get(k) || { ans: {}, notes: {} };
+    const ls = linesOf(k, issue);
     if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
     const lines = {}, notes = {};
     for (const l of all) {
@@ -1780,9 +1792,9 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const ls = lineState.get(k);
-    const notes = ls ? Object.keys(ls.notes).filter((id) => ls.notes[id].trim()) : [];
-    const lineSent = !!ls && Object.values(ls.ans).includes('send-back');
+    const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
+    const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
+    const lineSent = Object.values(ls.ans).includes('send-back');
     if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
@@ -1924,6 +1936,7 @@ function startCockpit() {
   let swTop = null;                // the key on screen: it stays while the person reads, until it is answered
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
   let swReadFor = '';              // the keys read last
+  const swTexts = new Map();       // key -> the comment typed on a card the person parked
   const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
   const swEl = { card: $('#sw-card'), body: $('#sw-body'), msg: $('#sw-msg'), text: $('#sw-text'), acts: $('#sw-acts'), reason: $('#sw-reason') };
   function swOrder() {
@@ -1934,7 +1947,7 @@ function startCockpit() {
     if (!swipeOn()) return;
     const order = swOrder();
     // While the first read fills the queue, the top follows the order; then it stays while the person reads.
-    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swComment(false); swEl.text.value = ''; swEl.msg.textContent = ''; }
+    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
     const at = swTop ? order.indexOf(swTop) : -1;
     const next = order.filter((k) => k !== swTop)[0];
     const keys = [swTop, next].filter(Boolean);
@@ -2030,6 +2043,7 @@ function startCockpit() {
       return;
     }
     if (act === 'park') {
+      if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
       return parkItem(k, true, swEl.msg, swEl.acts);
@@ -2114,7 +2128,7 @@ function startCockpit() {
           return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
         }
         await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
-        lineState.delete(k);
+        if (act !== 'later') lineState.delete(k);
         opened.delete(k);
         ov.done = true;
         return { ok: true };

@@ -62,10 +62,7 @@ function summaryLines(body, tab) {
 // person finds fine or not), text, why, options: between what the person decides, yes: what a yes does }.
 function pointOf(l, w) {
   if (l.kind === 'point') {
-    // A point that is only the ID of a deviation says what the deviation says.
-    const dv = /^DV\d+$/.exec(l.text.trim());
-    const d = dv && Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.id === dv[0]);
-    return { id: l.id, ask: true, text: d ? d.text : l.text, why: l.problem || l.why || '', options: l.needs === 'decision' ? l.whyNot : '', yes: l.proposal || '' };
+    return { id: l.id, ask: true, text: (C.deviationOf(w, l) || l).text, why: l.problem || l.why || '', options: l.needs === 'decision' ? l.whyNot : '', yes: l.proposal || '' };
   }
   const p = C.partsOf(l.evidence);
   return { id: l.id, ask: false, text: l.question, why: p ? 'Missing: ' + p.missing.join('; ') : l.evidence, options: '', yes: '' };

@@ -10,7 +10,7 @@ const DONE_WORD = { bless: 'Blessed', 'bless-with-changes': 'Blessed with your n
 const KEYS = [['j k', 'next and previous card'], ['y', 'yes to its next question'], ['b', 'bless'], ['n', 'note'], ['s', 'send back'], ['l', 'later'], ['x', 'in or out of the group'], ['o', 'full text'], ['Shift B', 'bless the group'], ['[ ]', 'other group']];
 
 // p: what the page gives: { $, el, ready, deck() the waiting cards that are not parked, parked() their number, repos(),
-// waiters() -> Map key -> Set, titleOf(key), tabOf(issue), lines(key) the person's line answers, replies(key) -> element,
+// waiters() -> Map key -> Set, titleOf(key), tabOf(issue), lines(key, issue) the person's answers to its lines, replies(key) -> element,
 // canWrite() -> null or why not, quick(key, act, text, issue) -> { ok, note }, full(key, box), read(keys), log, setLog }
 function groupView(p) {
   const { $, el } = p;
@@ -21,8 +21,9 @@ function groupView(p) {
   let readFor = '';
   const cards = new Map();         // key -> the card on screen: { e, issue, brief, ... }
   const drafts = new Map();        // key -> the note typed
+  const seen = new Map();          // key -> the body the person saw here last
   const out = new Set();           // the cards the person took out of the group's bless
-  const answered = new Map();      // key -> { act, state: 'writing' | 'done', title }
+  const answered = new Map();      // key -> { act, state: 'writing' | 'done', title, was: the card's last change before it }: until it waits again
   const said = new Map();          // key -> what went wrong
   const briefs = new WeakMap();    // issue -> its brief: one per body read
   const briefOf = (i) => { let b = briefs.get(i); if (!b) { b = G.brief(i, p.tabOf(i)); briefs.set(i, b); } return b; };
@@ -59,8 +60,9 @@ function groupView(p) {
 
   // ---------- What a card waits for ----------
   const open = (k) => cards.has(k) && !answered.has(k);
-  const waitsFor = (c) => c.brief.points.map((x) => x.id).filter((id) => p.lines(c.key).ans[id] !== 'bless')
-    .concat(c.brief.lines.map((l) => l.id).filter((id) => p.lines(c.key).ans[id] === 'send-back' && !c.brief.points.some((x) => x.id === id)));
+  const ansOf = (c) => p.lines(c.key, c.issue).ans;
+  const waitsFor = (c) => c.brief.points.map((x) => x.id).filter((id) => ansOf(c)[id] !== 'bless')
+    .concat(c.brief.lines.map((l) => l.id).filter((id) => ansOf(c)[id] === 'send-back' && !c.brief.points.some((x) => x.id === id)));
   const canBless = (c) => (c.brief.item || c.brief.summary) && !waitsFor(c).length;
   const inGroup = (c) => canBless(c) && !out.has(c.key);
   const noteOf = (k) => (drafts.get(k) || '').trim();
@@ -77,7 +79,7 @@ function groupView(p) {
     e.append(el('div', { class: 'gc-head' }, el('span', { class: 'gc-kind', 'data-kind': c.tab, text: result ? 'Result' : 'Design' }),
       el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number }),
       el('label', { class: 'gc-in' }, c.inText, c.tick)), el('h3', { id, text: i.title }));
-    if (c.changed) e.append(el('p', { class: 'gc-changed', text: 'The text changed while it was on your screen. This is the new version.' }));
+    if (c.changed) e.append(el('p', { class: 'gc-changed', text: 'The text changed since you read it here. This is the new version.' }));
     c.replies = el('div');
     e.append(c.replies);
     if (b.outcome) e.append(rich('p', b.outcome, { class: 'gc-out' }));
@@ -140,7 +142,7 @@ function groupView(p) {
   }
   function grow(c) { c.note.style.height = 'auto'; c.note.style.height = Math.max(c.note.scrollHeight + 2, document.activeElement === c.note ? 72 : 0) + 'px'; }
   function say(c, id, act) {
-    const ans = p.lines(c.key).ans;
+    const ans = ansOf(c);
     if (ans[id] === act) delete ans[id]; else ans[id] = act;
     said.delete(c.key);
     if (ans[id] === 'send-back' && !noteOf(c.key)) c.note.focus();
@@ -161,7 +163,7 @@ function groupView(p) {
         continue;
       }
       if (c.over) { c.over.remove(); c.over = null; }
-      const ans = p.lines(k).ans, waits = waitsFor(c), ok = canBless(c), note = noteOf(k);
+      const ans = ansOf(c), waits = waitsFor(c), ok = canBless(c), note = noteOf(k);
       for (const [id, q] of c.asks) { q.yes.setAttribute('aria-pressed', String(ans[id] === 'bless')); q.no.setAttribute('aria-pressed', String(ans[id] === 'send-back')); }
       c.tick.checked = inGroup(c);
       c.tick.disabled = !ok;
@@ -225,7 +227,7 @@ function groupView(p) {
   function leave(c, act, title) {
     const next = cur.keys.slice(cur.keys.indexOf(c.key) + 1).find((k) => open(k) && k !== c.key);
     const mine = c.e.contains(document.activeElement);
-    answered.set(c.key, { act, state: 'writing', title });
+    answered.set(c.key, { act, state: 'writing', title, was: c.issue.updated_at });
     said.delete(c.key);
     update();
     // The card folds to one line. The next one takes its place on the screen, and the keyboard goes on there.
@@ -236,7 +238,8 @@ function groupView(p) {
   }
   async function write(c, act) {
     const r = await p.quick(c.key, act, noteOf(c.key), c.issue);
-    if (r.ok) { drafts.delete(c.key); if (answered.has(c.key)) answered.get(c.key).state = 'done'; }
+    // Later writes no note, so the note stays.
+    if (r.ok) { if (act !== 'later') drafts.delete(c.key); if (answered.has(c.key)) answered.get(c.key).state = 'done'; }
     // A card that no longer waits leaves one line that says so; any other comes back with the reason.
     else if (r.gone) answered.set(c.key, { act: 'gone', state: 'done', title: c.issue.title });
     else { answered.delete(c.key); said.set(c.key, r.note); }
@@ -244,7 +247,7 @@ function groupView(p) {
   }
   function answer(c, act) {
     if (!open(c.key) || p.canWrite()) return;
-    const note = noteOf(c.key), ans = p.lines(c.key).ans;
+    const note = noteOf(c.key), ans = ansOf(c);
     const ask = (text) => { said.set(c.key, text); update(); };
     if (act === 'bless' && !canBless(c)) {
       const q = [...c.asks].find(([id]) => waitsFor(c).includes(id));
@@ -262,7 +265,7 @@ function groupView(p) {
     const yes = cur.keys.filter(open).map((k) => cards.get(k)).filter(inGroup);
     if (!yes.length || p.canWrite()) return;
     p.setLog(PACE.add(p.log(), Date.now(), yes.length));
-    for (const c of yes) { answered.set(c.key, { act: noteOf(c.key) ? 'bless-with-changes' : 'bless', state: 'writing', title: c.issue.title }); said.delete(c.key); }
+    for (const c of yes) { answered.set(c.key, { act: noteOf(c.key) ? 'bless-with-changes' : 'bless', state: 'writing', title: c.issue.title, was: c.issue.updated_at }); said.delete(c.key); }
     update();
     return Promise.all(yes.map((c) => write(c, 'bless')));
   }
@@ -287,6 +290,9 @@ function groupView(p) {
     if (root.hidden) return;
     const deck = p.deck();
     const by = new Map(deck.map((i) => [i._key, i]));
+    // A card in the deck after its answer was written waits again: a redo, or one no longer parked. A read from before
+    // the answer says nothing.
+    for (const [k, a] of answered) if (a.state === 'done' && by.has(k) && by.get(k).updated_at !== a.was) answered.delete(k);
     // The group on screen stays as it is while the person works on it; the others are made of the cards outside it.
     const pinned = cur && cur.firm && !key ? cur : null;
     const others = G.groups(deck.filter((i) => !(pinned && pinned.keys.includes(i._key))), { repos: p.repos(), waiters: p.waiters() });
@@ -310,10 +316,11 @@ function groupView(p) {
       // Answered elsewhere, or moved on: it leaves the screen.
       if (!i && !answered.has(k)) { if (c) { c.e.remove(); cards.delete(k); } return; }
       if (i && (!c || c.issue.body !== i.body || c.issue.title !== i.title || c.tab !== p.tabOf(i))) {
-        const n = { key: k, issue: i, tab: p.tabOf(i), brief: briefOf(i), changed: !!c && c.issue.body !== i.body };
+        const n = { key: k, issue: i, tab: p.tabOf(i), brief: briefOf(i), changed: seen.has(k) && seen.get(k) !== i.body };
         // A new text needs a new look, and text no button answers needs one too: the card is not in the group's bless
         // until the person puts it there.
-        if (n.changed || (n.brief.loose.length && !c)) out.add(k);
+        if (n.changed || (n.brief.loose.length && !seen.has(k))) out.add(k);
+        seen.set(k, i.body);
         cards.set(k, n);
         const e = draw(n);
         if (c) c.e.replaceWith(e);
