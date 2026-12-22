@@ -119,19 +119,42 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
   in the Bottom line of the page, and in `waiting`. A design that names neither says so. (UC5)
-- k. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. It
-  needs none where the person blessed its design with `implementation_trivial: true` in it, and the output went to plan:
-  no deviation, no choice, no open point, no line that is not green, and the person never sent it back
-  (`merge_trivial`). The tool merges only the commit that the hand-in before the yes names. One merge at a time: it makes
-  the merge of that commit with the newest base, runs `runner_check` on exactly this merge, and moves the base to it only
-  where the base has not moved since; else it starts again. Then the card closes, and what waited on it may be built. A
+- k. The page speaks to a person who comes back to it. A group shows a plain title before its code. A card that comes
+  back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
+  the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
+  page goes on with what it holds. (UC5)
+- l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
+  After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
+  restart of the page, and go out once each when it is back. So does what the person has typed. An answer that was cut
+  short is finished later by one part of the page only, and only while its own record is the newest on the card: a newer
+  answer from another device wins. A card the person has answered is not listed; it comes back into the queue by
+  itself when it needs them again. (UC5)
+- m. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
+  open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
+  line at the top says how many cards the front has, how many of them open others, and how many come later. After an
+  answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
+  card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
+  that blocks others closes, the page reads the links again within a minute. (UC5)
+- n. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
+  network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
+  last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
+  page works as before (R9.a). (UC5)
+- o. The tool merges without an integrator (`flow-merge`; the setting `merge`). An output needs the yes of the person. One
+  rule accepts it without: the person blessed its design, it went to plan (no deviation, no choice, no open point, no line
+  that is not green), and nothing a person sees has changed. The worker does not say so: the tool reads the difference of
+  the build. The setting `visible` names the paths a person sees; a text in the code that changed is seen too, and in
+  doubt a file is seen. The record says "Accepted by the rule: nothing visible changed" and names the files. A card with
+  the mark with-person, one the person sent back before, and each card of a project with no `visible` wait for the person.
+  The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
+  merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
+  the commit, and lets GitHub merge that commit alone. Where the base has moved, it starts again. So the rules of the base
+  hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
-  output waits for a yes. The same holds for each merge the tool may not make: a branch
-  that changed after the hand-in, a text that changed after the yes, a base the tool may not write. The job that merges
-  has the rights to write on the base, on the cards and to start workflows; it runs no agent and no code of the project.
-  (UC4, UC5, UC7)
-- l. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
+  output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
+  hand-in, a text that changed after the yes, a rule of the base it cannot meet. The job that merges runs no agent and no
+  code of the project. (UC4, UC5, UC7)
+- p. What stands still without the person or a session is a list of its own on the page (`Stands still without you`): one
   sentence for each card, with what sets it going again. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
@@ -185,7 +208,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   version of Claude Code; a workflow tries that one and the newest one on a schedule. (UC7, UC8)
 - g. The runner starts on its own, and leans on no schedule. The look for work (`flow-next`) ends the claims of ended
   runs and starts what `propose` gives the API box. The end of each run asks for a look, also of a run that died. An
-  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker. A schedule at
+  event of an issue asks for one where it makes a card ready: a label, or the close of its last blocker; and where it
+  frees a place in the person's queue (R6.d) or makes a card urgent. A schedule at
   minute 23 of each hour is the last net only: GitHub may run it late or never. The looks run one at a time, and many
   events ask for one. Any 60 minutes hold at most `runs_per_hour` runs; at most `max_workers` runs and one sweep go on
   at once. A look that finds the hour full waits for room. No loop: a card whose run of the last hour brought nothing,

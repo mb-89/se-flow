@@ -388,9 +388,9 @@ ${TOKEN}${VARS}${signIn(" && 'set'")}        run: node "$FLOW" run --job next
 }
 
 // The one job that writes on the base branch. It has the rights for that and no more, it runs no agent and no code of the
-// project, and no job of an agent has a right it has (SPEC R5.k, R7.h).
+// project, and no job of an agent has a right it has (SPEC R5.o, R7.h).
 function merge() {
-  return `${HEAD('The merge of se-flow (SPEC R5.k): each blessed output goes into the base, once the check is green on the merge.')}
+  return `${HEAD('The merge of se-flow (SPEC R5.o): each blessed output goes into the base, once the check is green on the merge.')}
 # A bless and the look for work (flow-next) start it.
 name: ${WORKFLOWS.merge.name}
 
@@ -410,11 +410,14 @@ env:
 
 jobs:
   merge:
-    # actions: start the check, and read how it ended. contents: the base branch. issues: the card.
+    # actions: start the check, and read how it ended. contents: the branch of the card, and the merge. issues: the card.
+    # pull-requests: find the one of the card. statuses: say on the commit that its check was green.
     permissions:
       actions: write
       contents: write
       issues: write
+      pull-requests: read
+      statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:

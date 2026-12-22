@@ -32,7 +32,7 @@ module.exports = {
       return 0;
     }
     console.log(`${plan.short(c.ref)} ${c.title}: ${c.state == null ? 'in no state (two state labels)' : c.state}`);
-    if (!list.length) console.log('  No moves: it is at the end.');
+    if (!list.length) console.log(c.state == null ? `  A move was cut short; remedy: ${engine.cutText(c)}.` : '  No moves: it is at the end.');
     for (const m of list) {
       console.log(`  ${m.act}: -> ${m.to}, by ${m.by.join(', ')}${m.guard ? `; guard "${m.guard}" ${m.holds ? 'holds' : 'does not hold: ' + m.why}` : ''}${m.git ? `; Git: ${m.git}` : ''}`);
     }

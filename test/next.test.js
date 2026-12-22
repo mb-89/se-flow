@@ -78,6 +78,14 @@ test('R7.g: a look starts one run per ready card and one sweep, up to max_worker
   assert.deepStrictEqual(r.numbers().slice(4), ['4']);
 });
 
+test('R7.g: a start that GitHub refuses holds back no other start, and the look ends red with what it refused', async () => {
+  const r = repository([[5, []], [6, []], build(1), build(2)]);
+  const { dispatch } = r.gh;
+  r.gh.dispatch = async (file, ...a) => { if (file === 'flow-sweep.yml') throw new Error('GitHub refuses it (403): the workflow is disabled'); return dispatch(file, ...a); };
+  await assert.rejects(r.look(), /one sweep of #5, #6 did not start: GitHub refuses it \(403\): the workflow is disabled/);
+  assert.deepStrictEqual(r.numbers().sort(), ['1', '2']);
+});
+
 test('R7.g: nothing starts where no card waits, without a sign-in, or with runs_per_hour 0; the claims are looked at all the same', async () => {
   const none = repository([[1, ['se:wait-input']], [2, ['se:with-person']]]);
   assert.match(await none.look(), /Nothing to start/);
@@ -285,6 +293,20 @@ test('R7.g: an event asks for a look only where it makes a card ready for the ru
   assert.strictEqual(calls.length, n, 'and asks GitHub nothing for the others');
 });
 
+test('R7.g, R6.d: an event asks for a look where it frees a place in the person\'s queue, lifts its mark for a card, or ends a claim', async () => {
+  const { settings } = world([]);
+  const { api } = answers({ 1: issueOf(1, [def.github.card]), 3: issueOf(3, [def.github.card, 'se:wait-input']), 4: issueOf(4, [def.github.card, 'se:output-blessed']), 5: issueOf(5, [def.github.card, 'se:backlog']) });
+  const at = (action, n, label, labels = []) => makesWork({ action, issue: { number: n, labels: labels.map((name) => ({ name })) }, label: { name: label } }, { repo: 'o/r', api, settings });
+  assert.match(await at('unlabeled', 4, 'se:wait-output', ['se:output-blessed']), /#4 left the person's queue/);
+  assert.match(await at('unlabeled', 5, 'se:wait-input', ['se:backlog']), /#5 left the person's queue/);
+  assert.match(await at('closed', 6, undefined, ['se:wait-output']), /#6 left the person's queue/);
+  assert.strictEqual(await at('labeled', 5, 'se:backlog', ['se:backlog']), '', 'a new card of the backlog');
+  assert.strictEqual(await at('unlabeled', 3, 'se:wait-input', ['se:input-blessed']), '', 'its new label asked already');
+  assert.match(await at('labeled', 1, 'se:urgent'), /#1 is urgent/);
+  assert.strictEqual(await at('unlabeled', 1, 'se:design'), '#1 is ready', 'a session gave its claim up');
+  assert.strictEqual(await at('unlabeled', 3, 'se:design'), '', 'a session handed it in');
+});
+
 test('R7.g: a project with older workflow files keeps its gate: the event says what is missing', async () => {
   const { settings } = world([]);
   const { api } = answers({ 1: issueOf(1, [def.github.card]) });
@@ -400,22 +422,29 @@ test('R7.g: a person who changes a label of a card that runs gave back sets it f
 const cost = (usd, t, on = 90) => Object.assign({ on }, said(`Handed in by the runner (build).\n\nAn agent wrote: Cost: $9999.00 of API credits.\n\nCost: $${usd.toFixed(2)} of API credits, 3 turns. Run: x`, t));
 const waiting = (n, label, t, body = '') => ({ number: n, body, updated_at: iso(t), labels: ['se:package', label].map((name) => ({ name })) });
 
-test('R5.k, R7.g: a look starts one merge where a yes waits, and no second one while it runs or while nothing has changed for an hour', async () => {
+test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one while it runs or while nothing has changed for an hour', async () => {
   const r = repository([build(1)], { runs_per_hour: 0 });
   await r.look();
   assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
   r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
+  r.issues[1].labels.push({ name: 'se:with-person' });
   assert.match(await r.look(), /Started flow-merge for #5/);
   assert.match(await r.look(), /flow-merge is on its way for #5/);
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 5 * MIN;
-  assert.match(await r.look(), /looked at #5 within the hour/);
-  r.issues.push(waiting(7, 'se:wait-output', r.now, '---\nimplementation_trivial: true\n---\n'));
-  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'a trivial output may need no yes');
+  assert.match(await r.look(), /has looked at #5, and nothing has changed since/);
+  r.issues.push(waiting(7, 'se:wait-output', r.now));
+  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'an output may need no yes: the merge judges it');
   r.runs['flow-merge.yml'][0].status = 'completed';
   r.now += 61 * MIN;
   assert.match(await r.look(), /Started flow-merge/, 'what GitHub did not answer is tried again');
+  // One that waits for the person is judged once, not each hour.
+  r.issues = [r.issues[2]];
+  r.runs['flow-merge.yml'][0].status = 'completed';
+  r.now += 90 * MIN;
+  assert.match(await r.look(), /has looked at #7, and nothing has changed since/);
   const off = repository([build(1)], { runs_per_hour: 0, merge: 'off' });
+  r.issues = [waiting(5, 'se:output-blessed', r.now)];
   off.issues = r.issues;
   assert.doesNotMatch(await off.look(), /flow-merge/);
 });
@@ -452,7 +481,7 @@ test('R7.i: a run that the tool started gets at most what the day has left, and 
   const writes = [];
   const comments = [cost(88, Date.now() - HOUR)];
   const ctx = {
-    repo: 'o/r', settings: S, work: dir(), runUrl: 'RUN', path: [], byItself: true, say: () => {}, log: () => {},
+    repo: 'o/r', settings: { ...S, day_budget_usd: 100 }, work: dir(), runUrl: 'RUN', path: [], byItself: true, say: () => {}, log: () => {},
     entry: { card: mk(1, []), phase: 'design', chapters: [] },
     gh: { comments: async () => [], api: async () => comments },
     deps: { claim: async () => ({}), release: async (repo, n, o) => { writes.push(o); }, claimOf: async () => ({ held: true, owner: ctx.claim.owner }) },

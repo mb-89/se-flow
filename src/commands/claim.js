@@ -3,6 +3,7 @@
 // integrator never claims for a worker; a worker that loses its claim ends.
 const act = require('../node/act.js');
 const { CARD } = require('../node/cli-args.js');
+const project = require('../node/project.js');
 
 module.exports = {
   name: 'claim',
@@ -10,7 +11,7 @@ module.exports = {
   async run(args) {
     const a = act.parse(args, { as: 'role', repo: 'owner/name', base: 'branch', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);
-    const out = await act.run(n, 'pull', { role: act.roleOf(a), by: 'a worker session', base: a.base, dry: a['dry-run'] }, { repoName: a.repo });
+    const out = await act.run(n, 'pull', { role: act.roleOf(a), by: 'a worker session', base: a.base || project.effective().values.runner_base, dry: a['dry-run'] }, { repoName: a.repo });
     return act.report(out, a.json, 'Claimed');
   },
 };

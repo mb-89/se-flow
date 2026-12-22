@@ -192,7 +192,8 @@ async function claim(ctx, entry) {
   ctx.claim = c;
   const line = `#${c.number} ${c.title} (${phase}) on the API, model ${c.model}`;
   if (ctx.dryRun) { ctx.say(`Dry run: a real run would claim ${line}. Nothing is written.`); return; }
-  const done = await ctx.deps.claim(ctx.repo, c.number, { phase, base: c.base, by: `the runner (${ctx.runUrl || 'by hand'}); a job works it on API credits, so start no worker for it` });
+  const done = await ctx.deps.claim(ctx.repo, c.number, { phase, base: c.base, by: `the runner (${ctx.runUrl || 'by hand'}); a job works it on API credits, so start no worker for it` })
+    .catch((e) => { sign(ctx, 'claim-lost', e.message); throw e; });
   if (done && done.branch) c.branch = done.branch;
   try {
     const inputs = inOf(ctx);

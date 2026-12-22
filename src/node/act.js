@@ -9,6 +9,8 @@
 //   gate(event, io)             -> the gate's problems for one issue event (workflows/gate.yml)
 'use strict';
 const fs = require('fs');
+const def = require('../definition.js');
+const { trusted } = require('../answers.js');
 const acts = require('../acts.js');
 const template = require('../template/index.js');
 const kept = require('../template/kept.js');
@@ -39,7 +41,6 @@ function parse(args, flags) {
 const notAPerson = (env) => (env.CLAUDECODE ? 'a Claude Code session' : env.GITHUB_ACTIONS === 'true' ? 'a GitHub Actions run' : null);
 
 function roleOf(a, env = process.env) {
-  const def = require('../definition.js');
   const who = notAPerson(env);
   const role = a.as || (who ? 'agent' : 'person');
   if (!def.roles[role]) throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: --as <role>`);
@@ -138,17 +139,20 @@ const problemsOf = (body, state) => template.gaps(body, state || 'backlog');
 // The gate on writes from outside (a person on the web, a tool se-flow does not guard). For one issue event:
 // a failing new card is closed as not planned; a failing edit of the body goes back to the body before it, where
 // that one passed; one comment of the gate names the problems, and says so once the body passes again.
+// Events wait in a queue: the gate judges the card as it is now, and leaves a text newer than its event to that text's
+// own event. New is an issue that opens, or one that gets the label of a card; any other label moves a card that was there.
 async function gate(event, how = {}) {
   const { request } = io(how);
-  const issue = event.issue || {};
-  if (issue.state !== 'open' || issue.pull_request) return [];
+  const seen = event.issue || {};
+  const ours = (i) => i.state === 'open' && !i.pull_request && (acts.cardOf(i).state != null || template.kindOf(i.body) != null);
+  if (!ours(seen)) return [];
+  const n = seen.number;
+  const issue = await request('GET', `issues/${n}`);
+  if (!ours(issue) || issue.body !== seen.body) return [];
   const card = acts.cardOf(issue);
-  const isCard = card.state != null || template.kindOf(issue.body) != null;
-  if (!isCard) return [];
-  const n = issue.number;
   const problems = problemsOf(issue.body, card.state);
   let did = '';
-  const labelled = event.action === 'labeled' && event.label && event.label.name === acts.labelOf(card.state);
+  const labelled = event.action === 'labeled' && [def.github.card, def.github.milestone].includes((event.label || {}).name);
   if (problems.length && (event.action === 'opened' || labelled)) {
     await request('PATCH', `issues/${n}`, { state: 'closed', state_reason: 'not_planned' });
     did = 'The new card is closed as not planned: fix it and write it again.';
@@ -159,7 +163,7 @@ async function gate(event, how = {}) {
       did = 'The edit is undone: the body is back to the one before it, which passed.';
     } else did = 'The body before the edit failed too, so it stays.';
   }
-  const mine = (await comments(request, n)).filter((c) => String(c.body || '').startsWith(HEAD + ':'));
+  const mine = (await comments(request, n)).filter((c) => trusted(c) && String(c.body || '').startsWith(HEAD + ':'));
   const text = gateText(problems, did);
   if (mine.length && mine[mine.length - 1].body !== text) await request('PATCH', `issues/comments/${mine[mine.length - 1].id}`, { body: text });
   else if (!mine.length && problems.length) await request('POST', `issues/${n}/comments`, { body: text });

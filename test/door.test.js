@@ -81,6 +81,20 @@ test('R8.c: a refusal by the rate limit says so, with the time it ends, or that 
   assert.doesNotMatch(await said({}), /token/, 'the token is good');
 });
 
+test('R7.e: a job on GitHub waits out a limit of a whole hour, and a person at a terminal none', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1, 10, 0, 0) });
+  const over1h = () => over(answer(403, '{"message":"API rate limit exceeded"}', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Date.UTC(2030, 0, 1, 11, 0, 20) / 1000) }), answer(200, '{"a":1}'));
+  const kept = process.env.GITHUB_ACTIONS;
+  try {
+    process.env.GITHUB_ACTIONS = 'true';
+    const job = over1h();
+    assert.deepStrictEqual(await job.api('GET', 'x'), { a: 1 });
+    assert.deepStrictEqual(job.waits, [3621]);
+    delete process.env.GITHUB_ACTIONS;
+    await assert.rejects(over1h().api('GET', 'x'), /rate limit/);
+  } finally { if (kept === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = kept; }
+});
+
 test('R7.e: a spend cap of the API is not waited for: it opens no sooner by asking', async () => {
   let n = 0;
   const said = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'You have reached your API usage limits.', details: { error_code: 'enforced_spend_limit_reached' } } });

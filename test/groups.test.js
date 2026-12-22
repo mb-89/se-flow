@@ -108,12 +108,20 @@ test('R5.e, R5.f: the recorded queue of SE: every waiting card is in one group, 
   const all = new Map();
   for (const [k, list] of Object.entries(rec.responses)) if (/\/issues\?/.test(k)) for (const i of list) if (!i.pull_request) all.set(i.number, Object.assign(i, { _repo: rec.repo, _key: rec.repo + '#' + i.number }));
   const cards = [...all.values()].filter((i) => i.labels.some((l) => /^se:wait-/.test(l.name)));
-  const gs = G.groups(cards, { repos: [rec.repo], waiters: ORDER.waitersOf([...all.values()], () => false) });
+  const gs = G.groups(cards, { repos: [rec.repo], waiters: new Map() });
   const seen = gs.flatMap((g) => g.cards.map((c) => c.number));
   assert.strictEqual(seen.length, cards.length);
   assert.strictEqual(new Set(seen).size, cards.length);
   assert.strictEqual(new Set(gs.map((g) => g.key)).size, gs.length, 'each group has its own key');
   assert.ok(gs.every((g, k) => !k || gs[k - 1].unlocks >= g.unlocks), 'most unlocked first');
+  // R5.m: the front of the recorded queue: no open blocker by GitHub's own count, the cards that open most first.
+  const sum = (c) => c.issue_dependencies_summary;
+  const deck = ORDER.reviewOrder(cards, { repos: [rec.repo] });
+  const front = deck.filter((c) => !sum(c).blocked_by);
+  assert.deepStrictEqual([deck.length, front.length], [125, 119]);
+  assert.deepStrictEqual(deck.slice(0, 119), front, 'the front stands before what is behind it');
+  assert.ok(front.every((c, k) => !k || sum(front[k - 1]).blocking >= sum(c).blocking), 'by the cards they open');
+  assert.deepStrictEqual(ORDER.front(cards), { front: 119, open: 32, later: 6 });
   assert.ok(gs.filter((g) => g.cards.length === 1).length <= 1, 'at most one screen with one card');
   for (const i of cards) {
     const b = G.brief(i, i.labels.some((l) => l.name === 'se:wait-output') ? 'output' : 'input');

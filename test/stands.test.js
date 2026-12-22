@@ -1,4 +1,4 @@
-// What stands still without an integrator (SPEC R5.l): one sentence per card, and none for a card that goes on by itself.
+// What stands still without an integrator (SPEC R5.p): one sentence per card, and none for a card that goes on by itself.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -11,7 +11,7 @@ const say = (labels, o, s = {}, now = NOW) => stands(mk(9, labels, o), { ...sett
 const BOT = { author_association: 'NONE', user: { login: 'github-actions[bot]' } };
 const front = (x) => `---\nestimate_min: 30\n${x}\n---\n\n# T\n`;
 
-test('R5.l: each card that no run takes says so and how it goes on', () => {
+test('R5.p: each card that no run takes says so and how it goes on', () => {
   assert.match(say(['se:with-person']), /^No run takes its design by itself: it is marked se:with-person\. Start a session .* flow-runner by hand with card 9\.$/);
   assert.match(say([], { body: front('design_api: false') }), /its design_api is false\. Start/);
   assert.match(say(['se:input-blessed'], { body: front('implementation_api: false') }), /takes its build by itself: its implementation_api is false/);
@@ -22,7 +22,7 @@ test('R5.l: each card that no run takes says so and how it goes on', () => {
   assert.match(say(['se:output-blessed'], {}, { merge: 'off' }), /merge its pull request/);
 });
 
-test('R5.l: a card that goes on by itself, or that waits for its review alone, is not in the list', () => {
+test('R5.p: a card that goes on by itself, or that waits for its review alone, is not in the list', () => {
   for (const l of [[], ['se:input-blessed'], ['se:wait-input'], ['se:wait-output'], ['se:output-blessed'], ['se:build', 'se:runner'], ['se:backlog'], ['se:sent-back']]) assert.strictEqual(say(l), '', l.join(' '));
   assert.strictEqual(say(['se:with-person'], { closed: true }), '');
 });

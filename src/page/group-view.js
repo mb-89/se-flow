@@ -5,6 +5,7 @@
 const { SILENT } = require('../template/checks.js');
 const G = require('./groups.js');
 const PACE = require('./pace.js');
+const { behind } = require('./order.js');
 
 const DONE_WORD = { bless: 'Blessed', 'bless-with-changes': 'Blessed with your note', 'send-back': 'Sent back', later: 'Set aside for later', drop: 'Dropped into the backlog', gone: 'Moved on before your answer, so nothing was written' };
 const KEYS = [['j k', 'next and previous card'], ['y', 'yes to its next question'], ['b', 'bless'], ['n', 'note'], ['s', 'send back'], ['l', 'later'], ['x', 'in or out of the group'], ['o', 'full text'], ['Shift B', 'bless the group'], ['[ ]', 'other group']];
@@ -14,13 +15,14 @@ const KEYS = [['j k', 'next and previous card'], ['y', 'yes to its next question
 // canWrite() -> null or why not, quick(key, act, text, issue) -> { ok, note }, full(key, box), read(keys), log, setLog }
 function groupView(p) {
   const { $, el } = p;
+  const SAID = { 'send-back': 'You sent it back', bless: 'You blessed it before', 'bless-with-changes': 'You blessed it before, with a note', drop: 'You dropped it before' };
   const root = $('#groups');
   const box = $('#g-cards'), pick = $('#g-pick'), foot = $('#g-foot'), head = $('#g-what');
   let cur = null;                  // the group on screen: { firm: chosen from all cards, not while they load, at: its place, key, name, element, unlocks, keys }; it stays while the person works
   let list = [];                   // the groups as drawn last
   let readFor = '';
   const cards = new Map();         // key -> the card on screen: { e, issue, brief, ... }
-  const drafts = new Map();        // key -> the note typed
+  const drafts = new Map(p.typed); // key -> the note typed
   const seen = new Map();          // key -> the body the person saw here last
   const out = new Set();           // the cards the person took out of the group's bless
   const answered = new Map();      // key -> { act, state: 'writing' | 'done', title, was: the card's last change before it }: until it waits again
@@ -68,6 +70,21 @@ function groupView(p) {
   const noteOf = (k) => (drafts.get(k) || '').trim();
 
   // ---------- One card ----------
+  // What a card gives, and the plan or the result.
+  function gist(b, tab) {
+    const out = b.outcome ? [rich('p', b.outcome, { class: 'gc-out' })] : [];
+    if (b.see) { const s = rich('p', b.see, { class: 'gc-see' }); s.prepend(el('b', { text: tab === 'output' ? 'You get: ' : 'The plan: ' })); out.push(s); }
+    return out;
+  }
+  // What a card that comes back needs first: the person's own last word, the newest version, the replies.
+  function again(s, replies) {
+    const out = [];
+    if (s && SAID[s.act]) {
+      out.push(el('p', { class: 'gc-again', text: SAID[s.act] + (s.text ? ': “' + s.text + '”' : '.') }));
+      if (s.since) { const x = rich('p', s.since); x.prepend(el('b', { text: 'Its newest version: ' })); out.push(x); }
+    }
+    return replies ? out.concat(replies) : out;
+  }
   function draw(c) {
     const { issue: i, brief: b, key: k } = c;
     const result = c.tab === 'output';
@@ -80,10 +97,11 @@ function groupView(p) {
       el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number }),
       el('label', { class: 'gc-in' }, c.inText, c.tick)), el('h3', { id, text: i.title }));
     if (c.changed) e.append(el('p', { class: 'gc-changed', text: 'The text changed since you read it here. This is the new version.' }));
+    e.append(...gist(b, c.tab));
+    c.later = el('p', { class: 'gc-later' });
+    e.append(c.later);
     c.replies = el('div');
     e.append(c.replies);
-    if (b.outcome) e.append(rich('p', b.outcome, { class: 'gc-out' }));
-    if (b.see) { const s = rich('p', b.see, { class: 'gc-see' }); s.prepend(el('b', { text: result ? 'You get: ' : 'The plan: ' })); e.append(s); }
     if (b.summary) e.append(el('ul', { class: 'gc-sum' }, ...b.summary.map((x) => rich('li', x))));
     if (!b.item && !b.summary) e.append(el('p', { class: 'gc-none', text: 'It has no summary for you, so there is nothing to bless. Send it back.' }));
     c.asks = new Map();
@@ -158,11 +176,17 @@ function groupView(p) {
       const a = answered.get(k);
       c.e.dataset.done = a ? a.act : '';
       if (a) {
-        if (!c.over) { c.over = el('p', { class: 'gc-over' }); c.e.append(c.over); }
-        c.over.textContent = DONE_WORD[a.act] + (a.state === 'writing' ? ' (writing…)' : '') + ': ' + a.title;
+        if (!c.over) {
+          const b = el('button', { type: 'button', 'data-act': 'undo', text: 'Undo' });
+          b.addEventListener('click', () => undo([k]));
+          c.over = { box: el('div', { class: 'gc-over' }, el('p'), b), b };
+          c.e.append(c.over.box);
+        }
+        c.over.box.firstChild.textContent = DONE_WORD[a.act] + (p.unsent(k) ? ', not sent yet' : '') + ': ' + a.title;
+        c.over.b.hidden = !p.canUndo(k);
         continue;
       }
-      if (c.over) { c.over.remove(); c.over = null; }
+      if (c.over) { c.over.box.remove(); c.over = null; }
       const ans = ansOf(c), waits = waitsFor(c), ok = canBless(c), note = noteOf(k);
       for (const [id, q] of c.asks) { q.yes.setAttribute('aria-pressed', String(ans[id] === 'bless')); q.no.setAttribute('aria-pressed', String(ans[id] === 'send-back')); }
       c.tick.checked = inGroup(c);
@@ -174,12 +198,18 @@ function groupView(p) {
       c.acts.bless.title = ok ? '' : 'Waits for your answer to ' + waits.join(', ');
       if (c.acts.drop) c.acts.drop.textContent = c.sure ? 'Drop it: tap again' : 'Drop';
       for (const x of ['bless', 'send-back', 'later', 'drop']) if (c.acts[x]) c.acts[x].disabled = !!block;
+      c.later.textContent = p.later(c.issue);
+      c.later.hidden = !c.later.textContent;
       const u = G.unlockOf(c.issue, p.waiters());
       const names = [...u.keys].map(p.titleOf).filter(Boolean);
       c.waits.textContent = !u.n ? '' : many(u.n, 'card waits', 'cards wait') + ' on it' + (names.length ? ': ' + names.slice(0, 3).join('; ') + (u.n > Math.min(3, names.length) ? ' and ' + (u.n - Math.min(3, names.length)) + ' more' : '') : '') + '.';
       c.msg.textContent = said.get(k) || '';
-      const r = p.replies(k), sig = r ? r.textContent : '';
-      if (c.sig !== sig) { c.sig = sig; c.replies.textContent = ''; if (r) c.replies.append(r); }
+      const r = p.replies(k), s = p.said(k), sig = JSON.stringify(s) + (r ? r.textContent : '');
+      if (c.sig !== sig) {
+        c.sig = sig;
+        c.replies.textContent = '';
+        c.replies.append(...again(s, r));
+      }
     }
     drawFoot(block);
     drawProgress();
@@ -205,12 +235,18 @@ function groupView(p) {
       if (block) foot.append(el('p', { class: 'msg', text: block }));
     } else {
       const next = list.length > 1 ? beside(1) : null;
-      foot.append(el('p', { class: 'g-done', text: cur.name + ' is done.' }));
+      const can = cur.keys.filter((k) => answered.has(k) && p.canUndo(k));
+      foot.append(el('p', { class: 'g-done', text: cur.title + ' is done.' }));
       if (next) {
-        const b = el('button', { type: 'button', 'data-group-act': 'next', text: 'Next: ' + next.name + ' (' + many(next.cards.length, 'card') + ')' });
+        const b = el('button', { type: 'button', 'data-group-act': 'next', text: 'Next: ' + next.title + ' (' + many(next.cards.length, 'card') + ')' });
         b.addEventListener('click', () => go(next.key));
         foot.append(el('div', { class: 'buttons' }, b));
       } else foot.append(el('p', { class: 'meta', text: 'Nothing else waits for you.' }));
+      if (can.length > 1) {
+        const b = el('button', { type: 'button', 'data-group-act': 'undo', text: 'Undo all ' + can.length });
+        b.addEventListener('click', () => undo(can));
+        foot.append(el('div', { class: 'buttons' }, b));
+      }
     }
     if (had) { const b = $('button', foot); if (b) b.focus({ preventScroll: true }); }
   }
@@ -219,6 +255,7 @@ function groupView(p) {
     const wait = p.deck().filter((i) => !answered.has(i._key));
     const t = PACE.left(log, wait.length, wait.reduce((n, i) => n + G.wordsOf(briefOf(i)), 0));
     const later = p.parked();
+    $('#g-front').textContent = p.front();
     $('#g-progress').textContent = !wait.length ? PACE.today(log, now) + ' answered today' + (later ? ' · ' + later + ' for later' : '')
       : wait.length + ' wait · ' + PACE.today(log, now) + ' answered today · about ' + minutes(t.min) + (t.guess ? ' to read' : ' at your pace') + (later ? ' · ' + later + ' for later' : '');
   }
@@ -239,6 +276,7 @@ function groupView(p) {
   async function write(c, act) {
     const r = await p.quick(c.key, act, noteOf(c.key), c.issue);
     // Later writes no note, so the note stays.
+    if (r.undone) { render(); return; }
     if (r.ok) { if (act !== 'later') drafts.delete(c.key); if (answered.has(c.key)) answered.get(c.key).state = 'done'; }
     // A card that no longer waits leaves one line that says so; any other comes back with the reason.
     else if (r.gone) answered.set(c.key, { act: 'gone', state: 'done', title: c.issue.title });
@@ -269,6 +307,13 @@ function groupView(p) {
     update();
     return Promise.all(yes.map((c) => write(c, 'bless')));
   }
+  // Takes answers back: the card stands here again, with its note.
+  function undo(keys) {
+    const back = keys.filter((k) => p.undo(k));
+    for (const k of back) answered.delete(k);
+    p.setLog(PACE.add(p.log(), Date.now(), -back.length));
+    render();
+  }
   async function full(c) {
     const on = c.full.hidden;
     c.full.hidden = !on;
@@ -278,6 +323,13 @@ function groupView(p) {
   }
 
   // ---------- The screen ----------
+  // The group that holds a card, with the card in sight.
+  function open1(k) {
+    render();
+    const g = list.find((x) => (x.cards || []).some((i) => i._key === k));
+    if (g) go(g.key);
+    if (cards.has(k)) { cards.get(k).e.scrollIntoView({ block: 'start' }); cards.get(k).e.focus({ preventScroll: true }); }
+  }
   function go(key) {
     cur = null;
     answered.clear();
@@ -295,21 +347,22 @@ function groupView(p) {
     for (const [k, a] of answered) if (a.state === 'done' && by.has(k) && by.get(k).updated_at !== a.was) answered.delete(k);
     // The group on screen stays as it is while the person works on it; the others are made of the cards outside it.
     const pinned = cur && cur.firm && !key ? cur : null;
-    const others = G.groups(deck.filter((i) => !(pinned && pinned.keys.includes(i._key))), { repos: p.repos(), waiters: p.waiters() });
+    const others = G.groups(deck.filter((i) => !(pinned && pinned.keys.includes(i._key))), { repos: p.repos(), waiters: p.waiters(), all: p.issues() });
     if (!pinned) {
       const g = others.find((x) => x.key === key) || others[0];
-      cur = g ? { firm: p.ready(), at: others.indexOf(g), key: g.key, name: g.name, element: g.element, unlocks: g.unlocks, keys: g.cards.map((i) => i._key) } : null;
+      cur = g ? { firm: p.ready(), at: others.indexOf(g), key: g.key, name: g.name, title: g.title, element: g.element, unlocks: g.unlocks, keys: g.cards.map((i) => i._key) } : null;
       list = others;
     } else {
       list = others.slice();
       list.splice(pinned.at, 0, Object.assign({}, pinned, { cards: pinned.keys.filter((k) => by.has(k) && !answered.has(k)) }));
     }
     $('#g-empty').hidden = !!cur;
-    $('#g-empty').textContent = p.ready() ? 'Nothing waits for you.' : 'Reading the cards…';
-    for (const x of [box, foot, head, pick.parentElement]) x.hidden = !cur;
+    $('#g-empty').textContent = p.ready() ? p.nothing() : 'Reading the cards…';
+    for (const x of [box, foot, head, $('#g-title'), pick.parentElement]) x.hidden = !cur;
     if (!cur) { box.textContent = ''; drawProgress(); return; }
     drawPick();
-    head.textContent = [cur.element, cur.unlocks ? many(cur.unlocks, 'card waits', 'cards wait') + ' on this group' : 'nothing waits on this group'].filter(Boolean).join(' · ');
+    $('#g-title').textContent = cur.title;
+    head.textContent = [cur.name, cur.element, cur.unlocks ? many(cur.unlocks, 'card waits', 'cards wait') + ' on this group' : 'nothing waits on this group'].filter(Boolean).join(' · ');
     for (const k of [...cards.keys()]) if (!cur.keys.includes(k)) { cards.get(k).e.remove(); cards.delete(k); }
     cur.keys.forEach((k, at) => {
       const i = by.get(k), c = cards.get(k);
@@ -319,7 +372,8 @@ function groupView(p) {
         const n = { key: k, issue: i, tab: p.tabOf(i), brief: briefOf(i), changed: seen.has(k) && seen.get(k) !== i.body };
         // A new text needs a new look, and text no button answers needs one too: the card is not in the group's bless
         // until the person puts it there.
-        if (n.changed || (n.brief.loose.length && !seen.has(k))) out.add(k);
+        // So does a card behind the front: the person works layer by layer.
+        if (n.changed || ((n.brief.loose.length || behind(i)) && !seen.has(k))) out.add(k);
         seen.set(k, i.body);
         cards.set(k, n);
         const e = draw(n);
@@ -333,11 +387,11 @@ function groupView(p) {
     if (p.ready() && want !== readFor) { readFor = want; p.read(cur.keys); }
   }
   function drawPick() {
-    const sig = list.map((g) => g.key + g.cards.length).join('|') + cur.key;
+    const sig = list.map((g) => g.key + g.title + g.cards.length).join('|') + cur.key;
     if (pick.dataset.sig === sig) return;
     pick.dataset.sig = sig;
     pick.textContent = '';
-    for (const g of list) pick.append(el('option', { value: g.key, text: g.name + ' · ' + many(g.cards.length, 'card') + (g.unlocks ? ' · unlocks ' + g.unlocks : '') }));
+    for (const g of list) pick.append(el('option', { value: g.key, text: g.title + (/[, ]/.test(g.name) ? '' : ' (' + g.name + ')') + ' · ' + many(g.cards.length, 'card') + (g.unlocks ? ' · unlocks ' + g.unlocks : '') }));
     pick.value = cur.key;
   }
   const beside = (d) => { const at = list.findIndex((g) => g.key === cur.key); return list[(at + d + list.length) % list.length]; };
@@ -370,7 +424,10 @@ function groupView(p) {
     act();
   });
 
-  return { render: () => render(), keys: () => (cur ? cur.keys : []), writing: () => [...answered.values()].filter((a) => a.state === 'writing').length };
+  // The head of a card for the other views.
+  const intro = (k, i, tab) => gist(G.brief(i, tab), tab).concat(again(p.said(k), p.replies(k)));
+
+  return { intro, render: () => render(), open: open1, notes: () => [...drafts].filter(([, t]) => t.trim()), keys: () => (cur ? cur.keys : []) };
 }
 
 module.exports = { groupView };

@@ -1,6 +1,8 @@
-# GitHub Pages hosts two files of se-flow, and only two (PLAN.md "Hosting"; the person, 21 Dec 2026):
+# GitHub Pages hosts the page of se-flow twice, each with its worker beside it, and nothing else (PLAN.md "Hosting"; the
+# person, 21 and 22 Dec 2026):
 #   dev/index.html      the build of the newest commit of main whose check passed
 #   release/index.html  flow.html of the newest release whose commit passed the check
+#   dev/sw.js, release/sw.js  site/sw.js of main: the page opens with no network once it was open (SPEC R5.n)
 # Each deploy builds the whole site from both, so neither deploy removes the other's file. Nothing is deployed
 # before the check passed on that commit.
 name: pages
@@ -64,6 +66,7 @@ jobs:
           node build.js
           mkdir -p _site/dev
           cp flow.html _site/dev/index.html
+          cp site/sw.js _site/dev/sw.js
       - name: release/index.html
         run: |
           # The newest release that holds flow.html and whose commit passed the check. None yet: no release/.
@@ -73,15 +76,16 @@ jobs:
             if [ "$ok" -gt 0 ]; then
               mkdir -p _site/release
               gh release download "$tag" --repo "$REPO" --pattern flow.html --output _site/release/index.html
+              cp site/sw.js _site/release/sw.js
               echo "release/: $tag ($sha)"
               break
             fi
             echo "release $tag: its commit $sha has no passed check; skipped"
           done
-      - name: Only the two files
+      - name: Only these files
         run: |
           find _site -type f | sort
-          test -z "$(find _site -type f ! -path _site/dev/index.html ! -path _site/release/index.html)"
+          test -z "$(find _site -type f ! -path _site/dev/index.html ! -path _site/dev/sw.js ! -path _site/release/index.html ! -path _site/release/sw.js)"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

@@ -133,7 +133,7 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    dev's `flow.html` and hands it the event; every rule lives in the tool, so `setup` never has to run again after an
    update. Only `flow-next.yml` holds a schedule, and no job rings a session. `flow-doorbell.yml` goes.
 
-**With no integrator** (SPEC R5.k, R5.l, R7.i). What `how integrator` does, and what does it when no session runs:
+**With no integrator** (SPEC R5.o, R5.p, R7.i). What `how integrator` does, and what does it when no session runs:
 
 | The integrator's step | Without one |
 |---|---|
@@ -148,10 +148,11 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
 
 **What only a real run shows.** The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
 against a GitHub on this machine. Only GitHub itself shows:
-- that the rules of `main` let GitHub Actions push a commit whose check is green;
-- that it takes the trial branch where `main` has brought a changed workflow file since the card began;
-- that a run started by the tool on the trial branch counts as the required check of that commit;
-- that the pull request shows as merged after the push;
+- that a rule of `main` takes the status the tool reports for its check (the page says that a check started by
+  `workflow_dispatch` does not count there, and names a status as the way);
+- that the token of the workflow may merge the pull request with the rights `flow-merge` has;
+- that it takes the push to the card's branch where `main` has brought a changed workflow file since the card began;
+- that the runs GitHub holds for approval, after that push, do not hold up the merge;
 - how long the queue is between a bless and its merge.
 
 **Limits of today: why there is no doorbell** (tested 21 Dec; read again before building one; the relay of the first
@@ -189,10 +190,13 @@ validate it with CUE and render diagrams from it. It touches SE's rule "Markdown
 
 ## Hosting
 
-se-flow's GitHub Pages hosts two files, and only two (the person, 21 Dec):
+se-flow's GitHub Pages hosts the page twice (the person, 21 Dec):
 
 - `…/se-flow/dev/`: the build of `main`, replaced at each merge. Every user looks at this one; it is a dev tool.
 - `…/se-flow/release/`: the latest release, for a user who wants to stand still.
+
+Beside each stands one more file, `sw.js` (the person, 22 Dec), and nothing else is hosted. A browser keeps a page for a
+time with no network only through such a file of its own; the page works without it, so R9.a stands.
 
 The link names the repositories: `#repos=owner/name,owner/name`. The part after `#` never leaves the browser. A
 link with `#repos=` shows those repositories; a link without it shows the person's stored list. The token stays in

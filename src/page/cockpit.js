@@ -6,8 +6,12 @@
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const WRITE = require('./write.js');
+const VERSIONS = require('../template/versions.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
+const REPLIES = require('./replies.js');
+const OUTBOX = require('./outbox.js');
+const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
 const { stands } = require('../stands.js');
@@ -17,7 +21,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -122,9 +126,10 @@ function startCockpit() {
   // The head of a queue: its name, its count and one time pill (DEC-U69).
   const QUEUES = [
     { id: 'waiting', name: 'Waiting for you',
-      parts: [{ id: 'mvps', head: 'MVPs' },
+      parts: [{ id: 'mvps', head: 'Most important' },
               { id: 'input', head: 'Design inputs: bless the plan' },
               { id: 'output', head: 'Design outputs: bless the result' },
+              { id: 'later', head: 'Later: they wait for another card' },
               { id: 'parked', head: 'Parked' }] },
     { id: 'working', name: 'Being worked on', parts: [{ id: 'all', head: null }] },
     { id: 'buffer', name: 'Buffer',
@@ -163,7 +168,7 @@ function startCockpit() {
   let pausedUntil = 0;
   let running = false;
   let loading = false;             // a full read runs: the queues fill item by item
-  let partial = false;             // the last full read stopped on an error: what loaded is shown, with the error
+  let partial = false;             // the last read stopped on an error: what it had read is still to be drawn in full
 
   class HttpError extends Error { constructor(status, msg, headers) { super(msg); this.status = status; this.headers = headers; } }
 
@@ -176,6 +181,7 @@ function startCockpit() {
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/) needs a permission the cockpit's token need not have: it is read with the repository's token (or
   // the first one) alone, and its refusal never changes which token serves the repository.
+  const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
     if (o.anon) return ghWith(path, o, null);
@@ -188,6 +194,7 @@ function startCockpit() {
     if (known) {
       try { return await ghWith(path, o, known); } catch (e) {
         if (!(e.status === 401 || e.status === 403) || rateLimited(e)) throw e;
+        if (e.status === 401) refused.add(known);
         const now = tokenMap();
         if (now[repo] === known) { delete now[repo]; setTokenMap(now); }
       }
@@ -199,11 +206,12 @@ function startCockpit() {
         if (repo) { const now = tokenMap(); if (now[repo] !== t) { now[repo] = t; setTokenMap(now); } }
         return r;
       } catch (e) {
+        if (e.status === 401) refused.add(t);
         if (rateLimited(e) || !(e.status === 401 || e.status === 403 || (repo && e.status === 404))) throw e;
         last = e;
       }
     }
-    if (repo && known && last.status === 401) last = new HttpError(403, 'the token that served it was refused, and no other fits', last.headers);
+    if (repo && known && last.status === 401 && !list.every((t) => refused.has(t))) last = new HttpError(403, 'the token that served it was refused, and no other fits', last.headers);
     last.noToken = !!repo;
     throw last;
   }
@@ -277,7 +285,7 @@ function startCockpit() {
     if (!why) return { q: 'pending' };
     if (why.length) return { q: 'problem', why: why.join('; ') };
     if (st === LABEL['wait-input'] || st === LABEL['wait-output']) {
-      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : st === LABEL['wait-input'] ? 'input' : 'output' };
+      return { q: 'waiting', st, part: labelsOf(i).includes(PARKED) ? 'parked' : ORDER.behind(i) ? 'later' : st === LABEL['wait-input'] ? 'input' : 'output' };
     }
     if (st === LABEL['design'] || st === LABEL['build']) return { q: 'working', st, part: 'all' };
     // The buffer is work a free worker can start now (DEC-U70): an open blocker puts any item under Blocked.
@@ -305,12 +313,12 @@ function startCockpit() {
     if (i.comments === 0) { ccache.set(i._key, { etag: null, updated: i.updated_at, comments: [] }); return []; }
     const base = repoPath(i._repo) + '/issues/' + i.number + '/comments?per_page=100';
     const media = 'application/vnd.github.full+json';
-    const r = await gh(base, { etag: old && old.etag, media });
+    // The ETag is of the first page alone: once that is full, it says nothing of a new comment.
+    const r = await gh(base, { etag: old && old.comments.length < 100 && old.etag, media });
     let comments;
     if (r.status === 304) { comments = old.comments; } else {
       comments = r.data;
-      const m = /<([^>]+)>;\s*rel="last"/.exec(r.link || '');
-      if (m) { const u = new URL(m[1]); const r2 = await gh(u.pathname + u.search, { media }); comments = comments.concat(r2.data); }
+      for (let p = nextLink(r.link); p;) { const more = await gh(p, { media }); comments = comments.concat(more.data); p = nextLink(more.link); }
     }
     ccache.set(i._key, { etag: r.etag, updated: i.updated_at, comments });
     return comments;
@@ -319,7 +327,7 @@ function startCockpit() {
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool');
   function repliesIn(comments) {
     const mine = personAnswers(comments).map((r) => r.c);
-    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).reverse() : [];
+    return mine.length ? comments.slice(comments.lastIndexOf(mine[mine.length - 1]) + 1).filter(REPLIES.speaks).reverse() : [];
   }
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
@@ -425,7 +433,7 @@ function startCockpit() {
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
-          if (!card) { if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
+          if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
         }
         p = nextLink(r.link);
@@ -437,10 +445,11 @@ function startCockpit() {
   }
   // The open list with its own ETag, page by page (DEC-U70). A new dependency link does not change an issue's update
   // time, but it changes the list: so the list is asked too, every LIST_MS, and only while a view shows what is
-  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it goes. Returns
+  // blocked. A 304 is free. On a change, the list replaces the repository's items: an item that left it for good goes. Returns
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
-  const listDue = (st) => !lightView() && Date.now() - (st.listAt || 0) >= LIST_MS;
+  // MVP and Groups show the front, which moves when a blocker closes: then the list is asked soon, else seldom.
+  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : lightView() ? LIST_MS * 6 : LIST_MS);
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -463,10 +472,18 @@ function startCockpit() {
     if (pages.length !== old.length) changed = true;
     st.pages = pages;
     st.listAt = Date.now();
+    st.left = false;
     if (!st.since) for (const i of issues.values()) if (i._repo === repo && !(st.since > i.updated_at)) st.since = i.updated_at;
     if (changed) {
       const open = new Set(pages.flatMap((x) => x.keys));
-      for (const [k, i] of [...issues]) if (i._repo === repo && !open.has(k)) issues.delete(k);
+      // A card that closes while the pages come moves another one to a page already read: one that the list misses goes
+      // only when GitHub says so of the card itself.
+      for (const [k, i] of [...issues]) {
+        if (i._repo !== repo || open.has(k)) continue;
+        const now = await gh(repoPath(repo) + '/issues/' + i.number).then((r) => r.data, (e) => { if (e.status === 404 || e.status === 410) return null; throw e; });
+        if (now && now.state === 'open' && baseLabels(now).includes(PACKAGE)) merge(repo, [now]);
+        else issues.delete(k);
+      }
     }
     return changed;
   }
@@ -533,7 +550,8 @@ function startCockpit() {
       statusEl.dataset.lastStatus = String(last);
       if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
       if (late) handleError(late); else setLive();
-    } catch (e) { handleError(e); }
+      outbox.pump();
+    } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
     schedule();
   }
@@ -551,7 +569,7 @@ function startCockpit() {
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
   }
   function handleError(e) {
-    if (e.status === 401) { setConn('error'); stop(); showHelp('GitHub refused the token (401). Make a new one, or check the repository.', 'token'); return; }
+    if (e.status === 401) { setConn('error'); stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
     if (e.status === 403 || e.status === 429) {
       const h = e.headers;
       let wait = 60;
@@ -571,7 +589,8 @@ function startCockpit() {
     if (e.status === 404) { setConn('error'); setBanner('Not found on GitHub: ' + e.message + '.', 'error', 'problems'); return; }
     if (e.status === -1) {
       setConn('offline');
-      setBanner('No connection to GitHub (' + e.message.replace(/^network: /, '') + '). The page tries again.', 'offline', 'browser');
+      offlineWhy = e.message.replace(/^network: /, '');
+      setBanner(offlineText(), 'offline', 'browser');
       return;
     }
     setConn('error');
@@ -636,11 +655,14 @@ function startCockpit() {
     drawWhere();
     const buckets = { waiting: [], working: [], buffer: [] };
     let pending = 0;
-    const problems = [], blockedList = [], still = [];
+    const problems = [], blockedList = [], outside = [], still = [];
+    const waits = (i) => stateOf(i).some((l) => l === LABEL['wait-input'] || l === LABEL['wait-output']);
+    const iters = new Map(list.map((repo) => [repo, currentIter(repo)]));
     // One queue over all repositories, in plan order: the order of the setting, then group and package id.
     const order = [...issues.values()].sort(planCmp(list));
     for (const i of order) {
-      if (!list.includes(i._repo) || !inIter(i, currentIter(i._repo))) continue;
+      if (!list.includes(i._repo)) continue;
+      if (!inIter(i, iters.get(i._repo))) { if (i.state === 'open' && waits(i)) outside.push(i); continue; }
       const c = classify(i);
       if (!['blocked', 'pending', 'problem'].includes(c.q)) {
         const text = stands(CARD.fromIssue(i, { comments: (ccache.get(i._key) || {}).comments }), (traces.get(i._repo) || {}).values || SETTINGS.defaults());
@@ -653,7 +675,7 @@ function startCockpit() {
       else buckets[c.q].push([i, c]);
     }
     // MVPs first (CP1.12): the waiting items of most value, not parked, leave their own part.
-    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked').map(([i]) => i)).slice(0, mvpCount());
+    const mvps = reviewOrder(buckets.waiting.filter(([, c]) => c.part !== 'parked' && c.part !== 'later').map(([i]) => i)).slice(0, mvpCount());
     const mvpSet = new Set(mvps.map((i) => i._key));
     // The swipe deck (CP1.13): every waiting item, the unparked ones by value, then the parked ones.
     swDeck = reviewOrder(buckets.waiting.map(([i]) => i));
@@ -731,7 +753,7 @@ function startCockpit() {
       const n = (iss.issue_dependencies_summary || {}).blocked_by || 0;
       bl.append(el('li', { 'data-blocked-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ' (' + n + ' open ' + (n === 1 ? 'blocker' : 'blockers') + ')'));
     }
-    // What stands still until the person does something (SPEC R5.l): first on the screen, and gone when there is none.
+    // What stands still until the person does something (SPEC R5.p): first on the screen, and gone when there is none.
     $('#needs-list').hidden = !still.length;
     $('#needs-list .count').textContent = String(still.length);
     $('#needs').replaceChildren(...still.map(([iss, text]) => el('li', { 'data-needs-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + text)));
@@ -739,6 +761,7 @@ function startCockpit() {
     const pl = $('#problems');
     pl.textContent = '';
     for (const [iss, why] of problems) pl.append(el('li', { 'data-problem-item': String(iss.number), 'data-key': iss._key }, link(iss), ' ' + iss.title + ': ' + why + '.'));
+    drawNotShown(problems.map(([i]) => i).filter(waits), outside);
     renderPlan();
     // One line per repository that failed. A repository without SE packages only turns its light yellow.
     const errs = $('#repo-errors');
@@ -759,6 +782,26 @@ function startCockpit() {
     waiters = null;
     groupsView.render();
     info();
+  }
+  // A card that waits for the person and is in no queue: every view names it, so an empty queue never hides one.
+  let notShown = 0;
+  const nothing = () => (notShown ? 'Nothing else waits for you.' : 'Nothing waits for you.');
+  function drawNotShown(broken, outside) {
+    notShown = broken.length + outside.length;
+    const p = $('#not-shown');
+    p.hidden = !notShown;
+    const cards = (l) => (l.length === 1 ? '1 card that waits for you is ' : l.length + ' cards that wait for you are ');
+    const names = (l) => l.slice(0, 10).map((i) => (repos().length > 1 ? i._repo : '') + '#' + i.number).join(', ') + (l.length > 10 ? ' and more' : '') + '. ';
+    const text = (broken.length ? cards(broken) + 'not in the queue, for ' + (broken.length === 1 ? 'it has' : 'they have') + ' a problem: ' + names(broken) : '')
+      + (outside.length ? cards(outside) + 'outside the iteration shown: ' + names(outside) + 'Settings, Iteration shows all. ' : '');
+    if (p.dataset.text === text) return;
+    p.dataset.text = text;
+    p.textContent = text;
+    if (broken.length) {
+      const b = el('button', { type: 'button', text: 'Show the problems' });
+      b.addEventListener('click', () => { showView('queues'); $('#problems-list').open = true; $('#problems-list').scrollIntoView(); });
+      p.append(b);
+    }
   }
   // Draws coalesce: many answers in one moment give one draw.
   let renderTimer = null;
@@ -814,7 +857,7 @@ function startCockpit() {
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
   // Card A2's src/pull.js replaces it.
   function reviewOrder(cards) {
-    return ORDER.reviewOrder(cards, { all: [...issues.values()], repos: repos(), parked: (i) => labelsOf(i).includes(PARKED), done: (i) => stateOf(i).includes(LABEL['done']) });
+    return ORDER.reviewOrder(cards, { repos: repos(), parked: (i) => labelsOf(i).includes(PARKED) });
   }
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
@@ -835,6 +878,7 @@ function startCockpit() {
   // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
   const planFolded = new Set();
   function renderPlan() {
+    if ($('#plan').hidden) return;
     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
     const list = $('#plan-list');
     list.textContent = '';
@@ -1283,9 +1327,16 @@ function startCockpit() {
   const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
+  const judged = new Map();        // key -> what its checks read, and what they said
   function problemsOf(i) {
     if (!readInFull(i)) return null;
-    return SEChecks.problems({ state: i.state, labels: labelsOf(i), body: i.body }, null, traceOf(i._repo));
+    // Each draw asks for every card; the checks run again only where something they read has changed.
+    const labels = labelsOf(i), reads = [i.state, i.body, labels.join('\n'), traceOf(i._repo)];
+    const was = judged.get(i._key);
+    if (was && was.reads.every((x, n) => x === reads[n])) return was.why;
+    const why = SEChecks.problems({ state: i.state, labels, body: i.body }, null, traceOf(i._repo));
+    judged.set(i._key, { reads, why });
+    return why;
   }
   // A card as GitHub sent it, with the page's two keys; what the page computed (its shares) is not kept.
   function wholeIssue(i) {
@@ -1301,7 +1352,7 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, pages: st.pages, read: true }]),
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
@@ -1427,7 +1478,7 @@ function startCockpit() {
   async function depTask(i) {
     const old = deps.get(i._key);
     const r = await gh(repoPath(i._repo) + '/issues/' + i.number + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
-    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state }));
+    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state, title: b.title }));
     deps.set(i._key, { updated: depMark(i), etag: r.etag, blockers });
     computeFlow();
   }
@@ -1478,17 +1529,36 @@ function startCockpit() {
   }
 
   // ---------- Replies to the person's note ----------
+  // Leaves the footer of a session out of a rendered comment, and of a line of the tool all but the named paragraphs.
+  function forPerson(body, part) {
+    const last = body.lastElementChild;
+    if (last && /^Generated by Claude Code$/.test(last.textContent.trim())) { const rule = last.previousElementSibling; last.remove(); if (rule && rule.tagName === 'HR') rule.remove(); }
+    if (!part) return;
+    const text = (t) => t.replace(/[^\p{L}\p{N}]+/gu, '');
+    const want = part.map(text).join(' ');
+    for (const e of [...body.children]) if (!want.includes(text(e.textContent))) e.remove();
+  }
+  // What the person said last on a card, and the newest row of its versions: what a card that comes back needs first.
+  function lastSaid(k) {
+    const i = issues.get(k), cc = ccache.get(k);
+    const a = i && cc && personAnswers(cc.comments).pop();
+    if (!a) return null;
+    const t = VERSIONS.parse(i.body), row = VERSIONS.newest(t);
+    const at = t ? t.head.findIndex((h) => /^what changed$/i.test(h)) : -1;
+    return { act: a.act, text: a.text, since: row && at >= 0 ? row.cells[at] || '' : '' };
+  }
   function repliesEl(k) {
     const list = notes.get(k);
     if (!list || !list.length) return null;
     const box = el('section', { class: 'replies' });
-    box.append(el('p', { class: 'replies-head', text: 'Reply to your note (' + list.length + ', newest first)' }));
+    box.append(el('p', { class: 'replies-head', text: 'Reply to your note' + (list.length > 1 ? ' (' + list.length + ', newest first)' : '') }));
     for (const c of list) {
       const app = c.performed_via_github_app;
       const who = ((c.user && c.user.login) || 'unknown') + (app ? ' via ' + (app.slug || app.name || 'an app') : '');
       const doc = new DOMParser().parseFromString('<div id="r">' + (c.body_html || '') + '</div>', 'text/html');
       const body = el('div', { class: 'reply-body' });
       body.append(clean(doc.getElementById('r')));
+      forPerson(body, REPLIES.partOf(c.body));
       box.append(el('div', { class: 'reply' }, el('p', { class: 'reply-meta', text: who + ' · ' + new Date(c.created_at).toLocaleString() }), body));
     }
     return box;
@@ -1619,7 +1689,7 @@ function startCockpit() {
       // Groups reads the comments of the group on screen only.
       const sw = lightView();
       if (needsComments(i) && (!sw || onScreen().includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+      if ((!sw || onScreen().includes(i._key)) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
@@ -1655,7 +1725,7 @@ function startCockpit() {
     if (!d || !i) return;
     if (d.closest('[data-queue]') !== qEls.waiting) { fillInfo(i, d); return; }
     const p = $('.panel', d);
-    if (p.dataset.loaded === '1' && opened.has(k)) return;
+    if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
     p.textContent = 'Loading…';
     try {
       const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
@@ -1663,6 +1733,7 @@ function startCockpit() {
       drawPanel(k);
     } catch (e) { p.textContent = 'Could not read the issue: ' + e.message; handleError(e); }
   }
+  const repliesMark = (k) => String((notes.get(k) || []).length);
   function drawPanel(k, note, text) {
     const d = itemEls.get(k);
     const o = opened.get(k);
@@ -1689,6 +1760,7 @@ function startCockpit() {
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
     p.dataset.loaded = '1';
+    p.dataset.replies = repliesMark(k);
   }
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
   // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
@@ -1818,7 +1890,6 @@ function startCockpit() {
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; }
     if (!o) return;
     const n = o.issue.number;
-    const rp = repoPath(o.repo);
     const tab = tabOf(o.issue);
     const wi = SEChecks.isWorkItem(o.issue.body);
     const la = lineOpts(k, o.issue, act);
@@ -1833,14 +1904,8 @@ function startCockpit() {
       msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
       return;
     }
-    const waitLabel = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
     for (const b of buttons.children) b.disabled = true;
-    msg.textContent = 'Checking that the issue did not change…';
-    // Move the item at once to the queue of its new state; put it back if the write fails.
     const typed = ta.value;
-    let written = false;
-    // An answer ends a park: the label goes with the wait label.
-    const ov = { remove: [waitLabel, PARKED], add: [AFTER[tab][act]], done: false };
     // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
     // so the person does not scroll back up after each answer.
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
@@ -1850,51 +1915,26 @@ function startCockpit() {
     while (next && (next.hidden || next.classList.contains('q-empty'))) next = next.nextElementSibling;
     if (d0 && !next) next = qEls.working;
     if (d0) { d0.open = false; closeBubble(d0, false); }
-    overrides.set(k, ov);
-    proof.set(k, { ok: true, by: me, via: null, updated: null, comments: [] });
+    // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
+    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
+    msg.textContent = '';
+    ta.value = '';
+    if (ui) ui.gone(k, typed, act === 'send-back' ? act : 'bless');
     render();
     if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
-    const putBack = (note) => {
-      overrides.delete(k);
-      proof.delete(k);
-      render();
-      if (ui) { opened.set(k, o); ui.back(k, note, typed); return; }
-      // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
-      opened.set(k, o);
-      drawPanel(k, note, typed);
-      for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
-      const d = itemEls.get(k);
-      if (d) d.open = true;
-    };
-    try {
-      // D8: read again with the ETag; write only on 304.
-      const r = await gh(rp + '/issues/' + n, { etag: o.etag, media: 'application/vnd.github.full+json' });
-      if (r.status !== 304) {
-        o.etag = r.etag; o.issue = r.data;
-        putBack('The issue changed after you opened it. Nothing was written. Read the new version below, then answer again.');
-        return;
-      }
-      // What to write comes from src/acts.js (card A3): the record comment, then the labels. write() carries it out.
-      try {
-        await write({ rp, issue: o.issue, act: act === 'send-back' ? 'send back' : 'bless', opts: { text, lines: la.lines, notes: la.notes } });
-      } catch (e) { if (e.recordWritten) written = true; throw e; }
-      written = true;
-      lineState.delete(k);
-      // The answer is written: the comment text is used up.
-      if (ta.value === typed) ta.value = '';
-      if (msg.textContent.startsWith('Checking')) msg.textContent = '';
-      // The next poll confirms the new state and ends the local move.
-      ov.done = true;
-    } catch (e) {
-      putBack(written
-        ? 'Your answer comment was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.'
-        : 'Not written: ' + e.message + '. The item is back in your queue.');
-      handleError(e);
-    }
+    const r = await going;
+    if (r.ok || r.undone || r.gone) return;
+    opened.set(k, r.fresh || o);
+    if (ui) { ui.back(k, r.note, typed); return; }
+    // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
+    drawPanel(k, r.note, typed);
+    for (const b of buttons.children) b.disabled = !!writeBlock() && b.dataset.act !== 'comment';
+    const d = itemEls.get(k);
+    if (d) d.open = true;
   }
   // D9: the comment is the record; labels follow and are retried. All writes go through write(plan): src/page/write.js.
-  const writer = WRITE.makeWriter(gh);
+  const writer = WRITE.makeWriter(gh, { load: () => loadJson(KEY.writes, []), save: (list) => store(KEY.writes, list.length ? JSON.stringify(list) : null) });
   const write = writer.write;
   const retryLabels = writer.retry;
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
@@ -1908,28 +1948,13 @@ function startCockpit() {
     const rowsBefore = [...qEls.waiting.querySelectorAll('details.item')];
     const hadFocus = d0 && d0.contains(document.activeElement);
     if (d0) { d0.open = false; closeBubble(d0, false); }
-    const ov = on ? { remove: [], add: [PARKED], done: false } : { remove: [PARKED], add: [], done: false };
-    overrides.set(k, ov);
+    const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
     render();
     focusAfter(rowsBefore, d0, hadFocus && on);
-    const n = i.number;
-    const rp = repoPath(i._repo);
-    try {
-      await write({ rp, issue: i, act: 'park', opts: { off: !on }, retry: false });
-      ov.done = true;
-      // The label changed the issue. The copy the person reads stays the base of an answer while its body is the same.
-      const o = opened.get(k);
-      if (o) {
-        const r = await gh(rp + '/issues/' + n, { media: 'application/vnd.github.full+json' });
-        if (r.data && r.data.body === o.issue.body) { o.etag = r.etag; o.issue = r.data; }
-      }
-    } catch (e) {
-      overrides.delete(k);
-      render();
-      for (const b of buttons.children) b.disabled = false;
-      msg.textContent = 'Not written: ' + e.message + '.';
-      handleError(e);
-    }
+    const r = await going;
+    if (r.ok || r.undone) return;
+    for (const b of buttons.children) b.disabled = false;
+    msg.textContent = r.note;
   }
 
   // ---------- Swipe (CP1.13): a mode of Queues, one waiting card at a time, made for the phone ----------
@@ -1956,6 +1981,7 @@ function startCockpit() {
   }
   function drawSwipe() {
     if (!swipeOn()) return;
+    swShowLast();
     const order = swOrder();
     // While the first read fills the queue, the top follows the order; then it stays while the person reads.
     if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
@@ -1966,11 +1992,18 @@ function startCockpit() {
     $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
     const i = swTop && issues.get(swTop);
     const parked = !!i && labelsOf(i).includes(PARKED);
-    const unparked = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)).length;
-    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : 'MVPs';
-    $('#sw-prog').textContent = !i ? '' : (at + 1) + ' of ' + order.length + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
+    const up = order.filter((k) => !labelsOf(issues.get(k)).includes(PARKED)), unparked = up.length;
+    const later = !!i && !parked && ORDER.behind(i);
+    const front = up.filter((k) => !ORDER.behind(issues.get(k)));
+    $('#sw-front').textContent = frontLine();
+    const lt = i && !parked ? laterText(i) : '';
+    $('#sw-later').textContent = lt;
+    $('#sw-later').hidden = !lt;
+    $('#sw-part').textContent = !i ? '' : parked ? 'Parked' : later ? 'Behind the front:' : 'Matters most now:';
+    $('#sw-prog').textContent = !i ? '' : (parked ? at + 1 - unparked + ' of ' + (order.length - unparked) : later ? at + 1 - front.length + ' of ' + (unparked - front.length) : at + 1 + ' of ' + front.length) + (parked && unparked === 0 ? ' · the unparked cards are done; now the parked ones' : '');
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
+    $('#sw-empty').textContent = nothing();
     $('#sw-bar').hidden = !i;
     if (!i) { swEl.card.dataset.card = ''; swDrawn = ''; return; }
     swEl.card.dataset.card = String(i.number);
@@ -1990,6 +2023,7 @@ function startCockpit() {
       if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
       if (!o || !d) swEl.body.append(el('p', { class: 'meta', text: 'Loading…' }));
       else {
+        swEl.body.append(...groupsView.intro(swTop, o.issue, tab));
         swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
         if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
       }
@@ -2020,6 +2054,7 @@ function startCockpit() {
           if (r.status !== 304) opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
         }
         if (needsComments(i)) await commentTask(i, false);
+        if (needsDeps(i)) await depTask(i);
         if (k === swTop) drawSwipe();
       }
     } catch (e) { handleError(e); }
@@ -2030,7 +2065,8 @@ function startCockpit() {
       swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
-    back(k, note, typed) { swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
+    gone(k, typed, act) { swGone(k, typed, act); },
+    back(k, note, typed) { swGone(null); swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
   };
   // The comment's speech bubble: open or closed; its tail points at the Comment button.
   function swComment(open) {
@@ -2039,6 +2075,26 @@ function startCockpit() {
     b.setAttribute('aria-expanded', String(open));
     if (open) swEl.reason.style.setProperty('--tail', Math.max(8, b.offsetLeft + b.offsetWidth / 2 - 6) + 'px');
   }
+  const DID = { bless: 'Blessed', 'send-back': 'Sent back', later: 'Parked' };
+  // The last card answered here, with its undo: the next card stands in its place at once.
+  let swLast = null;
+  function swGone(k, typed, act) {
+    swLast = k && { k, typed, act, title: issues.get(k).title };
+    swShowLast();
+  }
+  function swShowLast() {
+    const on = !!swLast && canUndo(swLast.k);
+    $('#sw-last').hidden = !on;
+    if (on) $('#sw-last span').textContent = DID[swLast.act] + ': ' + swLast.title;
+  }
+  $('#sw-last button').addEventListener('click', () => {
+    const { k, typed } = swLast;
+    if (!undo(k)) { swShowLast(); return; }
+    swGone(null);
+    swTop = k;
+    drawSwipe();
+    if (typed) { swEl.text.value = typed; swComment(true); }
+  });
   function swAct(act) {
     const k = swTop;
     const i = k && issues.get(k);
@@ -2057,6 +2113,7 @@ function startCockpit() {
       if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
+      swGone(k, swEl.text.value, 'later');
       return parkItem(k, true, swEl.msg, swEl.acts);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
@@ -2075,13 +2132,13 @@ function startCockpit() {
     if (a) { e.preventDefault(); swAct(a); }
   });
   // ---------- Groups (SPEC R5.e to R5.h): the waiting cards of one group on one screen, src/page/group-view.js ----------
-  // The cards that wait on each card, from the front matter and the links read so far; made again after each draw.
+  // The open cards that wait on each card, as far as GitHub's links are read; made again after each draw.
   let waiters = null;
   const blocking = new Map();      // key -> {mark, list: [{key, title}]}: the cards that wait on a card, as GitHub links them
   function waitersNow() {
     if (waiters) return waiters;
-    const links = new Map([...deps].map(([k, d]) => [k, d.blockers.map((b) => b.key)]));
-    waiters = ORDER.waitersOf([...issues.values()], (i) => stateOf(i).includes(LABEL['done']), links);
+    waiters = new Map();
+    for (const k of deps.keys()) if (issues.has(k)) for (const b of openBlockers(k)) { if (!waiters.has(b)) waiters.set(b, new Set()); waiters.get(b).add(k); }
     for (const [k, b] of blocking) { if (!waiters.has(k)) waiters.set(k, new Set()); for (const x of b.list) waiters.get(k).add(x.key); }
     return waiters;
   }
@@ -2094,6 +2151,7 @@ function startCockpit() {
       const i = issues.get(k);
       if (!i) continue;
       if (needsComments(i)) tasks.push(() => commentTask(i, false));
+      if (needsDeps(i)) tasks.push(() => depTask(i));
       const n = (i.issue_dependencies_summary || {}).blocking || 0;
       const mark = i.updated_at + '|' + n;
       if (n > (waitersNow().get(k) || new Set()).size && (blocking.get(k) || {}).mark !== mark) tasks.push(async () => {
@@ -2105,52 +2163,119 @@ function startCockpit() {
     try { await inPool(tasks); saveSoon(); } catch (e) { handleError(e); }
     render();
   }
-  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card. The
-  // answers go out one after the other, so GitHub gets no burst of writes. Each one reads the card again first: with
-  // another text or state than on the screen, nothing is written.
-  let quickLine = Promise.resolve();
+  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card; or
+  // unpark. It goes through the outbox (src/page/outbox.js): one after the other, after a moment for the
+  // undo, and once there is a network. Each one reads the card again first: with another text or state than on the
+  // screen, nothing is written.
+  const HOLD_MS = pollFloorMs < 2000 && hash.has('hold') ? Number(hash.get('hold')) : 5000;
+  const waitLabel = (tab) => (tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input']);
+  // What an entry writes, and the labels it moves the card by.
+  function planOf(e) {
+    const opts = { text: e.text, lines: e.lines, notes: e.notes }, wait = waitLabel(e.tab);
+    const answered = (to) => ({ remove: [wait, PARKED], add: [to] });
+    return {
+      bless: () => ({ act: 'bless', opts, from: wait, ov: answered(AFTER[e.tab].bless) }),
+      'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
+      later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
+      drop: () => ({ act: 'backlog', opts: { text: e.text }, from: wait, ov: answered(LABEL['backlog']) }),
+      unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
+    }[e.act]();
+  }
+  function move(e) {
+    overrides.set(e.k, Object.assign({ done: false }, planOf(e).ov));
+    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
+  }
+  let memory = [];
+  const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
+  const outbox = OUTBOX.makeOutbox({
+    read: () => loadJson(KEY.outbox, memory),
+    write: (l) => { memory = l; store(KEY.outbox, l.length ? JSON.stringify(l) : null); },
+    hold: HOLD_MS, now: () => Date.now(), later: (f, ms) => setTimeout(f, ms), send: (e) => sendAnswer(e),
+    changed: () => { if (banner.dataset.kind === 'offline') setBanner(offlineText(), 'offline'); renderSoon(); },
+  });
+  async function sendAnswer(e) {
+    const p = planOf(e), k = e.k;
+    if (Date.now() < pausedUntil) return { wait: true };
+    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id)) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
+    const rp = repoPath(e.repo);
+    try {
+      const read = await gh(rp + '/issues/' + e.number, { media: 'application/vnd.github.full+json' });
+      const now = read.data;
+      const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
+      const to = p.ov.add.find((l) => STATES.includes(l));
+      let comments = null, issue = now;
+      if (e.tried) comments = await commentsOf(Object.assign({}, now, { _key: k, _repo: e.repo }), true);
+      // A try before this one was cut short after its record: only the labels are missing, or not even they.
+      const ours = e.tried ? comments.filter((c) => { const r = ANSWERS.parse(c); return r && !r.bad && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; }).pop() : null;
+      // A newer record from another device wins over it.
+      const over = !!ours && ANSWERS.records(comments).pop().c !== ours, recorded = !!ours && !over;
+      // The act reads the comments as they were before its own record.
+      if (recorded) comments = comments.filter((c) => c !== ours);
+      if (recorded && st.join() === to) return done();
+      if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
+      else if (over || now.state !== 'open' || (e.act !== 'unpark' && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+        overrides.delete(k);
+        merge(e.repo, [now]);
+        const gone = over || now.state !== 'open' || st.join() !== p.from;
+        return back(gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+      }
+      // GitHub's own clock: a record from this time on is this answer's.
+      if (!e.tried) outbox.note(e, { tried: now.updated_at });
+      await write({ rp, issue, act: p.act, opts: Object.assign({ comments }, p.opts), retry: e.act !== 'later' && e.act !== 'unpark', recorded });
+      return done();
+    } catch (x) {
+      handleError(x);
+      // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
+      // The outbox alone holds it then; with any other refusal of a label, the writer alone does (write.js).
+      if (x.status === -1 || x.status === 401 || rateLimited(x)) { writer.forget(rp, e.number); return { wait: true }; }
+      return back(x.recordWritten ? 'Your answer was written, but the label change failed: ' + x.message + '. The page tries again at the next poll.' : 'Not written: ' + x.message + '.');
+    }
+    function done() {
+      if (e.act !== 'later' && e.act !== 'unpark') lineState.delete(k);
+      opened.delete(k);
+      const ov = overrides.get(k);
+      if (ov) ov.done = true;
+      return { ok: true };
+    }
+  }
+  function enqueue(e, title) {
+    move(e);
+    renderSoon();
+    return outbox.add(Object.assign({ title }, e));
+  }
   function quick(k, act, text, shown) {
     const tab = tabOf(shown);
-    const wait = tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input'];
     const la = act === 'later' || act === 'drop' ? { waits: [] } : lineOpts(k, shown, act);
     if (la.waits.length) return Promise.resolve({ ok: false, note: 'Waits for ' + la.waits.join(', ') + '.' });
-    const plan = {
-      bless: { act: 'bless', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
-      'send-back': { act: 'send back', opts: { text, lines: la.lines, notes: la.notes }, ov: { remove: [wait, PARKED], add: [AFTER[tab][act]] } },
-      later: { act: 'park', opts: {}, ov: { remove: [], add: [PARKED] } },
-      drop: { act: 'backlog', opts: { text }, ov: { remove: [wait, PARKED], add: [LABEL['backlog']] } },
-    }[act];
-    const ov = Object.assign({ done: false }, plan.ov);
-    overrides.set(k, ov);
-    if (act === 'bless' || act === 'send-back') proof.set(k, { ok: true, by: me, via: null, updated: null });
-    renderSoon();
-    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note) => { overrides.delete(k); proof.delete(k); render(); return { ok: false, note }; };
-    const run = async () => {
-      if (Date.now() < pausedUntil) return back('Not written: GitHub asked the page to wait. Answer again after ' + new Date(pausedUntil).toLocaleTimeString() + '.');
-      const rp = repoPath(shown._repo);
-      try {
-        const now = (await gh(rp + '/issues/' + shown.number, { media: 'application/vnd.github.full+json' })).data;
-        const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
-        if (now.state !== 'open' || now.body !== shown.body || st.join() !== wait) {
-          overrides.delete(k);
-          merge(shown._repo, [now]);
-          const gone = now.state !== 'open' || st.join() !== wait;
-          return Object.assign(back('The card changed after you read it. Nothing was written. Read the new text, then answer again.'), { gone });
-        }
-        await write({ rp, issue: now, act: plan.act, opts: plan.opts, retry: act !== 'later' });
-        if (act !== 'later') lineState.delete(k);
-        opened.delete(k);
-        ov.done = true;
-        return { ok: true };
-      } catch (e) {
-        handleError(e);
-        return back(e.recordWritten ? 'Your answer was written, but the label change failed: ' + e.message + '. The page tries again at the next poll.' : 'Not written: ' + e.message + '.');
-      }
-    };
-    const r = quickLine.then(run);
-    quickLine = r.catch(() => {});
-    return r;
+    return enqueue({ k, repo: shown._repo, number: shown.number, act, text, lines: la.lines, notes: la.notes, tab, sha: sha256(shown.body) }, shown.title);
+  }
+  // Undo, for a wrong tap: only while the answer has not left the device.
+  const canUndo = (k) => { const e = outbox.find(k); return !!e && !e.tried && e.act !== 'unpark'; };
+  function undo(k) {
+    if (!outbox.cancel(k)) return false;
+    overrides.delete(k);
+    proof.delete(k);
+    render();
+    return true;
+  }
+  let offlineWhy = '';
+  const offlineText = () => { const n = outbox.list().length; return 'No connection to GitHub (' + offlineWhy + ').' + (n ? ' ' + (n === 1 ? 'Your answer waits' : 'Your ' + n + ' answers wait') + ' on this device and will go out when it is back.' : ' You can go on: your answers wait here until it is back.'); };
+  // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
+  // any time: what is still in its moment goes out now, and what the person typed is kept.
+  window.addEventListener('online', () => { if (document.body.dataset.ready) schedule(0); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(true); } else if (timer) schedule(0);
+  });
+  window.addEventListener('pagehide', () => keepTyped());
+  // What the person typed and has not sent: the notes, and the answers to the lines with the text they are for.
+  const typed = loadJson(KEY.typed, { notes: [], lines: [] });
+  for (const [k, l] of typed.lines) lineState.set(k, Object.assign({ open: new Set(), body: null }, l));
+  function keepTyped() {
+    const some = (x) => Object.keys(x).length > 0;
+    const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
+    const notes = groupsView.notes();
+    store(KEY.typed, lines.length || notes.length ? JSON.stringify({ notes, lines }) : null);
   }
   // The full text of a card, in the card's own place: the ticket the other views show.
   async function groupFull(k, box) {
@@ -2165,15 +2290,29 @@ function startCockpit() {
       box.append(SEChecks.isWorkItem(o.issue.body) ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tabOf(o.issue), cc && cc.comments));
     } catch (e) { box.textContent = 'Could not read the card: ' + e.message; handleError(e); }
   }
+  // ---------- The front (SPEC R5.m) ----------
+  function openBlockers(k) { return ((deps.get(k) || {}).blockers || []).filter((b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; }).map((b) => b.key); }
+  function frontLine() {
+    const f = ORDER.front(swDeck.filter((i) => !labelsOf(i).includes(PARKED)));
+    return 'Front: ' + (f.front ? f.front + (f.front === 1 ? ' card' : ' cards') + (f.open ? ', of these ' + f.open + ' open others' : '') : 'no card') + '.' + (f.later ? ' Later: ' + f.later + '.' : '');
+  }
+  // For what a card behind the front waits; empty for a card of the front.
+  function laterText(i) {
+    if (!ORDER.behind(i)) return '';
+    const by = openBlockers(i._key), n = Math.max(by.length, i.issue_dependencies_summary.blocked_by);
+    const x = by.map((k) => issues.get(k)).filter(Boolean)[0];
+    const name = x ? x.title + ' (' + planState(x)[1] + ')' : by.length ? deps.get(i._key).blockers.find((b) => b.key === by[0]).title : '';
+    return 'Later: it waits for ' + (name ? name + (n > 1 ? ' and ' + (n - 1) + ' more' : '') : n + ' open ' + (n === 1 ? 'card' : 'cards')) + '.';
+  }
   const groupsView = groupView({
-    $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, canWrite: writeBlock, quick, full: groupFull, read: groupRead,
-    ready: () => document.body.dataset.ready === '1',
+    front: frontLine, later: laterText,
+    $, el, repos, tabOf, waiters: waitersNow, lines: linesOf, replies: repliesEl, said: lastSaid, issues: () => [...issues.values()], canWrite: writeBlock, quick, undo, canUndo, typed: typed.notes, unsent: (k) => { const e = outbox.find(k); return !!e && (Date.now() - e.at > HOLD_MS + 1500 || statusEl.dataset.conn === 'offline'); }, full: groupFull, read: groupRead,
+    ready: () => document.body.dataset.ready === '1', nothing,
     deck: () => swDeck.filter((i) => !labelsOf(i).includes(PARKED)),
     parked: () => swDeck.filter((i) => labelsOf(i).includes(PARKED)).length,
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
     log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
   });
-  window.addEventListener('beforeunload', (e) => { if (groupsView.writing() || writer.pending.length) e.preventDefault(); });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {
@@ -2186,6 +2325,7 @@ function startCockpit() {
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     groupsView.render();
+    renderPlan();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2226,6 +2366,21 @@ function startCockpit() {
     help.close();
     await start();
   });
+  // A token that has run out: a new one takes its place, and the page goes on with what it holds.
+  $('#r-save').addEventListener('click', async () => {
+    const tok = $('#r-token').value.trim();
+    if (!tok) { $('#r-err').textContent = 'Paste the new token.'; return; }
+    setTokens(tokens().filter((t) => !refused.has(t) && t !== tok).concat(tok));
+    $('#r-token').value = '';
+    $('#renew').close();
+    if (!issues.size || !document.body.dataset.ready) { await start(); return; }
+    setConn('idle');
+    try { me = (await gh('/user')).data.login; } catch (e) { handleError(e); return; }
+    saveSoon();
+    render();
+    schedule(0);
+  });
+  $('#r-help').addEventListener('click', () => { $('#renew').close(); showHelp('', 'token'); });
   function showSettings() {
     $('#s-repo').value = repos().join('\n');
     $('#s-repo').readOnly = !!LINK_REPOS;
@@ -2367,6 +2522,8 @@ function startCockpit() {
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
     try {
+      // An answer the page before this one did not finish. One that still fails is tried again at each poll.
+      if (writer.pending.length) await retryLabels().catch(() => {});
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
@@ -2376,22 +2533,28 @@ function startCockpit() {
         render();
         await revalidate();
         setLive();
+        outbox.pump();
         schedule();
         return;
       }
       partial = false;
-      try { await fullRead(); } catch (e) { partial = true; throw e; }
+      await fullRead();
       render();
       saveSoon();
       setLive();
+      outbox.pump();
     } catch (e) {
       // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".
+      partial = true;
       render();
       handleError(e);
       if (e.status === 401) return;
     }
     schedule();
   }
+  // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
+  // An answer both memories hold is the outbox's.
+  for (const e of outbox.list()) { earlier.add(e.id); move(e); writer.forget(repoPath(e.repo), e.number); }
   start();
 }
 

@@ -1,4 +1,4 @@
-# The merge of se-flow (SPEC R5.k): each blessed output goes into the base, once the check is green on the merge.
+# The merge of se-flow (SPEC R5.o): each blessed output goes into the base, once the check is green on the merge.
 # Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
 # in se-flow's dev file, which the job takes when it starts (node flow.html help; node flow.html settings).
 # A bless and the look for work (flow-next) start it.
@@ -20,11 +20,14 @@ env:
 
 jobs:
   merge:
-    # actions: start the check, and read how it ended. contents: the base branch. issues: the card.
+    # actions: start the check, and read how it ended. contents: the branch of the card, and the merge. issues: the card.
+    # pull-requests: find the one of the card. statuses: say on the commit that its check was green.
     permissions:
       actions: write
       contents: write
       issues: write
+      pull-requests: read
+      statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:

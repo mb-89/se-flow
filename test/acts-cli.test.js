@@ -20,6 +20,28 @@ function file(text) {
   return f;
 }
 
+test('R3.f, R4.b: the claim and the push of a session take the project\'s integration branch; --base names another', async () => {
+  const act = require('../src/node/act.js');
+  const kept = { run: act.run, project: process.env.FLOW_PROJECT, log: console.log };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-'));
+  fs.writeFileSync(path.join(dir, 'flow.yaml'), 'runner_base: develop\n');
+  const bases = [];
+  try {
+    act.run = async (n, name, o) => { bases.push(o.base); return { number: n, steps: [] }; };
+    process.env.FLOW_PROJECT = dir;
+    console.log = () => {};
+    for (const more of [[], ['--base', 'other']]) {
+      await require('../src/commands/claim.js').run(['7', '--as', 'agent', ...more]);
+      await require('../src/commands/push.js').run(['7', file(BODY), '--as', 'agent', ...more]);
+    }
+  } finally {
+    act.run = kept.run;
+    console.log = kept.log;
+    if (kept.project === undefined) delete process.env.FLOW_PROJECT; else process.env.FLOW_PROJECT = kept.project;
+  }
+  assert.deepStrictEqual(bases, ['develop', 'develop', 'other', 'other']);
+});
+
 test('R2.a: template <kind> prints the template; --json gives it as data; --worker the worker\'s text', () => {
   const r = flow(['template', 'work-item']);
   assert.strictEqual(r.status, 0, r.stderr);

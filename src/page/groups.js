@@ -146,14 +146,23 @@ function unlockOf(i, waiters) {
   const keys = new Set(waiters.get(i._key) || []);
   return { keys, n: Math.max(keys.size, (i.issue_dependencies_summary || {}).blocking || 0) };
 }
-// groups(cards, ctx): [{ key, repo, name, element, cards, unlocks }], the group whose bless unlocks most first.
-// ctx: { repos, waiters: Map of key -> Set of keys }. A group with one card would be a screen of its own: such cards
+// groups(cards, ctx): [{ key, repo, name, title, element, cards, front, unlocks }], the group whose bless unlocks most first.
+// ctx: { repos, waiters: Map of key -> Set of keys, all: every card the page holds }. A group with one card would be a screen of its own: such cards
 // stand together by the letters of their group (PG2, PG3, PG4: "PG"), then by their element, then ALONE to a screen.
 const ALONE = 8;
+// The plain title of a group: that of the card which has the group's code as its id; else its first card's; for cards
+// that only share a screen, their element.
+const bare = (i) => { const id = ORDER.packageId(i); return id && i.title.startsWith(id) ? i.title.slice(id.length).trim() || id : i.title; };
+function titleOf(g, all) {
+  if (g.cards.length > 1 && new Set(g.cards.map(groupOf)).size > 1) return (g.element ? g.element + ': ' : '') + g.cards.length + ' separate topics';
+  const own = all.find((i) => i._repo === g.repo && ORDER.packageId(i) === g.name);
+  return own ? bare(own) : bare(g.cards[0]) + (g.cards.length > 1 ? ' and ' + (g.cards.length - 1) + ' more' : '');
+}
 function groups(cards, ctx) {
   const plan = ORDER.planCmp(ctx.repos);
   const unlock = new Map(cards.map((i) => [i._key, unlockOf(i, ctx.waiters)]));
-  const most = (a, b) => unlock.get(b._key).n - unlock.get(a._key).n || plan(a, b);
+  // The front of a group first (SPEC R5.m).
+  const most = (a, b) => ORDER.behind(a) - ORDER.behind(b) || unlock.get(b._key).n - unlock.get(a._key).n || plan(a, b);
   const out = [];
   // Splits the cards by a name: a name with several cards is a group; the others come back, for the next split.
   const split = (list, nameOf, title) => {
@@ -171,17 +180,21 @@ function groups(cards, ctx) {
   else for (let k = 0; k < rest.length; k += ALONE) out.push({ name: 'Single cards: ' + names(rest.slice(k, k + ALONE)), cards: rest.slice(k, k + ALONE) });
   for (const g of out) {
     g.cards.sort(most);
-    const known = new Set(g.cards.flatMap((i) => [...unlock.get(i._key).keys]));
+    // What waits behind the front opens nothing yet.
+    const now = g.cards.filter((i) => !ORDER.behind(i));
+    g.front = now.length;
+    const known = new Set(now.flatMap((i) => [...unlock.get(i._key).keys]));
     // A card of the group that waits on another one of the group is answered here too: the group does not unlock it.
     for (const i of g.cards) known.delete(i._key);
-    g.unlocks = known.size + g.cards.reduce((t, i) => t + unlock.get(i._key).n - unlock.get(i._key).keys.size, 0);
+    g.unlocks = known.size + now.reduce((t, i) => t + unlock.get(i._key).n - unlock.get(i._key).keys.size, 0);
     const els = [...new Set(g.cards.map(elementOf).filter(Boolean))];
     g.element = els.length <= 2 ? els.join(', ') : '';
     g.repo = g.cards[0]._repo;
+    g.title = titleOf(g, ctx.all || cards);
     // The first card may leave the group while the person works on it; the name stays.
     g.key = g.repo + ' ' + g.name;
   }
-  return out.sort((a, b) => b.unlocks - a.unlocks || b.cards.length - a.cards.length || plan(a.cards[0], b.cards[0]));
+  return out.sort((a, b) => !a.front - !b.front || b.unlocks - a.unlocks || b.cards.length - a.cards.length || plan(a.cards[0], b.cards[0]));
 }
 
 module.exports = { sentences, summaryLines, brief, wordsOf, groupOf, unlockOf, groups };
