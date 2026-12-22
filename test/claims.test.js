@@ -19,12 +19,16 @@ const BOT = { user: { login: 'github-actions[bot]' }, author_association: 'NONE'
 function github(cards, runs = {}) {
   const issues = new Map(cards.map(([n, labels]) => [n, issue(n, labels, { comments: 0 })]));
   const comments = new Map(cards.map(([n]) => [n, []]));
-  const gh = { issues, comments, runs, down: () => false, sweeps: [] };
+  const gh = { issues, comments, runs, down: () => false, sweeps: [], before: null };
+  let id = 0;
   gh.request = async (method, p, b) => {
+    if (gh.before) await gh.before(method, p);
     if (gh.down(method, p)) throw Object.assign(new Error('GitHub gave no answer (socket hang up)'), { fault: 'platform', passing: true });
     const m = /^issues\/(\d+)(\/labels|\/comments)?(?:\/(.+))?/.exec(p);
     const run = /^actions\/runs\/(\d+)$/.exec(p);
     if (run) { if (runs[run[1]]) return runs[run[1]]; throw Object.assign(new Error('gone'), { status: 404, fault: 'platform' }); }
+    const one = /^issues\/comments\/(\d+)$/.exec(p);
+    if (one) { for (const [n, list] of comments) comments.set(n, list.filter((c) => c.id !== Number(one[1]))); return null; }
     if (/^actions\/workflows\/flow-sweep\.yml\/runs/.test(p)) return { workflow_runs: gh.sweeps };
     if (!m) return method === 'GET' && /^git\/ref\/heads\/work/.test(p) ? Promise.reject(Object.assign(new Error('no branch'), { status: 404 })) : { sha: 's', object: { sha: 's' }, tree: { sha: 't' } };
     const i = issues.get(Number(m[1]));
@@ -34,8 +38,8 @@ function github(cards, runs = {}) {
     }
     if (m[2] === '/comments') {
       if (method === 'GET') return JSON.parse(JSON.stringify(comments.get(i.number)));
-      comments.get(i.number).push(Object.assign({ body: b.body }, gh.as || BOT));
-      return {};
+      comments.get(i.number).push(Object.assign({ id: id += 1, created_at: new Date().toISOString(), body: b.body }, gh.as || BOT));
+      return comments.get(i.number).at(-1);
     }
     if (method === 'PATCH') Object.assign(i, b);
     return JSON.parse(JSON.stringify(i));
@@ -88,6 +92,58 @@ test('R3.f: a claim of the version before, with the run only in its text, ends w
   gh.comments.get(5).push({ body: "Claimed by the runner's sweep (https://github.com/o/r/actions/runs/50874033280), for one batch at half the price (design).", ...BOT });
   await gh.doors(run(99)).watchdog('o/r');
   assert.strictEqual(gh.labels(5), '');
+});
+
+// Runs `other` once, right before the request that `where` names.
+function between(gh, where, other) {
+  gh.before = async (m, p) => { if (!where(m, p)) return; gh.before = null; await other(); };
+}
+
+test('R3.f: two that claim one card at once: the first one holds it, and the other writes nothing more and says who', async () => {
+  const COMMENT = (m, p) => m === 'POST' && p === 'issues/1/comments';
+  const READ = (m, p) => m === 'GET' && p.startsWith('issues/1/comments');
+  for (const where of [COMMENT, READ]) {
+    const gh = github([[1, []]]);
+    between(gh, where, () => gh.doors(run(12)).claim('o/r', 1, {}));
+    await assert.rejects(gh.act(1, 'pull', { role: 'agent' }, session('abc')), /#1 (was claimed by run:12\/1|moved to design) at the same moment.*remedy: /);
+    assert.strictEqual(gh.labels(1), 'se:design se:runner');
+    assert.deepStrictEqual(gh.comments.get(1).map((c) => /"owner":"([^"]*)"/.exec(c.body)[1]), ['run:12/1']);
+  }
+  // Both comments are there before either label: the later comment gives way, the earlier one stays.
+  const gh = github([[1, []]]);
+  let second;
+  between(gh, (m, p) => m === 'POST' && p === 'issues/1/labels', async () => { second = await gh.act(1, 'pull', { role: 'agent' }, session('abc')).catch((e) => e); });
+  await gh.doors(run(12)).claim('o/r', 1, {});
+  assert.match(second.message, /claimed by run:12\/1/);
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  assert.strictEqual(gh.comments.get(1).length, 1);
+});
+
+test('R3.f: a run that loses the claim to another ends as claim-lost, with no work done and nothing released', async () => {
+  const runner = require('../src/node/runner/run.js');
+  const gh = github([[1, []]]);
+  const ctx = { repo: 'o/r', settings: require('../src/node/runner/settings.js').load({}), deps: gh.doors(run(1)), wanted: 1, path: [], say: () => {}, work: tmp(), runUrl: 'RUN' };
+  between(gh, (m, p) => m === 'POST' && p === 'issues/1/comments', () => gh.act(1, 'pull', { role: 'agent' }, session('abc')));
+  await assert.rejects(runner.walk(ctx, 'started', ['claim', 'claim_lost']), /claimed by session:session_abc/);
+  assert.deepStrictEqual([ctx.state.state, gh.labels(1), gh.comments.get(1).length], ['claim-lost', 'se:design', 1]);
+});
+
+test('R3.f, R4.a: a session hands in only what it holds: the claim of another owner stays, and the way back works', async () => {
+  const gh = github([[1, []]], { 12: { status: 'completed', conclusion: 'failure' } });
+  gh.as = { user: { login: 'person' }, author_association: 'OWNER' };
+  await gh.doors(run(12)).claim('o/r', 1, {});
+  const push = () => gh.act(1, 'push', { role: 'agent', body: good }, session('late'));
+  await assert.rejects(push(), /the claim of #1 is of run:12\/1, not of session:session_late.*remedy: .*release 1 --owner run:12\/1.*claim 1/);
+  assert.strictEqual(gh.labels(1), 'se:design se:runner');
+  await gh.doors(run(99)).release('o/r', 1, { owner: 'run:12/1', note: 'Released: x' });
+  await gh.act(1, 'pull', { role: 'agent' }, session('late'));
+  await push();
+  assert.strictEqual(gh.labels(1), 'se:wait-input');
+  // A claim that names nobody (a person's) binds nobody.
+  gh.comments.set(1, []);
+  gh.issues.get(1).labels = [{ name: 'se:package' }, { name: 'se:design' }];
+  await push();
+  assert.strictEqual(gh.labels(1), 'se:wait-input');
 });
 
 test('R3.f: two looks at once: the second one leaves the claim that somebody made after the first', async () => {

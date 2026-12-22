@@ -19,7 +19,7 @@ const engine = require('../../engine.js');
 const def = require('../../definition.js');
 const { WORDS, closes } = require('../../api.js');
 const { trusted } = require('../../card.js');
-const { ownerOf, runOf } = require('../../owner.js');
+const { isClaim, ownerOf, runOf } = require('../../owner.js');
 const github = require('../github.js');
 const { settled } = require('./propose.js');
 const { lookAtClaims } = require('./run.js');
@@ -65,7 +65,7 @@ function heldBack(card, runs, now) {
   let claim = null;
   for (const c of after) {
     const body = c.body || '';
-    if (/^Claimed by /.test(body)) { claim = c; continue; }
+    if (isClaim(c)) { claim = c; continue; }
     const ends = closes(body) || body.startsWith(WORDS.escalated);
     if (!ends && !body.startsWith(WORDS.released)) continue;
     // The claim names the run in the tool's own words.

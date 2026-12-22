@@ -108,6 +108,7 @@ async function sweep(o) {
     const now = card && held(card) ? ownerOf(await readComments(n)) : null;
     // A state of the version before names no owner: its claims are of a run.
     const same = now !== null && (kept.owner === undefined ? !!runOf(now) : now === kept.owner);
+    if (same) kept.owner = now;
     if (same || entries.some((e) => e.card.number === n && e.phase === kept.phase)) plan.push({ card, ...kept, claimed: same });
     else {
       row({ card: { number: n }, phase: kept.phase }, 'left', 'the claim ended, and the card moved on without this answer');
