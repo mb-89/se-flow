@@ -30,7 +30,7 @@ const RUNNER = [
 
 // The project's own values: files of the project, as paths inside it. Empty: none.
 const PROJECT = [
-  { id: 'trace', value: '', does: "The project's trace file (JSON: { facets: { <unit>: <sentence> } }; SE: ch6/i2/trace65.json). Optional: levels, the steps from a requirement up to its value, and items, each { kind, title, text, why, path, up }; the page draws a card's chain from them. check, new, push, the gate and the runner's hand-in refuse a card that serves a facet the trace lacks." },
+  { id: 'trace', value: '', does: "The project's trace file (JSON: { facets: { <unit>: <sentence> } }; SE: ch6/i2/trace65.json). Optional: levels, the steps from a requirement up to its value, and items, each { kind, title, text, why, path, up, way, every, quality }: up names the items it serves, way is the one item on each step above a requirement, every marks what holds for every card, and quality is the ISO quality of a quality requirement; the page draws from them what a card is for. check, new, push, the gate and the runner's hand-in refuse a card that serves a facet the trace lacks." },
   { id: 'agent_setup', value: '', does: "A script the runner runs before the agent, as sh <checkout>/<script> <checkout> (SE: tools/cloud-setup.sh). Empty: nothing runs." },
 ];
 const PATHS = PROJECT.map((x) => x.id);

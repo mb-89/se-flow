@@ -1355,7 +1355,7 @@ function startCockpit() {
         const [, id, title] = /^(\S+)\s*(.*)$/s.exec(issue.title.trim()) || [];
         at.drawTrace = () => {
           const old = $('.trace', at);
-          const now = TRACE.draw(el, traceOf(d.dataset.repo), { id, title, serves: SEChecks.listOf(w.front.serves), repo: d.dataset.repo }, matchMedia('(max-width: 600px)').matches ? 2 : 3);
+          const now = TRACE.draw(el, traceOf(d.dataset.repo), { id, title, serves: SEChecks.listOf(w.front.serves), repo: d.dataset.repo }, matchMedia('(max-width: 600px)').matches);
           if (old) old.remove();
           if (now) at.append(now);
         };

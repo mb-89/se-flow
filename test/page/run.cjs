@@ -1977,12 +1977,12 @@ test('T72b a card that fails its trace joins no queue: it is listed as a problem
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-// The chain above Q5: one use case, two stories, and no value above the second.
+// The way of Q5: a use case and a story, and no value that anybody names.
 const CHAIN = {
   facets: { Q5: 'Test: every stop carries all four', 'Q5.a': 'x', Q6: 'x' }, levels: ['requirement', 'use case', 'story', 'value'],
   items: {
-    Q5: { kind: 'requirement', text: 'SE shall say `why` it stops.', why: 'Nobody guesses.', path: 'plan/my work.md', up: ['UC1', 'R1'] },
-    'Q5.a': { title: 'Cause', text: 'the reason.', up: ['Q5'] },
+    Q5: { kind: 'requirement', text: 'SE shall say `why` it stops.', why: 'Nobody guesses.', path: 'plan/my work.md', up: ['UC1', 'R1'], way: ['UC1', 'Story 1', null] },
+    'Q5.a': { title: 'Cause', text: 'the reason.', up: ['Q5'], way: ['UC1', 'Story 1', null] },
     R1: { kind: 'risk', text: 'It grows.', up: [] },
     UC1: { kind: 'use case', title: 'Start', text: 'Start it.', up: ['Story 1'] },
     'Story 1': { kind: 'story', title: 'first run', text: 'As a user, I want to start.', up: [] },
@@ -2044,14 +2044,18 @@ test('T72e on a phone the diagram stands under the metadata, in the width of the
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T72f a trace with no chain, and no trace at all, draw nothing: the Overview is as before (R5.s)', async (b, fake) => {
+test('T72f a trace that states no way, and no trace at all, draw nothing: the Overview is as before (R5.s)', async (b, fake) => {
   fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
   fake.files.set('acme/proj@:t.json', JSON.stringify({ facets: CHAIN.facets }));
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  // The file as it was before it stated the way: a chain of `up`, which gave a crowded picture.
+  fake.files.set('acme/old@:flow.yaml', 'trace: t.json\n');
+  fake.files.set('acme/old@:t.json', JSON.stringify({ ...CHAIN, items: Object.fromEntries(Object.entries(CHAIN.items).map(([id, { way, ...x }]) => [id, x])) }));
+  fake.add({ repo: 'acme/old', number: 3, title: 'ER1.6 Old', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   fake.add({ repo: 'acme/bare', number: 2, title: 'ER1.5 Bare', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
-  const { page } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 }, storage: { 'se-flow.repos': 'acme/proj\nacme/bare' } });
+  const { page } = await open(b, fake, { poll: 60000, viewport: { width: 1280, height: 900 }, storage: { 'se-flow.repos': 'acme/proj\nacme/bare\nacme/old' } });
   await ready(page);
-  for (const n of [1, 2]) {
+  for (const n of [1, 2, 3]) {
     await openOverview(page, n);
     await page.waitForTimeout(300);
     eq(await page.$('[data-item="' + n + '"] .trace'), null, 'no diagram on ' + n);
@@ -2060,38 +2064,51 @@ test('T72f a trace with no chain, and no trace at all, draw nothing: the Overvie
   }
 });
 
-// A page with the Overview of one card open, which serves `serves`; `change` works on the items of the chain above, where
-// Q6 shares the use case of Q5, and Story 1 serves four values.
+// A page with the Overview of one card open, which serves `serves`; `change` works on the items. Q5 and Q6 lead the same way,
+// Q7 leads another, and Q8 holds for every card.
 async function openTrace(b, fake, { serves = 'Q5, Q6', change = () => {}, viewport = { width: 1280, height: 900 }, touch } = {}) {
-  const { facets, levels, items } = JSON.parse(JSON.stringify(CHAIN));
-  items.Q6 = { kind: 'requirement', text: 'SE shall wait.', up: ['UC1'] };
-  for (const [id, text] of [['Fast', 'It takes no time.'], ['Safe', 'It breaks nothing.'], ['Small', 'It fits.'], ['Clear', 'It says `why`.']]) { items[id] = { kind: 'value', text, up: [] }; items['Story 1'].up.push(id); }
+  const { levels, items } = JSON.parse(JSON.stringify(CHAIN));
+  const add = (kind, id, title, text, up, more) => { items[id] = { kind, title, text, up, ...more }; };
+  items.Q5.way = ['UC1', 'Story 1', 'Fast'];
+  items['Story 1'].up = ['Fast'];
+  add('requirement', 'Q6', 'Wait', 'SE shall wait.', ['UC1'], { way: ['UC1', 'Story 1', 'Fast'] });
+  add('requirement', 'Q7', 'Stop', 'SE shall stop.', ['UC2'], { way: ['UC2', 'Story 2', 'Safe'], quality: 'Security: integrity' });
+  add('requirement', 'Q8', 'Log', 'SE shall log.', ['UC1'], { way: ['UC1', 'Story 1', 'Fast'], every: true });
+  add('use case', 'UC2', 'End', 'End it.', ['Story 2']);
+  add('story', 'Story 2', 'last run', 'I want to end.', []);
+  add('value', 'Fast', '', 'It takes no time.', []);
+  add('value', 'Safe', '', 'It breaks nothing.', []);
   change(items);
   fake.files.set('acme/proj@:flow.yaml', 'trace: t.json\n');
-  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets, levels, items }));
+  fake.files.set('acme/proj@:t.json', JSON.stringify({ facets: Object.fromEntries(Object.keys(items).map((id) => [id, 'x'])), levels, items }));
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: wiEdit(WI_BODY, 'serves: [Q5]', 'serves: [' + serves + ']').replace(/\(Q5\)/g, '(' + serves + ')') });
   const { page, errors } = await open(b, fake, { poll: 60000, viewport, touch });
   await ready(page);
   await openOverview(page, 1);
   await page.waitForSelector('[data-item="1"] .trace', { timeout: 5000 });
-  return { page, errors, tip: '[data-item="1"] .t-tip', box: (key) => '[data-item="1"] .t-box[data-box="' + key + '"]' };
+  const tip = '[data-item="1"] .t-tip', box = (key) => '[data-item="1"] .t-box[data-box="' + key + '"]';
+  // The details of a box, one text per paragraph.
+  const details = async (key) => { await page.click(box(key)); const all = await page.$$eval(tip + ' p', (ps) => ps.map((p) => p.textContent.trim())); await page.keyboard.press('Escape'); return JSON.stringify(all); };
+  return { page, errors, tip, box, details };
 }
 
-test('T72g hover on a box lights each way through it, up to the values and down to the card, also over a box that two requirements share (R5.s)', async (b, fake) => {
+test('T72g hover on a box lights each way through it, up to the value and down to the card (R5.s)', async (b, fake) => {
   const { page, tip, box } = await openTrace(b, fake);
   const lit = async (key) => { await page.hover(box(key)); await page.waitForFunction((q) => document.querySelector(q).matches('.on'), box(key)); return page.$$eval('[data-item="1"] .t-plot path', (ps) => ps.filter((p) => p.matches('.on')).length + ' of ' + ps.length); };
-  eq(await lit('0:Q6'), '7 of 9', 'card, Q6, UC1, Story 1, and the four boxes of the values');
+  eq(await lit('0:Q6'), '4 of 6', 'card, Q6, UC1, Story 1, Fast');
   await page.mouse.move(2, 2);
   await until(async () => !(await page.$(tip)), 2000, 'the details go with the mouse');
-  eq(await lit('3:Fast'), '6 of 9', 'Fast, Story 1, UC1, both requirements, card');
+  eq(await lit('3:Fast'), '6 of 6', 'Fast, Story 1, UC1, both requirements, card');
 });
 
-test('T72h the box of the rest says what each thing in it is (R5.s)', async (b, fake) => {
-  const { page, tip, box } = await openTrace(b, fake);
-  eq(await page.textContent(box('3:+')), '+1', 'one value stands behind it');
-  await page.hover(box('3:+'));
-  await page.waitForSelector(tip);
-  eq(await page.textContent(tip), 'Clear It says why.', 'its name and its text');
+test('T72h a requirement on another way stands behind "+n" with its own way in the details; one that holds for every card stands in the details of the card (R5.s)', async (b, fake) => {
+  const { page, details } = await openTrace(b, fake, { serves: 'Q5, Q7, Q8', change: (items) => { items['Story 1'].up = []; items.Q5.quality = 'Interaction: operability'; } });
+  eq(JSON.stringify(await boxes(page, 1)), '["Fast","Story 1 first run","UC1 Start","Q5 say `why` it stops.","+1","ER1.4 Error IDs"]', 'one way, top to bottom');
+  eq(await details('0:+'), '["Q7 Stop SE shall stop.","Security: integrity","for UC2 End, Story 2 last run, Safe"]', 'what else, which quality it is, and what it is for');
+  eq(await details('card'), '["ER1.4 Error IDs","As every card, it also keeps:","Q8 Log SE shall log."]', 'what holds for every card');
+  eq(await details('0:Q5'), '["Q5","Interaction: operability","SE shall say why it stops.","Nobody guesses.","R1 risk: It grows.","my work.md"]', 'the quality of its own box');
+  eq(await details('3:Fast'), '["Fast","It takes no time.","Story 1 does not name it."]', 'why its line is dashed');
+  eq(await page.$$eval('[data-item="1"] .t-plot path.t-none', (ps) => ps.length), 1, 'the one dashed line');
 });
 
 test('T72i the mouse crosses another box on its way to the details, and they stay (R5.s)', async (b, fake) => {
@@ -2105,17 +2122,18 @@ test('T72i the mouse crosses another box on its way to the details, and they sta
     await wait(ms);
     if (ms < 300) go('pointerleave');
     await wait(300);
-    return document.querySelector('.t-tip').firstChild.textContent;
+    return document.querySelector('.t-tip b').textContent;
   }, stay);
   eq(await cross(180), 'Q6', 'the details of the first box');
   eq(await cross(300), 'Q5', 'a box the mouse rests on shows its own');
 });
 
-test('T72j between a phone and a wide page the diagram stands under the metadata, and the details stay on the page (R5.s)', async (b, fake) => {
+test('T72j between a phone and a wide page the diagram stands under the metadata, in the middle, and the details stay on the page (R5.s)', async (b, fake) => {
   const { page, tip, box } = await openTrace(b, fake, { viewport: { width: 900, height: 900 } });
-  const at = async (s) => (await page.$(s)).boundingBox();
-  const [dl, tr, all] = await Promise.all(['dl.meta-list', '.trace', '.meta-box'].map((s) => at('[data-item="1"] ' + s)));
+  const at = async (s) => (await page.$(s)).boundingBox(), mid = (r) => r.x + r.width / 2;
+  const [dl, tr, all, card] = await Promise.all(['dl.meta-list', '.trace', '.meta-box', '.t-card'].map((s) => at('[data-item="1"] ' + s)));
   assert(tr.y >= dl.y + dl.height && dl.width === all.width, 'the table keeps the whole width');
+  assert(Math.abs(mid(card) - mid(all)) < 1, 'the diagram is in the middle: ' + mid(card) + ' of ' + mid(all));
   await page.hover(box('0:Q5'));
   await page.waitForSelector(tip);
   const t = await at(tip);
@@ -2123,8 +2141,8 @@ test('T72j between a phone and a wide page the diagram stands under the metadata
 });
 
 test('T72k a wrong value in the trace file and a very long word break neither the card nor the page (R5.s)', async (b, fake) => {
-  const { page, errors, tip, box } = await openTrace(b, fake, { serves: 'Q5', change: (items) => { Object.assign(items.Q5, { up: 'UC1', path: 7, title: 'W'.repeat(400) }); } });
-  eq((await boxes(page, 1)).slice(0, 3).join(), '[no value],[no story],[no use case]', 'a wrong list counts as none');
+  const { page, errors, tip, box } = await openTrace(b, fake, { serves: 'Q5', change: (items) => { Object.assign(items.Q5, { up: 'UC1', path: 7, title: 'W'.repeat(400), way: ['UC1', 7] }); } });
+  eq((await boxes(page, 1)).slice(0, 3).join(), '[no value],[no story],UC1 Start', 'a wrong value counts as none');
   await page.hover(box('0:Q5'));
   await page.waitForSelector(tip);
   assert((await page.textContent(tip)).includes('Nobody guesses.') && !(await page.$(tip + ' a')), 'the details, with no link');
@@ -2132,12 +2150,19 @@ test('T72k a wrong value in the trace file and a very long word break neither th
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep half of the width; the number of the box of the rest stands on one line (R5.s)', async (b, fake) => {
+test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep half of the width; no word of the diagram is cut (R5.s)', async (b, fake) => {
+  const many = Array.from({ length: 12 }, (x, n) => 'Q' + (10 + n));
   for (const width of [360, 390]) {
-    const { page, box } = await openTrace(b, fake, { viewport: { width, height: 844 }, touch: true, change: (items) => { for (let n = 0; n < 10; n++) { items['V' + n] = { kind: 'value', up: [] }; items['Story 1'].up.push('V' + n); } } });
+    const { page, box } = await openTrace(b, fake, { serves: ['Q5', 'Q6', ...many].join(', '), viewport: { width, height: 844 }, touch: true, change: (items) => {
+      for (const id of many) items[id] = items.Q7;
+      items.Q5.title = 'Several package managers';
+      items.Q6.title = 'Number of workers';
+      items['Story 1'].title = 'build your product on two fronts';
+    } });
     const [dl, dd] = await Promise.all(['', ' dd'].map(async (s) => (await page.$('[data-item="1"] dl.meta-list' + s)).boundingBox()));
     assert(dd.width >= dl.width / 2 && dd.x + dd.width <= dl.x + dl.width + 1, 'at ' + width + ' px: ' + JSON.stringify([dl, dd]));
-    eq(await page.$eval(box('3:+') + ' > span', (e) => e.textContent + ' ' + (e.clientHeight < 20 && e.scrollWidth <= e.clientWidth)), '+12 true', 'at ' + width + ' px');
+    eq(await page.$eval(box('0:+'), (e) => e.textContent), '+12', 'at ' + width + ' px');
+    eq(JSON.stringify(await page.$$eval('[data-item="1"] .t-box > span', (es) => es.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map((e) => e.textContent))), '[]', 'cut at ' + width + ' px');
   }
 });
 
