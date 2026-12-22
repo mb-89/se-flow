@@ -2132,11 +2132,12 @@ test('T72k a wrong value in the trace file and a very long word break neither th
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep half of the width (R5.s)', async (b, fake) => {
+test('T72l on a phone the metadata table of the Overview is readable: a long label wraps, and the values keep half of the width; the number of the box of the rest stands on one line (R5.s)', async (b, fake) => {
   for (const width of [360, 390]) {
-    const { page } = await openTrace(b, fake, { viewport: { width, height: 844 }, touch: true });
+    const { page, box } = await openTrace(b, fake, { viewport: { width, height: 844 }, touch: true, change: (items) => { for (let n = 0; n < 10; n++) { items['V' + n] = { kind: 'value', up: [] }; items['Story 1'].up.push('V' + n); } } });
     const [dl, dd] = await Promise.all(['', ' dd'].map(async (s) => (await page.$('[data-item="1"] dl.meta-list' + s)).boundingBox()));
     assert(dd.width >= dl.width / 2 && dd.x + dd.width <= dl.x + dl.width + 1, 'at ' + width + ' px: ' + JSON.stringify([dl, dd]));
+    eq(await page.$eval(box('3:+') + ' > span', (e) => e.textContent + ' ' + (e.clientHeight < 20 && e.scrollWidth <= e.clientWidth)), '+12 true', 'at ' + width + ' px');
   }
 });
 

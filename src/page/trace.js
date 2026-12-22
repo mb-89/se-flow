@@ -71,7 +71,7 @@ function chain(trace, serves, most = 3) {
 }
 
 const BOX = 36, STEP = 56;          // the height of a box, and from one row to the next, in px
-const GAP = 3, MORE = 11, NONE = 9; // between two boxes, and the width of "+n" and of an empty box beside others, in per cent
+const GAP = 3, MORE = 13, NONE = 9; // between two boxes, and the width of "+n" and of an empty box beside others, in per cent
 
 // The diagram, or null without a chain: the card at the bottom, and each step above what serves it. Hover, focus or a tap
 // on a box shows its details. `el` is the page's maker of elements; card: { id, title, serves, repo }.
@@ -119,7 +119,7 @@ function draw(el, trace, card, most) {
       const width = small(b) || w, style = `left:${x}%;top:${top}px;width:${width}%;height:${BOX}px`;
       const [id, text] = b.id ? named(b) : ['+' + (b.more || []).length, ''];
       const box = b.id || b.more
-        ? el('button', { type: 'button', class: 't-box' + (b.card ? ' t-card' : ''), style, 'aria-label': [level, id, text].filter(Boolean).join(' ') }, el('span', {}, el('b', { text: id }), text ? ' ' + text : ''))
+        ? el('button', { type: 'button', class: 't-box' + (b.card ? ' t-card' : b.more ? ' t-more' : ''), style, 'aria-label': [level, id, text].filter(Boolean).join(' ') }, el('span', {}, el('b', { text: id }), text ? ' ' + text : ''))
         : el('span', { class: 't-box t-none', style, role: 'img', 'aria-label': 'no ' + level });
       box.dataset.box = b.key;
       spots.set(b.key, { x: x + width / 2, top, box, b });
