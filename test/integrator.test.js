@@ -64,7 +64,7 @@ test('R6.a: how agent gives the worker its steps, as the worker agent file start
     /Started by the integrator with the worker agent: one card, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you, in Auto mode; start no session and make no scheduled task\. /,
     /Claimed the card\? \(node flow\.html claim <n> --repo mb-89\/SE; a worker that loses its claim ends\) no: go to 3; yes: go to 4\./,
     /Message the integrator at once: claimed, and your model/,
-    /Run each flow command alone, as node \/tmp\/flow\.html <command>, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form/,
+    /Run each flow command alone, from the project's folder, as node \.flow\/flow\.html <command>, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form/,
     /Message the integrator: the card, its state now, what you checked, what is open; then end/,
   ]) assert.match(t, re);
 });

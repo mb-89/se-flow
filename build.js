@@ -63,6 +63,13 @@ ${table}
 `;
 }
 
+// The time of the commit the file is built from, in UTC, or '' outside a Git checkout: two builds of one version differ by
+// it (src/node/toolfile.js). The clock would make each build another file.
+function builtFrom() {
+  const r = require('child_process').spawnSync('git', ['-C', root, 'log', '-1', '--format=%ct'], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() ? new Date(Number(r.stdout) * 1000).toISOString().replace('.000Z', 'Z') : '';
+}
+
 // max: the limit, MAX_BYTES unless a test gives a smaller one.
 function build(max = MAX_BYTES) {
   const code = bundle();
@@ -75,7 +82,8 @@ function build(max = MAX_BYTES) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const manifest = require('./src/manifest.js').make(pkg.version, pkg.name);
   const block = '<script type="application/json" id="flow-manifest">' + JSON.stringify(manifest).replace(/</g, '\\u003c') + '</script>';
-  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', block + '\n' + loader);
+  const mark = `<meta name="flow-built" content="${builtFrom()}">`;
+  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', mark + '\n' + block + '\n' + loader);
   if (page.includes('*/')) throw new Error('build: src/page/index.html holds "*/"; remedy: write it as "*" + "/"');
   const out = '<!--\n/*-->\n' + page.trim() + '\n<!--*/\n' + code + '//-->\n';
   const bytes = Buffer.byteLength(out, 'utf8');

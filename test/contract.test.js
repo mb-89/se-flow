@@ -74,11 +74,11 @@ test('R9.a: every command flow.json marks json answers JSON through serve', () =
   assert.deepStrictEqual(plain.sort(), ['flow', 'manifest', 'settings']);
 });
 
-test('R9.a: setupFiles of the contract are the workflows setup writes', { skip: !cue && 'no cue binary' }, () => {
+test('R9.a: setupFiles of the contract are the files setup writes', { skip: !cue && 'no cue binary' }, () => {
   const r = spawnSync(cue, ['export', '-e', 'setupFiles', path.join(root, 'contract', 'flow.cue')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const { WORKFLOWS } = require('../src/node/runner/workflows.js');
-  assert.deepStrictEqual(JSON.parse(r.stdout), Object.values(WORKFLOWS).map((w) => `.github/workflows/${w.file}`));
+  assert.deepStrictEqual(JSON.parse(r.stdout), [require('../src/manifest.js').FILE, ...Object.values(WORKFLOWS).map((w) => `.github/workflows/${w.file}`)]);
 });
 
 // A fetch over a map of URLs: { url: text } answers 200, the rest 404.

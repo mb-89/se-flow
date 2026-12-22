@@ -40,13 +40,14 @@ Then:
 | Card | What | Waits for |
 |---|---|---|
 | B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, the Pages workflow for `dev/` and `release/` (see "Hosting"), `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
-| B2 SE switches over | SE's runner and link use se-flow's dev file, with no copy and no pin in SE; SE's own rules come in as settings (below) | B1 |
+| B2 SE switches over | SE's runner and link use se-flow's dev file, with no pin in SE; its sessions run the copy `setup` puts there; SE's own rules come in as settings (below) | B1 |
 | C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
 
 ## How SE switches over (B2)
 
-1. SE uses se-flow's dev file (see "Hosting"): no copy, no pin, and no pull request in SE when se-flow changes (the
-   person, 21 Dec). `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
+1. SE's workflows and its link use se-flow's dev file (see "Hosting"): no pin, and no pull request in SE when se-flow
+   changes (the person, 21 Dec). SE's sessions run the file in SE, `.flow/flow.html`, so a worker downloads nothing when it
+   starts (the person, 22 Dec); `setup` says when it is older, and `setup --write` renews it. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
 2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
    that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
    refuses a card the query refuses.
@@ -99,7 +100,8 @@ picked its own card and chained itself, the standby integrator of se-flow #27 an
    In Auto mode a child session starts sessions without a question (21:33, and 14 Dec). Auto mode drops broad
    interpreter rules such as `Bash(node:*)`, so its classifier refused a child's `node /tmp/flow.html ...`
    ("Undermining Oversight"). The narrow rule lifts that: the allow list holds `Bash(node /tmp/flow.html:*)` (SE #2958),
-   and a session runs each flow command alone, as `node /tmp/flow.html <command>`, with no prefix and no `export`,
+   when each session took the file to `/tmp`. Now a session runs the project's file, each flow command alone, as
+   `node .flow/flow.html <command>`, and the narrow rule must name that path. It has no prefix and no `export`,
    `cd` or `&&` around it. A command that starts with a variable assignment matched no rule, so the proxy variables
    are in `.claude/settings.json`'s `env` (SE #2959). Evidence: an Auto-mode child worker (SE#2759, 21:50) ran the flow tool unasked
    after SE #2958. Not yet tested: a child integrator.

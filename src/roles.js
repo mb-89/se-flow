@@ -3,7 +3,12 @@
 // value to the step's label. Shared: runs in node and in the browser.
 const def = require('./definition.js');
 
+const { FILE } = require('./manifest.js');
+
 const flow = 'node flow.html';
+// How a session runs the tool: the file of the project (setup --write puts it there), so no start downloads it.
+const alone = `Run each flow command alone, from the project's folder, as node ${FILE} <command>`;
+const own = 'That file is the project\'s own: download none (se-flow\'s own repository builds it: node build.js, then node flow.html)';
 
 // Each step of each procedure: (settings) -> the detail that goes after the label, or ''.
 const steps = {
@@ -32,7 +37,7 @@ const steps = {
     wait: () => '',
   },
   agent: {
-    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. Run each flow command alone, as node /tmp/flow.html <command>, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form, and .claude/settings.json's env gives node the proxy`,
+    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${alone}, with no prefix and no export, cd or && around it: Auto mode allows only that narrow form, and .claude/settings.json's env gives node the proxy. ${own}`,
     claimed: () => `${flow} claim <n> --repo <owner>/<name>; a worker that loses its claim ends`,
     not_claimed: () => 'send_message to the integrator\'s session',
     sign: () => 'send_message to the integrator\'s session: its start check waits for it',
@@ -41,7 +46,7 @@ const steps = {
     report: () => 'send_message to the integrator\'s session',
   },
   integrator: {
-    started: () => 'the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only). Run each flow command alone, as node /tmp/flow.html <command>, with no prefix',
+    started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode: in Accept edits every create_session asks (server_policy_ask_only). ${alone}, with no prefix. ${own}`,
     title: () => 'nothing about the integrator is written to the repository; a session finds it in the session list by this title',
     twin: (v) => `list the person's sessions: running, same title; integrators_per_repo is ${v.integrators_per_repo}`,
     end_twin: () => 'the older ones stay',

@@ -739,7 +739,7 @@ test('R9.d: setup says what it would write and writes nothing; with write it wri
   assert.strictEqual(fs.readFileSync(path.join(project, '.github/workflows/flow-runner.yml'), 'utf8'), workflows.runner());
   const again = await setup.walk({ root: project, repo: 'o/r', gh: null });
   assert.strictEqual(again.find((s) => s.id === 'workflows').status, 'ok');
-  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'workflows', 'old-workflows', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
+  assert.deepStrictEqual(again.map((s) => s.id), ['file', 'tool', 'workflows', 'old-workflows', 'labels', 'sign-in', 'sessions', 'pull-requests', 'dry-run']);
 });
 
 test('R9.d: setup checks the sign-in, the agent files and the allow list, and makes the missing labels', async () => {
@@ -765,8 +765,8 @@ test('R9.d: setup checks the sign-in, the agent files and the allow list, and ma
   assert.match(sessions.says.join(' '), /in Auto mode \(in Accept edits every create_session asks\)/);
   // With the two agent files and the allow list, the step is done.
   fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node /tmp/flow.html how integrator and follow it');
-  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node /tmp/flow.html how agent');
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'integrator.md'), 'run node .flow/flow.html how integrator and follow it');
+  fs.writeFileSync(path.join(project, '.claude', 'agents', 'worker.md'), 'run node .flow/flow.html how agent');
   fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: setup.SESSION_ALLOW.concat(['Bash(ls:*)']) } }));
   const noEnv = (await setup.walk({ root: project, repo: 'o/r', gh })).find((s) => s.id === 'sessions');
   assert.match(noEnv.says.join(' '), /env does not set NODE_USE_ENV_PROXY=1, NODE_EXTRA_CA_CERTS=\/root\/\.ccr\/ca-bundle\.crt/);

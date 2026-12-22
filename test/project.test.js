@@ -151,7 +151,7 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: each o
   const dir = seProject([]);
   fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'integrator.md'), 'You are the integrator. Integrate as you see fit.');
-  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'worker.md'), 'node /tmp/flow.html how agent');
+  fs.writeFileSync(path.join(dir, '.claude', 'agents', 'worker.md'), 'node .flow/flow.html how agent');
   const sessions = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'sessions');
   const said = sessions.says.join(' ');
   assert.strictEqual(sessions.status, 'todo');

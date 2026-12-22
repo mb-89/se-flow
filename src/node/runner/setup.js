@@ -1,5 +1,5 @@
-// `setup` (SPEC R9.d, UC9): walks the person through putting the runner into a project: the file, the workflows,
-// the old workflows, the labels, the Claude sign-in, the integrator and its workers, the pull requests by Actions and a
+// `setup` (SPEC R9.d, UC9): walks the person through putting the runner into a project: the file, the
+// file of the sessions, the workflows, the old workflows, the labels, the Claude sign-in, the integrator and its workers, the pull requests by Actions and a
 // dry run. It
 // checks each step and writes nothing without saying what: without `write` it only says what it would write.
 const fs = require('fs');
@@ -8,6 +8,8 @@ const def = require('../../definition.js');
 const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
+const toolfile = require('../toolfile.js');
+const { FILE } = require('../../manifest.js');
 
 // The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
 // it never deletes a file of the project.
@@ -66,18 +68,21 @@ function files(values = runnerSettings.load({})) {
 }
 
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
-async function walk({ root, repo, gh, write = false }) {
+// `tool`: the flow.html that runs, or null from the sources.
+async function walk({ root, repo, gh, write = false, tool = null }) {
   const steps = [];
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts: the project keeps no copy and no pin.`);
+  file.says.push(`Each job of the workflows takes flow.html from se-flow's dev file (${workflows.DEV_URL}) when it starts, so they need no update.`);
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {
     if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }
   }
   const loaded = project.load(root);
   if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }
+
+  Object.assign(step('tool', 'The file of the sessions'), toolfile.look({ root, running: tool, write, dev: workflows.DEV_URL }));
 
   const wf = step('workflows', 'The workflows');
   for (const [rel, text] of Object.entries(files(values))) {
@@ -146,6 +151,8 @@ async function walk({ root, repo, gh, write = false }) {
     let text = '';
     try { text = fs.readFileSync(path.join(root, file), 'utf8'); } catch (e) { text = ''; }
     if (!text) { sessions.status = 'todo'; sessions.says.push(`${file} is missing: copy it from SE (https://github.com/mb-89/SE/blob/main/${file}) and put this repository's name in it.`); } else if (!text.includes(how)) { sessions.status = 'todo'; sessions.says.push(`${file} does not run ${how}; it only starts the role, and se-flow's ${how} is the procedure.`); }
+    const loads = text.split('\n').filter((l) => l.includes(workflows.DEV_URL) || l.includes('/tmp/flow.html'));
+    if (loads.length) { sessions.status = 'todo'; sessions.says.push(`${file} takes the tool from elsewhere ("${loads[0].trim().slice(0, 120)}"), so each session downloads it; expected node ${FILE} ${how}, the file of the project.`); }
   }
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')) || {}; } catch (e) { cfg = {}; }

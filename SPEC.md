@@ -174,6 +174,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them from the current folder up to the top of the Git tree. (UC9)
 - d. `setup` walks the person through GitHub (labels, the workflow) and the Claude sign-in for the runner, and
   checks each step. (UC9)
+- e. A session downloads no tool. `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
+  integrator and the workers run it there. `setup` says when the project's file is older than the one that runs: by its
+  version, then by the commit it was built from. It never puts an older file over a newer one. (UC6, UC9)
 
 ## 4. Out of scope for the first version
 
