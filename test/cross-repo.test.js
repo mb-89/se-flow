@@ -10,10 +10,11 @@ const settings = require('../src/settings.js');
 const card = require('../src/card.js');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
+const { tmp } = require('./tmp.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
-const BODY = '---\nid: A1\n---\n\n## Overview\n\nO.\n\n## Design\n\nD.\n';
+const BODY = '---\nid: A1\nestimate_min: 40\n---\n\nO.\n\n## Design\n\nD.\n';
 const BLESS = `<!-- se:answer ${JSON.stringify({ act: 'bless', tab: 'input', part_sha256: sha256(bless.blessedPart(BODY, 'input')) })} --\x3e`;
 
 function issue(repo, number, labels, sum, more) {
@@ -88,8 +89,7 @@ test('R3.a: pull names the card\'s repository first, and how agent says that is 
   const { spawnSync } = require('node:child_process');
   const path = require('node:path');
   const fs = require('node:fs');
-  const os = require('node:os');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-x-')), 'world.json');
+  const file = path.join(tmp(), 'world.json');
   fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -128,7 +128,7 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
 
 test('R6.e: the dispatcher looks at each repository where an agent has work, and how says so', () => {
   const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
-  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now and those a worker holds/);
+  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge/);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

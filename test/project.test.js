@@ -5,7 +5,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const settings = require('../src/settings.js');
@@ -15,11 +14,11 @@ const runner = require('../src/node/runner/run.js');
 const workflows = require('../src/node/runner/workflows.js');
 const setup = require('../src/node/runner/setup.js');
 const template = require('../src/template/index.js');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const FLOW = path.join(root, 'flow.html');
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-project-'));
 // A project with SE's se.yaml section.
 function seProject(section) {
   const dir = tmp();
@@ -166,4 +165,65 @@ test('R9.c: a setting the tool reads no more (runner_switch, ...) is left out, n
   const file = (await setup.walk({ root: dir, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
   assert.strictEqual(file.status, 'todo');
   assert.match(file.says.join(' '), /names runner_switch, which the tool reads no more; remove them/);
+});
+
+test('R4.b: every text an agent gets names the base branch of the project, and none takes it for main', () => {
+  const p = require('./project.js').project({ files: { 'flow.yaml': 'runner_base: flow-trial\n' } });
+  const run = (...args) => { const r = p.flow(args); assert.strictEqual(r.status, 0, r.stderr); return r.stdout; };
+  const { promptFor } = require('../src/node/runner/run.js');
+  const def = require('../flow.json');
+  const claim = { number: 1, title: 'T', phase: 'build', branch: 'work/X', base: 'flow-trial', runUrl: 'R', chapters: [] };
+  const texts = {
+    worker: run('template', '--worker'), runner: promptFor({ repo: 'o/r', flow: 'flow.html', claim, inputs: 'in', outputs: 'out' }), sweep: require('../src/node/runner/sweep.js').SYSTEM,
+    ...Object.fromEntries(Object.keys(def.roles).map((r) => [`how ${r}`, run('how', r)])),
+    ...Object.fromEntries(template.kinds().map((k) => [`template ${k}`, run('template', k)])),
+    'flow.json': JSON.stringify(def),
+  };
+  for (const [name, t] of Object.entries(texts)) assert.doesNotMatch(t, /\b(?:from|into|to|of|on|in|with|merge|fetch|origin) [`"]?main\b|\bmain branch\b|origin\/main/i, name);
+  assert.match(texts.worker, /Merge\s+`flow-trial`, the base branch \(runner_base\) into it first/);
+  for (const n of ['how agent', 'runner']) assert.match(texts[n], /flow-trial/, n);
+});
+
+test('R3.h, R2.a: a server that lives long checks against the trace of now, and no queue reads the trace', () => {
+  const dir = seProject(['trace: trace.json']);
+  const file = path.join(dir, 'trace.json');
+  const write = (facets) => fs.writeFileSync(file, JSON.stringify({ facets }));
+  const card = { state: 'ready', labels: [], open: true, body: BODY.replace(/^serves:.*$/m, 'serves: [Q77]') };
+  assert.match(card.body, /^serves: \[Q77\]$/m);
+  write({ Q5: 'one' });
+  template.useTrace(() => project.trace(dir));
+  try {
+    const { mk, world } = require('./helpers.js');
+    const lacks = () => template.gaps(card.body, 'backlog').some((g) => /Q77/.test(g));
+    assert.strictEqual(lacks(), true);
+    const w = world([mk(1, [], { body: card.body })]);
+    assert.ok(!require('../src/pull.js').order({ role: 'agent', ...w }).broken.some((x) => /Q77/.test(x.why)), 'the queue');
+    write({ Q5: 'one', Q77: 'two' });
+    assert.strictEqual(lacks(), false, 'the trace that somebody else merged since');
+  } finally { template.useTrace(() => null); }
+});
+
+test('R9.d: setup asks GitHub for the default branch once, and writes runner_base where it is not main', async () => {
+  const setup = require('../src/node/runner/setup.js');
+  const look = async (files, { main = 'trunk', has = () => true, write = true } = {}) => {
+    const root = tmp();
+    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(root, f), t);
+    const gh = { labels: async () => [], addLabel: async () => {}, variables: async () => [], secrets: async () => [], defaultBranch: async () => main, hasBranch: async (b) => has(b) };
+    const s = (await setup.walk({ root, repo: 'o/r', gh, write })).find((x) => x.id === 'base');
+    return { s, base: project.load(root).values.runner_base, text: (f) => fs.readFileSync(path.join(root, f), 'utf8') };
+  };
+  const none = await look({});
+  assert.deepStrictEqual([none.s.status, none.base, none.text('flow.yaml')], ['wrote', 'trunk', 'runner_base: "trunk"\n']);
+  assert.strictEqual((await look({ 'flow.yaml': '# ours\nmax_workers: 5' })).text('flow.yaml'), '# ours\nmax_workers: 5\nrunner_base: "trunk"\n');
+  const se = await look({ 'se.yaml': 'name: SE\ncomponents:\n  flow: # the tool\n    # its settings\n    depth: 2\n  other:\n    depth: 9\n' });
+  assert.deepStrictEqual([se.base, se.text('se.yaml')], ['trunk', 'name: SE\ncomponents:\n  flow: # the tool\n    # its settings\n    runner_base: "trunk"\n    depth: 2\n  other:\n    depth: 9\n']);
+  const odd = await look({ 'se.yaml': 'components: {flow: {depth: 2}}\n' });
+  assert.deepStrictEqual([odd.s.status, odd.base, odd.text('se.yaml')], ['todo', 'main', 'components: {flow: {depth: 2}}\n'], 'a file it cannot add to stays, and it says so');
+  const dry = await look({}, { write: false });
+  assert.deepStrictEqual([dry.s.status, dry.base], ['todo', 'main']);
+  assert.match(dry.s.says[0], /setup --write writes "runner_base: trunk"/);
+  const plain = await look({}, { main: 'main' });
+  assert.deepStrictEqual([plain.s.status, plain.base], ['ok', 'main']);
+  const wrong = await look({ 'flow.yaml': 'runner_base: gone\n' }, { has: () => false });
+  assert.match(wrong.s.says[0], /runner_base names gone, and the repository has no such branch.*remedy: correct it in flow\.yaml/);
 });

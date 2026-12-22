@@ -7,8 +7,10 @@
 // `start` starts a run for one card and watches it.
 const { WORKFLOWS, RUNNER_STEPS } = require('./workflows.js');
 
+// What a run without a Claude sign-in does.
+const NONE = 'no sign-in, took no card';
 // What a run is: on its way (queued, starting), going (started), or ended before or after the work.
-const STATES = ['queued', 'starting', 'started', 'claim-lost', 'api-closed', 'sign-in-refused', 'budget-out', 'released', 'stopped', 'done'];
+const STATES = ['queued', 'starting', 'started', 'claim-lost', 'api-closed', 'sign-in-refused', 'budget-out', 'released', 'stopped', 'no-sign-in', 'done'];
 const GOING = ['queued', 'starting'];
 // A step that failed without its sign: what it means.
 const FAILED = { claim: 'claim-lost', 'sign-in': 'released', ack: 'released', work: 'stopped', pack: 'stopped', 'hand-in': 'stopped' };
@@ -31,11 +33,12 @@ const cardOf = (r) => Number((/#(\d+)/.exec(nameOf(r)) || [])[1]) || null;
 // The cards a run works: the runner's one, or those a sweep was given (run-name "flow-sweep <cards>").
 const cardsOf = (r) => (nameOf(r).includes(WORKFLOWS.sweep.name) ? [...new Set((nameOf(r).match(/\b\d+\b/g) || []).map(Number))] : [cardOf(r)].filter(Boolean));
 
-// One look at a run: { run, url, state, card, model, why, steps }.
+// One look at a run: { run, url, state, card, model, why, steps, signedIn }. `signedIn`: whether the job that claims found a Claude
+// sign-in, or null where it does not say.
 async function look(gh, run) {
   const r = typeof run === 'object' ? run : await find(gh, run);
   if (!r) return { run: null, url: '', state: 'queued', card: null, model: '', why: 'no run of the runner carries that id or ask yet', steps: {} };
-  const out = { run: r.id, url: r.html_url || '', state: 'queued', card: cardOf(r), model: '', why: '', steps: {} };
+  const out = { run: r.id, url: r.html_url || '', state: 'queued', card: cardOf(r), model: '', why: '', steps: {}, signedIn: null };
   if (['queued', 'waiting', 'requested', 'pending'].includes(r.status)) { out.why = `the run is ${r.status}`; return out; }
   // The job `next` is no part of the work: it asks for the next look (workflows.js).
   const place = (j) => RUNNER_STEPS.findIndex((x) => x.job === j.name);
@@ -49,7 +52,10 @@ async function look(gh, run) {
   // The signs, oldest first: the last one is the state.
   const signs = [];
   for (const j of jobs.filter((x) => x.status !== 'queued')) {
-    signs.push(...((await gh.annotations(j.id)) || []).filter((a) => (j.name === 'work' ? OF_WORK : ['claimed', ...STATES]).includes(a.title)));
+    const all = (await gh.annotations(j.id)) || [];
+    // The agent could write any sign in its own job.
+    for (const a of j.name === 'work' ? [] : all) if (['claimed', 'signed-in', 'no-sign-in'].includes(a.title)) out.signedIn = a.title !== 'no-sign-in';
+    signs.push(...all.filter((a) => (j.name === 'work' ? OF_WORK : ['claimed', ...STATES]).includes(a.title)));
   }
   const last = signs[signs.length - 1];
   for (const a of signs) {
@@ -63,6 +69,7 @@ async function look(gh, run) {
     const failed = RUNNER_STEPS.find((x) => out.steps[x.part] === 'failure');
     if (failed) { out.state = FAILED[failed.part]; out.why = `the step ${failed.name} failed; the card's comments say why`; } else if (end.status === 'completed') { out.state = end.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${end.conclusion}`; } else { out.state = 'starting'; out.why = last ? last.message : 'the run is on its way to the claim'; }
   }
+  if (out.signedIn === false) { out.state = 'no-sign-in'; out.why = NONE; }
   if (out.state === 'started' && end.status === 'completed') { out.state = end.conclusion === 'success' ? 'done' : 'stopped'; out.why = `the run ended: ${end.conclusion}`; }
   return out;
 }
@@ -92,4 +99,4 @@ async function start(gh, { card, ask, ref, dryRun = false, lift = false, within,
   return Object.assign({ ask }, got);
 }
 
-module.exports = { look, watch, start, find, cardsOf, STATES };
+module.exports = { look, watch, start, find, cardsOf, STATES, NONE };

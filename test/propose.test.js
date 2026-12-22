@@ -16,7 +16,7 @@ const by = (r) => Object.fromEntries(r.cards.map((x) => [x.number, `${x.box}/${x
 
 test('R7.d: a card that may need a person goes to a session, a design that is not urgent to the batch, any other card to either box', () => {
   const cards = [
-    mk(1, []), mk(2, []), mk(3, ['se:with-person']), mk(4, ['se:input-blessed'], blessed), mk(5, ['se:urgent'], { body: '---\nsize: 1\n---\n' }),
+    mk(1, []), mk(2, []), mk(3, ['se:with-person']), mk(4, ['se:input-blessed'], blessed), mk(5, ['se:urgent'], { body: '---\nestimate_min: 10\n---\n' }),
     mk(6, ['se:sent-back'], { comments: [1, 2].map(() => ({ body: '<!-- se:answer {"act":"send-back","tab":"input"} --\x3e', author_association: 'OWNER', user: {} })) }),
     mk(7, [], { comments: [{ body: 'Stopped by the runner: x', author_association: 'NONE', user: { login: 'github-actions[bot]' } }] }),
   ];

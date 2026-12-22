@@ -22,6 +22,29 @@ test('R8.e: a command with no --repo works on the project\'s repository, from it
   assert.strictEqual(repoOf(null, { GITHUB_REPOSITORY: 'c/d' }, p.root).full, 'c/d');
 });
 
+test('R8.e: each form of a GitHub remote gives owner/name, and another remote gives none', () => {
+  // SE finds the file that se-flow writes for a repository only when both find the same name: this is the table of SE's test
+  // too (se/internal/issues/host_test.go).
+  for (const [remote, want] of Object.entries({
+    'git@github.com:mb-89/SE.git': 'mb-89/SE',
+    'https://github.com/mb-89/SE': 'mb-89/SE',
+    'https://github.com/mb-89/SE.git': 'mb-89/SE',
+    'ssh://git@github.com/mb-89/SE.git': 'mb-89/SE',
+    'https://x@github.com/mb-89/SE/': 'mb-89/SE',
+    'git@github.com:mb-89/se.v2': 'mb-89/se.v2',
+    'http://local_proxy@127.0.0.1:4567/git/mb-89/SE': 'mb-89/SE',
+    'http://127.0.0.1:4567/git/mb-89/SE.git/': 'mb-89/SE',
+    'https://gitlab.com/mb-89/SE.git': '',
+    '/srv/git/SE.git': '',
+    'https://github.com/mb-89': '',
+    '': '',
+  })) {
+    const { root } = project({ remote });
+    if (want) assert.strictEqual(repoOf(null, {}, root).full, want, remote);
+    else assert.throws(() => repoOf(null, {}, root), /no repository.*remedy: /, remote);
+  }
+});
+
 test('R8.b, R8.e: with no remote the refusal names what to do', () => {
   const p = project({ remote: '' });
   for (const args of [['pull', '--as', 'agent'], ['propose'], ['watch', '--run', '7'], ['end-dead-claims']]) {

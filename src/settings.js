@@ -38,15 +38,9 @@ const PATHS = PROJECT.map((x) => x.id);
 // Every setting: flow.json's, the runner's and the project's, each { id, value, does }.
 const all = () => def.settings.concat(RUNNER, PROJECT);
 
-// The default weights: the `order` setting is "the weights in section 4", the terms of flow.json's order.
-function defaultWeights() {
-  const out = {};
-  for (const queue of Object.keys(def.pull)) {
-    out[queue] = {};
-    for (const t of def.order[def.pull[queue].order].terms) out[queue][t.id] = t.weight;
-  }
-  return out;
-}
+// The default weights: the `order` setting is "the weights in section 4", the terms of flow.json's work order. The order of
+// the person's queue has none (src/order.js).
+const defaultWeights = () => ({ work: Object.fromEntries(def.order.work.terms.map((t) => [t.id, t.weight])) });
 
 function defaults() {
   const out = {};
@@ -101,11 +95,13 @@ function resolve(section, from) {
   if (typeof section !== 'object' || Array.isArray(section)) {
     throw new Error(`the settings in ${from} are no map; expected key: value lines; remedy: write the settings as a map`);
   }
-  for (const [id, v] of Object.entries(section)) {
+  for (let [id, v] of Object.entries(section)) {
     if (RETIRED.includes(id)) { retired.push(id); continue; }
     if (!(id in dflt)) {
       throw new Error(`${from} names the setting "${id}"; expected one of ${Object.keys(dflt).join(', ')}; remedy: remove it or fix its name (node flow.html settings)`);
     }
+    // The person's queue had weights once.
+    if (id === 'order' && v && v.review) { retired.push('order.review'); delete (v = { ...v }).review; }
     values[id] = check(id, v, dflt[id]);
     source[id] = from;
   }

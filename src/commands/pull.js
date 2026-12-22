@@ -6,6 +6,8 @@ const project = require('../node/project.js');
 const pull = require('../pull.js');
 const engine = require('../engine.js');
 const github = require('../node/github.js');
+const { pool, POOL } = github;
+const merge = require('../merge.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift'];
 
@@ -38,13 +40,25 @@ function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
-// What a review asks the person first: the open questions with their options, then the choices the worker made in place
+// The outputs that a look of the merge may take with no word of the person (src/merge.js `moves`): a round has work with them.
+// The comments say so for one that waits; where they cannot be read, it waits for the person.
+async function merges(plan, settings, readComments) {
+  const own = [...plan.cards.values()].filter((c) => c.kind === 'card' && merge.mayMove(c, settings));
+  const got = await pool(own, POOL, async (c) => {
+    if (c.state !== 'done') try { await readComments(c); } catch (e) { return false; }
+    return merge.moves(c, settings);
+  });
+  return own.filter((c, i) => got[i]);
+}
+
+// What a review tells the person first: where the result differs from what they blessed, then the open questions with their options, then the choices the worker made in place
 // of one, then what else the person should know (SPEC R5.j). Nothing for another move, or a card of another template.
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
   const b = C.bottomLine(C.workItem(x.card.body), x.card.state === 'wait-output' ? 'implementation' : 'design');
   return {
+    deviations: b.deviations.map((d) => ({ id: d.id, deviation: d.text, why: d.why })),
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
     choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
     also: [...b.taken.map((l) => `${l.id} is with ${l.disp}: ${l.text}`), ...b.loose.map((l) => `Outside the table of ${l.list}: ${l.text}`)],
@@ -54,7 +68,7 @@ function asks(x) {
 function entry(x) {
   // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
-  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
+  return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
 module.exports = {
@@ -77,44 +91,49 @@ module.exports = {
       repo, role: r.role, queue: r.queue,
       next: r.next ? entry(r.next) : null,
       waiting: r.order.length,
-      held,
+      held, broken: r.broken,
       review: r.review,
       milestones: { current: plan.current, next: plan.next },
       // Each repository with open cards on the plan, the urgent path included: each needs its integrator (card #12).
       repos: plan.repos,
     };
-    // Where an agent has work: the cards it may take now and those a worker holds (the dispatcher's look).
+    // Where an agent has work: the cards it may take now, those a worker holds, and the outputs whose merge a round starts (the
+    // dispatcher's look).
     if (o.as === 'person') {
       answer.work = {};
       const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c));
-      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
+      const coming = await merges(plan, project.effective(o.dir).values, (c) => github.comments(repo, api, c));
+      if (src.save) src.save();
+      for (const c of [...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...open, ...coming]) answer.work[c.repo || repo] = (answer.work[c.repo || repo] || 0) + 1;
     }
-    Object.assign(answer, source.gaps(src));
+    // The age is in `read`.
+    Object.assign(answer, source.gaps({ ...src, copied: false }));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, age: src.age, seconds: Math.round((Date.now() - started) / 100) / 10 };
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
       console.log(JSON.stringify(answer, null, 2));
       return 0;
     }
+    const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
     const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state : `${x.move.from} -> ${x.move.to}`}`
-      + ` (tiers ${Object.entries(x.tiers).map(([k, v]) => k + ' ' + v).join(', ')}; score ${x.score})`;
+      + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html why <card> names what holds one back.`);
       if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
-      for (const l of source.incomplete(src)) console.log(l);
+      for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
       return 0;
     }
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
-      const { questions = [], choices = [], also = [] } = asks(x);
-      return [...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+      const { deviations = [], questions = [], choices = [], also = [] } = asks(x);
+      return [...deviations.map((d) => `     ${d.id} differs from what you blessed: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
         ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
-    for (const l of source.incomplete(src)) console.log(l);
+    for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
     return 0;
   },
 };

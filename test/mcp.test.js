@@ -118,3 +118,70 @@ test('R8.d: a tool that hands a file in takes it from the project or the temp fo
   assert.strictEqual(by[4].result.isError, false, said(by[4]));
   assert.ok(p.writes().every((w) => !/hostname/.test(JSON.stringify(w))));
 });
+
+test('R8.f: a server that starts again knows the role of its session; another session, and a server with --role, do not take it', () => {
+  const p = project();
+  const home = { FLOW_CACHE: path.join(p.beside, 'cache') };
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+  const named = (by) => by[1].result.tools.map((t) => t.name).sort();
+  const all = tools.list().map((t) => t.name).sort();
+  talk(p, [as('integrator')], home);
+  const { by } = talk(p, [list, call(2, 'claim', { card: '1' }), call(3, 'settings', {}), call(4, 'how', { role: 'agent' })], home);
+  assert.deepStrictEqual(named(by), [...def.tools.integrator].sort());
+  assert.match(said(by[2]), /claim is no tool of the integrator/);
+  assert.strictEqual(by[3].result.isError, false, 'no how is asked for again');
+  assert.match(said(by[4]), /serves the integrator.*a session of its own for the agent/, 'a subagent of the session gets no other role from it');
+  assert.deepStrictEqual(named(talk(p, [list], { ...home, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_other' }).by), all);
+  assert.deepStrictEqual(named(talk(p, [list], { ...home, CLAUDE_CODE_REMOTE_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '' }).by), all, 'no session, no memory');
+  const own = (args, more) => JSON.parse(spawnSync(process.execPath, ['.flow/flow.html', 'mcp', ...args], { cwd: p.root, encoding: 'utf8', input: `${JSON.stringify(list)}\n`, env: { ...p.env, ...home, ...more } }).stdout).result.tools.map((t) => t.name).sort();
+  assert.deepStrictEqual(own(['--role', 'agent']), [...def.tools.agent].sort());
+  assert.deepStrictEqual(own([]), [...def.tools.integrator].sort(), 'and it changes nothing for the session');
+});
+
+test('R6.e: waiting names a repository where only a merge is to do, so that the dispatcher wakes its integrator', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const work = (labels) => { const { by } = talk(project({ hub: { issues: [issue(3, labels)], comments: {} } }), [as('dispatcher'), call(1, 'waiting', {})]); return JSON.parse(said(by[1])).work; };
+  assert.deepStrictEqual(work(['se:output-blessed']), { 'o/r': 1 });
+  assert.deepStrictEqual(work(['se:wait-input']), {});
+});
+
+test('R5.j, R5.p: waiting names first where a result differs from what was blessed, and round says that its yes is gone', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const bless = require('../src/template/bless.js');
+  const it = issue(3, ['se:wait-output'], { comments: 2 });
+  const rec = (o, i, login, author_association) => ({ id: i, body: bless.record({ tab: 'output', body: it.body, ...o }), user: { login }, author_association, created_at: `2026-12-22T0${i}:00:00Z` });
+  const comments = { 3: [rec({ act: 'bless' }, 1, 'person', 'OWNER'), rec({ act: 'send-back', by: 'tool', text: 'It conflicts with main.' }, 2, 'github-actions[bot]', 'NONE')] };
+  const p = project({ hub: { issues: [it], comments } });
+  const next = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', {})]).by[1])).next;
+  assert.deepStrictEqual(next.deviations.map((d) => d.id), ['DV1']);
+  assert.match(next.deviations[0].deviation, /split into two errors/);
+  const { tell } = JSON.parse(said(talk(p, [as('integrator'), call(1, 'round', {})]).by[1]));
+  assert.ok(tell.some((l) => /^#3: Bless it again: .*conflicts with main.*DV1: /.test(l)), JSON.stringify(tell));
+});
+
+test('R8.f: the server restarts, the first call is a round, and it answers', () => {
+  const p = project();
+  const home = { FLOW_CACHE: path.join(p.beside, 'cache') };
+  talk(p, [HELLO, as('integrator')], home);
+  const { by, lines } = talk(p, [HELLO, call(1, 'round', {})], home);
+  assert.strictEqual(by[1].result.isError, false, said(by[1]));
+  assert.strictEqual(JSON.parse(said(by[1])).repo, 'o/r');
+  assert.strictEqual(lines.length, 2, 'nothing else is asked for');
+});
+
+test('R6.e, R6.g, R5.o: a closed issue that keeps its label is open work for no list, no count and no round', async () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const comments = {};
+  const closed = ['se:output-blessed', 'se:wait-output', 'se:wait-input', 'se:sent-back', 'se:build', 'se:urgent'].map((l, i) => issue(30 + i, [l], { state: 'closed' }));
+  const p = project({ hub: { issues: closed, comments } });
+  const w = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', { all: true })]).by[1]));
+  assert.deepStrictEqual([w.next, w.waiting, w.work, w.repos, w.broken, w.order], [null, 0, {}, {}, [], []]);
+  const { by } = talk(p, [as('integrator'), call(1, 'round', {})]);
+  const r = JSON.parse(said(by[1]));
+  assert.deepStrictEqual([r.start, r.look, r.released, r.tell, r.idle], [[], [], [], [], true]);
+  assert.deepStrictEqual(r.did, []);
+  assert.deepStrictEqual(p.writes(), [], 'no merge starts either');
+  // GitHub's list is asked for open issues; one that closes between two answers is left out all the same.
+  const { candidates } = require('../src/node/runner/merge.js');
+  assert.deepStrictEqual(await candidates({ api: async () => closed }, 'o/r'), []);
+});

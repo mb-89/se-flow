@@ -9,12 +9,13 @@ const FILES = Object.values(parts.WORKFLOWS).map((w) => w.file);
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
 
 // ask(path below the repository) -> data, or an error with `status`. A list is null where the token may not see it.
-async function look(ask) {
-  const list = async (path) => { try { return await ask(path); } catch (e) { if (e.status === 404) return []; if (e.status === 403) return null; throw e; } };
+// waits(error): whether GitHub asks to wait, which says nothing of a right.
+async function look(ask, waits = () => false) {
+  const list = async (path) => { try { return await ask(path); } catch (e) { if (e.status === 404) return []; if (e.status === 403 && !waits(e)) return null; throw e; } };
   // Page by page: a project may have more than a hundred labels.
   const all = async (path, n = 1) => { const l = await list(path + (n > 1 ? '&page=' + n : '')); return l && l.length === 100 ? l.concat(await all(path, n + 1) || []) : l; };
   let repo;
-  try { repo = await ask(''); } catch (e) { if (![401, 403, 404].includes(e.status)) throw e; return { found: false }; }
+  try { repo = await ask(''); } catch (e) { if (![401, 403, 404].includes(e.status) || waits(e)) throw e; return { found: false }; }
   const [flows, tool, labels, rules] = await Promise.all([list('/contents/.github/workflows'), list('/contents/' + FILE.split('/')[0]),
     all('/labels?per_page=100'), list('/rules/branches/' + encodeURIComponent(repo.default_branch))]);
   const names = (l) => l && l.map((x) => String(x.name).toLowerCase());
@@ -50,7 +51,8 @@ const forAgent = (repo) => `Set up se-flow in the repository ${repo}, in one pul
 2. In a checkout of ${repo}, run: node /tmp/flow.html setup --write --repo ${repo}
    It writes the workflows ${FILES.join(', ')}, the tool at ${FILE}, and the files of the sessions: .mcp.json, .claude/agents, the rules in .claude/settings.json, and a draft of my work model. Name the rules in the pull request.
 3. Run setup again without --write. Do each step it still names that a file of the project settles.
-4. Open the pull request. Tell me what is left that only I can do: secrets and settings of the repository, and the work model, which I read and correct myself.
+4. Ask me whether the project has a Claude sign-in for its runs, and write it down: setup --write --sign-in yes, or no.
+5. Open the pull request. Tell me what is left that only I can do: secrets and settings of the repository, and the work model, which I read and correct myself.
 Never ask me for a secret, and write none into a file.`;
 
 // The steps: { id, title, done: true | false | null (the page cannot see it), says: [text], links: [{ text, href }],

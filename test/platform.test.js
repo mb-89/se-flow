@@ -4,10 +4,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { spawnSync } = require('node:child_process');
+const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
 const platform = require('../src/node/platform.js');
@@ -70,7 +70,7 @@ test('R7.f: a page that moved is read where it went', async () => {
 test('R7.f: an action on a runtime the runners do not have is broken, one inside a composite action too', async () => {
   const meta = '* Use `node24` for Node.js v24.';
   const all = (yml) => ({ 'metadata-syntax': meta, 'action.yml': yml });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-platform-'));
+  const dir = tmp();
   assert.strictEqual((await one('actions-runtime', all("runs:\n  using: 'node24'\n"), { dir })).state, 'holds');
   assert.strictEqual((await one('actions-runtime', all('runs:\n  using: node20\n'), { dir })).state, 'broken');
   fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });

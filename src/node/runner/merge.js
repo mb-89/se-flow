@@ -38,11 +38,11 @@ const REWORK = def.states.find((s) => s.id === 'sent-back').labels[0];
 const labels = (i) => (i.labels || []).map((l) => l.name || l);
 const isDone = (i) => labels(i).some((l) => DONE.includes(l));
 
-// The open cards that may have a merge coming: those with the yes, and those that wait and may need none.
+// The open cards that may have a merge coming (src/merge.js `comes`).
 async function candidates(gh, repo) {
   const lists = await Promise.all([...DONE, ...WAITS].map((l) => gh.api('GET', `repos/${repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${l}`)}&per_page=100`)));
   const by = new Map(lists.flat().filter((i) => i && !i.pull_request).map((i) => [i.number, i]));
-  return [...by.values()].filter((i) => isDone(i) || (WAITS.some((l) => labels(i).includes(l)) && !labels(i).includes(def.marks.parked.label)));
+  return [...by.values()].filter((i) => merge.comes(fromIssue(i, { repo })));
 }
 
 // ---------- git ----------
@@ -221,7 +221,7 @@ async function one(ctx, n) {
   const failed = async (what, detail) => {
     if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
-    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}` });
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nThe yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.` });
     return true;
   };
   const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });
@@ -315,23 +315,26 @@ async function look(o) {
 const HOUR = 3600000;
 const at = (x) => Date.parse(x.created_at || '') || 0;
 // The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
-// card has changed since the last one.
+// card has changed since the last one. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
 async function start({ gh, repo, ref, settings, say, dryRun }, now) {
-  if (settings.merge !== 'on') return;
+  if (settings.merge !== 'on') return null;
   const cards = await candidates(gh, repo);
-  if (!cards.length) return;
+  if (!cards.length) return null;
   const all = cards.map((i) => `#${i.number}`).join(', ');
   try {
     const runs = await gh.runs(WORKFLOWS.merge.file, 5);
     // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
-    if (runs.some((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return; }
+    const on = runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
+    if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
     const last = Math.max(0, ...runs.map(at));
-    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return; }
-    if (!dryRun) await gh.dispatch(WORKFLOWS.merge.file, ref);
+    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and nothing has changed since.`); return null; }
+    const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+    return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
   } catch (e) {
     if (![403, 404].includes(e.status)) throw e;
     say(`${all} wait for a merge, and ${WORKFLOWS.merge.name} cannot start (${e.message}); expected ${WORKFLOWS.merge.file} in the project; remedy: node flow.html setup --write`);
+    return null;
   }
 }
 

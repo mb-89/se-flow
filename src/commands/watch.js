@@ -1,10 +1,10 @@
 // `watch` and `start` (the start check, PLAN.md "How the work runs", step 4): `start <card>` starts the runner
 // workflow for one card with an ask, and watches it; `watch --run <id|ask>` reads a run's state. Each waits up to
 // --within minutes (start_check_min) while the run is on its way, and answers its state: queued, starting, started,
-// claim-lost, api-closed, sign-in-refused, budget-out, released, stopped or done.
+// claim-lost, api-closed, sign-in-refused, budget-out, released, stopped, no-sign-in (it took no card) or done.
 const crypto = require('crypto');
 const args = require('../node/cli-args.js');
-const github = require('../node/github.js');
+const { need } = require('../node/token.js');
 const { repoOf } = require('../node/github-write.js');
 const project = require('../node/project.js');
 const runnerSettings = require('../node/runner/settings.js');
@@ -16,7 +16,7 @@ function common(o) {
   const settings = runnerSettings.load(process.env, project.load(o.dir).values);
   const within = o.within == null ? settings.start_check_min : Number(o.within);
   if (!(within >= 0)) throw new Error(`--within is "${o.within}"; expected minutes; remedy: --within 3, or leave it out for start_check_min`);
-  return { repo, settings, within, gh: rest.door(repo, github.token(process.env)) };
+  return { repo, settings, within, gh: rest.door(repo, need()) };
 }
 
 function say(o, r) {

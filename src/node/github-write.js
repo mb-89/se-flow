@@ -1,20 +1,11 @@
 // Node's way to GitHub for the acts (SPEC R4, R5): one request function, the same shape the page uses.
 // request(method, path, body) answers the parsed JSON; a failed call throws an error of the door (door.js). `path` is below repos/<owner>/<name>/, or absolute when it starts with "/".
-// The token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token`. GITHUB_API_URL names another API root.
+// The token is token.js's. GITHUB_API_URL names another API root.
 'use strict';
 const { execFileSync } = require('child_process');
 const door = require('./door.js');
-const cache = require('./cache.js');
-
-function tokenOf(env) {
-  if (env.GH_TOKEN) return env.GH_TOKEN;
-  if (env.GITHUB_TOKEN) return env.GITHUB_TOKEN;
-  try {
-    return execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
-  } catch (e) {
-    return null;
-  }
-}
+const { need } = require('./token.js');
+const { inCloudSession, pushDoor } = require('./push-door.js');
 
 // The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
 // FLOW_PROJECT, else the current folder).
@@ -23,7 +14,7 @@ function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   if (!r) {
     try {
       const url = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?$/.exec(url);
+      const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) || /\/git\/([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url);
       if (m) r = m[1];
     } catch (e) { /* no checkout */ }
   }
@@ -34,28 +25,24 @@ function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
   return { owner, name, full: r };
 }
 
+// Whether the project's checkout is one of this repository.
+const ofCheckout = (full, env) => { try { return repoOf(null, { FLOW_PROJECT: env.FLOW_PROJECT }).full.toLowerCase() === full.toLowerCase(); } catch (e) { return false; } };
+
 function client(opts = {}) {
   const env = opts.env || process.env;
   const repo = repoOf(opts.repo, env);
-  let token = opts.token;
   const api = door.github({
-    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait,
-    token: () => {
-      if (token === undefined) token = tokenOf(env);
-      if (!token) throw new Error('no GitHub token: GH_TOKEN, GITHUB_TOKEN and `gh auth token` gave none; remedy: set GH_TOKEN, or sign in with gh auth login');
-      return token;
-    },
+    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,
+    token: () => opts.token || need(env),
   });
-  return {
-    repo,
-    async request(method, path, body) {
-      try {
-        return await api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);
-      } finally {
-        if (method !== 'GET') cache.stale(repo.full, env);
-      }
-    },
-  };
+  const request = async (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);
+  return { repo, request: inCloudSession(env) ? pushDoor(request, env.FLOW_PROJECT || '.', () => ofCheckout(repo.full, env)) : request };
 }
 
-module.exports = { client, repoOf, tokenOf };
+// The commit of a branch in the project's checkout; '' where there is none, or the checkout is of another repository.
+function localTip(full, branch, env = process.env) {
+  if (!ofCheckout(full, env)) return '';
+  try { return execFileSync('git', ['-C', env.FLOW_PROJECT || '.', 'rev-parse', '-q', '--verify', `refs/heads/${branch}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (e) { return ''; }
+}
+
+module.exports = { client, repoOf, localTip };

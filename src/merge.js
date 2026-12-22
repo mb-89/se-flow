@@ -9,6 +9,7 @@
 const answers = require('./answers.js');
 const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
+const versions = require('./template/versions.js');
 const def = require('./definition.js');
 
 // How often the tool sends an output back by itself before the person is asked.
@@ -19,7 +20,6 @@ const WAITS = 'Waits for you: ';
 const byTool = (r) => r.by === 'tool';
 const ofPerson = (r) => !r.bad && !r.integrator && !byTool(r);
 const saysYes = (r) => r.act === 'bless' || r.act === 'bless-with-changes';
-const isBot = (c) => def.github.bots.includes((c.user || {}).login);
 
 // ---------- what a person sees ----------
 
@@ -61,6 +61,9 @@ function markedBy(card, events) {
 const asks = (l) => l.kind === 'point' && !['deviations', 'choices'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
 const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
 
+// Why an output waits where nobody gave the difference.
+const UNSEEN = 'only the merge looks at what it changes';
+
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person, each check of it is green, and nothing a person sees has changed
 //   back    a check that is not green, or no branch: a worker gets it back, once
@@ -85,12 +88,24 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
   if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
-  if (!files) return wait('only the merge looks at what it changes');
+  if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
   const seen = visible(files, setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
   return { to: 'accept', why: '', notes: lines.map(word) };
 }
+
+// The open cards that the merge looks at: those with the yes, and those that wait and may need none.
+const comes = (card) => card.open && (card.state === 'done' || (card.state === 'wait-output' && !card.marks.parked));
+// Whether a look of the merge may merge the card with no word of the person: then a round has work with it, though no worker
+// has. What it changes only the merge can see, so an output that hangs on that alone counts.
+function moves(card, settings) {
+  if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
+  if (card.state === 'done') return true;
+  return judge(card, { visible: settings.visible, marked: 'tool' }).why === UNSEEN;
+}
+// Whether its comments may still say so: without them an output is not asked about in vain.
+const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || !!String(settings.visible).trim());
 
 // ---------- the commit ----------
 
@@ -128,7 +143,7 @@ function tries(comments) {
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (r && byTool(r)) n += r.act === 'send-back' ? 1 : 0;
-    else if (!isBot(c) && !(r && r.act === 'bless') && !/^(Claimed by|Handed in|Released)/.test(c.body || '')) n = 0;
+    else if (!answers.ofTool(c) && !(r && r.act === 'bless')) n = 0;
   }
   return n;
 }
@@ -136,9 +151,23 @@ function tries(comments) {
 // The sentence the tool asks the person with, or '' where it asks nothing or somebody has written since.
 function waitsFor(comments) {
   const all = (comments || []).filter(answers.trusted);
-  const i = all.findLastIndex((c) => isBot(c) && String(c.body || '').startsWith(WAITS));
-  if (i < 0 || all.slice(i + 1).some((c) => !isBot(c) || answers.parse(c))) return '';
+  const i = all.findLastIndex((c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS));
+  if (i < 0 || all.slice(i + 1).some((c) => !answers.ofTool(c) || answers.parse(c))) return '';
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-module.exports = { TRIES, WAITS, visible, markedBy, judge, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+// The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other. It
+// says why, and what is different since: the newest row of its Versions, and each deviation from what was blessed.
+function again(card) {
+  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body)) return '';
+  const said = answers.records(card.comments).filter((r) => !r.bad && r.tab === 'output');
+  const yes = said.findLastIndex((r) => !byTool(r));
+  const back = said.slice(yes + 1).filter((r) => r.act === 'send-back').pop();
+  if (yes < 0 || !saysYes(said[yes]) || !back) return '';
+  const row = versions.newest(versions.parse(card.body));
+  const own = checks.bottomLine(checks.workItem(card.body), 'implementation').deviations.map((l) => `${l.id}: ${l.text} Why: ${l.why}`);
+  return [`Bless it again: your yes ended when it went back to a worker (${back.text.split('\n')[0].slice(0, 200)})`,
+    row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
+}
+
+module.exports = { again, TRIES, WAITS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

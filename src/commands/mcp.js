@@ -1,24 +1,40 @@
 // `mcp` (SPEC R8.d): the tool as an MCP server on standard input and output, for the agents of a project: JSON-RPC 2.0, one
 // message per line. Its tools are the commands themselves (src/node/tools.js). It speaks for an agent, never for a
 // person, whatever the environment says. It serves one role: `how` sets it, or --role; then it has that role's tools alone
-// (flow.json's `tools`). A cloud session starts with no agent file in force, so nothing else keeps a role to its work. The calls run one after the other; a ping gets its answer meanwhile.
+// (flow.json's `tools`). It keeps the role for its session, so a server that starts again knows it. A cloud session starts with no agent file in force, so nothing else keeps a role to its work. The calls run one after the other; a ping gets its answer meanwhile.
+const fs = require('fs');
+const path = require('path');
 const readline = require('readline');
+const cache = require('../node/cache.js');
+const { ownerHere } = require('../node/act.js');
 const { asRun } = require('../node/toolfile.js');
 
 // The protocol's revisions this server speaks, newest first; the handshake is the same in all of them.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const HOW = 'The flow of this project: its cards are GitHub issues. Call how with your role first: the server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person\'s (bless, send back, park, urgent) are no tools: ask the person.';
 
+// The role that `how` gave this session, in a file of its own beside the saved copies: another session never reads it, and
+// without a session's id, or without a folder, nothing is kept. A server with --role neither reads nor writes it.
+const roles = () => Object.keys(require('../definition.js').tools);
+function keptIn(env = process.env) {
+  const id = /^session:([\w-]+)$/.exec(ownerHere(env));
+  const dir = id && cache.folder(env);
+  return dir ? path.join(dir, `session-${id[1]}.role`) : null;
+}
+const kept = {
+  get() { try { const r = fs.readFileSync(keptIn(), 'utf8').trim(); return roles().includes(r) ? r : undefined; } catch (e) { return undefined; } },
+  set(role) { try { const f = keptIn(); if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, role); } } catch (e) { /* the role holds until the server ends */ } },
+};
+
 // The repository the tools work on, for their descriptions; '' where the project names none.
 function repoHere() { try { return require('../node/github-write.js').repoOf().full; } catch (e) { return ''; } }
 
 // Why the server does not run a tool now, or ''. `at.role`: the role it serves.
 function refused(tools, at, t, input) {
-  const roles = Object.keys(require('../definition.js').tools);
-  if (t.command === 'how' && input && roles.includes(input.role)) {
+  if (t.command === 'how' && input && roles().includes(input.role)) {
     return !at.role || at.role === input.role ? '' : `this server serves the ${at.role}, and a session has one role; expected how with role ${at.role}; remedy: work as the ${at.role}, or start a session of its own for the ${input.role}`;
   }
-  if (!at.role) return `the server has no role yet; expected how first; remedy: call how with your role, one of ${roles.join(', ')}`;
+  if (!at.role) return `the server has no role yet; expected how first; remedy: call how with your role, one of ${roles().join(', ')}`;
   const of = tools.whose(t.command);
   return of.includes(at.role) ? '' : `${t.name} is no tool of the ${at.role}; expected one of ${tools.list({ role: at.role }).map((x) => x.name).join(', ')}; it is for the ${of.join(' and the ')}; remedy: go on with your own steps (how)`;
 }
@@ -54,15 +70,14 @@ module.exports = {
   name: 'mcp',
   answer,
   async run(args) {
-    const roles = Object.keys(require('../definition.js').tools);
     const role = args[0] === '--role' ? args[1] : undefined;
-    if (args.length && (args.length !== 2 || !roles.includes(role))) throw new Error(`mcp takes --role with one of ${roles.join(', ')}, or nothing, got ${args.join(' ')}; expected an MCP client on standard input; remedy: name it in .mcp.json (node flow.html setup)`);
+    if (args.length && (args.length !== 2 || !roles().includes(role))) throw new Error(`mcp takes --role with one of ${roles().join(', ')}, or nothing, got ${args.join(' ')}; expected an MCP client on standard input; remedy: name it in .mcp.json (node flow.html setup)`);
     // Claude Code names the project's folder; a server it starts elsewhere works there all the same.
     if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
     process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
-    const at = { role, changed: () => say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) };
+    const at = { role: role || kept.get(), changed: () => { kept.set(at.role); say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); } };
     let last = Promise.resolve();
     for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) {
       if (!line.trim()) continue;

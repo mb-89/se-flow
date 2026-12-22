@@ -256,7 +256,9 @@ test('R5.o, R5.a: the tool merges nothing the person did not bless, takes a yes 
     w.rules = { refuses: 'At least 1 approving review is required.' };
     await w.answer(1, 'bless');
     await w.settle();
-    assert.match(w.words(1), /Waits for you: Merge its pull request yourself \(https:\S*\/31\): GitHub does not let the tool do it\.[\s\S]*approving review/);
+    // Two builds ran side by side, so either may have opened its pull request first; each opened one.
+    assert.deepStrictEqual([...w.pulls].sort(), ['work/ER1.1', 'work/ER1.2']);
+    assert.match(w.words(1), new RegExp(`Waits for you: Merge its pull request yourself \\(https:\\S*/${31 + w.pulls.indexOf('work/ER1.1')}\\): GitHub does not let the tool do it\\.[\\s\\S]*approving review`));
   } finally { await w.close(); }
 });
 

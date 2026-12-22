@@ -103,7 +103,7 @@ function relabel(n, add, remove) {
 }
 // The labels of a claim that has ended or was handed in, and the old mark of a watchdog that worked by a clock.
 const claimLabels = (card) => [def.github.claim, def.github.suspect].filter((l) => (card.labels || []).includes(l));
-const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: Array.isArray(text) ? new Text([text[0], text[1]]) : text } });
+const comment = (n, text) => ({ method: 'POST', path: `issues/${n}/comments`, body: { body: Array.isArray(text) ? new Text([text[0], text[1]]) : answers.marked(text) } });
 const unsay = (id) => ({ method: 'DELETE', path: `issues/comments/${id}`, ok404: true });
 // How long a claim's label may come after its comment.
 const SETTLE = 120000;
@@ -138,6 +138,17 @@ function mustHaveNoGaps(gaps, state) {
 const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] : [def.github.card, labelOf(to)]).filter(Boolean);
 
 // ---------- the acts ----------
+
+// A session pushes its commits itself, and may forget it. `o.built`: { local(branch): the commit of the checkout's branch, or '',
+// nothing: the worker says that nothing had to change }.
+const pushFirst = (card, branch) => `git push origin HEAD:${branch}, then push #${card.number} again; where nothing had to change, say so: push with nothing_changed (--nothing-changed)`;
+const noWork = (card, branch) => refuse(`the branch ${branch} on GitHub holds no work of this build`, 'your commits on it: the merge takes what is there', pushFirst(card, branch));
+function unpushed(card, branch, there, o) {
+  const [sha, mine] = [(there.commit || {}).sha, o.built.local(branch)];
+  if (mine && mine !== sha) return refuse(`your checkout has ${branch} at ${mine.slice(0, 7)}, and GitHub has it at ${String(sha).slice(0, 7)}`, 'the same commit in both', pushFirst(card, branch));
+  // A rework: the commit of the hand-in before it is no new work.
+  return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
+}
 
 const ACTS = {
   create(card, o) {
@@ -174,7 +185,8 @@ const ACTS = {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
       }
-      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too. A branch from an
+      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too; a cloud session
+      // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
       const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
@@ -182,7 +194,10 @@ const ACTS = {
       steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
       // A new branch from the base.
       const fresh = (r) => !!r.existing;
-      steps.push({ method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh });
+      steps.push({
+        method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh, ok404: true,
+        stop: (r) => (r.base ? null : refuse(`the repository has no branch ${base}`, 'the integration branch that the setting runner_base names', 'name it in the project\'s settings file (runner_base: <branch>); nothing was written')),
+      });
       steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head', unless: fresh });
       steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('head.tree.sha'), parents: [from('base.object.sha')] }, save: 'first', unless: fresh });
       steps.push({ method: 'POST', path: 'git/refs', body: { ref: `refs/heads/${branch}`, sha: from('first.sha') }, unless: fresh });
@@ -238,7 +253,9 @@ const ACTS = {
       // Pushing the build opens its pull request; one that is open already stays.
       branch = branchOf(card);
       const base = o.base || 'main';
-      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch' });
+      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => o.built && unpushed(card, branch, r.branch, o) });
+      // The claim makes the branch, so a branch that is there says nothing of the work.
+      if (o.built && !o.built.nothing) steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => ((r.work.files || []).length ? null : noWork(card, branch)) });
       steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
@@ -250,6 +267,7 @@ const ACTS = {
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
+    if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
@@ -415,7 +433,9 @@ async function perform(list, request, seed) {
       }
     }
     if (s.save) results[s.save] = answer;
-    if (s.stop) throw s.stop(results);
+    // `stop`: why the act ends here, or nothing.
+    const why = s.stop && s.stop(results);
+    if (why) throw why;
   }
   return results;
 }

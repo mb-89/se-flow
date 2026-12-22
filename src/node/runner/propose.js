@@ -63,7 +63,7 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
     either: cards.filter((x) => x.box === 'either').map((x) => ({ card: x.number, ref: x.ref, model: x.model.id, workflow: dispatch(x) })),
     probe: tried ? { card: tried.number, ref: tried.ref, model: tried.model.id, workflow: dispatch(tried) } : null,
   };
-  return { api: { open: state.open, since: state.since, why: state.why }, review: o.review, cards, start };
+  return { api: { open: state.open, since: state.since, why: state.why }, review: o.review, broken: o.broken, cards, start };
 }
 
 // The proposal over what a read of the cards gave (cards-source.js), with the comments of each card the API would take:

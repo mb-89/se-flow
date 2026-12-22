@@ -9,6 +9,7 @@ const ACTS = require('../acts.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
+const { fitTable } = require('./table.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -17,7 +18,7 @@ const SETUP = require('./repo-setup.js');
 const TRACE = require('./trace.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
+const { LABEL, PACKAGE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -826,7 +827,7 @@ function startCockpit() {
   const setSetup = (repo, more) => store(KEY.setup, JSON.stringify(Object.assign(loadJson(KEY.setup, {}), { [repo]: Object.assign(setupOf(repo), more) })));
   async function lookAt(repo) {
     rs(repo).looked = Date.now();
-    const f = await SETUP.look(async (path) => (await gh(repoPath(repo) + path, { once: !!path })).data);
+    const f = await SETUP.look(async (path) => (await gh(repoPath(repo) + path, { once: !!path })).data, rateLimited);
     setSetup(repo, { at: f.found ? Date.now() : 0, missing: SETUP.missing(f) });
     drawWhere();
     return f;
@@ -835,7 +836,7 @@ function startCockpit() {
     for (const repo of repos()) {
       const st = rs(repo), had = setupOf(repo), age = Date.now() - (had.at || 0);
       if (!st.read || st.error || Date.now() - (st.looked || 0) < 60000 || age < (opened && had.missing && had.missing.length ? 60000 : 86400000)) continue;
-      lookAt(repo).catch(() => {}); // no network, or a wait: the next look tells
+      lookAt(repo).catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
     }
   }
   // Off the list, with its cards; its token stays.
@@ -875,10 +876,12 @@ function startCockpit() {
   // ---------- The plan order and the review order: src/page/order.js ----------
   const { packageId, natural, planCmp } = ORDER;
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
-  // Card A2's src/pull.js replaces it.
   function reviewOrder(cards) {
-    return ORDER.reviewOrder(cards, { repos: repos(), parked: (i) => labelsOf(i).includes(PARKED) });
+    const path = urgentPath();
+    return ORDER.reviewOrder(cards, { repos: repos(), parked: (i) => labelsOf(i).includes(PARKED), urgent: (i) => path.has(i._key) });
   }
+  // The cards a person marked urgent, and every open card they wait for, as far as the links are read.
+  const urgentPath = () => ORDER.path([...issues.values()].filter((i) => i.state === 'open' && labelsOf(i).includes(URGENT)).map((i) => i._key), (k) => openBlockers.get(k) || []);
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
     const s = stateOf(i);
@@ -959,7 +962,7 @@ function startCockpit() {
         continue;
       }
       if (DROP.has(t)) continue;
-      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(w); continue; }
+      if (t === 'TABLE') { const w = el('div', { class: 'table-wrap' }); const tb = document.createElement('table'); tb.append(clean(c)); w.append(tb); frag.append(fitTable(w)); continue; }
       if (!KEEP.has(t)) { frag.append(clean(c)); continue; }
       const e = document.createElement(t.toLowerCase());
       if (t === 'A') {
@@ -1525,6 +1528,7 @@ function startCockpit() {
   // when it has blockers, and again only when the issue changed.
   const deps = new Map();          // key -> {updated, etag, blockers: [{key, state}]}
   let flow = new Map();            // key -> {buf, dep}
+  let openBlockers = new Map();    // key -> the keys of its open blockers
   function repoOfUrl(u) { const p = String(u || '').split('/'); return p.slice(-2).join('/'); }
   // A new link does not change the update time, but it changes the counts: both are part of the mark.
   const depMark = (i) => { const sum = i.issue_dependencies_summary || {}; return i.updated_at + '|' + sum.total_blocked_by + '|' + sum.blocked_by; };
@@ -1544,7 +1548,7 @@ function startCockpit() {
   function computeFlow() {
     const isOpen = (b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; };
     const dependents = new Map();
-    const openBlockers = new Map();
+    openBlockers = new Map();
     for (const [k, d] of deps) {
       const ob = d.blockers.filter(isOpen).map((b) => b.key);
       openBlockers.set(k, ob);
@@ -1723,6 +1727,7 @@ function startCockpit() {
   const POOL = 5;
   function detailTasks(force) {
     const tasks = [];
+    const path = urgentPath();
     const order = [...issues.values()].sort(planCmp(repos()));
     for (const i of order) {
       const s = stateOf(i);
@@ -1732,11 +1737,11 @@ function startCockpit() {
       if (!waiting) notes.delete(i._key);
       if (!(i.state === 'open' && (i.issue_dependencies_summary || {}).total_blocked_by > 0)) deps.delete(i._key);
       const r = rank(i);
-      // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links:
+      // Swipe (CP1.13) reads comments only for the card on screen and the next one, and only the links on the path to an urgent card:
       // a phone spends little of the rate limit. Queues reads the rest when it opens.
       const sw = swipeOn();
       if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+      if ((!sw || path.has(i._key)) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
@@ -1757,7 +1762,11 @@ function startCockpit() {
   async function fillDetails(force) {
     computeFlow();
     calibrate();
-    try { await inPool(detailTasks(force).map((t) => t.run)); } finally { computeFlow(); }
+    try {
+      await inPool(detailTasks(force).map((t) => t.run));
+      // In Swipe the links just read may name one more card on the path to an urgent one.
+      for (let more; swipeOn() && (more = detailTasks(false).filter((t) => t.what === 'links')).length;) await inPool(more.map((t) => t.run));
+    } finally { computeFlow(); }
   }
 
   // ---------- The waiting item ----------

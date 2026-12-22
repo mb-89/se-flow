@@ -6,16 +6,12 @@
 'use strict';
 const fs = require('node:fs');
 const http = require('node:http');
-const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { CLAUDE_CODE } = require('../src/node/runner/agent.js');
+const { tmp } = require('./tmp.js');
 
 const FLOW_HTML = path.join(__dirname, '..', 'flow.html');
-const made = [];
-const tmp = () => { made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-actions-'))); return made[made.length - 1]; };
-// The folders of this process go with it.
-process.on('exit', () => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 const sh = (args, cwd) => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
@@ -135,6 +131,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
     const pull = (i) => ({ number: 31 + i, head: world.pulls[i], html_url: `https://github.com/o/r/pull/${31 + i}` });
+    // As GitHub does: one open pull request for a branch.
+    if (method === 'POST' && p === 'pulls' && world.pulls.includes(body.head)) return [422, { message: `A pull request already exists for o:${body.head}.` }];
     if (method === 'POST' && p === 'pulls') { world.pulls.push(body.head); return [201, pull(world.pulls.length - 1)]; }
     if (/^pulls\?/.test(p) && world.plumbing) return [200, world.pulls.map((h, i) => i).filter((i) => decodeURIComponent(p).endsWith(`:${world.pulls[i]}`)).map(pull)];
     if (/^statuses\//.test(p)) { world.statuses.push({ sha: p.slice(9), ...body }); return [201, {}]; }
@@ -273,4 +271,4 @@ async function runFlow(text, o) {
   return run;
 }
 
-module.exports = { parse, names, github, runFlow, sh, tmp };
+module.exports = { parse, names, github, runFlow, sh };

@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const github = require('../src/node/github.js');
+const token = require('../src/node/token.js');
+const { tmp } = require('./tmp.js');
 
 const fixture = require('./fixtures/se-shaped.json');
 
@@ -40,8 +42,8 @@ test('R8.b: a request the fixture does not hold, and a bad repository name, are 
 });
 
 test('the token comes from GH_TOKEN, else GITHUB_TOKEN', () => {
-  assert.strictEqual(github.token({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b' }), 'a');
-  assert.strictEqual(github.token({ GITHUB_TOKEN: 'b' }), 'b');
+  assert.strictEqual(token.tokenOf({ GH_TOKEN: 'a', GITHUB_TOKEN: 'b' }), 'a');
+  assert.strictEqual(token.tokenOf({ GITHUB_TOKEN: 'b' }), 'b');
 });
 
 test('the recorder keeps each answer under its request', async () => {
@@ -105,9 +107,8 @@ test('R3.a: the next read asks with the saved ETags, and what has not changed co
 
 test('R3.a: the saved copy is a file per repository; FLOW_CACHE=off keeps none', () => {
   const fs = require('node:fs');
-  const os = require('node:os');
   const cache = require('../src/node/cache.js');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-cache-'));
+  const dir = tmp();
   const c = cache.open('o/r', { FLOW_CACHE: dir });
   c.set('a', '"e"', [1]);
   assert.strictEqual(c.save(), true);
@@ -120,7 +121,7 @@ test('R3.a: pull reads the comments of the card it gives, and passes a card a ru
   const pullCmd = require('../src/commands/pull.js');
   const { mk, world } = require('./helpers.js');
   const card = require('../src/card.js');
-  const a = mk(1, [], { body: '---\nsize: 1\n---\n' });
+  const a = mk(1, [], { body: '---\nestimate_min: 10\n---\n' });
   const b = mk(2, []);
   a.commentCount = 1;
   const w = world([a, b]);

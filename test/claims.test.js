@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const deps = require('../src/node/runner/deps.js');
 const act = require('../src/node/act.js');
@@ -11,8 +10,8 @@ const card = require('../src/card.js');
 const batch = require('../src/node/runner/batch.js');
 const { issue, body: CARD } = require('./fixtures/acts/github.js');
 const def = require('../flow.json');
+const { tmp } = require('./tmp.js');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-claims-'));
 const BOT = { user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
 
 // A GitHub that keeps its issues, comments and runs. `down(method, path)` true: the connection is lost there.

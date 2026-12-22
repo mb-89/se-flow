@@ -7,7 +7,8 @@ const { parseArgs } = require('util');
 const settingsOf = require('../node/runner/settings.js');
 const { real } = require('../node/runner/deps.js');
 const rest = require('../node/runner/rest.js');
-const { repoOf, tokenOf } = require('../node/github-write.js');
+const { repoOf } = require('../node/github-write.js');
+const { tokenOf } = require('../node/token.js');
 const { sweep } = require('../node/runner/sweep.js');
 
 module.exports = {

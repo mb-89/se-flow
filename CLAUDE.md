@@ -7,6 +7,7 @@ card.
 ## Build and test
 
 - `npm test` builds `flow.html` and runs every test. Node 22, no dependencies. CI runs the same on each pull request.
+  A test takes its folders from `test/tmp.js`: one that is left behind fails the run.
 - `node build.js` makes `flow.html` from `src/` and `flow.json`. Nobody edits `flow.html` by hand, and it is not
   committed: a release attaches it.
 - `node flow.html <command>` runs a command; open `flow.html` in a browser for the page.

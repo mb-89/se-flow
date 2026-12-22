@@ -63,6 +63,9 @@ package flow
 // An issue: `owner/name#n` (lower case) or `#n` in a plan of one repository.
 #Ref: =~"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+$"
 
+// An answer that came from the saved copy: how many seconds ago GitHub was asked. Without it the cards are those of now.
+#Age: int & >=0
+
 #Marks: {parked: bool, urgent: bool, withPerson: bool}
 
 #CardBrief: {
@@ -92,17 +95,21 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
-	// A review: the questions to the person, then the choices the worker made in place of one.
+	// A review: where the result differs from what the person blessed, the questions to them, then the choices the worker made in place of one.
+	deviations?: [...{id: string, deviation: string, why: string}]
 	questions?: [...{id: string, question: string, options: string, proposal: string}]
 	choices?: [...{id: string, choice: string, instead: string, why: string}]
 	// The questions an issue took, and the text outside the table of a point list, one sentence each.
 	also?: [...string]
 	// The model the card's phase starts on, on every box; null in the review queue.
 	model: {tier: "haiku" | "sonnet" | "opus", id: string} | null
-	tiers: {[string]: number}
-	terms: {[string]: number}
-	size:  number
-	score: number
+	// The work: the card's tiers, its score terms, its size and its score.
+	tiers?: {[string]: number}
+	terms?: {[string]: number}
+	size?:  number
+	score?: number
+	// The person's queue: the card's value for each key of flow.json's order.review; null where nobody knows it.
+	keys?: {[string]: number | string | null}
 }
 
 // `pull --as <role> --json`
@@ -115,16 +122,21 @@ package flow
 	waiting: int
 	// How many cards each filter, guard or state holds back.
 	held: {[string]: int}
+	// The cards that are left out for a broken form, each with what is wrong.
+	broken: [...#Broken]
 	review: #Review
 	milestones: {current: #Ref | null, next: #Ref | null}
 	// Each repository with open cards on the plan, the urgent path included, and how many.
 	repos: {[string]: int}
-	// For the person's queue: the cards an agent may take now and those a worker holds, for each repository.
+	// For the person's queue: the cards an agent may take now, those a worker holds, and the outputs whose merge a round
+	// starts, for each repository.
 	work?: {[string]: int}
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -146,6 +158,7 @@ package flow
 	// Whether the Claude API takes work now (src/api.js): from the runner's comments on the cards.
 	api: {open: bool, since: string | null, why: string}
 	review: #Review
+	broken: [...#Broken]
 	cards: [...{
 		number: int
 		ref:    #Ref
@@ -163,9 +176,16 @@ package flow
 		either: [...#Dispatch]
 		probe: #Dispatch | null
 	}
+	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
+
+#Key: {id: string, label: string, best: "high" | "low"}
+
+#Broken: {card: #Ref, why: string}
 
 #Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$", lift?: "true"}}}
 
@@ -174,11 +194,13 @@ package flow
 	ask?: string
 	run:  int | null
 	url:  string
-	state: "queued" | "starting" | "started" | "claim-lost" | "api-closed" | "sign-in-refused" | "budget-out" | "released" | "stopped" | "done"
+	state: "queued" | "starting" | "started" | "claim-lost" | "api-closed" | "sign-in-refused" | "budget-out" | "released" | "stopped" | "no-sign-in" | "done"
 	card:  int | null
 	model: string
 	why:   string
 	steps: {[string]: string}
+	// Whether the job that claims found a Claude sign-in; null where it does not say.
+	signedIn: bool | null
 }
 
 // `moves <card> --json`
@@ -199,7 +221,11 @@ package flow
 		holds:    bool
 		why:      string | null
 	}]
+	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
+	partial?: true
 }
 
 // `why <card> --json`
@@ -213,7 +239,10 @@ package flow
 	of?:   int
 	ahead?: [...string]
 	key?: string
+	age?: #Age
 	unread?: [...#Ref]
+	// Why GitHub was not asked: the rest of its hour is the person's.
+	spared?: string
 	partial?: true
 }
 
@@ -304,12 +333,15 @@ setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/wo
 	}]
 	// The commands each of the three agents gets as tools.
 	tools: {[string]: [...string]}
-	pull: {[string]: {by: [...string], order: string, ...}}
+	pull: {[string]: {by: [...string], order: string, filters: [...{id: string, label: string, new?: bool}], ...}}
 	order: {
 		algorithm: string
-		ties:      string
+		// The work: tiers, then the score; its ties, and cards to try it on.
+		work: {tiers: [...#Key], terms: [...{id: string, label: string, weight: number}], size: {id: string, label: string}}
+		ties: string
 		sample: [...{...}]
-		{[string]: _}
+		// The person's queue: the first key in which two cards differ decides.
+		review: {keys: [...#Key], ties: string}
 	}
 	settings: [...{id: string, value: _, does: string, new?: bool}]
 	procedures: {[string]: {

@@ -19,8 +19,8 @@ which guidance you follow (\`guidance\`).
 1. Get the format: \`node flow.html template work-item\`.
 2. Find your phase from the card's state:
    - \`design\`: write the Design chapter. Do not argue choices the Overview made. Write no code.
-   - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge main into it first. Read the
-     Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
+   - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
+     the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
      code, then the tests green.
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
      checked and what you found (the command and its result). It is your hand-in; without it a build with no commit
@@ -33,7 +33,9 @@ which guidance you follow (\`guidance\`).
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed. Write
    no model name anywhere on the card: a session may not.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
-7. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
+7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
+   Where nothing had to change, hand in with \`--nothing-changed\` instead.
+8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 
 ## What the person decides

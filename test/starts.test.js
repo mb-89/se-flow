@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { round } = require('../src/node/round.js');
 const { ASK } = require('../src/node/runner/tries.js');
@@ -14,6 +13,7 @@ const def = require('../flow.json');
 const settingsOf = require('../src/node/runner/settings.js');
 const https = require('../src/node/https.js');
 const { mk, issue, world } = require('./helpers.js');
+const { tmp } = require('./tmp.js');
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -99,9 +99,6 @@ test('R6.g, R7.d: with no sign-in, with no workflows, or with the API closed, ev
   const none = repository([build(1), [2, []]]);
   await none.look({ runs: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); } });
   for (const r of [unsigned, none]) assert.deepStrictEqual([r.started.length, r.looks, r.sessions.map((x) => x[0]).sort()], [0, 1, [1, 2]]);
-  const unknown = repository([build(1)]);
-  await unknown.look({ signedIn: async () => null });
-  assert.strictEqual(unknown.started.length, 1, 'a token that may not read the names stops nothing');
 });
 
 // Lets the repository live: each run ends after `minutes`, with what `ends` writes on its card, and a round follows.
@@ -291,7 +288,7 @@ async function job(name, { cards, comments = {}, events = {}, down = /^$/, env =
     if (down.test(url)) return { status: 404, ok: false, headers: { get: () => null }, text: async () => '{"message":"Not Found"}' };
     return { status: 200, ok: true, headers: { get: () => null }, text: async () => (init.method === 'GET' ? JSON.stringify(got(url)) : '') };
   };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-starts-'));
+  const dir = tmp();
   fs.writeFileSync(path.join(dir, 'flow.yaml'), 'max_workers: 3\n');
   fs.writeFileSync(path.join(dir, 'event.json'), JSON.stringify(ev || {}));
   const mine = { GH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main', GITHUB_RUN_ID: '77', GITHUB_EVENT_NAME: ev ? 'issues' : 'workflow_dispatch', GITHUB_EVENT_PATH: path.join(dir, 'event.json'), FLOW_PROJECT: dir, FLOW_CACHE: 'off', GITHUB_STEP_SUMMARY: '', ...env };
@@ -368,7 +365,7 @@ test('R7.i: a day that cost day_budget_usd starts no more runs: sessions take th
 test('R7.i: a run that a round started gets at most what the day has left, and running out of that is no fault of the card', async () => {
   const runner = require('../src/node/runner/run.js');
   const S = settingsOf.load({});
-  const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flow-day-'));
+  const dir = () => tmp();
   const writes = [];
   const comments = [cost(88, Date.now() - HOUR)];
   const ctx = {

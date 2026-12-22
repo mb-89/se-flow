@@ -98,9 +98,13 @@ function gaps(body, state, opts = {}) {
   return [...new Set(c.problems(card, opts.comments || null, opts.trace !== undefined ? opts.trace : traceOf()))];
 }
 
+// What is wrong in the form of a card, in the state it is in: the checks that the page runs, without a trace. Its
+// answers are not judged here.
+const problems = (card) => loadChecks().problems(card, null, null);
+
 // The chapters a state needs, by name.
 function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, kindOf, skeleton, gaps, due, useChecks, useTrace, table };
+module.exports = { kinds, get, kindOf, skeleton, gaps, problems, due, useChecks, useTrace, table };
