@@ -1,6 +1,6 @@
 // The merge of a card's output with no integrator (SPEC R5.c, R5.k): what a merge needs before the tool makes it. The job
 // itself is src/node/runner/merge.js.
-//   - somebody said yes to the output: the person, or nobody has to (needsPerson);
+//   - somebody said yes to the output: the person, or nobody has to (judge);
 //   - the branch is at the commit the yes was for (blessedHead);
 //   - the check is green on the merge with the newest base. A conflict or a red check sends the card back for rework, at
 //     most TRIES times; then it waits for the person, with one sentence (waitsFor).
@@ -46,26 +46,50 @@ function visible(files, setting) {
 
 // ---------- one rule ----------
 
-// Why the output of a card needs the person's yes, or ''. One rule accepts it without: the person blessed its design, it
-// went to plan (no line in it is a question, a choice, a deviation, an open point, or anything but green), and nothing a
-// person sees has changed. The worker does not say so: `files` is the difference of the build. `card` with its comments.
-function needsPerson(card, { files = null, visible: setting = '' } = {}) {
-  if (card.marks.withPerson) return 'it has the mark with-person';
-  if (waitsFor(card.comments)) return 'the tool asked the person about it';
-  const mine = answers.records(card.comments).filter(ofPerson);
-  if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return 'the person sent it back before';
-  const design = mine.filter((r) => r.tab === 'input').pop();
-  if (!design || !saysYes(design)) return 'no bless of the person covers its design';
-  if (!bless.standsFor(card.body, design)) return 'its design has changed since the person blessed it';
-  if (!checks.isWorkItem(card.body)) return 'it is no work item, so nothing says whether it went to plan';
+const MARKED = def.marks['with-person'].label;
+// Who set the mark with-person of a card: 'tool' or 'person'. `events`: the label events of the issue. The runner sets it
+// with the token of a workflow. A tool that wrote with the token of a person says so in a comment of the same minute. In
+// doubt it is the person's.
+function markedBy(card, events) {
+  const last = (events || []).filter((e) => e.event === 'labeled' && (e.label || {}).name === MARKED).pop();
+  if (!last) return 'person';
+  if (def.github.bots.includes((last.actor || {}).login)) return 'tool';
+  const near = (c) => Math.abs(Date.parse(c.created_at) - Date.parse(last.created_at)) < 60000;
+  return (card.comments || []).some((c) => answers.trusted(c) && near(c) && /^(Stopped|Released) by the/.test(c.body || '') && c.body.includes('with-person')) ? 'tool' : 'person';
+}
+
+const asks = (l) => l.kind === 'point' && !['deviations', 'choices'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
+const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
+
+// What happens to an output that waits, by one rule: { to, why, notes }.
+//   accept  its design has the yes of the person, each check of it is green, and nothing a person sees has changed
+//   back    a check that is not green, or no branch: a worker gets it back, once
+//   ask     the same once more: the person gets it, with why
+//   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
+// The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
+// deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person' } = {}) {
+  const wait = (why) => ({ to: 'wait', why, notes: [] });
+  if (card.marks.withPerson && marked !== 'tool') return wait('it has the mark with-person');
+  if (waitsFor(card.comments)) return wait('the tool asked the person about it');
+  if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
-  const off = lines.map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
-  if (off.length) return `its output did not go to plan (${off.slice(0, 5).join(', ')})`;
-  if (!String(setting).trim()) return 'the project does not say what a person sees (the setting visible)';
-  if (!files) return 'only the merge looks at what it changes';
-  if (!files.length) return 'it changes nothing, so the person says whether that is right';
+  const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
+  const bad = red.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${String(l.evidence || '').slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']);
+  if (bad.length) return { to: tries(card.comments) ? 'ask' : 'back', why: bad.join('; '), notes: [] };
+  const mine = answers.records(card.comments).filter(ofPerson);
+  if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
+  const design = mine.filter((r) => r.tab === 'input').pop();
+  if (!design || !saysYes(design)) return wait('no bless of the person covers its design');
+  if (!bless.standsFor(card.body, design)) return wait('its design has changed since the person blessed it');
+  const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
+  if (questions.length) return wait(`${questions.join(', ')} asks the person`);
+  if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
+  if (!files) return wait('only the merge looks at what it changes');
+  if (!files.length) return wait('it changes nothing, so the person says whether that is right');
   const seen = visible(files, setting);
-  return seen.length ? `a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}` : '';
+  if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
+  return { to: 'accept', why: '', notes: lines.map(word) };
 }
 
 // ---------- the commit ----------
@@ -117,4 +141,4 @@ function waitsFor(comments) {
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-module.exports = { TRIES, WAITS, visible, needsPerson, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { TRIES, WAITS, visible, markedBy, judge, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

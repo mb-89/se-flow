@@ -269,7 +269,7 @@ const ACTS = {
   // the tool wrote it.
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
-    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
@@ -277,12 +277,13 @@ const ACTS = {
   },
   'merge fails'(card, o) {
     const t = transition(card.state, 'merge fails', 'tool');
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
-    return { from: card.state, to: t.to, steps: [comment(card.number, text), ...relabel(card.number, [labelOf(t.to)], stateLabels(card))] };
+    // A card that waits already keeps its label.
+    return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
@@ -306,6 +307,8 @@ const ACTS = {
 
 // Every label of the state a card is in: an older card may have an older name of it.
 const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
+// What a move of the tool takes off: the state, and its own mark with-person (`unmark`), which has had its answer.
+const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
 const byTool = (card, act, text) => comment(card.number, bless.record({ tab: 'output', act, by: 'tool', body: card.body, text }));
 
 // A person's answer: the comment is the record; the labels follow it.

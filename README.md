@@ -60,7 +60,7 @@ back to its phase; after `sent_back_limit` send-backs the integrator takes it it
 says what keeps a card from being pulled now.
 
 **With no integrator.** The person only answers cards; the workflows do the rest. `flow-next` starts designs and builds,
-`flow-merge` merges what has its yes, and a merge opens the next cards. An output that went to plan and changes
+`flow-merge` merges what has its yes, and a merge opens the next cards. An output with green checks that changes
 nothing a person sees needs no yes; the setting `visible` names what a person sees. What no run may do waits in the page's list "Stands still without you", with one sentence each.
 The runs cost at most about `day_budget_usd` in any 24 hours.
 

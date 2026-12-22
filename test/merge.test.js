@@ -10,7 +10,7 @@ const bless = require('../src/template/bless.js');
 const card = require('../src/card.js');
 const plan = require('../src/plan.js');
 const { WORDS } = require('../src/api.js');
-const { body: BODY, issue, fake } = require('./fixtures/acts/github.js');
+const { body: BODY, body, issue, fake } = require('./fixtures/acts/github.js');
 
 const OWNER = { author_association: 'OWNER', user: { login: 'person' } };
 const BOT = { author_association: 'NONE', user: { login: 'github-actions[bot]' } };
@@ -23,24 +23,51 @@ const PLAIN = TRIVIAL.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly 
 const LOOK = 'README.md docs/ **/help.go !**/*_test.go !**/testdata/**';
 const diff = (file, text = '+x := 1') => ({ file, text, whole: text });
 const inside = [diff('se/count.go', '-x := 1\n+x := 2 // counts from two'), diff('se/count_test.go', '+t.Fatal("this text is for nobody but us")')];
-test('R5.k: an output is accepted by one rule: its design has the yes, it went to plan, and nothing a person sees has changed', () => {
-  for (const b of [PLAIN, PLAIN.replace('implementation_trivial: true', 'implementation_trivial: false')]) {
-    assert.strictEqual(merge.needsPerson(c('se:wait-output', b, [yes('input', b, 1)]), { files: inside, visible: LOOK }), '', 'the old flag says nothing any more');
-  }
-  const ok = [yes('input', PLAIN, 1)];
-  const why = (x, o = {}) => merge.needsPerson(x, { files: inside, visible: LOOK, ...o });
-  assert.match(why(c('se:wait-output', PLAIN, [])), /no bless of the person/);
-  assert.match(why(c('se:wait-output', PLAIN, [yes('input', `${PLAIN}x`.replace('One table', 'Two tables'), 1)])), /design has changed since/);
-  assert.match(why(c('se:wait-output', PLAIN, ok, ['se:with-person'])), /with-person/);
-  assert.match(why(c('se:wait-output', PLAIN, [...ok, { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /sent it back/);
-  assert.match(why(c('se:wait-output', PLAIN, [{ ...yes('input', PLAIN, 1), author_association: 'NONE' }])), /no bless/);
-  assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /no bless/);
-  const off = PLAIN.replace(/(### Deviations\n+)([\s\S]*?)(?=\n### )/, '$1| ID | Deviation | Why |\n|---|---|---|\n| DV1 | Another name | the old one was taken |\n');
-  assert.match(why(c('se:wait-output', off, [yes('input', off, 1)])), /DV1/);
-  const x = c('se:wait-output', PLAIN, ok);
-  assert.match(why(x, { visible: '' }), /setting visible/, 'a project that names nothing leaves all to the person');
-  assert.match(why(x, { files: null }), /what it changes/);
-  assert.match(why(x, { files: [] }), /changes nothing/);
+const why = (x, o = {}) => { const j = merge.judge(x, { files: inside, visible: LOOK, branch: true, ...o }); return `${j.to}: ${j.why}`; };
+const OP = (needs, disp = '') => PLAIN.replace(/(## Implementation[\s\S]*?### Open points\n+)[\s\S]*?(?=\nBottom line)/, `$1| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n| OP3 | Which name? | two fit | ${needs} | a or b | a | ${disp} |\n`);
+test('R5.k: an output is accepted by one rule: its design has the yes, its checks are green, and nothing a person sees has changed', () => {
+  const at0 = (b, labels) => c('se:wait-output', b, [yes('input', b, 1)], labels);
+  assert.strictEqual(why(at0(PLAIN)), 'accept: ');
+  // What the worker did on its own stops nothing: the record lists it, a line each.
+  const off = body.replace('| partly | | Met:', '| yes | | Met:').replace(/\| OP3 [^\n]*\n/, '').replace(/ER1\.4/g, 'ER1.4');
+  const j = merge.judge(at0(off), { files: inside, visible: LOOK, branch: true });
+  assert.strictEqual(j.to, 'accept', j.why);
+  assert.ok(j.notes.some((l) => /^DV1: .*split into two errors/.test(l)) && j.notes.some((l) => /^OP2: /.test(l)), j.notes.join('\n'));
+  assert.match(why(at0(OP('decision'))), /wait: OP3 asks the person/);
+  assert.match(why(at0(OP('mechanism', 'person'))), /wait: OP3 asks the person/);
+  assert.match(why(at0(OP('decision', '#12'))), /^accept/, 'an issue took the question');
+  assert.match(why(at0(PLAIN), { files: [diff('README.md')] }), /wait: a person may see what it changes: README\.md/);
+  assert.match(why(at0(PLAIN), { visible: '' }), /wait: .*setting visible/);
+  assert.match(why(at0(PLAIN), { files: [] }), /wait: it changes nothing/);
+  assert.match(why(c('se:wait-output', PLAIN, [])), /wait: no bless of the person/);
+  assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /wait: no bless/);
+  assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /wait: the person sent it back before/);
+});
+
+test('R5.k: a check that is not green, and a branch that is not there, go back to a worker once, and then to the person', () => {
+  const red = PLAIN.replace('| yes | | Met:', '| partly | | Met:');
+  assert.notStrictEqual(red, PLAIN);
+  const blessed = yes('input', red, 1);
+  const back = { ...BOT, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: red, text: 'M1' }) };
+  assert.match(why(c('se:wait-output', red, [blessed])), /^back: M1 .*partly/);
+  assert.match(why(c('se:wait-output', red, [blessed, back])), /^ask: M1 .*partly/);
+  assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), { branch: false }), /^back: it has no branch/);
+  const asked = { ...BOT, ...at(3), body: `${merge.WAITS}x` };
+  assert.match(why(c('se:wait-output', red, [blessed, back, asked])), /^wait: the tool asked/, 'asked once');
+});
+
+test('R5.k: only a mark with-person that the person set waits; one the tool set ends with the bless of the design', () => {
+  const marked = c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)], ['se:with-person']);
+  const event = (login, n, e = 'labeled') => ({ event: e, label: { name: 'se:with-person' }, actor: { login }, created_at: `2026-12-22T0${n}:00:00Z` });
+  const by = (...events) => merge.markedBy(marked, events);
+  assert.strictEqual(by(event('github-actions[bot]', 1)), 'tool');
+  assert.strictEqual(by(event('person', 1)), 'person');
+  assert.strictEqual(by(event('github-actions[bot]', 1), event('person', 2, 'unlabeled'), event('person', 3)), 'person', 'the last one counts');
+  assert.strictEqual(by(), 'person', 'in doubt it is the person\'s');
+  const said = c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...BOT, created_at: '2026-12-22T02:00:01Z', body: 'Stopped by the cloud runner: x. It has the label se:with-person.' }], ['se:with-person']);
+  assert.strictEqual(merge.markedBy(said, [event('person', 2)]), 'tool', 'the tool wrote it with the token of a person, and said so in the same minute');
+  assert.match(why(marked, { marked: 'person' }), /^wait: .*with-person/);
+  assert.match(why(marked, { marked: 'tool' }), /^accept/);
 });
 
 test('R5.k: what a person sees: a path the project names, a text in the code, and in doubt', () => {

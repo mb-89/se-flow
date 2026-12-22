@@ -221,7 +221,7 @@ async function walk({ root, repo, gh, write = false, tool = null }) {
   else {
     merges.status = 'unknown';
     merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. A rule of ${values.runner_base} (Settings, Rules) may ask for a pull request, for the jobs of that workflow as required checks, and for branches that are up to date: the tool meets these three, and needs no place in the list of who may pass the rule by. It cannot meet a required approval, or a check of another workflow: then each blessed card waits for you, and says so.`);
-    if (!values.visible) merges.says.push('The setting visible is empty, so every output waits for your yes. Name in it the paths a person sees, and the tool accepts an output that went to plan and changes none of them.');
+    if (!values.visible) merges.says.push('The setting visible is empty, so every output waits for your yes. Name in it the paths a person sees, and the tool accepts an output with green checks that changes none of them.');
     if (!values.after_merge) merges.says.push('A push by the tool starts no workflow. Where one runs on each push to the base (Pages, a deploy), give it workflow_dispatch and name it in the setting after_merge.');
   }
 

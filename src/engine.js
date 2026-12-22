@@ -50,7 +50,7 @@ const guards = {
     return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
   },
   'output fits, checks pass': (c, ctx) => checked(ctx, 'fits', c, 'wait-output') || checked(ctx, 'checksPass', c, 'wait-output'),
-  'needs no person': (c) => (c.comments ? merge.needsPerson(c) || null : 'its comments are not read; remedy: read the card with its comments'),
+  'needs no person': (c) => (c.comments ? merge.judge(c).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, card A1's checks of the card in its state.
