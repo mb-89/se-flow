@@ -215,8 +215,11 @@ package flow
 	moves: [...string]
 	marks: [...string]
 	named: [...string]
-	// The prompts the role gives the sessions it starts (the integrator: the worker's).
+	// The prompts the role gives the sessions it starts (the dispatcher: the integrator's; the integrator: the worker's).
 	prompts: [...{title: string, text: string}]
+	// What may be refused an agent, and what it does then; the tools its text names, each as the command it is.
+	refused: [...string]
+	commands: [...string]
 }
 
 // `settings --json`
@@ -249,7 +252,7 @@ package flow
 }
 
 // The files `setup --write` writes into a project.
-setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-next.yml"]
+setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.yml", ".github/workflows/flow-gate.yml", ".github/workflows/flow-next.yml", ".mcp.json", ".claude/settings.json", ".claude/agents/dispatcher.md", ".claude/agents/integrator.md", ".claude/agents/worker.md", ".flow/work-model-draft.md"]
 
 // ---------- flow.json, as `flow` gives it ----------
 
@@ -300,5 +303,6 @@ setupFiles: [".flow/flow.html", ".github/workflows/flow-runner.yml", ".github/wo
 		nodes: [...{id: string, label: string, kind?: "end" | "decision", new?: bool}]
 		edges: [...([string, string] | [string, string, string])]
 	}}
-	commands: [...{cmd: string, who: string, says: string, json: bool, new?: bool}]
+	// `reserved`: an act of the person, which no agent gets as a tool.
+	commands: [...{cmd: string, who: string, says: string, json: bool, reserved?: bool, new?: bool}]
 }

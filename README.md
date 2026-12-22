@@ -6,7 +6,7 @@ commands with `node flow.html <command>`. The workflows of a project take the ne
 <https://mb-89.github.io/se-flow/dev/> each time they run; its sessions run the project's own copy, `.flow/flow.html`.
 
 Ask the tool, not this page, for any rule: `node flow.html help` lists the commands, `node flow.html how <role>` gives
-a role's steps (`person`, `agent`, `integrator`, `runner`, `loop-runner`), and `node flow.html settings` gives
+a role's steps (`person`, `dispatcher`, `integrator`, `agent`, `runner`), and `node flow.html settings` gives
 every setting and where its value comes from.
 
 ## The life of a card
@@ -17,17 +17,20 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 `node flow.html moves <card>` says where it stands and what may happen next. A card written by hand on GitHub goes
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
-**2. The integrator.** Each repository has one integrator: a cloud session titled `integrator <owner>/<name>` that
-starts the work, merges and takes the hard cases (`how integrator`). The person starts it in the
-Claude app and closes it; nothing else starts or ends it. It wakes itself every `integrator_check_min` minutes
+**2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
+(`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
+session titled `integrator <owner>/<name>`, which the person sees in the list. It replaces one that is dead. The integrator
+starts the workers, merges and takes the hard cases (`how integrator`). It wakes itself every `integrator_check_min` minutes
 and follows the pull requests of its cards. When no work waits it says so in one line and sleeps. It starts each
 worker session itself, with the repository as its source: without it a session cannot reach GitHub. Within
-`start_check_min` minutes it knows that each worker it started runs, or why not.
+`start_check_min` minutes it knows that each worker it started runs, or why not. The person can start an integrator by hand
+too, and only the person closes one.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
 request, and the integrator reads them when it looks: work waits at most `integrator_check_min` minutes. Why there is
 no relay and no doorbell: PLAN.md, "Limits of today".
 
-**3. A worker in one of three boxes.** The integrator asks `node flow.html propose --json` what to start, and the tool
+**3. A worker in one of three boxes.** Agents call the commands as tools
+(`mcp__flow__propose`), people type them. The integrator asks `propose` what to start, and the tool
 proposes a box for each card:
 - **a session** (the subscription): a cloud session that claims the card, for a card that may need a person;
 - **its own run** (API credits): the workflow `flow-runner`, one card per run (`node flow.html run`);
@@ -42,7 +45,7 @@ The API box starts on its own: the end of each run, and each label or closed blo
 workflow `flow-next`. It ends the claims of ended runs and starts what waits, at most `runs_per_hour` runs in an hour (0:
 nothing starts by itself). Its schedule is only the last net, for GitHub may run one late or never. When nothing at all
 happens in the repository, a claim of a dead run stays on its card until the next event or run, the integrator's next wake,
-or `node flow.html run --stage watchdog`.
+or `node flow.html end-dead-claims`.
 *Today's limits:* a batch answers within 24 hours, and only designs that are not urgent go there (`batch`,
 `price_urgent_behind` in `settings`).
 While more cards wait for the person than `review_ceiling`, no new design starts: the answer says so, and builds,
@@ -50,7 +53,7 @@ corrections and urgent cards go on. `propose --lift` leaves that mark out once, 
 
 **4. The person reviews.** Designs and outputs wait for the person (`se:wait-input`, `se:wait-output`). The person
 opens the page, reads, and blesses, sends back with a reason, or parks, one or two taps each, on the phone too. The
-same acts work with node: `node flow.html bless <card>`, `send-back <card> --text <reason>`, `park <card>`. Only a
+same acts work with node (`node flow.html waiting` lists what waits): `node flow.html bless <card>`, `send-back <card> --text <reason>`, `park <card>`. Only a
 person makes these moves; the comment the page writes is the record.
 
 **5. The loop.** A blessed design goes back to step 3 as a build, on the branch `work/<id>`; a pushed build opens a
@@ -82,22 +85,37 @@ nothing until you add `--write`.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
    to click for each. Without a sign-in every run is a dry run.
-5. **The integrator and its workers** (`setup` checks each):
-   - two agent files start them: `.claude/agents/integrator.md` and `.claude/agents/worker.md`. Copy them from SE
-     (<https://github.com/mb-89/SE/tree/main/.claude/agents>) and put the repository's name in them. Each only starts
-     its role: it runs `node .flow/flow.html how integrator` or `how agent`, which hold the procedure;
-   - the repository's `.claude/settings.json` allows what they call, or every call asks "Allow once": `setup` lists
-     what is missing;
-   - start the integrator yourself in the Claude app: a cloud session with the repository as its source, the agent
-     `integrator`, Opus, effort high, Auto mode. Every session runs in Auto mode, the workers too: the integrator
-     starts them with it. In Accept edits every session start asks you. Auto mode keeps only narrow allow rules, and
-     a session runs each flow command alone, as `node .flow/flow.html <command>`, with no prefix; the file's `env` gives node the proxy (`setup` checks both).
+5. **The three agents.** `setup --write` writes what they need, and merges it into what the project has. Commit it:
+   - `.mcp.json`: the flow tool as an MCP server (`node flow.html mcp`);
+   - `.claude/agents/dispatcher.md`, `integrator.md` and `worker.md`: each only starts its role. An agent file that setup did
+     not write stays, and setup names it;
+   - `.claude/settings.json`: an allow rule for each tool, one by one, and a deny rule for `bless`, `send-back`, `park` and
+     `urgent`, which are the person's;
+   - `.flow/work-model-draft.md`: a draft of what each agent may do by itself. It is your statement: read it, correct it, and
+     put it into `CLAUDE.md` yourself. Until then it counts for nothing.
+
+   Then start the dispatcher in the Claude app: a session with the repository as its only source, in Auto mode.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
    GitHub token with "Issues: Read and write" on the repository, and nothing more. It keeps the token in the browser.
 
 Then run `node flow.html setup` again: every step should say done or check by hand.
+
+## What Auto mode may still refuse
+
+Auto mode checks each call that no rule decides. By Claude Code's pages (read on 22 Dec 2026) an allow rule that names a tool
+decides, but the allow rules of a repository have no effect in a session on Anthropic's machines; there the check looks at
+every call below. Deny rules count everywhere. What each agent does when a call is refused is in its `how`.
+
+| Call | Who | Does a rule cover it? |
+|---|---|---|
+| Start a session (create_session) | dispatcher, integrator | Yes, with the limit above. A session that another session started may have to ask each time |
+| Send a message, set a wake (send_message, send_later) | all three | Yes, with the limit above |
+| The flow's own tools (`mcp__flow__...`) | all three | Yes, with the limit above |
+| Push a work branch (`git push`) | worker | None is needed: Auto mode allows a push to the repository you work in, and still looks at its content |
+| Open a pull request | worker | The tool `push` opens it, so its rule covers it |
+| Merge a pull request | integrator | No rule: the check decides each time |
 
 ## For the people who build se-flow
 

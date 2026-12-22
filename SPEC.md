@@ -16,9 +16,10 @@ send one back and mark the tool they want first as urgent. For the next days the
 time, something waits for them: a design to bless or an output to check. Between their looks, the runner and the
 sessions work through the plan, path to the urgent tool first.
 
-**S2 An agent asks.** An agent is told: "run the loop". It knows nothing else. It runs `node flow.html how loop-runner`
-and gets its steps. It starts one integrator, then workers. Each worker runs `node flow.html pull --as agent`, gets one
-card and the chapters to deliver, and pushes them back with `node flow.html push`. A push that misses a chapter is
+**S2 One agent to talk to.** The person starts one agent, the dispatcher, and talks to it. It asks the tool `how` with its
+role and gets its steps. For each repository with work it starts one integrator, a session of its own that the person sees.
+The integrator keeps the loop of its repository and starts workers. Each worker claims one card, gets the chapters to
+deliver, and hands them in with `push`. A push that misses a chapter is
 refused with every gap at once. A question that only the person can answer is no gap.
 
 **S3 A project without SE.** A developer has a small library with GitHub issues and no SE. They copy `flow.html` into
@@ -34,7 +35,7 @@ issues as a plan with milestones, and the runner works their cards.
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
 | UC5 | Review | person | See what waits, one card or one group at a time, most valuable first; bless, send back, park or drop; the integrator merges a blessed output |
-| UC6 | Run the loop | loop runner | Keep one integrator and the workers busy; keep something waiting for the person |
+| UC6 | Run the loop | dispatcher, integrator | Dispatcher: stay free for the person, keep one living integrator for each repository with work. Integrator: keep the workers busy; keep something waiting for the person |
 | UC7 | Run the runner | runner workflow | Take the one card the integrator starts it for; claim it, sign in, acknowledge, work, hand in; show each state as it ends |
 | UC8 | Ask the tool | everyone | `how <role>`, `moves`, `why`, `settings`, `flow`, `help` |
 | UC9 | Set up | person | `setup`: the repository's labels and workflow, the Claude sign-in for the runner, the project's settings |
@@ -60,7 +61,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   iteration is one milestone. (UC2)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
-- a. One command, `pull --as <role>`, for the person, an agent and the runner. (UC3)
+- a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
+  and nobody acts as the person by asking (`pull --as person` is its older spelling). (UC3, UC5)
 - b. A worker gets only a card in a state it may pull from, with no claim on it, no open blocker, within the design
   depth, within the marks of the person's queue (R6), and, for the runner, not marked with-person. (UC3)
 - c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
@@ -113,11 +115,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
   blocked. The view by group reads comments and links only for the cards on the screen. (UC5, UC2)
 - j. A review shows the questions to the person first, then what else needs an answer, with each choice the worker made:
-  in the Bottom line of the page, and in `pull --as person`. A design that names neither says so. (UC5)
+  in the Bottom line of the page, and in `waiting`. A design that names neither says so. (UC5)
 
-**R6 The loop runner.** The tool shall tell an agent how to run the loop:
-- a. The loop runner keeps one integrator per project, and up to `max_workers` workers, each with a card it pulled.
-  (UC6)
+**R6 The loop.** The tool shall tell the agents how to run the loop:
+- a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
+  with one card. (UC6)
 - b. While fewer than `review_floor` cards wait for the person, a design may run one step further ahead. (UC3, UC6)
 - c. No number splits designers from builders: the order decides. (UC6)
 - d. The person is the only bottleneck. While more than `review_ceiling` cards wait for the person (parked ones too) or
@@ -125,6 +127,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and a run or a sweep that was started for one does not take it. Below the mark, only as many designs start as it
   leaves places for. The answer says why and what to do instead. Builds of blessed inputs, cards the person sent back
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
+- e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. It stays free for them: it works no card
+  and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
+  `integrator <owner>/<name>`, so the person sees it. It looks whether each one lives, and replaces a dead one. (UC6)
+- f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
+  calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
+  rest. (UC6)
 
 **R7 The runner workflow.** The tool shall run cards on GitHub Actions when the integrator starts them:
 - a. A run works one card. It takes that card or none, and picks no other. The integrator starts it, a person by
@@ -184,6 +192,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - c. The tool says when it could not read something it needs. A card of another repository: in the plain answer and in
   `--json`. GitHub's rate limit: in the refusal, with the time it ends. No settings file: a command says so on standard
   error. A trace: `check` refuses, and the page names the cause. (UC8)
+- d. Agents call the commands as tools of an MCP server, `mcp`; people type them. The tools are the commands themselves, from the
+  one table: one tool for each act, with what `flow.json` says of it, and whether it writes and what. An act that is the
+  person's (`reserved`: bless, send back, park, urgent) is no tool, and the server speaks for an agent whatever its
+  environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
+  the project's repository. (UC3, UC4, UC8)
+- e. A command with no `--repo` works on the project's repository: `GITHUB_REPOSITORY`, else the Git remote. A command that
+  `how` lists for a session runs as it is printed, in the project. (UC8)
 
 **R9 One file.** The tool shall be one HTML file:
 - a. The file is the page, the logic, the help, the settings, the roles and the setup. `node flow.html` runs it; a
@@ -196,6 +211,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - e. A session downloads no tool. `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
   integrator and the workers run it there. `setup` says when the project's file is older than the one that runs: by its
   version, then by the commit it was built from. It never puts an older file over a newer one. (UC6, UC9)
+- f. `setup --write` writes what the three agents of a project need: the server in `.mcp.json`, one agent file for each, and in
+  `.claude/settings.json` an allow rule for each tool of the flow and each session tool their steps name, and a deny rule for
+  each command that is the person's act. It allows no program with a wildcard. It merges: what it did not write stays, but for
+  the wildcard rules it once asked for and Auto mode drops. A file it cannot read or did not write it leaves, and says so. (UC9)
+- g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of its own,
+  never into `CLAUDE.md`: it counts once the person has read it, corrected it and put it there. (UC9)
 
 ## 4. Out of scope for the first version
 
