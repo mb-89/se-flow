@@ -290,6 +290,33 @@ test('R3.g: a file that another user put in the folder is no copy', { skip: !pro
   assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false);
 });
 
+test('R3.g: a last-write of another user stops no mark: a new file takes its place, or the copies go', async (t) => {
+  const real = { utimesSync: fs.utimesSync, writeFileSync: fs.writeFileSync, renameSync: fs.renameSync };
+  for (const locked of [['utimesSync', 'writeFileSync'], ['utimesSync', 'writeFileSync', 'renameSync']]) {
+    const w = begin();
+    await w.run(COMMANDS.waiting);
+    fs.writeFileSync(w.file('last-write'), '');
+    fs.utimesSync(w.file('last-write'), new Date(0), new Date(0));
+    assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true, 'the copy is fresh');
+    // As the kernel answers for a file that is not ours, and for a folder that is not.
+    for (const f of locked) t.mock.method(fs, f, (...a) => { if (a.some((x) => String(x) === w.file('last-write'))) throw new Error('EPERM'); return real[f](...a); });
+    await write(w.h.repo, ready(w.h)[0].number);
+    t.mock.restoreAll();
+    assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false, locked.join());
+  }
+});
+
+test('R3.g: the copy that an older version left under the name in GitHub\'s case goes, and the folder is of this user alone', async () => {
+  const w = begin();
+  fs.rmSync(process.env.FLOW_CACHE, { recursive: true });
+  await w.run(COMMANDS.waiting);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(process.env.FLOW_CACHE).mode & 0o777, 0o700);
+  fs.writeFileSync(w.file('mb-89__SE.json'), '{}');
+  fs.writeFileSync(w.file('mb-89__Other.json'), '{}');
+  await w.run(COMMANDS.waiting);
+  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).filter((f) => /^mb-89__[^.]*\.json$/.test(f)).sort(), ['mb-89__Other.json', 'mb-89__se.json']);
+});
+
 test('R3.g: a cache that fails makes no write and no read fail', async (t) => {
   const w = begin();
   const n = ready(w.h)[0].number;

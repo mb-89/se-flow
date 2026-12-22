@@ -269,7 +269,8 @@ function createFake(opts = {}) {
     }
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
-    const rkey = m[1] + '/' + m[2];
+    // GitHub's names are case-blind (fake.caseBlind); its answers have its own case.
+    const rkey = fake.caseBlind ? (m[1] + '/' + m[2]).toLowerCase() : m[1] + '/' + m[2];
     if (fake.forbidden.has(rkey)) return send(res, rec, 403, { message: 'Resource not accessible by personal access token' });
     if (!fake.repos.has(rkey)) return send(res, rec, 404, { message: 'Not Found' });
     const store = fake.repos.get(rkey);

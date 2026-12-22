@@ -46,6 +46,17 @@ function write(file, text, at) {
   return true;
 }
 
+// An older version wrote the name in GitHub's case, for each user to read: such a file goes. Where the disk does not tell the
+// cases apart, it is the copy itself.
+function dropOlder(file) {
+  const dir = path.dirname(file);
+  const ino = (f) => { try { return fs.statSync(f).ino; } catch (e) { return null; } };
+  for (const name of fs.readdirSync(dir)) {
+    const other = path.join(dir, name);
+    if (other !== file && name.toLowerCase() === path.basename(file) && ino(other) !== ino(file)) fs.rmSync(other, { force: true });
+  }
+}
+
 // The copy of one repository: at, written, get(path), set(path, etag, data, mark), save(at). `at`: when all cards were read
 // last, in ms; 0 for never. `written`: when this machine wrote to GitHub last. `mark`: the change of the card that the answer
 // belongs to (github.js); while the card has it, the answer needs no request. Save drops an answer that no command used today
@@ -57,7 +68,10 @@ function open(repo, env) {
   let written = 0;
   if (file) {
     // The folder is there before the first question goes out, so a write during the first read finds its place (`stale`).
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch (e) { /* no copy */ }
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      dropOlder(file);
+    } catch (e) { /* no copy */ }
     written = timeOf(lastWrite(env));
     // The time first: a copy that another command puts there in between is newer than this says.
     const time = timeOf(file);
@@ -110,12 +124,21 @@ function open(repo, env) {
 const lastWrite = (env) => path.join(folder(env), 'last-write');
 
 // This machine writes to GitHub: the next command asks what changed, however new the copies are. The door says it before and
-// after each write (door.js). Without a folder nobody reads.
+// after each write (door.js). Without a folder nobody reads. A `last-write` of another user cannot be set: a new one takes its
+// place, and where that fails too, the copies go.
 function stale(env) {
   if (!folder(env)) return;
   const now = new Date();
-  try { fs.utimesSync(lastWrite(env), now, now); } catch (e) {
-    try { fs.writeFileSync(lastWrite(env), ''); fs.utimesSync(lastWrite(env), now, now); } catch (x) { /* no copy */ }
+  const file = lastWrite(env);
+  try { fs.utimesSync(file, now, now); } catch (e) {
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, '');
+      fs.utimesSync(tmp, now, now);
+      fs.renameSync(tmp, file);
+    } catch (x) {
+      try { for (const f of fs.readdirSync(folder(env))) if (/(?<!\.waiting)\.json$/.test(f)) fs.rmSync(path.join(folder(env), f), { force: true }); } catch (y) { /* no copy */ }
+    }
   }
 }
 

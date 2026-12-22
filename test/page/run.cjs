@@ -66,8 +66,9 @@ async function open(browser, fake, o = {}) {
   const errors = [];
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
+  // MVP waits for the whole order however busy the machine is; o.show: the short moment after which it shows what it knows.
   // Most tests work in Queues; o.view: 'mvp' or 'plan', or null for the page's own first view.
-  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
+  const hash = o.hash != null ? o.hash : '#api=' + fake.url + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&show=' + (o.show || 60000) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
   await page.goto((o.site ? o.site.url : PAGE_URL) + hash);
   return { ctx, page, outside, errors };
 }
@@ -414,6 +415,7 @@ test('T16 the plan tab shows every package of the iteration in plan order, with 
   await page.check('#plan-filters input[value="working"]');
   fake.change(1, (i) => { i.labels.push('se:design'); });
   await until(async () => (await st(1)) === 'designing', 3000, 'plan follows the poll');
+  await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
   const rate0 = fake.rateUsed;
   await page.click('#tabs [data-tab="queues"]');
   await page.click('#tabs [data-tab="plan"]');
@@ -3119,6 +3121,224 @@ test('R3.e: an urgent card and every open card on its path come first, in MVP an
   assert(!fake.log.some((r) => /issues\/[23]\/dependencies/.test(r.path)), 'MVP reads no other links');
   await page.click('#tabs [data-tab="queues"]');
   await until(async () => JSON.stringify(await partItems(page, 'mvps')) === '[5,6,7,1,2,3]', 5000, 'the same order in Queues').catch(async (e) => { throw new Error(e.message + ': ' + JSON.stringify(await partItems(page, 'mvps'))); });
+});
+
+// ---------- The card on screen (SPEC R5.m): the sentences in quotes are the person's ----------
+const swText = '#sw-text';
+// 7 is urgent and waits for 5, and 5 waits for 4: the order is known once the links of both are read.
+function urgentChain(fake) {
+  for (const n of [1, 2, 3, 4]) fake.add(card(n));
+  fake.add(Object.assign(card(5), { blockedBy: [4] }));
+  fake.add(Object.assign(card(7), { blockedBy: [5], labels: WAITS.concat('se:urgent') }));
+}
+const inMvp = (b, fake, o) => open(b, fake, Object.assign({ poll: 60000, view: 'mvp' }, o));
+const swBless = (page) => page.click('#sw-acts [data-act="bless"]');
+
+test('R5.m: "you\'re not taking away something I\'m looking at under me. Even if the order changes, I can still finish the thing I\'m looking at currently"; "when the next card shows up, it\'s going to be the most important one"', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n));
+  const { page } = await inSwipe(b, fake, { poll: 150 });
+  eq(await swCard(page), 1, 'the first of the order');
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill(swText, 'I am still at it.');
+  fake.change(3, (i) => { i.labels = WAITS.concat('se:urgent'); });
+  await until(async () => (await swDeck(page)) === '3,1,2', 5000, 'the order changes');
+  // A filter of the list: another iteration leaves it out.
+  fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-1', 'se:wait-input']; });
+  fake.add(Object.assign(card(4), { labels: WAITS.concat('se:urgent') }));
+  await until(async () => /^3,4,/.test(await swDeck(page)), 5000, 'and again');
+  eq(await swCard(page), 1, 'the card stays');
+  eq(await page.inputValue(swText), 'I am still at it.', 'with the words');
+  await swBless(page);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'it is finished');
+  assert(fake.issues.get(1).comments[0].body.includes('I am still at it.'), 'with the words');
+  eq(await swCard(page), 3, 'the next one is the first of the order now');
+  eq(await page.inputValue(swText), '', 'and has no words of another card');
+});
+
+test('R5.m: "if I\'m already on that page, you don\'t remove the card": one that is answered or closed elsewhere stays, and an answer to it says that it changed', async (b, fake) => {
+  for (const how of [(i) => { i.labels = ['se:package', 'se:iter-2', 'se:input-blessed']; }, (i) => { i.state = 'closed'; }]) {
+    for (const n of [1, 2]) fake.add(card(n));
+    const { page, ctx, errors } = await inSwipe(b, fake, { poll: 150 });
+    const text = await page.innerText('#sw-body');
+    fake.change(1, how);
+    await until(async () => (await swDeck(page)) === '2', 5000, 'it waits no more');
+    const p0 = await polls(page);
+    await until(async () => (await polls(page)) > p0 + 2, 5000, 'more polls');
+    for (const tab of ['queues', 'mvp']) await page.click('#tabs [data-tab="' + tab + '"]');
+    eq(await swCard(page), 1, 'the card stays');
+    eq(await page.innerText('#sw-body'), text, 'as it was');
+    await swBless(page);
+    await until(async () => (await page.textContent('#lost ul')) === 'TPL1.1 Card This card changed somewhere else, your answer was not sent. Reload.', 5000, 'the page says it');
+    eq(writes(fake).length, 0, 'nothing is written');
+    eq(await swCard(page), 2, 'then the next one');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+    await ctx.close();
+  }
+});
+
+test('R5.m, R3.e: on a start the first card is chosen when the order is known: the open card at the start of the path to an urgent one', async (b, fake) => {
+  urgentChain(fake);
+  const go = [];
+  fake.delayFn = (r) => (/\/issues\/7\/dependencies/.test(r.path) ? new Promise((ok) => go.push(ok)) : 0);
+  const { page } = await inMvp(b, fake);
+  await until(() => go.length, 5000, 'the links are asked');
+  eq(await page.isVisible('#sw-card'), false, 'no card yet');
+  eq(await page.textContent('#sw-empty'), 'Reading…', 'and no word that nothing waits');
+  go.forEach((f) => f());
+  await ready(page);
+  eq(await swDeck(page), '4,5,7,1,2,3', 'the order');
+  eq(await swCard(page), 4, 'the first of it');
+});
+
+test('R5.m, R5.g: on a start whose order takes long a card shows after a short moment; from then on it stays, and what is typed stays with it', async (b, fake) => {
+  urgentChain(fake);
+  const go = [];
+  fake.delayFn = (r) => (/\/dependencies/.test(r.path) ? new Promise((ok) => go.push(ok)) : 0);
+  const { page } = await inMvp(b, fake, { show: 1500 });
+  await page.waitForSelector('#sw-body .ticket', { timeout: 10000 });
+  eq(await page.getAttribute('body', 'data-ready'), null, 'the order is not known yet');
+  eq(await swCard(page), 7, 'the first of what is known, with its text');
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill(swText, 'Send this back: the scope is wrong.');
+  fake.delayFn = null;
+  go.forEach((f) => f());
+  await ready(page);
+  eq(await swDeck(page), '4,5,7,1,2,3', 'the order');
+  eq(await swCard(page), 7, 'the card stays');
+  eq(await page.inputValue(swText), 'Send this back: the scope is wrong.', 'with the words');
+  eq(await page.isVisible('#sw-reason'), true, 'in sight');
+});
+
+test('R5.m, R5.g: an answer that could not be written takes away neither the next card nor what is typed on it; it comes back with its words and the reason', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n));
+  const { page } = await inSwipe(b, fake);
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill(swText, 'Words of one.');
+  let go;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (r.method === 'POST' ? held : 0);
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 500, body: { message: 'boom' } } : null);
+  await swBless(page);
+  await until(async () => (await swCard(page)) === 2, 5000, 'the next card');
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill(swText, 'Words of two.');
+  go();
+  await until(async () => (await page.textContent('#banner')) === 'TPL1.1 Card: Not written: boom.', 5000, 'the page says it');
+  eq(await swCard(page) + ' ' + await page.inputValue(swText), '2 Words of two.', 'the card on screen stays, with its words');
+  fake.failFn = null;
+  await swBless(page);
+  await until(async () => (await swCard(page)) === 1, 5000, 'the first one again');
+  eq(await page.inputValue(swText), 'Words of one.', 'with its words');
+  eq(await page.textContent('#sw-msg'), 'Not written: boom.', 'and the reason');
+});
+
+// ---------- The path to an urgent card (SPEC R3.e) ----------
+// The order of the commands, from the same GitHub.
+async function commandsOrder(fake) {
+  const github = require('../../src/node/github.js');
+  const { plan } = await github.read('acme/proj', github.restApi(TOKEN, { fetch: (u, o) => fetch(u.replace('https://api.github.com', fake.url), o) }));
+  return require('../../src/pull.js').order({ plan, role: 'person', settings: require('../../src/settings.js').defaults() }).order.map((x) => x.card.number).join();
+}
+// 7 is urgent and waits for 5, by the issue `by` or at once. 2 and 3 wait for 1.
+function urgentBy(fake, by) {
+  fake.add(card(1)); fake.add(Object.assign(card(2), { blockedBy: [1] })); fake.add(Object.assign(card(3), { blockedBy: [1] })); fake.add(card(5));
+  if (by) fake.add(Object.assign({ blockedBy: [{ repo: 'acme/proj', number: 5 }], body: 'x' }, by));
+  fake.add(Object.assign(card(7), { blockedBy: [by ? { repo: by.repo || 'acme/proj', number: by.number } : 5], labels: WAITS.concat('se:urgent') }));
+}
+const VIAS = {
+  'a card at once': null,
+  'a milestone': { number: 20, title: 'A milestone', labels: ['se:milestone'] },
+  'a card of a repository that is not on the list': { repo: 'acme/other', number: 30, title: 'OT1 Elsewhere', labels: ['se:package'] },
+};
+for (const [name, by] of Object.entries(VIAS)) {
+  test('R3.e: the page, MVP and Queues, has the order of the commands where the path to an urgent card runs by ' + name, async (b, fake) => {
+    urgentBy(fake, by);
+    const want = await commandsOrder(fake);
+    eq(want, '5,7,1,2,3', 'the commands');
+    const { page, errors } = await inMvp(b, fake);
+    await ready(page);
+    eq(await swDeck(page), want, 'MVP');
+    eq(await swCard(page), 5, 'the card on screen');
+    await page.click('#tabs [data-tab="queues"]');
+    await until(async () => (await partItems(page, 'mvps')).join() === want, 5000, 'Queues');
+    if (by) eq((await page.textContent('[data-item="5"] .dep')).trim(), 'DEP00', 'its tag counts the cards alone, as before');
+    // A start with no answer yet has the order of the last read.
+    await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+    const go = fake.hold();
+    await page.reload();
+    await ready(page);
+    eq((await partItems(page, 'mvps')).join(), want, 'from the saved state');
+    go();
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+  });
+}
+
+test('R3.e: a repository typed in another case than GitHub writes it has the same order', async (b, fake) => {
+  urgentBy(fake);
+  fake.caseBlind = true;
+  const { page } = await inMvp(b, fake, { storage: { 'se-flow.repo': 'Acme/Proj' } });
+  await ready(page);
+  eq(await swDeck(page), '5,7,1,2,3', 'the order');
+  assert((await page.textContent('#sw-meta')).startsWith('Acme/Proj #5'), 'the name on the page stays as it was typed');
+});
+
+test('R3.e: what an earlier page kept under the name as it was typed is found again: the cards, the words and the answers on their way', async (b, fake) => {
+  const site = await hosted({ noWorker: true });
+  fake.caseBlind = true;
+  for (const n of [1, 2]) fake.add(card(n));
+  const { page, ctx } = await inMvp(b, fake, { site, storage: { 'se-flow.repo': 'Acme/Proj' } });
+  await ready(page);
+  await until(async () => ((await savedState(page)) || { opened: [] }).opened.length === 2, 5000, 'saved');
+  await ctx.addInitScript(() => {
+    if (sessionStorage.getItem('old')) return;
+    sessionStorage.setItem('old', '1');
+    localStorage.setItem('se-flow.typed', JSON.stringify({ notes: [['Acme/Proj#2', 'Old words.']], lines: [] }));
+    localStorage.setItem('se-flow.outbox', JSON.stringify([{ id: 'x', k: 'Acme/Proj#1', repo: 'Acme/Proj', number: 1, act: 'later', tab: 'input', sha: 'other', title: 'TPL1.1 Card' }]));
+  });
+  await page.evaluate(() => new Promise((ok) => {
+    const old = (k) => k.replace('acme/proj', 'Acme/Proj');
+    const r = indexedDB.open('se-flow-state', 1);
+    r.onsuccess = () => {
+      const t = r.result.transaction('state', 'readwrite'), st = t.objectStore('state');
+      const keys = st.getAllKeys(), all = st.getAll();
+      all.onsuccess = () => keys.result.forEach((k, n) => {
+        const x = all.result[n];
+        if (k === 'snap') { x.opened = x.opened.map(([a, v]) => [old(a), v]); for (const [, v] of x.repoState) for (const p of v.pages || []) p.keys = p.keys.map(old); } else { x.issue._key = old(x.issue._key); st.delete(k); }
+        st.put(x, old(k));
+      });
+      t.oncomplete = () => { r.result.close(); ok(); };
+    };
+  }));
+  fake.change(2, (i) => { i.title = 'TPL1.2 New title'; });
+  await page.goto('about:blank');
+  const go = fake.hold();
+  await page.goBack({ waitUntil: 'load' });
+  await ready(page);
+  eq(await swDeck(page) + ' ' + await swCard(page), '2,1 2', 'the parked card comes last');
+  eq(await page.inputValue(swText), 'Old words.', 'the words');
+  await page.waitForSelector('#sw-body .ticket');
+  go();
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved again');
+  const kept = await savedState(page);
+  eq(kept.issues.map((i) => i._key).sort().join(), 'acme/proj#1,acme/proj#2', 'each card once');
+  await site.down();
+});
+
+test('R3.e: GitHub does not give a link on the path to an urgent card: the page is as it would be without the link, and asks again after a fault', async (b, fake) => {
+  for (const status of [500, 404]) {
+    urgentBy(fake, VIAS['a milestone']);
+    for (const at of [/\/issues\/20\/dependencies/, /\/issues\/7\/dependencies/]) {
+      fake.failFn = (r) => (at.test(r.path) ? { status, body: { message: 'boom' } } : null);
+      const { page, ctx } = await inSwipe(b, fake, { poll: 150 });
+      eq(await swDeck(page), '7,1,5,2,3', status + ': the order without it');
+      assert((await page.innerText('#sw-body')).length > 100, 'the card has its text');
+      eq((await page.textContent('#banner')).trim(), '', 'no word of it');
+      fake.failFn = null;
+      if (status === 500) await until(async () => (await swDeck(page)) === '5,7,1,2,3', 5000, 'once GitHub gives it');
+      eq(await swCard(page), 7, 'the card on screen stays');
+      await ctx.close();
+    }
+  }
 });
 
 test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down, the menu and the buttons', async (b, fake) => {

@@ -14,6 +14,7 @@ const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
+const R = require('../ref.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
@@ -242,7 +243,8 @@ function startCockpit() {
   }
   function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }
   function repoPath(repo) { return '/repos/' + repo.split('/').map(encodeURIComponent).join('/'); }
-  const keyOf = (repo, n) => repo + '#' + n;
+  // A card's key is its ref, as in the commands: in lower case, for GitHub's names are case-blind.
+  const keyOf = (repo, n) => R.make(repo, n);
   function rs(repo) { if (!repoState.has(repo)) repoState.set(repo, { headEtag: null, since: null, sinceEtag: null, listAt: 0, pages: null, error: null, read: false, conn: null }); return repoState.get(repo); }
 
   // ---------- Classification ----------
@@ -556,7 +558,7 @@ function startCockpit() {
       polls += 1;
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
-      if (changed || partial) { await fillDetails(false); partial = false; render(); saveSoon(); }
+      if (changed || partial || linksMissed) { await fillDetails(false); partial = false; render(); saveSoon(); }
       setLive();
       lookAround();
       outbox.pump();
@@ -790,7 +792,7 @@ function startCockpit() {
   // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
   const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
   const countText = (n) => (n || allRead() ? String(n) : '–');
-  const drawEmpty = () => { $('#sw-empty').textContent = allRead() ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
+  const drawEmpty = () => { $('#sw-empty').textContent = allRead() && !swDeck.length ? 'Nothing waits for you.' : unreadText(); for (const x of document.querySelectorAll('.unread')) x.textContent = unreadText(); };
   const unreadText = () => (tokens().length && repos().length && ['idle', 'live'].includes(statusEl.dataset.conn) && !repos().some((r) => rs(r).error) ? 'Reading…' : 'Not read yet');
   // Draws coalesce: many answers in one moment give one draw.
   let renderTimer = null;
@@ -840,7 +842,7 @@ function startCockpit() {
   // Off the list, with its cards; its token stays.
   function removeRepo(repo) {
     setRepos(repos().filter((r) => r !== repo));
-    for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (k.startsWith(repo + '#')) m.delete(k);
+    for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (R.repoOf(k) === repo.toLowerCase()) m.delete(k);
     for (const m of [repoState, calFiles, traces]) m.delete(repo);
     computeFlow();
     calibrate();
@@ -879,7 +881,7 @@ function startCockpit() {
     return ORDER.reviewOrder(cards, { repos: repos(), parked: (i) => labelsOf(i).includes(PARKED), urgent: (i) => path.has(i._key) });
   }
   // The cards a person marked urgent, and every open card they wait for, as far as the links are read.
-  const urgentPath = () => ORDER.path([...issues.values()].filter((i) => i.state === 'open' && labelsOf(i).includes(URGENT)).map((i) => i._key), (k) => openBlockers.get(k) || []);
+  const urgentPath = () => ORDER.path([...issues.values()].filter((i) => i.state === 'open' && labelsOf(i).includes(URGENT)).map((i) => i._key), (k) => (issues.has(k) ? openBlockers.get(k) : openIn(far.get(k))) || []);
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
     const s = stateOf(i);
@@ -1405,6 +1407,7 @@ function startCockpit() {
         repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
+        far: [...far],
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1449,20 +1452,22 @@ function startCockpit() {
     return migrate(snap);
   }
   function restore(snap) {
-    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
+    issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); far.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
     for (const { issue, cc, dep } of snap.cards) {
-      const k = issue._key;
+      // An older page wrote the keys as the repository was typed: such a record is written again under its new key.
+      const was = issue._key, k = issue._key = keyOf(issue._repo, issue.number);
       issues.set(k, issue);
       if (cc) ccache.set(k, cc);
-      if (dep) deps.set(k, dep);
+      if (dep) { for (const b of dep.blockers) b.key = b.key.toLowerCase(); deps.set(k, dep); }
       // Read from its own record: nothing to write until a part changes.
-      if (!snap.issues) savedCards.set(k, [issue, cc, dep]);
+      if (!snap.issues) savedCards.set(was, [issue, cc, dep]);
     }
-    for (const [k, v] of snap.repoState) repoState.set(k, v);
+    for (const [k, v] of snap.repoState) { for (const p of v.pages || []) p.keys = p.keys.map((x) => x.toLowerCase()); repoState.set(k, v); }
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
     for (const [k, v] of snap.traces || []) traces.set(k, v);
-    for (const [k, v] of snap.opened || []) opened.set(k, v);
+    for (const [k, v] of snap.far || []) far.set(k, v);
+    for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
     computeFlow();
     calibrate();
     // Answers and replies come from the cached comments; no request.
@@ -1516,7 +1521,9 @@ function startCockpit() {
   const deps = new Map();          // key -> {updated, etag, blockers: [{key, state}]}
   let flow = new Map();            // key -> {buf, dep}
   let openBlockers = new Map();    // key -> the keys of its open blockers
-  function repoOfUrl(u) { const p = String(u || '').split('/'); return p.slice(-2).join('/'); }
+  // The same of an issue on the path to an urgent card that is not among the cards: a milestone, or one of a repository that
+  // is not on the list. Apart from `deps`, so no tag counts it.
+  const far = new Map();
   // A new link does not change the update time, but it changes the counts: both are part of the mark.
   const depMark = (i) => { const sum = i.issue_dependencies_summary || {}; return i.updated_at + '|' + sum.total_blocked_by + '|' + sum.blocked_by; };
   function needsDeps(i) {
@@ -1526,18 +1533,20 @@ function startCockpit() {
     return !(old && old.updated === depMark(i));
   }
   async function depTask(i) {
-    const old = deps.get(i._key);
-    const r = await gh(repoPath(i._repo) + '/issues/' + i.number + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
-    const blockers = r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(repoOfUrl(b.repository_url), b.number), state: b.state }));
-    deps.set(i._key, { updated: depMark(i), etag: r.etag, blockers });
+    deps.set(i._key, Object.assign({ updated: depMark(i) }, await linksOf(i._repo, i.number, deps.get(i._key))));
     computeFlow();
   }
+  async function linksOf(repo, n, old) {
+    const r = await gh(repoPath(repo) + '/issues/' + n + '/dependencies/blocked_by?per_page=100', { etag: old && old.etag });
+    return { etag: r.etag, blockers: r.status === 304 ? old.blockers : (r.data || []).map((b) => ({ key: keyOf(R.repoOfIssue(b), b.number), state: b.state })) };
+  }
+  // The keys of the open blockers in an answer of linksOf.
+  const openIn = (d) => d && d.blockers.filter((b) => (issues.get(b.key) || b).state === 'open').map((b) => b.key);
   function computeFlow() {
-    const isOpen = (b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; };
     const dependents = new Map();
     openBlockers = new Map();
     for (const [k, d] of deps) {
-      const ob = d.blockers.filter(isOpen).map((b) => b.key);
+      const ob = openIn(d);
       openBlockers.set(k, ob);
       for (const b of ob) { if (!dependents.has(b)) dependents.set(b, []); dependents.get(b).push(k); }
     }
@@ -1713,7 +1722,6 @@ function startCockpit() {
   const POOL = 5;
   function detailTasks(force) {
     const tasks = [];
-    const path = urgentPath();
     const order = [...issues.values()].sort(planCmp(repos()));
     for (const i of order) {
       const s = stateOf(i);
@@ -1723,11 +1731,11 @@ function startCockpit() {
       if (!waiting) notes.delete(i._key);
       if (!(i.state === 'open' && (i.issue_dependencies_summary || {}).total_blocked_by > 0)) deps.delete(i._key);
       const r = rank(i);
-      // Swipe (CP1.13) reads comments only for the card on screen and the next one, and only the links on the path to an urgent card:
+      // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links (but see pathTasks):
       // a phone spends little of the rate limit. Queues reads the rest when it opens.
       const sw = swipeOn();
       if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
-      if ((!sw || path.has(i._key)) && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
+      if (!sw && needsDeps(i)) tasks.push({ r, key: i._key, what: 'links', run: () => depTask(i) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
     return tasks.map((t, n) => [t, n]).sort((a, b) => a[0].r - b[0].r || a[1] - b[1]).map(([t]) => t);
@@ -1748,12 +1756,32 @@ function startCockpit() {
   async function fillDetails(force) {
     computeFlow();
     calibrate();
+    const asked = new Set();
+    linksMissed = false;
     try {
-      await inPool(detailTasks(force).map((t) => t.run));
-      // In Swipe the links just read may name one more card on the path to an urgent one.
-      for (let more; swipeOn() && (more = detailTasks(false).filter((t) => t.what === 'links')).length;) await inPool(more.map((t) => t.run));
+      await inPool(detailTasks(force).map((t) => t.run).concat(swipeOn() ? pathTasks(asked) : []));
+      // The links just read may name one more card on the path.
+      for (let more; (more = pathTasks(asked)).length;) await inPool(more);
     } finally { computeFlow(); }
+    const path = urgentPath();
+    for (const k of far.keys()) if (!path.has(k)) far.delete(k);
   }
+  // The links on the path to an urgent card, each asked once in a read. They serve the order alone: where GitHub does not
+  // give one, the path ends there, and the page goes on. After a fault of GitHub the next poll asks again.
+  let linksMissed = false;
+  const pathTasks = (asked) => [...urgentPath()].filter((k) => !asked.has(k) && (!issues.has(k) || needsDeps(issues.get(k)))).map((k) => {
+    asked.add(k);
+    return async () => {
+      const i = issues.get(k), repo = R.repoOf(k);
+      try {
+        if (i) await depTask(i);
+        else far.set(k, await linksOf(repos().find((x) => sameRepo(x, repo)) || repo, R.numberOf(k), far.get(k)));
+      } catch (e) {
+        if (e.status === -1 || rateLimited(e) || (i && e.status === 401)) throw e;
+        if (e.status >= 500) linksMissed = true;
+      }
+    };
+  });
 
   // ---------- The waiting item ----------
   function tabOf(i) { const st = stateOf(i)[0]; return st === LABEL['wait-output'] || st === LABEL['done'] ? 'output' : 'input'; }
@@ -1961,6 +1989,7 @@ function startCockpit() {
     const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
+    if (swTop === k) swGo(null);
     render();
     if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
@@ -1977,7 +2006,7 @@ function startCockpit() {
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
   // The row moves at once; a failed write puts it back with the reason.
   async function parkItem(k, on, msg, buttons) {
-    const i = issues.get(k);
+    const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
     if (!i) return;
     for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
@@ -1986,6 +2015,7 @@ function startCockpit() {
     const hadFocus = d0 && d0.contains(document.activeElement);
     if (d0) { d0.open = false; closeBubble(d0, false); }
     const going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
+    if (on && swTop === k) swGo(null);
     render();
     focusAfter(rowsBefore, d0, hadFocus && on);
     const r = await going;
@@ -2003,26 +2033,46 @@ function startCockpit() {
   let swShown = null;              // the card the page last scrolled to the top for
   let swDeck = [];                 // the waiting items in swipe order (render)
   let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
-  let swTop = null;                // the key on screen: it stays while the person reads, until it is answered
+  let swTop = null;                // the key on screen: it stays, whatever a read says, until the person answers or parks it
+  let swNow = {};                  // the card on screen as it was drawn: { i: the issue of the list, o: the one read in full }
+  const SHOW_MS = pollFloorMs < 2000 && hash.has('show') ? Number(hash.get('show')) : 1500;
+  let swFrom = Infinity;           // from when on a start shows a card, though it does not know the whole order yet
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
   let swReadFor = '';              // the keys read last
-  const swTexts = new Map();       // key -> the comment typed on a card the person parked
+  const swTexts = new Map();       // key -> the comment typed on a card that is not on screen
+  const swNotes = new Map();       // key -> why its answer was not written, for when it is on screen again
   const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
   const swEl = { card: $('#sw-card'), body: $('#sw-body'), msg: $('#sw-msg'), text: $('#sw-text'), acts: $('#sw-acts'), reason: $('#sw-reason') };
   function swOrder() {
     const keys = swDeck.map((i) => i._key);
     return keys.filter((k) => !swSkip.includes(k)).concat(swSkip.filter((k) => keys.includes(k)));
   }
+  // Another card comes on screen, or none: what was typed stays with its card.
+  function swGo(k) {
+    if (swTop && swEl.text.value.trim()) swTexts.set(swTop, swEl.text.value);
+    swTop = k;
+    swEl.text.value = swTexts.get(k) || '';
+    swTexts.delete(k);
+    swComment(!!swEl.text.value);
+    swEl.msg.textContent = swNotes.get(k) || '';
+    swNotes.delete(k);
+  }
   function drawSwipe() {
     if (!swipeOn()) return;
     const order = swOrder();
-    // While the first read fills the queue, the top follows the order; then it stays while the person reads.
-    if (!order.includes(swTop) || (!document.body.dataset.ready && swTop !== order[0])) { swTop = order[0] || null; swEl.text.value = swTexts.get(swTop) || ''; swTexts.delete(swTop); swComment(!!swEl.text.value); swEl.msg.textContent = ''; }
+    const ready = !!document.body.dataset.ready;
+    // The person took its repository off the list, or it left before its text came.
+    if (swTop && (!repos().some((r) => sameRepo(r, R.repoOf(swTop))) || (ready && !order.includes(swTop) && !swNow.o))) swGo(null);
+    // The next card is the first of the order at that moment.
+    if (!swTop && order.length && (ready || Date.now() >= swFrom)) swGo(order[0]);
     const next = order.filter((k) => k !== swTop)[0];
     const keys = [swTop, next].filter(Boolean);
     swKeys = keys;
     $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
-    const i = swTop && issues.get(swTop);
+    // A card that waits no more, for it was answered elsewhere, stands as it was drawn.
+    const stays = !!swTop && !order.includes(swTop);
+    if (!stays) swNow = { i: issues.get(swTop), o: opened.get(swTop) };
+    const { i, o } = swNow;
     const parked = !!i && labelsOf(i).includes(PARKED);
     swEl.card.hidden = !i;
     $('#sw-empty').hidden = !!i;
@@ -2031,10 +2081,9 @@ function startCockpit() {
     if (!i) { swEl.card.dataset.card = ''; swDrawn = ''; return; }
     swEl.card.dataset.card = String(i.number);
     swEl.card.dataset.key = swTop;
-    const o = opened.get(swTop);
     const cc = ccache.get(swTop);
     const sig = [swTop, o ? o.etag + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
-    if (sig !== swDrawn) {
+    if (!stays && sig !== swDrawn) {
       swDrawn = sig;
       const d = itemEls.get(swTop);
       const tab = tabOf(o ? o.issue : i);
@@ -2053,12 +2102,13 @@ function startCockpit() {
       }
     }
     swActs();
-    // Read once the first read is done: while the queue fills, the top changes, and each change would cost a read.
-    if (document.body.dataset.ready && keys.join() !== swReadFor) { swReadFor = keys.join(); swRead(keys); }
+    // Until the first read is done the next one still changes, and each change would cost a read.
+    const read = ready ? keys : [swTop];
+    if (read.join() !== swReadFor) { swReadFor = read.join(); swRead(read); }
   }
   // Bless is greyed out while a line waits, as the row's Bless is (PS2.10).
   function swActs() {
-    const o = swTop && opened.get(swTop);
+    const o = swTop && swNow.o;
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
     const b = $('[data-act="bless"]', swEl.acts);
     if (waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = 'Waits for ' + waits.join(', ') + ': unanswered or sent back'; }
@@ -2071,7 +2121,7 @@ function startCockpit() {
     try {
       for (const k of keys) {
         const i = issues.get(k);
-        if (!i) continue;
+        if (!i || !swDeck.some((x) => x._key === k)) continue;
         const o = opened.get(k);
         if (!o || o.issue.updated_at !== i.updated_at) {
           const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { etag: o && o.etag, media: 'application/vnd.github.full+json' });
@@ -2088,7 +2138,14 @@ function startCockpit() {
       swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
-    back(k, note, typed) { swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
+    // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
+    back(k, note, typed) {
+      if (typed) swTexts.set(k, typed);
+      swNotes.set(k, note);
+      if (!swTop) { swGo(k); swDrawn = ''; drawSwipe(); return; }
+      const { title } = opened.get(k).issue;
+      if (note === CHANGED) sayLost({ title }); else setBanner(title + ': ' + note, 'error');
+    },
   };
   // The comment's speech bubble: open or closed; its tail points at the Comment button.
   function swComment(open) {
@@ -2099,12 +2156,14 @@ function startCockpit() {
   }
   function swAct(act) {
     const k = swTop;
-    const i = k && issues.get(k);
-    if (!i) return;
+    const { i, o } = swNow;
+    if (!k || !i) return;
+    // An answer to a card that waits no more goes the way of each answer, which looks and says that it changed.
+    if (o && !opened.has(k)) { opened.set(k, o); setTimeout(() => { if (!swDeck.some((x) => x._key === k)) opened.delete(k); }, 0); }
     swEl.msg.textContent = '';
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
-      if (b.getAttribute('aria-disabled') === 'true') { const o = opened.get(k); swUi.refused(wiBlockers(k, o.issue)); return; }
+      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue)); return; }
     }
     if (act === 'comment') {
       swComment(swEl.reason.hidden);
@@ -2112,9 +2171,8 @@ function startCockpit() {
       return;
     }
     if (act === 'park') {
-      if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
-      if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
-      swTop = null;
+      swGo(null);
+      if (labelsOf(i).includes(PARKED)) { swSkip.push(k); drawSwipe(); return; }
       return parkItem(k, true, swEl.msg, swEl.acts);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
@@ -2155,7 +2213,7 @@ function startCockpit() {
   const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
     // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)),
+    read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
     // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
     write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
     now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => renderSoon(),
@@ -2229,8 +2287,8 @@ function startCockpit() {
   window.addEventListener('pagehide', () => keepTyped());
   // What the person typed and has not sent: the comments of MVP, and the answers to the lines with the text they are for.
   const typed = loadJson(KEY.typed, { notes: [], lines: [] });
-  for (const [k, t] of typed.notes || []) swTexts.set(k, t);
-  for (const [k, l] of typed.lines) lineState.set(k, Object.assign({ open: new Set(), body: null }, l));
+  for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
+  for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
   function keepTyped() {
     const some = (x) => Object.keys(x).length > 0;
     const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
@@ -2447,6 +2505,7 @@ function startCockpit() {
       stop(); me = null;
       for (const q of QUEUES) $('.items', qEls[q.id]).textContent = '';
       issues.clear(); itemEls.clear(); opened.clear(); proof.clear(); repoState.clear();
+      swGo(null);
       render();
       noToken();
       showHelp('The token is removed from this browser. To make it useless everywhere, revoke it on GitHub.');
@@ -2515,6 +2574,9 @@ function startCockpit() {
     stop();
     // "Ready" means: the queues show the data of this start.
     delete document.body.dataset.ready;
+    swFrom = Date.now() + SHOW_MS;
+    // Only while it reads: a draw before that would call the old state ready.
+    setTimeout(() => { if (loading) render(); }, SHOW_MS);
     setConn('idle');
     if (apiRefused) {
       setConn('error');
