@@ -175,11 +175,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
-- s. The list is one table. Its headers fold: what waits for the person, what is being worked on, the buffer, what is
-  blocked, and the problems. A folded row shows the title, the shares of green, yellow and red, the group and the
-  buttons. The opened row shows every other attribute, and the card. The group is an attribute of the card: `group` in
-  its front matter, else its ID up to the first dot. The list sorts by each column and filters by group. With no sort it
-  keeps the order of m. The device remembers the folds, the sort and the filter. (UC5)
+- s. The list is one table with one level of headers, by the state of the card: what waits for the person, what is being
+  worked on, the buffer, what is blocked, and the problems. They fold, and one with no card to show is not there. A folded
+  row shows the title, the shares of green, yellow and red, the group, the buttons, and "parked" on a parked card. The
+  opened row shows every other attribute, and the card. The group is an attribute of the card: `group` in its front
+  matter as it stands, else its ID up to the first dot. The list sorts by each column and filters by group. With no sort
+  it keeps the order of m, the parked cards last. The device remembers the folds, the sort and the filter. A filter only
+  hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap beside the open filter only closes
+  it. For half a second after an answer, a tap on a row that moved does nothing. One comment box is open at a time. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

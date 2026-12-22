@@ -13,11 +13,8 @@ function packageId(i) {
   const id = String(B.front(i.body).fields.id || '');
   return /^[A-Za-z]+\d+(?:\.\d+)*$/.test(id) ? id : null;
 }
-// The group of a card (SPEC R5.s): `group` of its front matter, else its id; the part before the first dot. '' without one.
-function groupOf(i) {
-  const g = String(B.front(i.body).fields.group || '').trim() || packageId(i) || '';
-  return g.split('.')[0];
-}
+// The group of a card (SPEC R5.s): `group` of its front matter as it stands, else its id before the first dot. '' without one.
+const groupOf = (i) => String(B.front(i.body).fields.group || '').trim() || (packageId(i) || '').split('.')[0];
 function natural(a, b) {
   const ta = a.match(/\d+|\D+/g) || [], tb = b.match(/\d+|\D+/g) || [];
   for (let k = 0; k < Math.min(ta.length, tb.length); k++) {
