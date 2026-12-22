@@ -34,7 +34,7 @@ function blessedPart(body, tab) {
   return (front ? [front] : []).concat(out).join('\n\n');
 }
 
-const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped', 'take-back': 'Took back the last answer' };
+const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
 const PART = { input: 'design input', output: 'design output' };
 
 // The comment of an answer. a: { tab, act, body, text?, lines?, notes? }.

@@ -105,9 +105,9 @@ test('R5.g: a card set aside while its answer is queued stays with the person', 
   assert.deepStrictEqual(calls, ['DELETE #3 se:input-blessed', 'POST #3 se:parked']);
 });
 
-test('R5.l: labels left over from an answer never go on a card where a newer record stands: a take back wins', async () => {
+test('R5.l: labels left over from an answer never go on a card where a newer record stands', async () => {
   const bless = require('../src/template/bless.js');
-  const newer = { body: bless.record({ tab: 'input', act: 'take-back', body: issue(3, []).body }), author_association: 'OWNER', user: { login: 'person' } };
+  const newer = { body: bless.record({ tab: 'input', act: 'send-back', text: 'No.', body: issue(3, []).body }), author_association: 'OWNER', user: { login: 'person' } };
   assert.deepStrictEqual(await twice(issue(3, ['se:wait-input']), (p) => /labels$/.test(p), [newer]), []);
   // The page that wrote the answer looks too before it tries again: another device may have answered since.
   const { calls, down, records, w } = github();

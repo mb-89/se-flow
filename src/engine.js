@@ -44,8 +44,6 @@ const guards = {
   'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
   // A claim that ends puts the card back where it was claimed from: the newest answer says so.
   'it was sent back': (c) => (c.answer && c.answer.act === 'send-back' ? null : 'the newest answer is no send back'),
-  // An answer the person takes back is one that put the card where it is: a drop, or a bless of the design.
-  'an answer put it there': (c) => (c.answer && (c.state === 'backlog' ? c.answer.act === 'drop' : /^bless/.test(c.answer.act)) ? null : 'no answer of the person put it there'),
   'bless fits body': (c) => {
     if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
     return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
@@ -129,12 +127,8 @@ function cutMoves(c) {
   const both = def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).map((s) => s.id);
   return transitions.filter((t) => t.from !== t.to && both.includes(t.from) && both.includes(t.to) && !t.by.every((r) => r === 'tool'));
 }
-// The record of a move comes before its labels, so the newest one says whether a take back was cut or the answer before
-// it. With the comments not read (null), both are named.
-const cutText = (c, comments = c.comments) => {
-  const last = comments && require('./answers.js').last(comments);
-  const back = !!last && last.act === 'take-back';
-  const acts = [...new Set(cutMoves(c).map((t) => t.act))].filter((a, i, all) => !comments || all.length < 2 || (a === 'take back') === back);
+const cutText = (c) => {
+  const acts = [...new Set(cutMoves(c).map((t) => t.act))];
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 

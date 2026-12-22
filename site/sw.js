@@ -1,4 +1,4 @@
-// The page opens with no network once it was open before (SPEC R5.o). A browser runs this file only from a file of its
+// The page opens with no network once it was open before (SPEC R5.n). A browser runs this file only from a file of its
 // own beside the page, so a host that wants it serves two files; the page works without it.
 //
 // The network goes first, past the browser's own cache: with a network, the page is always the newest one. Only when it

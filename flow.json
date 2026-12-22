@@ -299,42 +299,6 @@
       ]
     },
     {
-      "from": [
-        "backlog",
-        "input-blessed"
-      ],
-      "to": "wait-input",
-      "act": "take back",
-      "by": [
-        "person"
-      ],
-      "guard": "an answer put it there",
-      "reserved": true,
-      "new": true
-    },
-    {
-      "from": "sent-back",
-      "to": "wait-input",
-      "act": "take back",
-      "by": [
-        "person"
-      ],
-      "guard": "from the design",
-      "reserved": true,
-      "new": true
-    },
-    {
-      "from": "sent-back",
-      "to": "wait-output",
-      "act": "take back",
-      "by": [
-        "person"
-      ],
-      "guard": "from the build",
-      "reserved": true,
-      "new": true
-    },
-    {
       "from": "wait-output",
       "to": "done",
       "act": "bless",

@@ -114,7 +114,7 @@ test('R5.e, R5.f: the recorded queue of SE: every waiting card is in one group, 
   assert.strictEqual(new Set(seen).size, cards.length);
   assert.strictEqual(new Set(gs.map((g) => g.key)).size, gs.length, 'each group has its own key');
   assert.ok(gs.every((g, k) => !k || gs[k - 1].unlocks >= g.unlocks), 'most unlocked first');
-  // R5.n: the front of the recorded queue: no open blocker by GitHub's own count, the cards that open most first.
+  // R5.m: the front of the recorded queue: no open blocker by GitHub's own count, the cards that open most first.
   const sum = (c) => c.issue_dependencies_summary;
   const deck = ORDER.reviewOrder(cards, { repos: [rec.repo] });
   const front = deck.filter((c) => !sum(c).blocked_by);

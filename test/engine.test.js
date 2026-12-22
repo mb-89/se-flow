@@ -48,17 +48,6 @@ test('R1.b, R5.a: a listed move made by a role it does not name is refused with 
   assert.strictEqual(engine.act(mk(1, ['se:wait-output']), 'bless', 'person').git, 'the integrator merges the pull request once CI passes');
 });
 
-test('R1.b, R5.l: a move cut between its two labels is named by the newest record: a bless, or the take back of one', () => {
-  const bless = require('../src/template/bless.js');
-  const rec = (act) => ({ body: bless.record({ tab: 'input', act, body: 'x' }), author_association: 'OWNER', user: { login: 'alice' } });
-  const c = mk(1, ['se:wait-input', 'se:input-blessed']);
-  assert.match(engine.cutText(c, [rec('bless')]), /^run it again \(bless\), or/);
-  assert.match(engine.cutText(c, [rec('bless'), rec('take-back')]), /^run it again \(take back\), or/);
-  assert.match(engine.cutText(c, [rec('bless'), rec('take-back'), rec('bless')]), /\(bless\)/);
-  // With the comments not read, nobody knows.
-  assert.match(engine.cutText(c, null), /\(bless or take back\)/);
-});
-
 test('R1.b: a card in two states is refused until a person keeps one label', () => {
   assert.throws(() => engine.act(mk(1, ['se:input-blessed', 'se:build']), 'pull', 'agent'), /in no state: its labels name se:input-blessed and se:build; expected one state label/);
 });
@@ -104,7 +93,7 @@ test('R1.b: the pick rule holds only when the pull filters let the card through'
 
 test('R8.a: moves names each open move, who may make it, and whether its guard holds', () => {
   const m = engine.moves(mk(1, ['se:sent-back']), 'agent');
-  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false], ['take back', 'wait-input', false, true], ['take back', 'wait-output', false, false]]);
+  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false]]);
   assert.deepStrictEqual(engine.moves(mk(1, [], { closed: true })), []);
 });
 

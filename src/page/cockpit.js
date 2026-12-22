@@ -11,7 +11,6 @@ const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
 const OUTBOX = require('./outbox.js');
-const { decidedView, DID } = require('./decided-view.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { groupView } = require('./group-view.js');
@@ -20,7 +19,7 @@ const { LABEL, PACKAGE, PARKED, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', decided: 'se-flow.decided', typed: 'se-flow.typed' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', repos: 'se-flow.repos', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', workers: 'se-flow.workers', mvps: 'se-flow.mvps', pace: 'se-flow.pace', writes: 'se-flow.writes', outbox: 'se-flow.outbox', typed: 'se-flow.typed' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, once, so it is asked only once.
   const OLD_TOKEN = 'se-cockpit.token';
   // The tokens (PLAN.md "Hosting"): a list the person pastes into, in order, never saying which repository a token is
@@ -88,8 +87,8 @@ function startCockpit() {
   const LINK_REPOS = LINK_LIST && LINK_LIST.filter((r) => REPO_RE.test(r));
   const LINK_BAD = LINK_LIST ? LINK_LIST.filter((r) => !REPO_RE.test(r)) : [];
   const linkNote = () => (LINK_BAD.length ? 'The link names ' + LINK_BAD.join(', ') + ', which is no owner/name; it is left out. Fix the link: #repos=owner/name,owner/name.' : '');
-  // The view to open: MVP, unless the address names another (#view=groups, #view=decided, #view=queues or #view=plan).
-  const START_VIEW = ['mvp', 'groups', 'decided', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
+  // The view to open: MVP, unless the address names another (#view=groups, #view=queues or #view=plan).
+  const START_VIEW = ['mvp', 'groups', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
   let api = DEFAULT_API;
   let apiRefused = false;
   let pollFloorMs = 2000;
@@ -448,7 +447,7 @@ function startCockpit() {
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
   // MVP and Groups show the front, which moves when a blocker closes: then the list is asked soon, else seldom.
-  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : lightView() && view !== 'decided' ? LIST_MS * 6 : LIST_MS);
+  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : lightView() ? LIST_MS * 6 : LIST_MS);
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -772,7 +771,6 @@ function startCockpit() {
     drawSwipe();
     waiters = null;
     groupsView.render();
-    theDecided.render();
     info();
   }
   // A card that waits for the person and is in no queue: every view names it, so an empty queue never hides one.
@@ -1910,7 +1908,7 @@ function startCockpit() {
     const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
-    if (ui) ui.gone(k, typed);
+    if (ui) ui.gone(k, typed, act === 'send-back' ? act : 'bless');
     render();
     if (!ui && next && next.isConnected) window.scrollBy(0, next.getBoundingClientRect().top - y0);
     if (!ui) focusAfter(rowsBefore, d0, hadFocus);
@@ -1955,8 +1953,8 @@ function startCockpit() {
   let view = 'mvp';                // the first tab: the one card that matters now (CP1.16)
   const swipeOn = () => view === 'mvp';
   // The views that read the details of the cards on screen only.
-  const lightView = () => view === 'mvp' || view === 'groups' || view === 'decided';
-  const onScreen = () => (view === 'mvp' ? swKeys : view === 'groups' ? groupsView.keys() : theDecided.keys());
+  const lightView = () => view === 'mvp' || view === 'groups';
+  const onScreen = () => (view === 'mvp' ? swKeys : groupsView.keys());
   let swShown = null;              // the card the page last scrolled to the top for
   let swDeck = [];                 // the waiting items in swipe order (render)
   let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
@@ -2056,7 +2054,7 @@ function startCockpit() {
       swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
-    gone(k, typed) { swGone(k, typed); },
+    gone(k, typed, act) { swGone(k, typed, act); },
     back(k, note, typed) { swGone(null); swTop = k; swDrawn = ''; drawSwipe(); swEl.msg.textContent = note; if (typed) { swEl.text.value = typed; swComment(true); } },
   };
   // The comment's speech bubble: open or closed; its tail points at the Comment button.
@@ -2066,21 +2064,21 @@ function startCockpit() {
     b.setAttribute('aria-expanded', String(open));
     if (open) swEl.reason.style.setProperty('--tail', Math.max(8, b.offsetLeft + b.offsetWidth / 2 - 6) + 'px');
   }
+  const DID = { bless: 'Blessed', 'send-back': 'Sent back', later: 'Parked' };
   // The last card answered here, with its undo: the next card stands in its place at once.
   let swLast = null;
-  function swGone(k, typed) {
-    swLast = k && { k, typed, title: issues.get(k).title };
+  function swGone(k, typed, act) {
+    swLast = k && { k, typed, act, title: issues.get(k).title };
     swShowLast();
   }
   function swShowLast() {
-    const d = swLast && decided().find((x) => x.k === swLast.k);
-    $('#sw-last').hidden = !d || !canUndo(swLast.k);
-    if (d) $('#sw-last span').textContent = DID[d.act] + ': ' + swLast.title;
+    const on = !!swLast && canUndo(swLast.k);
+    $('#sw-last').hidden = !on;
+    if (on) $('#sw-last span').textContent = DID[swLast.act] + ': ' + swLast.title;
   }
-  $('#sw-last button').addEventListener('click', async () => {
+  $('#sw-last button').addEventListener('click', () => {
     const { k, typed } = swLast;
-    const r = await undo(k);
-    if (!r.ok && !r.undone) { $('#sw-last span').textContent = r.note; return; }
+    if (!undo(k)) { swShowLast(); return; }
     swGone(null);
     swTop = k;
     drawSwipe();
@@ -2104,7 +2102,7 @@ function startCockpit() {
       if (swEl.text.value.trim()) swTexts.set(k, swEl.text.value);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); swTop = null; drawSwipe(); return; }
       swTop = null;
-      swGone(k, swEl.text.value);
+      swGone(k, swEl.text.value, 'later');
       return parkItem(k, true, swEl.msg, swEl.acts);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
@@ -2154,8 +2152,8 @@ function startCockpit() {
     try { await inPool(tasks); saveSoon(); } catch (e) { handleError(e); }
     render();
   }
-  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card; or its
-  // undo: take-back, unpark. It goes through the outbox (src/page/outbox.js): one after the other, after a moment for the
+  // One answer from the Groups view: bless, send-back, later or drop, for the text the person read on the card; or
+  // unpark. It goes through the outbox (src/page/outbox.js): one after the other, after a moment for the
   // undo, and once there is a network. Each one reads the card again first: with another text or state than on the
   // screen, nothing is written.
   const HOLD_MS = pollFloorMs < 2000 && hash.has('hold') ? Number(hash.get('hold')) : 5000;
@@ -2169,7 +2167,6 @@ function startCockpit() {
       'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
       later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
       drop: () => ({ act: 'backlog', opts: { text: e.text }, from: wait, ov: answered(LABEL['backlog']) }),
-      'take-back': () => ({ act: 'take back', opts: {}, from: e.from, ov: { remove: [e.from], add: [wait] } }),
       unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
     }[e.act]();
   }
@@ -2178,6 +2175,7 @@ function startCockpit() {
     if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
   }
   let memory = [];
+  const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
     read: () => loadJson(KEY.outbox, memory),
     write: (l) => { memory = l; store(KEY.outbox, l.length ? JSON.stringify(l) : null); },
@@ -2188,29 +2186,28 @@ function startCockpit() {
     const p = planOf(e), k = e.k;
     if (Date.now() < pausedUntil) return { wait: true };
     // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); decidedSet(k, { note }); render(); return Object.assign({ ok: false, note }, more); };
+    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id)) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
     const rp = repoPath(e.repo);
     try {
       const read = await gh(rp + '/issues/' + e.number, { media: 'application/vnd.github.full+json' });
       const now = read.data;
       const st = SEChecks.canon(now.labels.map((l) => l.name)).filter((l) => STATES.includes(l));
-      const undo = e.act === 'take-back' || e.act === 'unpark';
       const to = p.ov.add.find((l) => STATES.includes(l));
       let comments = null, issue = now;
-      if (e.tried || e.act === 'take-back') comments = await commentsOf(Object.assign({}, now, { _key: k, _repo: e.repo }), true);
+      if (e.tried) comments = await commentsOf(Object.assign({}, now, { _key: k, _repo: e.repo }), true);
       // A try before this one was cut short after its record: only the labels are missing, or not even they.
       const ours = e.tried ? comments.filter((c) => { const r = ANSWERS.parse(c); return r && !r.bad && r.body_sha256 === sha256(now.body) && r.act.startsWith(e.act) && c.created_at >= e.tried; }).pop() : null;
       // A newer record from another device wins over it.
-      const over = !!ours && ANSWERS.last(comments).c !== ours, recorded = !!ours && !over;
+      const over = !!ours && ANSWERS.records(comments).pop().c !== ours, recorded = !!ours && !over;
       // The act reads the comments as they were before its own record.
       if (recorded) comments = comments.filter((c) => c !== ours);
       if (recorded && st.join() === to) return done();
       if (recorded) issue = Object.assign({}, now, { labels: now.labels.filter((l) => !STATES.includes(SEChecks.canon([l.name])[0])).concat({ name: p.from }) });
-      else if (over || now.state !== 'open' || (!undo && sha256(now.body) !== e.sha) || st.join() !== p.from) {
+      else if (over || now.state !== 'open' || (e.act !== 'unpark' && sha256(now.body) !== e.sha) || st.join() !== p.from) {
         overrides.delete(k);
         merge(e.repo, [now]);
         const gone = over || now.state !== 'open' || st.join() !== p.from;
-        return back(undo ? 'Too late to undo: a worker has it already.' : gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+        return back(gone ? 'It had moved on, so nothing was written.' : 'The card changed after you read it. Nothing was written. Read the new text, then answer again.', { gone, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       // GitHub's own clock: a record from this time on is this answer's.
       if (!e.tried) outbox.note(e, { tried: now.updated_at });
@@ -2233,10 +2230,8 @@ function startCockpit() {
   }
   function enqueue(e, title) {
     move(e);
-    if (e.act === 'take-back' || e.act === 'unpark') decidedSet(e.k, null);
-    else decidedSet(e.k, { k: e.k, title, act: e.act, text: e.text || '', tab: e.tab, at: Date.now(), note: '' });
     renderSoon();
-    return outbox.add(e);
+    return outbox.add(Object.assign({ title }, e));
   }
   function quick(k, act, text, shown) {
     const tab = tabOf(shown);
@@ -2244,31 +2239,14 @@ function startCockpit() {
     if (la.waits.length) return Promise.resolve({ ok: false, note: 'Waits for ' + la.waits.join(', ') + '.' });
     return enqueue({ k, repo: shown._repo, number: shown.number, act, text, lines: la.lines, notes: la.notes, tab, sha: sha256(shown.body) }, shown.title);
   }
-  // ---------- What the person decided, and its undo ----------
-  // The last decisions of this browser: [{ k, title, act, text, tab, at, note: why it was not written }], newest first.
-  const decided = () => loadJson(KEY.decided, []);
-  function decidedSet(k, d) {
-    const list = decided(), old = list.find((x) => x.k === k);
-    if (d && !d.k && !old) return;
-    store(KEY.decided, JSON.stringify((d ? [Object.assign({}, d.k ? null : old, d)] : []).concat(list.filter((x) => x.k !== k)).sort((a, b) => b.at - a.at).slice(0, 100)));
-  }
-  // The state label an undo starts from, or null: a worker has the card, or a result is on its way into main.
-  function undoFrom(k) {
-    const i = issues.get(k), s = i && stateOf(i);
-    if (!i || s.length !== 1) return null;
-    if (labelsOf(i).includes(PARKED)) return PARKED;
-    return [LABEL['input-blessed'], LABEL['sent-back'], LABEL['backlog']].includes(s[0]) ? s[0] : null;
-  }
-  const canUndo = (k) => { const e = outbox.find(k); return e && !e.tried ? e.act !== 'take-back' && e.act !== 'unpark' : !e && !!undoFrom(k); };
+  // Undo, for a wrong tap: only while the answer has not left the device.
+  const canUndo = (k) => { const e = outbox.find(k); return !!e && !e.tried && e.act !== 'unpark'; };
   function undo(k) {
-    if (outbox.cancel(k)) { overrides.delete(k); proof.delete(k); decidedSet(k, null); render(); return Promise.resolve({ ok: true }); }
-    const i = issues.get(k), from = undoFrom(k);
-    if (!from) return Promise.resolve({ ok: false, note: 'Too late to undo: a worker has it already.' });
-    const d = decided().find((x) => x.k === k);
-    // A result sent back waits as a result again; the card says which: a result has its Implementation.
-    const tab = from === PARKED ? tabOf(i) : from !== LABEL['sent-back'] ? 'input' : d ? d.tab : SEChecks.workItem(i.body).chapters.Implementation ? 'output' : 'input';
-    const e = { k, repo: i._repo, number: i.number, act: from === PARKED ? 'unpark' : 'take-back', from, tab };
-    return enqueue(e);
+    if (!outbox.cancel(k)) return false;
+    overrides.delete(k);
+    proof.delete(k);
+    render();
+    return true;
   }
   let offlineWhy = '';
   const offlineText = () => { const n = outbox.list().length; return 'No connection to GitHub (' + offlineWhy + ').' + (n ? ' ' + (n === 1 ? 'Your answer waits' : 'Your ' + n + ' answers wait') + ' on this device and will go out when it is back.' : ' You can go on: your answers wait here until it is back.'); };
@@ -2301,7 +2279,7 @@ function startCockpit() {
       box.append(SEChecks.isWorkItem(o.issue.body) ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tabOf(o.issue), cc && cc.comments));
     } catch (e) { box.textContent = 'Could not read the card: ' + e.message; handleError(e); }
   }
-  // ---------- The front (SPEC R5.n) ----------
+  // ---------- The front (SPEC R5.m) ----------
   function openBlockers(k) { return ((deps.get(k) || {}).blockers || []).filter((b) => { const x = issues.get(b.key); return x ? x.state === 'open' : b.state === 'open'; }).map((b) => b.key); }
   function frontLine() {
     const f = ORDER.front(swDeck.filter((i) => !labelsOf(i).includes(PARKED)));
@@ -2324,14 +2302,6 @@ function startCockpit() {
     titleOf: (k) => (issues.get(k) || {}).title || titles().get(k),
     log: () => loadJson(KEY.pace, []), setLog: (l) => store(KEY.pace, JSON.stringify(l)),
   });
-  const theDecided = decidedView({
-    $, el, decided, undo, canUndo, issue: (k) => issues.get(k), state: (i) => { const s = stateOf(i); return s.length === 1 ? s[0] : null; }, labelsOf, LABEL, PARKED, WITH_PERSON,
-    all: () => [...issues.values()].filter((i) => repos().includes(i._repo)), unsent: (k) => outbox.find(k), offline: () => statusEl.dataset.conn === 'offline',
-    blockers: openBlockers,
-    comments: (k) => (ccache.get(k) || {}).comments || null, planState, ready: () => document.body.dataset.ready === '1',
-    read: () => { if (!running) fillDetails(false).then(() => { render(); saveSoon(); }, handleError); },
-    show: (k) => { showView('groups'); groupsView.open(k); },
-  });
 
   // The views: MVP (the one card that matters now), Groups, Queues and Plan.
   function showView(name) {
@@ -2340,13 +2310,11 @@ function startCockpit() {
     $('#view-queues').hidden = name !== 'queues';
     $('#swipe').hidden = name !== 'mvp';
     $('#groups').hidden = name !== 'groups';
-    $('#decided').hidden = name !== 'decided';
     $('#plan').hidden = name !== 'plan';
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     groupsView.render();
     renderPlan();
-    theDecided.render();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2575,7 +2543,7 @@ function startCockpit() {
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
   // An answer both memories hold is the outbox's.
-  for (const e of outbox.list()) { move(e); writer.forget(repoPath(e.repo), e.number); }
+  for (const e of outbox.list()) { earlier.add(e.id); move(e); writer.forget(repoPath(e.repo), e.number); }
   start();
 }
 

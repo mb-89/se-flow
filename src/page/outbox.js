@@ -39,7 +39,7 @@ function makeOutbox(o) {
     for (;;) {
       const e = o.read()[0];
       if (!e) return;
-      const wait = e.at + (e.act === 'take-back' || e.act === 'unpark' ? 0 : o.hold) - o.now();
+      const wait = e.at + (e.act === 'unpark' ? 0 : o.hold) - o.now();
       if (!all && wait > 0) { wake(wait); return; }
       busy = e.id;
       const r = await o.send(e);

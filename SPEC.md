@@ -88,7 +88,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answered, and for the requirements in `serves`. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
-- a. Only a person blesses, sends back, parks, drops, takes back, marks urgent, plans and backlogs. (UC5, UC2)
+- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the integrator merges the pull request once CI passes. (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
@@ -118,24 +118,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   back shows what the person said last, its newest version, and the replies. A line that the tool writes for itself, and
   the footer of a session, are no reply. When GitHub refuses the token, one short dialog asks for a new one, and the
   page goes on with what it holds. (UC5)
-- l. The person can take an answer back. An answer waits a few seconds before it goes out: an undo in that time leaves
-  no trace. After that, and as long as no worker has the card, `take back` puts it back to where it waited, with a
-  record; the answer before that record counts no more. A bless of a result goes to the integrator and has no undo after
-  those seconds. With no network, or with a refused token, the answers stay on the device, also over a restart of the
-  page, and go out once each when it is back. So does what the person has typed. An answer that was cut short is
-  finished later by one part of the page only, and only while its own record is the newest on the card: a newer answer
-  or a take back from another device wins. (UC5)
-- m. One view (`#view=decided`) lists what the person decided on this device, what waits for them again first, then the newest, and where each card is now:
-  not sent yet, waits for a worker, for a session or for another card by its name, runs, waits for the person again,
-  merged. It lists the dropped cards and those set aside too, each with its way back. It says when the runner takes no
-  work. (UC5)
-- n. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
+- l. An answer waits five seconds before it leaves the device, and an undo in that time leaves no trace: for a wrong tap.
+  After that the answer stands. With no network, or with a refused token, the answers stay on the device, also over a
+  restart of the page, and go out once each when it is back. So does what the person has typed. An answer that was cut
+  short is finished later by one part of the page only, and only while its own record is the newest on the card: a newer
+  answer from another device wins. A card the person has answered is not listed; it comes back into the queue by
+  itself when it needs them again. (UC5)
+- m. The person works layer by layer. The page opens on the front: the waiting cards with no open blocker, those that
   open most other cards first. Both come from the "blocked by" links that GitHub keeps, never from the text of a card. A
   line at the top says how many cards the front has, how many of them open others, and how many come later. After an
   answer the next card stands there at once. A card behind the front comes after it in every view, and says for which
   card it waits. In a group it stands last, and is in the group's bless only when the person puts it there. When a card
   that blocks others closes, the page reads the links again within a minute. (UC5)
-- o. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
+- n. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)

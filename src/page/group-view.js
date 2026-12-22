@@ -25,7 +25,7 @@ function groupView(p) {
   const drafts = new Map(p.typed); // key -> the note typed
   const seen = new Map();          // key -> the body the person saw here last
   const out = new Set();           // the cards the person took out of the group's bless
-  const answered = new Map();      // key -> { act, state: 'writing' | 'done' | 'undoing', title, note: why no undo, was: the card's last change before it }: until it waits again
+  const answered = new Map();      // key -> { act, state: 'writing' | 'done', title, was: the card's last change before it }: until it waits again
   const said = new Map();          // key -> what went wrong
   const briefs = new WeakMap();    // issue -> its brief: one per body read
   const briefOf = (i) => { let b = briefs.get(i); if (!b) { b = G.brief(i, p.tabOf(i)); briefs.set(i, b); } return b; };
@@ -182,8 +182,8 @@ function groupView(p) {
           c.over = { box: el('div', { class: 'gc-over' }, el('p'), b), b };
           c.e.append(c.over.box);
         }
-        c.over.box.firstChild.textContent = DONE_WORD[a.act] + (p.unsent(k) ? ', not sent yet' : '') + ': ' + a.title + (a.note ? '. ' + a.note : '');
-        c.over.b.hidden = !!a.note || a.state === 'undoing' || !p.canUndo(k);
+        c.over.box.firstChild.textContent = DONE_WORD[a.act] + (p.unsent(k) ? ', not sent yet' : '') + ': ' + a.title;
+        c.over.b.hidden = !p.canUndo(k);
         continue;
       }
       if (c.over) { c.over.box.remove(); c.over = null; }
@@ -308,14 +308,10 @@ function groupView(p) {
     return Promise.all(yes.map((c) => write(c, 'bless')));
   }
   // Takes answers back: the card stands here again, with its note.
-  async function undo(keys) {
-    p.setLog(PACE.add(p.log(), Date.now(), -keys.length));
-    await Promise.all(keys.map(async (k) => {
-      const a = answered.get(k);
-      a.state = 'undoing';
-      const r = await p.undo(k);
-      if (r.ok || r.undone) answered.delete(k); else { a.state = 'done'; a.note = r.note; }
-    }));
+  function undo(keys) {
+    const back = keys.filter((k) => p.undo(k));
+    for (const k of back) answered.delete(k);
+    p.setLog(PACE.add(p.log(), Date.now(), -back.length));
     render();
   }
   async function full(c) {

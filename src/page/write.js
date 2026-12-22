@@ -28,13 +28,13 @@ function makeWriter(gh, keep = { load: () => [], save: () => {} }) {
   // The newest record on a card, read from the last page of its comments back.
   async function lastRecord(x, count) {
     for (let p = Math.max(1, Math.ceil(count / 100)); p > 0; p--) {
-      const r = ANSWERS.last((await gh(x.rp + '/issues/' + x.n + '/comments?per_page=100&page=' + p, { method: 'GET' })).data);
+      const r = ANSWERS.records((await gh(x.rp + '/issues/' + x.n + '/comments?per_page=100&page=' + p, { method: 'GET' })).data).pop();
       if (r) return r.c.body;
     }
     return '';
   }
   // Whether the card is still where the answer left it, with the same text, and no newer record stands on it: another
-  // device may have answered since, or taken the answer back.
+  // device may have answered since.
   async function stands(x) {
     const i = (await gh(x.rp + '/issues/' + x.n, { method: 'GET' })).data;
     const at = labelsOf(i).filter((l) => STATE_LABELS.includes(l));

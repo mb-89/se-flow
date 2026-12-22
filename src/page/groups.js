@@ -161,7 +161,7 @@ function titleOf(g, all) {
 function groups(cards, ctx) {
   const plan = ORDER.planCmp(ctx.repos);
   const unlock = new Map(cards.map((i) => [i._key, unlockOf(i, ctx.waiters)]));
-  // The front of a group first (SPEC R5.n).
+  // The front of a group first (SPEC R5.m).
   const most = (a, b) => ORDER.behind(a) - ORDER.behind(b) || unlock.get(b._key).n - unlock.get(a._key).n || plan(a, b);
   const out = [];
   // Splits the cards by a name: a name with several cards is a group; the others come back, for the next split.

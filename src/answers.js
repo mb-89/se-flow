@@ -8,7 +8,6 @@
 //                      { bad: true } where its line cannot be read, or { integrator: true, tab, act, text }
 //   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`
 //   newest(comments)   the newest of them that can be read, or null
-//   last(comments)     the newest record as it was written, also a take back, or null
 'use strict';
 const { github: gh } = require('./definition.js');
 
@@ -34,19 +33,7 @@ function parse(comment) {
   }
 }
 
-// An answer the person took back counts no more: its record and the one that takes it back leave the list together.
-function records(comments) {
-  const out = [];
-  for (const c of (comments || []).filter(trusted)) {
-    const r = parse(c);
-    if (r && r.act === 'take-back') out.pop();
-    else if (r) out.push(Object.assign(r, { c }));
-  }
-  return out;
-}
+const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c }));
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-// The newest record as it was written, also one that takes an answer back: what the card heard last.
-const last = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c })).pop() || null;
-
-module.exports = { MARK, trusted, parse, records, newest, last };
+module.exports = { MARK, trusted, parse, records, newest };

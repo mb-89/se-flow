@@ -617,16 +617,7 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 .gc:not([data-done=""]) { padding: 6px 14px; border-style: dashed; color: var(--muted); }
 .gc:not([data-done=""]) > * { display: none; }
 .gc:not([data-done=""]) > .gc-over { display: flex; gap: 12px; align-items: center; margin: 0; }
-.gc-over button, .dc button { font: inherit; min-height: 40px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; flex: none; }
-.dc { border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; gap: 12px; align-items: center; }
-.dc > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.dc p { margin: 2px 0; }
-.dc-now { font-weight: 600; }
-.dc[data-now="again"] .dc-now { color: var(--wait); }
-.dc[data-now="failed"] .dc-now { color: var(--bad); }
-#decided h2 { font-size: 17px; margin: 18px 0 0; }
-#decided .notice { border: 1px solid var(--warn); border-radius: 6px; padding: 8px 12px; }
-.g-foot { border-top: 1px solid var(--line); padding-top: 4px; }
+.gc-over button, .g-foot { border-top: 1px solid var(--line); padding-top: 4px; }
 .g-foot button { min-height: 44px; font-weight: 600; text-align: left; }
 .g-foot button[data-group-act="bless"]:not(:disabled) { background: var(--ok); border-color: var(--ok); color: #fff; }
 @media (pointer: coarse) { .g-keys { display: none; } .gc:focus { outline: none; } }
@@ -690,7 +681,6 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
 <nav id="tabs" role="tablist" aria-label="Views">
   <button type="button" role="tab" data-tab="mvp" aria-selected="true">Now</button>
   <button type="button" role="tab" data-tab="groups" aria-selected="false">Groups</button>
-  <button type="button" role="tab" data-tab="decided" aria-selected="false">Decided</button>
   <button type="button" role="tab" data-tab="queues" aria-selected="false">Queues</button>
   <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
 </nav>
@@ -741,7 +731,6 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
     <div id="g-foot" class="g-foot"></div>
     <p id="g-empty" class="meta" hidden></p>
   </div>
-  <div id="decided" hidden></div>
   <div id="plan" hidden>
     <div id="plan-filters" role="group" aria-label="Show states">
       <label><input type="checkbox" value="waiting" checked> waits for you</label>
@@ -952,13 +941,10 @@ details.item .title, details.item .tag { overflow-wrap: anywhere; }
        record per card. Untick a card to take it out. A card whose question waits is never in it. If a card changed
        after you read it, nothing is written for it, and its new text shows. The line at the top counts the cards that
        wait and those you answered today in this browser, and tells how long the rest takes at your pace.</p>
-    <p><b>Undo:</b> an answered card folds to one line with <b>Undo</b>. In the first five seconds nothing has left your
-       device. After that, Undo works until a worker takes the card. A blessed result goes to the integrator: it has
-       no undo after the five seconds. <b>No network:</b> go on. Your answers and notes stay on this device and go out
+    <p><b>Undo:</b> an answered card folds to one line with <b>Undo</b>. It works while the answer has not left
+       your device: for five seconds. After that the answer stands. <b>No network:</b> go on. Your answers and notes stay on this device and go out
        when it is back, also if you close the page and open it again. The page opens with
        no network only where its host serves the file <code>sw.js</code> beside it; else keep the tab open.</p>
-    <p><b>Decided</b> lists what you decided on this device and where each card is now. "It waits for you again" has a
-       button that opens the card. A dropped card and one you set aside have <b>Bring back</b>.</p>
   </section>
 
   <section data-chapter-body="problems" hidden>

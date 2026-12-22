@@ -43,7 +43,7 @@ test('R3.a: pull --all gives the whole queue; an agent and the person get their 
 test('R8.a: moves names the open moves, who may make each, and whether the guard holds', () => {
   const m = json('moves', '#205', '--as', 'agent', '--fixture', fixture);
   assert.strictEqual(m.state, 'sent-back');
-  assert.deepStrictEqual(m.moves.map((x) => [x.to, x.by.join(','), x.holds]), [['design', 'agent,runner,person', true], ['build', 'agent,runner,person', false], ['wait-input', 'person', true], ['wait-output', 'person', false]]);
+  assert.deepStrictEqual(m.moves.map((x) => [x.to, x.by.join(','), x.holds]), [['design', 'agent,runner,person', true], ['build', 'agent,runner,person', false]]);
   const t = flow('moves', '206', '--fixture', fixture);
   assert.match(t.stdout, /bless: -> input-blessed, by person/);
 });

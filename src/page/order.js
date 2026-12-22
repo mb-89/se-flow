@@ -34,7 +34,7 @@ function planCmp(list) {
     return a.number - b.number;
   };
 }
-// ---------- The front (SPEC R5.n) ----------
+// ---------- The front (SPEC R5.m) ----------
 // By GitHub's own links, which its list counts for each card: `blocked_by`, the open cards it waits for, and `blocking`,
 // the open cards it opens. The `blocked_by` line in a card's text is incomplete, so nothing here reads it.
 const links = (i) => i.issue_dependencies_summary || {};

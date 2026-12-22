@@ -22,7 +22,6 @@
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
-//   take back   { role, comments }                                               the person's: the last answer counts no more
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 'use strict';
 const def = require('./definition.js');
@@ -287,17 +286,6 @@ const ACTS = {
     steps.push(comment(card.number, `Sent back by the tool: the card fails its own checks (SPEC R4.c).\n\n${(o.problems || []).map((p) => '- ' + p).join('\n')}\n`));
     return { from: card.state, to: t.to, steps };
   },
-  // The person takes the last answer back, as long as nobody works on it: the card waits again as it did.
-  'take back'(card, o) {
-    const r = answers.newest(o.comments);
-    const fits = { backlog: ['drop'], 'input-blessed': ['bless', 'bless-with-changes'], 'sent-back': ['send-back'] }[card.state];
-    if (fits && !(r && fits.includes(r.act))) throw refuse(`#${card.number} has no answer that put it into ${card.state}`, `its newest answer is ${fits.join(' or ')}`, 'answer the card anew once it waits for you');
-    const tab = (r && r.tab) || 'input';
-    const t = transition(card.state, 'take back', o.role, card.state === 'sent-back' && tab === 'output' ? 'wait-output' : 'wait-input');
-    const steps = [comment(card.number, bless.record({ tab, act: 'take-back', body: card.body })), ...relabel(card.number, [labelOf(t.to)], [labelOf(card.state)])];
-    return { from: card.state, to: t.to, steps };
-  },
-
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels } = require('./engine.js');
@@ -346,12 +334,12 @@ function mark(card, id, o) {
 }
 
 // The card in the state the act starts from: a move that was cut between its two labels goes on from the first one.
-function standing(card, act, comments) {
+function standing(card, act) {
   if (card.state || card.kind !== 'card' || !ACTS_OF_MOVES.has(act)) return card;
   const engine = require('./engine.js');
   const t = engine.cutMoves(card).find((x) => x.act === act);
   if (t) return { ...card, state: t.from, cut: true };
-  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card, comments));
+  throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card));
 }
 // The moves; an act of the tool alone finds its state itself.
 const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r === 'tool')).map((t) => t.act));
@@ -360,7 +348,7 @@ function steps(card, act, opts = {}) {
   const f = ACTS[act];
   if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
   if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
-  return f(act === 'create' ? card : standing(card, act, opts.comments), opts);
+  return f(act === 'create' ? card : standing(card, act), opts);
 }
 
 // ---------- running the steps ----------
