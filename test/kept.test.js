@@ -100,7 +100,7 @@ test('R4.d: the ID alone keeps no point: another text under it, or a question th
   assert.strictEqual(kept.gaps({ body: top }, design(OPS + ASK2.replace('OP2', 'OP1')), { earlier: [design(OPS + ASK)] }).length, 1);
 });
 
-test('R4.d, R5.f: a hand-in fills no disposition: an issue there would hide the question', () => {
+test('R4.d: a hand-in fills no disposition: an issue there would hide the question', () => {
   const taken = ASK.replace('| |\n', '| #7 |\n');
   assert.match(kept.gaps({ number: 7, body: top }, design(OPS + taken), {}).join('\n'), /^open point OP1: disposition "#7" is not the worker's to write: the integrator or the person fills it; remedy: leave it empty/);
   assert.match(kept.gaps({ body: design(OPS + ASK) }, design(OPS + taken), {}).join('\n'), /disposition "#7"/);
