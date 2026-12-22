@@ -105,7 +105,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - a. `push` checks the chapters of the target state and refuses with every gap. `check` with the card asks the same function, so
   it names everything that push would refuse, and the template holds every part push asks for. Each update adds a row to
   `## Versions`: the date, what changed, and who made it, which push fills in. Nothing asks an agent for its model, and
-  the tool writes none into a card's text. (UC4)
+  the tool writes none into a card's text. A line that a hand-in adds or changes holds no secret, no email address and no
+  home path with the name of a user: the refusal names the line and the kind, never the text. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a branch through GitHub's
   API, so there the claim makes it with `git push`. Each text that an agent gets names the project's own base

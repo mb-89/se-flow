@@ -221,6 +221,23 @@ test('R4.a: push refuses with every gap of the target state; the card keeps its 
   assert.deepStrictEqual(gh.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/7/comments']);
 });
 
+// Made up, and put together here, so that no reader of the repository takes it for a real one.
+const MAIL = 'jane.roe' + '@mailbox.test';
+test('R4.a: a hand-in with private data in a new line is refused by line and kind, never by its text; a line that stood there passes', async () => {
+  const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: BODY }) });
+  // A gap may quote the line.
+  gapsFor = () => [`row O1 says "ask ${MAIL}"`];
+  await assert.rejects(run(gh, 7, 'push', { body: `${BODY}\nAsk ${MAIL}.\n`, role: 'agent' }), (e) => {
+    assert.ok(e.gaps.includes(`line ${BODY.split('\n').length + 1} holds an email address, and an issue can be public; remedy: write who is meant without the address`), e.message);
+    assert.ok(!e.message.includes(MAIL), e.message);
+    return true;
+  });
+  assert.ok(gh.writes().every((w) => /comments$/.test(w.path) && !JSON.stringify(w.body).includes(MAIL)), 'only the points, and no private text');
+  gapsFor = () => [];
+  const card = acts.cardOf(issue(7, [L('design')], { body: `${BODY}\r\nAsk ${MAIL}.` }));
+  assert.deepStrictEqual(acts.refusals(card, `${BODY}\nAsk ${MAIL}.\nMore.`, 'wait-input', {}).filter((g) => /^line/.test(g)), []);
+});
+
 test('R4.a: a design is pushed back: the body, then the wait state, then a comment; no branch', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: 'old' }) });
   // The update names its model (se-flow #27).
