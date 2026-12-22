@@ -380,6 +380,7 @@ Files changed, test results and findings for later items.
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+body > header[hidden], #tabs[hidden] { display: none; }
 header h1 { font-size: 17px; margin: 0; }
 header .spacer { flex: 1; }
 header .version { color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }

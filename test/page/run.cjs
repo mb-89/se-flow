@@ -4705,6 +4705,18 @@ test('R5.e: a table of a card that fits stays as it was, also with a path in it,
   eq(names.filter(Boolean).join('; '), '', 'names that break at 600 px');
 });
 
+test('R1.d: the blue head of the flow page scrolls away with the page, and nothing of the cockpit stands over it', async (b) => {
+  for (const width of [390, 1280]) {
+    const { page, ctx } = await openDocs(b, { width, height: 844 }, true, width === 390 ? { isMobile: true, hasTouch: true } : {});
+    eq(await page.evaluate(() => [...document.querySelectorAll('body > header, #tabs, body > main')].filter((x) => x.checkVisibility()).length), 0, 'no head and no tabs of the cockpit at ' + width + ' px');
+    eq(await page.$eval('#docs header', (x) => Math.round(x.getBoundingClientRect().top)), 0, 'the head is the top of the page');
+    await page.evaluate(() => window.scrollTo(0, 1500));
+    assert(await page.$eval('#docs header', (x) => x.getBoundingClientRect().bottom) < 0, 'it is gone after a scroll');
+    eq(await page.evaluate(() => [...Array(8)].map((_, k) => document.elementFromPoint(innerWidth / 2, 20 + k * 100)).filter((x) => x && x.closest('header')).length), 0, 'and covers nothing');
+    await ctx.close();
+  }
+});
+
 // ---------- A tap goes to the card the finger aimed at (SPEC R5.t) ----------
 // What a tap may answer is told by the page's own points, not by its rule: `aims` holds, for each tap, the button that stood
 // under the finger 300 ms before it came down; `lines` the answers to single lines that changed.

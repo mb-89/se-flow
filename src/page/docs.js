@@ -11,7 +11,7 @@ const CSS = `
 #docs{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1a,#e8ecf8);--mute:light-dark(#4a5368,#a3acc4);--zone:light-dark(#eef2ff,#141a2e);--cob:#1240e0;--cobi:light-dark(#1240e0,#7d9bff);--per:light-dark(#dce5ff,#1c2a5c);--new:light-dark(#c2410c,#fb923c)}
 #docs *{box-sizing:border-box;min-width:0}
 #docs{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
-#docs header{background:var(--cob);color:#fff;padding:28px 16px 24px}
+#docs header{position:static;background:var(--cob);color:#fff;padding:28px 16px 24px}
 #docs header div,#docs main{max-width:1240px;margin:0 auto}
 #docs h1,#docs h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05}
 #docs h1{font-size:clamp(30px,5vw,48px);margin:0 0 10px}
