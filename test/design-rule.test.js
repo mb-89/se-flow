@@ -1,4 +1,4 @@
-// The rule by which a design starts without the bless of the person (SPEC R5.s), each part of it by itself, and the count of the retro (R5.t).
+// The rule by which a design starts without the bless of the person (SPEC R5.aa), each part of it by itself, and the count of the retro (R5.ab).
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -28,7 +28,7 @@ const CTX = { visible: 'README.md docs/ se/page/', byRule: 'on', unserved: (l) =
 const says = (c, o = {}) => { const j = rule.judge(c, { ...CTX, ...o }); return `${j.to}: ${j.why}`; };
 const front = (key, value) => (new RegExp(`^${key}: `, 'm').test(GOOD) ? GOOD.replace(new RegExp(`^${key}: .*$`, 'm'), `${key}: ${value}`) : GOOD.replace('refs:', `${key}: ${value}\nrefs:`));
 
-test('R5.s: a design that nobody would notice, that asks nothing and serves something starts by the rule', () => {
+test('R5.aa: a design that nobody would notice, that asks nothing and serves something starts by the rule', () => {
   assert.strictEqual(says(mk()), 'pass: ');
   assert.strictEqual(rule.judge(mk(), CTX).by.by, 'session:second');
 });
@@ -55,21 +55,21 @@ for (const [name, c, o, why] of [
   ['nor send it back', mk(GOOD, [claim, { ...at(2), body: bless.record({ tab: 'input', act: 'send-back', body: GOOD, text: 'x' }) }, handed, look(GOOD)]), {}, /^wait: the person sent it back before/],
   ['nor its group', mk(), { group: 'the person sent back #8 of its group ER1' }, /^wait: the person sent back #8/],
   ['the setting lets it', mk(), { byRule: 'off' }, /^wait: the setting by_rule is off/],
-]) test(`R5.s: only where ${name}`, () => assert.match(says(c, o), why));
+]) test(`R5.aa: only where ${name}`, () => assert.match(says(c, o), why));
 
-test('R5.s: a look of the first days, which said only nothing or not, is read as nothing or seen', () => {
+test('R5.aa: a look of the first days, which said only nothing or not, is read as nothing or seen', () => {
   const old = (nothing) => ({ ...at(3), body: `<!-- flow:look ${JSON.stringify({ v: 1, by: 'session:second', part: rule.partOf(GOOD), nothing })} ${CLOSE}\n**A second look**\n\nx` });
   assert.deepStrictEqual([true, false].map((n) => rule.judge(mk(GOOD, [claim, handed, old(n)]), CTX).to), ['pass', 'wait']);
 });
 
-test('R5.s: code in a folder that a person sees may start: its build is judged by what it changes', () => {
+test('R5.aa: code in a folder that a person sees may start: its build is judged by what it changes', () => {
   const c = mk(front('where', '[se/page/]'));
   assert.match(says(c), /^wait: a person reads/);
   assert.strictEqual(says(c, { hasCode: (f) => f === 'se/page/' }), 'pass: ');
   assert.strictEqual(says(mk(front('where', '[se/page/a.js]'))), 'pass: ');
 });
 
-test('R5.t: one setting switches the rule off or narrows it by path and group, for designs and builds; the last that fits counts', () => {
+test('R5.ab: one setting switches the rule off or narrows it by path and group, for designs and builds; the last that fits counts', () => {
   const n = (s, files = ['src/a/b.js'], g = 'ER1') => rule.narrowed(s, files, g);
   assert.deepStrictEqual([n('on'), n(undefined)], ['', '']);
   assert.match(n('off'), /is off/);
@@ -88,7 +88,7 @@ test('R5.t: one setting switches the rule off or narrows it by path and group, f
   assert.match(judge([yes('tool')], { files: [{ file: 'README.md', text: '+x', whole: 'x' }] }).why, /a person may see/);
 });
 
-test('R5.s, R5.a: the yes of the rule is written as the tool\'s, for the text that was judged, and never as the person\'s', async () => {
+test('R5.aa, R5.a: the yes of the rule is written as the tool\'s, for the text that was judged, and never as the person\'s', async () => {
   const gh = fake({ 'GET issues/7': issue(7, ['se:wait-input'], { body: GOOD }) });
   const run = (o) => act.run(7, 'pass', { role: 'tool', text: 'Started by the rule.', ...o }, { request: gh.request, repo: gh.repo });
   await assert.rejects(run({ bodySha: 'another' }), /has changed since it was judged.*remedy: /);
@@ -100,7 +100,7 @@ test('R5.s, R5.a: the yes of the rule is written as the tool\'s, for the text th
   assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'pass', {}), /no move "pass"/);
 });
 
-test('R5.s: what a card serves exists in the trace, else in the file of requirements', () => {
+test('R5.aa: what a card serves exists in the trace, else in the file of requirements', () => {
   const project = (files) => { const dir = tmp(); fs.mkdirSync(path.join(dir, '.git')); for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), t); return unserved(dir); };
   const spec = '**R1 One.** It shall:\n- a. do this\n\n**R2 Two.** It shall:\n- a. do that\n- b. and more\n';
   const at0 = project({ 'flow.yaml': 'depth: 2\n', 'SPEC.md': spec });
@@ -114,7 +114,7 @@ test('R5.s: what a card serves exists in the trace, else in the file of requirem
   assert.match(traced(['R1.a']), /the trace has no such requirement/);
 });
 
-test('R5.t: the retro counts what went in by the rule, and names what the person changed afterwards with the kind of decision', async () => {
+test('R5.ab: the retro counts what went in by the rule, and names what the person changed afterwards with the kind of decision', async () => {
   const note = (n, card_, body, login = 'person') => ({ ...at(n), issue_url: `https://api.github.com/repos/o/r/issues/${card_}`, body, user: { login }, author_association: login === 'person' ? 'OWNER' : 'NONE' });
   const pass = (n, c, tab) => note(n, c, bless.record({ tab, act: 'bless', by: 'tool', body: 'x' }), 'github-actions[bot]');
   const comments = [

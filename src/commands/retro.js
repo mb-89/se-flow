@@ -1,4 +1,4 @@
-// `retro` (SPEC R5.t): how many designs and builds went in by the rule, and which of them the person changed afterwards.
+// `retro` (SPEC R5.ab): how many designs and builds went in by the rule, and which of them the person changed afterwards.
 const act = require('../node/act.js');
 const project = require('../node/project.js');
 const rest = require('../node/runner/rest.js');

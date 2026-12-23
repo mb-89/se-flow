@@ -1,4 +1,4 @@
-// Whether what a card serves exists in the project (SPEC R5.s; node only): the trace where the project has one (the setting trace), else a file of
+// Whether what a card serves exists in the project (SPEC R5.aa; node only): the trace where the project has one (the setting trace), else a file of
 // requirements (the setting requirements, else SPEC.md or requirements.md at the project's root).
 const fs = require('fs');
 const path = require('path');

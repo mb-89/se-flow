@@ -52,7 +52,7 @@ test('R9.c: the YAML reader reads maps, lists and scalars', () => {
   assert.throws(() => yaml.parse('a: 1\n    b: 2\n'), /indented more/);
 });
 
-test('R2.e, R9.c: the deadline is that of the flow section, else SE\'s in each form it writes; the section in flow.yaml holds then too', () => {
+test('R2.f, R9.c: the deadline is that of the flow section, else SE\'s in each form it writes; the section in flow.yaml holds then too', () => {
   const se = (work) => `components:\n  se:\n    config:\n      work:\n${work}`;
   const read = (files) => { const s = settings.fromFiles(files); return [s.values.deadline, s.source.deadline, s.values.depth]; };
   const flow = 'depth: 7\n';

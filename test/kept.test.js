@@ -214,7 +214,7 @@ test('R4.d: check --was names what the hand-in dropped, so a worker without GitH
   assert.match(said.join('\n'), /^point OP1 .* is gone/);
 });
 
-test('R4.d, R5.v: a hand-in that drops a forwarded fix, or a design that does not answer an inherited one, is refused', () => {
+test('R4.d, R5.ad: a hand-in that drops a forwarded fix, or a design that does not answer an inherited one, is refused', () => {
   const inherits = (list) => (b) => b.replace(/^---\n/, `---\ninherited: ${list}\n`);
   const both = inherits('["#31: a search field", "#31: a wider column", "OP3 of the old plan"]');
   const card = { ...acts.cardOf(issue(12, [L('design')], { body: both(top) })) };

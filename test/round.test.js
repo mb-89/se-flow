@@ -364,7 +364,7 @@ test('R5.o, R6.g: what is not proven stands apart from what is; a yes that waits
   assert.ok(!t.some((x) => /last run of the workflow|Up to/.test(x)), t.join('\n'));
 });
 
-test('R5.s, R6.g: a design that nobody would notice gets a second look on a small model, starts by the rule, and is built in the same round', async () => {
+test('R5.aa, R6.g: a design that nobody would notice gets a second look on a small model, starts by the rule, and is built in the same round', async () => {
   const rule = require('../src/design-rule.js');
   const CLOSE = '--' + '>';
   const body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
@@ -397,7 +397,7 @@ test('R5.s, R6.g: a design that nobody would notice gets a second look on a smal
   assert.deepStrictEqual([(await off.go({ rule: ctx })).start, off.writes], [[], []]);
 });
 
-test('R5.s: a design that nobody would notice and that is weak goes back to a worker with the remark; the second time it is the integrator\'s, and the person hears of neither', async () => {
+test('R5.aa: a design that nobody would notice and that is weak goes back to a worker with the remark; the second time it is the integrator\'s, and the person hears of neither', async () => {
   const rule = require('../src/design-rule.js');
   const CLOSE = '--' + '>';
   const me = { user: { login: 'person' }, author_association: 'OWNER' };
@@ -423,7 +423,7 @@ test('R7.d: a project that said it has no sign-in hears no word about the closed
   assert.deepStrictEqual([r.start.map((x) => x.card), r.tell], [[1], []]);
 });
 
-test('R5.s: a second look that leaves no word is asked for twice, then the person hears it', async () => {
+test('R5.aa: a second look that leaves no word is asked for twice, then the person hears it', async () => {
   const CLOSE = '--' + '>';
   const h = hub([[1, ['se:wait-input'], { comments: [{ id: 1, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}`, user: { login: 'p' }, author_association: 'OWNER', created_at: ago(90) }, { id: 2, body: 'Handed in (wait-input).', user: { login: 'p' }, author_association: 'OWNER', created_at: ago(80) }] }]], { settings: { visible: 'README.md' } });
   h.issues.get(1).body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');

@@ -1,4 +1,4 @@
-// The streams and their probable end (SPEC R2.e): src/streams.js, and the command that shows it.
+// The streams and their probable end (SPEC R2.f): src/streams.js, and the command that shows it.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -24,7 +24,7 @@ const by = (r, title) => r.streams.find((s) => s.title === title);
 const nums = (rounds) => rounds.map((r) => r.map((x) => Number(x.split('#')[1])));
 const heldOf = (r) => Object.fromEntries(r.streams.flatMap((s) => s.held).map((h) => [h.ref.split('#')[1], h.why]));
 
-test('R2.e: with a deadline a stream ends after its issues left times their measured time, with the days to spare or late (F58.b)', () => {
+test('R2.f: with a deadline a stream ends after its issues left times their measured time, with the days to spare or late (F58.b)', () => {
   const cards = () => [card(1, 'Checks'), card(2, 'help')];
   const spare = ask(cards(), { deadline: '2027-01-14' });
   assert.deepStrictEqual([spare.each, spare.count, spare.from], [2, 7, '2026-12-21']);
@@ -33,7 +33,7 @@ test('R2.e: with a deadline a stream ends after its issues left times their meas
   assert.strictEqual(by(ask(cards(), { deadline: '2027-01-08' }), 'Checks').spare, 0, 'the day of the deadline is in time');
 });
 
-test('R2.e: without a deadline the end is the same, and nothing compares it (F58.b)', () => {
+test('R2.f: without a deadline the end is the same, and nothing compares it (F58.b)', () => {
   const s = by(ask([card(1, 'Checks'), card(2, 'Checks')]), 'Checks');
   assert.deepStrictEqual([s.end, s.spare], ['2027-01-08', null]);
   const bad = ask([card(1, 'Checks')], { deadline: '2027-02-30' });
@@ -41,7 +41,7 @@ test('R2.e: without a deadline the end is the same, and nothing compares it (F58
   assert.match(bad.note, /The deadline is "2027-02-30"; expected a day like 2027-03-01; remedy: /);
 });
 
-test('R2.e: an issue that waits for a gate or for another iteration, directly or through others, is refused; the other streams keep their ends (F58.a)', () => {
+test('R2.f: an issue that waits for a gate or for another iteration, directly or through others, is refused; the other streams keep their ends (F58.a)', () => {
   const calm = [card(8, 'Pages'), card(9, 'Pages')];
   const cross = [card(1, 'Checks', { waits: [50] }), card(2, 'Checks', { waits: [1] }), card(3, 'Checks', { waits: [60] }), card(60, 'Checks', { iter: 1 }), card(61, 'Checks', { iter: null })];
   const gate = Object.assign(card(50, 'Checks', { milestone: true, waits: [60], iter: null }));
@@ -54,7 +54,7 @@ test('R2.e: an issue that waits for a gate or for another iteration, directly or
   assert.strictEqual(by(r, 'Pages').end, by(ask(calm), 'Pages').end);
 });
 
-test('R2.e: a fast stream waits at a sync point: its issue stands after the one of the other stream, and both are named (F58.c)', () => {
+test('R2.f: a fast stream waits at a sync point: its issue stands after the one of the other stream, and both are named (F58.c)', () => {
   const r = ask([card(1, 'Checks', { waits: [4] }), card(2, 'Pages'), card(3, 'Pages', { waits: [2] }), card(4, 'Pages', { waits: [3] })], { workers: 4 });
   assert.deepStrictEqual(by(r, 'Checks').issues.map((i) => i.round), [4]);
   assert.deepStrictEqual(by(r, 'Checks').waits, [{ ref: 'o/r#1', for: 'o/r#4', stream: 'S2' }]);
@@ -63,7 +63,7 @@ test('R2.e: a fast stream waits at a sync point: its issue stands after the one 
   assert.ok(lines(two, (x) => x.slice(3), NOW).includes('Checks waits for Pages: #1 comes after #3, #2 comes after #3.'), 'one line for two streams');
 });
 
-test('R2.e: a round holds no more than the workers, no issue stands before its blocker, and the order is the same each time (F58.a)', () => {
+test('R2.f: a round holds no more than the workers, no issue stands before its blocker, and the order is the same each time (F58.a)', () => {
   const cards = () => [card(1, 'Checks'), card(2, 'Checks', { waits: [7] }), card(3, 'Pages', { labels: ['se:urgent'] }), card(4, 'Pages', { waits: [1, 3] }), card(5, 'Pages', { labels: ['se:build'] }), card(6, 'Help', { waits: [4] }), card(7, 'Help')];
   for (const workers of [1, 2, 4]) {
     const plan = planOf(cards());
@@ -80,7 +80,7 @@ test('R2.e: a round holds no more than the workers, no issue stands before its b
   assert.deepStrictEqual(nums(S.schedule(plan, [...plan.cards.values()], 1).rounds), [[5], [3], [1], [4], [7], [2], [6]]);
 });
 
-test('R2.e: what gets no round is named with why, and does not hold back the rest (F58.b)', () => {
+test('R2.f: what gets no round is named with why, and does not hold back the rest (F58.b)', () => {
   const far = Object.assign(card(70, 'Checks'), { repo: 'o/other', ref: 'o/other#70' });
   const r = ask([card(1, 'Checks'), card(2, 'Checks', { labels: ['se:wait-input', 'se:parked'] }), card(3, 'Checks', { waits: [4] }), card(4, 'Checks', { waits: [3] }), card(5, 'Checks', { waits: ['o/other#70'] }),
     card(6, 'Checks', { waits: [61] }), card(61, 'Checks', { labels: ['se:backlog'] }), card(7, 'Checks', { waits: [2] }), card(8, 'Checks', { waits: [62] }), card(62, 'Checks', { iter: null }), card(9, 'Checks', { labels: ['se:output-blessed'] }), card(10, 'Checks', { waits: [9] }), far]);
@@ -91,7 +91,7 @@ test('R2.e: what gets no round is named with why, and does not hold back the res
   assert.deepStrictEqual([by(r, 'Checks').left, by(r, 'Checks').end], [9, '2027-01-08'], '1 and 10 have a round: the blocker of 10 only waits for its merge');
 });
 
-test('R2.e: the measured time counts finished work alone, and says when it is too little (F58.b)', () => {
+test('R2.f: the measured time counts finished work alone, and says when it is too little (F58.b)', () => {
   const few = ask([card(1, 'Checks')], { finished: S.finished([...closed(2), ...closed(5, { state_reason: 'not_planned' }), ...closed(3, { closed_at: at(-15) }), ...closed(1, { pull_request: {} })], NOW), deadline: '2027-02-01' });
   assert.deepStrictEqual([few.count, few.each, by(few, 'Checks').end, by(few, 'Checks').spare], [2, null, null, null]);
   assert.strictEqual(few.note, 'Too few finished issues for a date: 2 of 3.');
@@ -100,13 +100,13 @@ test('R2.e: the measured time counts finished work alone, and says when it is to
   assert.strictEqual(ask([card(1, 'Checks')], { workers: 3, finished: S.finished(closed(28), NOW) }).each, 1.5);
 });
 
-test('R2.e: an issue in the backlog leaves its stream, and the end moves closer; a stream with nothing left ends today (F58.b)', () => {
+test('R2.f: an issue in the backlog leaves its stream, and the end moves closer; a stream with nothing left ends today (F58.b)', () => {
   const ends = (labels) => by(ask([card(1, 'Checks'), card(2, 'Checks', { labels })]), 'Checks').end;
   assert.deepStrictEqual([ends([]), ends(['se:backlog'])], ['2027-01-08', '2027-01-06']);
   assert.deepStrictEqual((({ left, end }) => [left, end])(by(ask([card(1, 'Checks')]), 'Pages')), [0, '2027-01-04']);
 });
 
-test('R2.e: the file of the project says what a stream is; without it, the group of an issue is its stream', () => {
+test('R2.f: the file of the project says what a stream is; without it, the group of an issue is its stream', () => {
   const lost = ask([card(1, 'Checks'), card(2, 'Nowhere')]);
   assert.deepStrictEqual(lost.streams.map((s) => [s.id, s.title, s.left]), [['S1', 'Checks', 1], ['S2', 'Pages', 0], [null, 'In no stream', 1]]);
   assert.deepStrictEqual(ask([card(1, 'Checks')], { file: null }).streams.map((s) => [s.title, s.left]), [['AB1', 1]]);
@@ -116,7 +116,7 @@ test('R2.e: the file of the project says what a stream is; without it, the group
   assert.throws(() => ask([], { file: { streams: { S1: { title: 'A' } } } }), /S1 has no list "elements"; expected .*; remedy: /);
 });
 
-test('R2.e: without an iteration the current milestone holds the issues, else all count', () => {
+test('R2.f: without an iteration the current milestone holds the issues, else all count', () => {
   const plain = (n, waits = []) => card(n, 'Checks', { iter: null, waits });
   const gate = (n, waits) => card(n, 'Checks', { iter: null, waits, milestone: true });
   const r = ask([plain(1), plain(2), plain(3), gate(50, [1]), gate(51, [50, 2])]);
@@ -124,13 +124,13 @@ test('R2.e: without an iteration the current milestone holds the issues, else al
   assert.deepStrictEqual([ask([plain(1), plain(2)]).iteration, by(ask([plain(1), plain(2)]), 'Checks').left], [null, 2]);
 });
 
-test('R2.e: the reader asks for the closed issues of the flow, changed since a day', async () => {
+test('R2.f: the reader asks for the closed issues of the flow, changed since a day', async () => {
   const asked = [];
   await github.finished('O/R', async (m, p) => { asked.push(`${m} ${p}`); return []; }, Date.parse('2027-01-04T12:00:00Z'));
   assert.deepStrictEqual(asked, ['GET repos/o/r/issues?state=closed&labels=se%3Apackage&since=2026-12-21&per_page=100&page=1']);
 });
 
-test('R2.e: the command says one line for each stream, and writes nothing, neither here nor on GitHub (F58.b)', () => {
+test('R2.f: the command says one line for each stream, and writes nothing, neither here nor on GitHub (F58.b)', () => {
   const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
   const done = [11, 12, 13].map((n) => issue(n, [], { state: 'closed', state_reason: 'completed', created_at: ago(30), closed_at: ago(2), body: text('Checks', `AB1.${n}`) }));
   const p = project({

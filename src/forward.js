@@ -1,4 +1,4 @@
-// A fix that belongs to a later issue (SPEC R5.v): the person writes "forward to #12: <fix>" at a bless, and the fix goes into
+// A fix that belongs to a later issue (SPEC R5.ad): the person writes "forward to #12: <fix>" at a bless, and the fix goes into
 // the text of issue 12 as an open point that waits for an answer. Nothing else of the plan changes: no label, no link, no
 // state. Shared: runs in node and in the browser.
 //

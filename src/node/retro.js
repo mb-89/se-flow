@@ -1,4 +1,4 @@
-// The count for the retro (SPEC R5.t; the person, 22 Dec: "if we see too often in retros that we need to change decisions that the agent
+// The count for the retro (SPEC R5.ab; the person, 22 Dec: "if we see too often in retros that we need to change decisions that the agent
 // made, then we need to let the agents make less decisions"): what went in by the rule, and which of it the person changed afterwards.
 // It names no threshold: the person reads the number and the cases, and decides. All from GitHub, so no state is kept.
 const answers = require('../answers.js');

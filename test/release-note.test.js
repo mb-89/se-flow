@@ -1,4 +1,4 @@
-// The trailer that a release is written from (SPEC R5.u). That Git reads it from a merge is shown in rehearsal.test.js.
+// The trailer that a release is written from (SPEC R5.ac). That Git reads it from a merge is shown in rehearsal.test.js.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -8,7 +8,7 @@ const { body: BODY } = require('./fixtures/acts/github.js');
 
 const card = (text) => `---\nid: A1\n---\n# A1 One\n\n## Overview\n\nOutcome: ${text}\n\n| ID | Question |\n|---|---|\n`;
 
-test('R5.u: the note is the first sentence of the Outcome, whole and in one line', () => {
+test('R5.ac: the note is the first sentence of the Outcome, whole and in one line', () => {
   for (const [text, want] of [
     ['The page shows a clock.', 'The page shows a clock'],
     ['The page shows a clock. It ticks. It rings.', 'The page shows a clock'],
@@ -23,7 +23,7 @@ test('R5.u: the note is the first sentence of the Outcome, whole and in one line
   assert.match(outcome(BODY), /^a person who sees an error .* searching the ID$/);
 });
 
-test('R5.u: Git reads the note beside the other trailers; a change nobody notices has none', () => {
+test('R5.ac: Git reads the note beside the other trailers; a change nobody notices has none', () => {
   const git = (message) => spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
   const o = { body: card('The page shows a clock.'), id: 'A1', authors: ['Ann <a@x>', 'Ann <a@x>', 'Bob <b@x>'] };
   assert.deepStrictEqual(git(`Merge work/A1: A1 One\n\nThe output of the card 1.\n\n${trailers({ ...o, seen: true })}`), ['Release-Note: The page shows a clock (A1)', 'Co-authored-by: Ann <a@x>', 'Co-authored-by: Bob <b@x>']);

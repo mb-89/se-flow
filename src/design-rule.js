@@ -1,4 +1,4 @@
-// The one rule by which a design starts without the bless of the person (SPEC R5.s; the person, 22 Dec: "designs I would not notice. I
+// The one rule by which a design starts without the bless of the person (SPEC R5.aa; the person, 22 Dec: "designs I would not notice. I
 // guess yes ... Every design needs to serve something"). The rule of the output is its other half (src/merge.js judge): a build that
 // changes something a person sees waits for them, whoever let its design start. The setting `by_rule` switches both off or narrows them.
 // Shared: runs in node and in the browser.

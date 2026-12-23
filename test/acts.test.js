@@ -529,7 +529,7 @@ test('R4.b, R5.g: text in curly braces reaches GitHub as it is, in a hand-in, a 
   assert.ok(wait.writes()[0].body.body.includes(braces));
 });
 
-test('R4.a, R5.s: the evidence of a second look holds no private data either', async () => {
+test('R4.a, R5.aa: the evidence of a second look holds no private data either', async () => {
   const https = require('../src/node/https.js');
   const [real, env, asked] = [https.fetch, { ...process.env }, []];
   https.fetch = async (url, init) => { asked.push(init.method); const x = /comments/.test(url) ? [] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };

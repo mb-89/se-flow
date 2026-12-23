@@ -74,7 +74,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   refused. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps `step`, `with_person`, `after` and `bless`.
   A send back, a yes with changes and the merge are those of every output. (UC1, UC4, UC5)
 
-- e. `streams` says for each stream how much is left and when it probably ends. A stream is a line of issues that runs beside the
+- f. `streams` says for each stream how much is left and when it probably ends. A stream is a line of issues that runs beside the
   others: the file that the setting `streams` names has the elements of each; without it, the group of an issue is its stream. The open
   issues of the current iteration stand in rounds of at most `max_workers`, each after its blockers: what a worker has now first, then what
   is urgent, then what most others wait for. One issue takes as long as one took in the last 14 days, its waiting too; fewer than 3
@@ -347,34 +347,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
-- v. The Plan shows the streams of each repository (R2.e) as a progress map: for each stream how many issues are left, the day it
+- v. The Plan shows the streams of each repository (R2.f) as a progress map: for each stream how many issues are left, the day it
   probably ends, and how that stands to the deadline, with a bar of what is in work, waits, is ready or is blocked. It is folded,
   and its one line says whether all streams are in time. An opened stream lists its issues in the order of the schedule, each with its
   day. The green points that the file names stand below, and an issue that crosses a gate stands apart, with its reason. The page asks
   for the finished issues only while the Plan is open, every five minutes at most. No measured time leaves the memory of the page:
   neither its storage nor a request holds one. (UC5)
 
-- s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
-  its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
-  asks the person; it says itself what a person would notice, and says `noticed: nothing`; a second agent, not its author, looked for something and found
-  nothing, and its word with its evidence stands on the card for this text; no file it names is a document, a page or a text of rules that
-  a person sees (`visible`); and the person marked, parked or sent back neither the card nor one of its group (the first part of its id). The round
-  asks, and starts one session of a small model for the second looks. It answers two questions, apart: would the person notice it (in doubt, yes), and would
-  the build be right? Something seen goes to the person. A design that is wrong or weak, and that nobody would notice, goes back to a worker with the remark, and
-  the second time to the integrator; the person hears of neither. A design that says "nothing" and still waits is named with the reason. The build is judged
-  as every other (o): one that changes something a person sees waits for them. (UC4, UC5, UC7)
-- t. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
-  corrected by a card that says so with `corrects`), with the kind of decision; and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
-  path or group, for designs and builds, from the next round on. (UC5)
-- u. A release is written from Git (22 Dec). Where the build of a card changes something a person sees (`visible`, as in o), the message of its merge
-  ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`, for a merge commit and a squash alike. Another build has none. It stands in the last
-  paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
-- v. A bless forwards a fix to a later issue: a line `forward to #12: <fix>` in its text, on the page and in the command `bless`. The fix becomes
-  an open point of the Design of that issue, or an entry of its `inherited` where it has no Design yet, and says which issue it came from. Nothing
-  else of the plan changes, and a bless with only such lines is a plain bless. The named issue is an open work item that waits for the blessed
-  one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
-  line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue.
-  A step (R2.e) forwards to every open work item whose design is not blessed: no link says what comes after a step of the process. (UC5)
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and `SE-Blessed: <login> <time>`, beside the
   note of a release; for a step also `SE-Step: <step>` with the evidence that was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest
   checkpoint of the step on the branch. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines.
@@ -406,6 +385,27 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   wrote there stays. It lists each commit that names no issue, and `--commit <commit> --card <n>` names it. No push to the branch is forced. Right before anything goes into the base, one last
   look asks Git and the answers alone, and no note of the tool: each line, file and mode of the change is in the own commits of an issue whose newest answer is a yes to exactly
   that state. Else nothing goes in, the issue stays blessed, and the tool names the lines and whose they are. A hand-in is asked the same, before anybody reads it. (UC4, UC5, UC6)
+- aa. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
+  its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
+  asks the person; it says itself what a person would notice, and says `noticed: nothing`; a second agent, not its author, looked for something and found
+  nothing, and its word with its evidence stands on the card for this text; no file it names is a document, a page or a text of rules that
+  a person sees (`visible`); and the person marked, parked or sent back neither the card nor one of its group (the first part of its id). The round
+  asks, and starts one session of a small model for the second looks. It answers two questions, apart: would the person notice it (in doubt, yes), and would
+  the build be right? Something seen goes to the person. A design that is wrong or weak, and that nobody would notice, goes back to a worker with the remark, and
+  the second time to the integrator; the person hears of neither. A design that says "nothing" and still waits is named with the reason. The build is judged
+  as every other (o): one that changes something a person sees waits for them. (UC4, UC5, UC7)
+- ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
+  corrected by a card that says so with `corrects`), with the kind of decision; and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
+  path or group, for designs and builds, from the next round on. (UC5)
+- ac. A release is written from Git (22 Dec). Where the build of a card changes something a person sees (`visible`, as in o), the message of its merge
+  ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`, for a merge commit and a squash alike. Another build has none. It stands in the last
+  paragraph with the other trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
+- ad. A bless forwards a fix to a later issue: a line `forward to #12: <fix>` in its text, on the page and in the command `bless`. The fix becomes
+  an open point of the Design of that issue, or an entry of its `inherited` where it has no Design yet, and says which issue it came from. Nothing
+  else of the plan changes, and a bless with only such lines is a plain bless. The named issue is an open work item that waits for the blessed
+  one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
+  line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue.
+  A step (R2.e) forwards to every open work item whose design is not blessed: no link says what comes after a step of the process. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

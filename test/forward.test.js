@@ -1,4 +1,4 @@
-// A fix that a bless forwards to a later issue (SPEC R5.v). The checks are the real ones; GitHub is recorded.
+// A fix that a bless forwards to a later issue (SPEC R5.ad). The checks are the real ones; GitHub is recorded.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -37,7 +37,7 @@ function world({ target = {}, state = 'wait-input', links = {}, comments = {}, f
 const points = (body) => C.workItem(body).chapters.Design.points.filter((p) => p.shape === 'open points');
 const answerOf = (w) => w.writes().find((c) => c.path === 'issues/31/comments').body.body;
 
-test('R5.v: the lines come out of the text, whatever their case; a line that names no issue or no fix is refused', () => {
+test('R5.ad: the lines come out of the text, whatever their case; a line that names no issue or no fix is refused', () => {
   assert.deepStrictEqual(forward.split(`Good.\n${TO12}\r\n  Forward to 7:  say "why" \nAll else is fine.`),
     { text: 'Good.\nAll else is fine.', lines: [{ to: '#12', fix: FIX }, { to: '7', fix: "say 'why'" }] });
   assert.deepStrictEqual(forward.split('forward to me/other#3: x').lines, [{ to: 'me/other#3', fix: 'x' }]);
@@ -46,7 +46,7 @@ test('R5.v: the lines come out of the text, whatever their case; a line that nam
   for (const bad of ['forward to #12', 'forward to #12:  ', 'forward to the next: x', 'forward to']) assert.throws(() => forward.split(bad), /forward to #<number>: <fix>.*remedy/, bad);
 });
 
-test('R5.v: the fix is an open point of the named later issue, and nothing else of the plan changes (T1, T2, T5)', async () => {
+test('R5.ad: the fix is an open point of the named later issue, and nothing else of the plan changes (T1, T2, T5)', async () => {
   const w = world();
   const before = points(DESIGN).map((p) => p.id);
   const labels = JSON.stringify(w.store[12].labels);
@@ -71,7 +71,7 @@ test('R5.v: the fix is an open point of the named later issue, and nothing else 
   assert.ok(text.includes(`Forwarded to #12: ${FIX}`), text);
 });
 
-test('R5.v: other text beside the line is a bless with changes, and a send back keeps the line as text', async () => {
+test('R5.ad: other text beside the line is a bless with changes, and a send back keeps the line as text', async () => {
   const w = world();
   await w.bless(`${TO12}\nRename the button.`);
   assert.match(answerOf(w), /"act":"bless-with-changes"[^]*Forwarded to #12[^]*Rename the button\./);
@@ -81,7 +81,7 @@ test('R5.v: other text beside the line is a bless with changes, and a send back 
   assert.strictEqual(s.store[12].body, DESIGN);
 });
 
-test('R5.v: an issue with no design yet takes the fix into `inherited`, also beside what stands there', async () => {
+test('R5.ad: an issue with no design yet takes the fix into `inherited`, also beside what stands there', async () => {
   const w = world({ state: 'backlog', target: { body: OVERVIEW } });
   await w.bless(`forward to #12: say "why", a | b`);
   const body = w.store[12].body;
@@ -92,7 +92,7 @@ test('R5.v: an issue with no design yet takes the fix into `inherited`, also bes
   assert.deepStrictEqual(B.front(v.store[12].body).fields.inherited, ['OP3 of the old plan', `#31: ${FIX}`]);
 });
 
-test('R5.v: a list that says None, and a design without the list, get the table; a pipe in the fix stays in its cell', async () => {
+test('R5.ad: a list that says None, and a design without the list, get the table; a pipe in the fix stays in its cell', async () => {
   const at = DESIGN.indexOf('### Open points');
   const bottom = DESIGN.slice(DESIGN.lastIndexOf('Bottom line:'));
   for (const lists of ['### Open points\n\nNone.\n\n', '### Open points\n\n', '']) {
@@ -105,7 +105,7 @@ test('R5.v: a list that says None, and a design without the list, get the table;
   }
 });
 
-test('R5.v: a target that is not later, done, no work item or blessed already is refused, and nothing is written (T3)', async () => {
+test('R5.ad: a target that is not later, done, no work item or blessed already is refused, and nothing is written (T3)', async () => {
   const sentBack = (tab) => ({ 12: [{ body: `<!-- se:answer {"v":1,"tab":"${tab}","act":"send-back"} -->\nx`, author_association: 'OWNER', user: { login: 'me' } }] });
   for (const [name, w, why] of [
     ['not later', world({ links: { 20: [] } }), /#12 does not come after #31/],
@@ -129,7 +129,7 @@ test('R5.v: a target that is not later, done, no work item or blessed already is
   await world({ state: 'sent-back', comments: sentBack('input') }).bless(TO12);
 });
 
-test('R5.v, R2.e: a step forwards to an issue that has no link to it, and stays a plain bless', async () => {
+test('R5.ad, R2.e: a step forwards to an issue that has no link to it, and stays a plain bless', async () => {
   const step = { body: require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/step.md'), 'utf8') };
   const w = world({ from: step, links: { 20: [] } });
   await w.bless(TO12);
@@ -138,14 +138,14 @@ test('R5.v, R2.e: a step forwards to an issue that has no link to it, and stays 
   await assert.rejects(world({ from: step, links: { 20: [] }, state: 'build' }).bless(TO12), /a design you blessed already/);
 });
 
-test('R5.v: a loop of links ends; an agent forwards nothing, for the bless is the person\'s', async () => {
+test('R5.ad: a loop of links ends; an agent forwards nothing, for the bless is the person\'s', async () => {
   await assert.rejects(world({ links: { 20: [12] } }).bless(TO12), /does not come after/);
   const w = world();
   await assert.rejects(w.bless(TO12, { role: 'agent' }), /a move of person/);
   assert.deepStrictEqual(w.writes(), []);
 });
 
-test('R5.v: the same line twice gives one open point, and a dry run writes nothing (T4)', async () => {
+test('R5.ad: the same line twice gives one open point, and a dry run writes nothing (T4)', async () => {
   const w = world();
   const dry = await w.bless(TO12, { dry: true });
   assert.deepStrictEqual([dry.forwarded[0].to, w.writes()], ['#12', []]);
@@ -156,7 +156,7 @@ test('R5.v: the same line twice gives one open point, and a dry run writes nothi
   assert.strictEqual(w.store[12].body, body);
 });
 
-test('R5.v: an issue of another repository is read and written there, and names this one whole', async () => {
+test('R5.ad: an issue of another repository is read and written there, and names this one whole', async () => {
   const there = { repository_url: 'https://api.github.com/repos/o/other' }, here = { repository_url: 'https://api.github.com/repos/o/r' };
   const target = issue(12, [L('wait-input')], { body: DESIGN, ...there });
   const f = fake({

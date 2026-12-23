@@ -1,4 +1,4 @@
-// The streams (SPEC R2.e): the lines of issues that run beside each other, how much each has left, and when it probably ends.
+// The streams (SPEC R2.f): the lines of issues that run beside each other, how much each has left, and when it probably ends.
 // The time comes from the issues that were finished lately, so it holds the days on which an issue waited, too. Shared by the
 // page and node: it opens no file, asks nothing, writes nothing, and the caller gives the time.
 //

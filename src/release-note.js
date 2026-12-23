@@ -1,4 +1,4 @@
-// The trailer by which a release is written from Git (SPEC R5.u): `Release-Note: <one sentence, what changes> (<ID>)` in the message of the commit
+// The trailer by which a release is written from Git (SPEC R5.ac): `Release-Note: <one sentence, what changes> (<ID>)` in the message of the commit
 // that brings a card's work into the base, only where a person notices the change. The sentence is the card's Outcome. Shared.
 'use strict';
 const B = require('./body.js');

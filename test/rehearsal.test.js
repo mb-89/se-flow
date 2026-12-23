@@ -147,7 +147,7 @@ async function built(o = {}, cards = [cardOf(1)]) {
   return w;
 }
 
-test('R5.s, R5.o: a card that nobody would notice goes from ready to merged with no word of the person: a second agent looks, the rule lets the design start, and the build merges', async () => {
+test('R5.aa, R5.o: a card that nobody would notice goes from ready to merged with no word of the person: a second agent looks, the rule lets the design start, and the build merges', async () => {
   const c = cardOf(1, { plain: true });
   c.body = c.body.replace('refs:', 'noticed: nothing\nrefs:');
   const w = await rehearsal([c], { files: { 'SPEC.md': '**Q5 Errors.** Each error names its remedy.\n' } });
@@ -358,7 +358,7 @@ for (const only of ['merge', 'squash']) {
       assert.strictEqual(rest.some((x) => x.includes('SE-Version: 9')), only === 'merge', 'a squash has no commit of the branch');
     } finally { await w.close(); }
   });
-  test(`R5.u: the ${only} of a build that a person notices carries its release note, and Git reads it; that of another build carries none`, async () => {
+  test(`R5.ac: the ${only} of a build that a person notices carries its release note, and Git reads it; that of another build carries none`, async () => {
     const w = await built({ settings: 'by_rule: "off"\n', files: { 'flow.yaml': 'batch: "off"\nvisible: "ER1.1.txt !ER1.2.txt"\n' } }, [cardOf(1), cardOf(2)]);
     try {
       w.only = [only];

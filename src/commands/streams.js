@@ -1,4 +1,4 @@
-// `streams` (SPEC R2.e): for each stream how much is left, when it probably ends, and whether that is before the deadline. It only reads.
+// `streams` (SPEC R2.f): for each stream how much is left, when it probably ends, and whether that is before the deadline. It only reads.
 const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const github = require('../node/github.js');

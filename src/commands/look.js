@@ -1,4 +1,4 @@
-// `look <card>` (SPEC R5.s): the second look at a design that says a person would notice nothing. Without --found it gives what to read:
+// `look <card>` (SPEC R5.aa): the second look at a design that says a person would notice nothing. Without --found it gives what to read:
 // the design, and what a person of this project sees. With --found it writes the word of this agent on the card, with its evidence.
 const act = require('../node/act.js');
 const acts = require('../acts.js');

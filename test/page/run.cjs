@@ -853,7 +853,7 @@ test('T28 one bless button: text in the box makes it a bless with changes', asyn
   assert(!help.includes('Bless with changes</b>') && help.includes('comment bubble'), 'help explains the one button');
 });
 
-test('T28b a line "forward to #<n>: <fix>" goes to the later issue, and the bless stays a plain one; one that cannot go there leaves the text and writes nothing (R5.v)', async (b, fake) => {
+test('T28b a line "forward to #<n>: <fix>" goes to the later issue, and the bless stays a plain one; one that cannot go there leaves the text and writes nothing (R5.ad)', async (b, fake) => {
   seedStates(fake);
   const design = WI_BODY.slice(0, WI_BODY.indexOf('\n## Implementation'));
   fake.add({ number: 80, title: 'Later', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: design, blockedBy: [7] });
