@@ -5,78 +5,16 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
-const { github, runFlow, sh, names, OWN } = require('./actions.js');
+const { sh } = require('./actions.js');
 const { tmp } = require('./tmp.js');
-const workflows = require('../src/node/runner/workflows.js');
+const { DEV, bodyOf, deciding, start } = require('./provisional-world.js');
 const acts = require('../src/acts.js');
-const act = require('../src/node/act.js');
 const template = require('../src/template/index.js');
-const versions = require('../src/template/versions.js');
 const provisional = require('../src/provisional.js');
-const { repository } = require('../src/node/repository.js');
-const { shared } = require('../src/node/shared.js');
-const { sync } = require('../src/node/provisional.js');
 const { fromIssue } = require('../src/card.js');
 const { mk, world: plans } = require('./helpers.js');
 const pull = require('../src/pull.js');
-const { issue, body } = require('./fixtures/acts/github.js');
-
-const MERGE = workflows.merge();
-const DEV = 'provisional/dev';
-const PLAIN = body.replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:');
-const ASKS = PLAIN.replace(/(### Open points\n\n\|[^\n]*\n\|[^\n]*\n)/, '$1| OP1 | Which name does the command get? | Two fit. | decision | `count` or `tally` | `count` | |\n');
-const DESIGN = (b) => b.slice(0, b.indexOf('## Implementation'));
-const bodyOf = (n, asks) => (asks ? ASKS : PLAIN).replace(/ER1\.4/g, `ER1.${n}`).replace(/^blocked_by: .*$/m, 'blocked_by: []').replace(/^where: .*$/m, 'where: [a.txt, b.txt, c.txt, shared.txt]');
-const CHOICE = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | OP1: `count` | `tally` | It is the shorter word. |\n\n';
-const deciding = (b) => b.replace(/(## Implementation[\s\S]*?)(### Deviations)/, `$1${CHOICE}$2`);
-
-async function start(cards, { setting = 'on' } = {}) {
-  const issues = Object.fromEntries(cards.map(({ n, asks, blockedBy = [], state = 'se:wait-input', text }) => [n, { ...issue(n, [state], { title: `Part ${n}`, body: text || DESIGN(bodyOf(n, asks)), blockedBy }), notes: [] }]));
-  const w = await github({ issues, files: { 'flow.yaml': `batch: "off"\nmerge: "on"\nprovisional: "${setting}"\nrunner_check: check.yml\nvisible: "README.md"\n`, 'shared.txt': 'one\ntwo\nthree\n' } });
-  w.plumbing = true;
-  w.tokens.session = { issues: 'write', contents: 'write', 'pull-requests': 'write', actions: 'write' };
-  const request = (method, p, b) => new Promise((ok, no) => {
-    const r = http.request({ host: '127.0.0.1', port: w.port, path: `/repos/o/r/${p}`, method, headers: { authorization: 'Bearer session' } }, (res) => {
-      let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => { const j = JSON.parse(t); if (res.statusCode < 300) ok(j); else no(Object.assign(new Error(j.message), { status: res.statusCode })); });
-    });
-    r.on('error', no); r.end(b ? JSON.stringify(b) : undefined);
-  });
-  const repo = { owner: 'o', name: 'r', full: 'o/r' };
-  const tree = tmp();
-  sh(['clone', '-q', `file://${w.git}`, tree]);
-  const open = () => shared(repository({ tree, repo: 'o/r' }), { base: 'main', branch: DEV });
-  const how = { request, repo, shared: open, env: {} };
-  const opts = { role: 'agent', base: 'main', provisional: setting, provisional_branch: DEV };
-  let nth = 0;
-  // A worker writes files on the branch of its claim, in a checkout of its own.
-  w.write = (n, files, more = () => {}) => {
-    const mine = tmp();
-    sh(['clone', '-q', '-b', `work/ER1.${n}`, `file://${w.git}`, mine]);
-    more(mine);
-    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(mine, f), t);
-    sh(['add', '-A'], mine); sh(['commit', '-q', '-m', `Build ${n}, ${nth += 1}`], mine); sh(['push', '-q', 'origin', `work/ER1.${n}`], mine);
-  };
-  w.claim = (n) => act.run(n, 'pull', { ...opts, by: 'a worker session' }, how);
-  w.push = (n, text) => act.run(n, 'push', { ...opts, body: versions.stamp(issues[n].body, text, { date: '2026-12-23', event: 'Built', by: '', what: 'The work.' }), built: { nothing: false, local: () => '' } }, how);
-  w.build = async (n, files, text) => { const r = await w.claim(n); w.write(n, files); await w.push(n, text || bodyOf(n)); return r; };
-  w.sync = () => sync(open(), { request, repo: 'o/r' });
-  w.answer = async (n, name, o = {}) => {
-    const i = issues[n];
-    const plan = acts.steps(fromIssue(i, { comments: i.notes }), name, { role: 'person', ...o });
-    for (const s of plan.steps) {
-      await request(s.method, s.path, s.body);
-      if (/comments$/.test(s.path)) Object.assign(i.notes[i.notes.length - 1], { author_association: 'OWNER', user: { login: 'person' } });
-    }
-  };
-  w.merge = async () => { const r = await runFlow(MERGE, { world: w, runId: `5${nth += 1}`, beside: true }); assert.strictEqual(r.jobs.merge.result, 'success', r.jobs.merge.log); return r.jobs.merge.log; };
-  w.files = (ref) => sh(['ls-tree', '-r', '--name-only', ref], w.git).split('\n').filter((f) => /\.txt$/.test(f));
-  w.show = (ref, f) => sh(['show', `${ref}:${f}`], w.git);
-  w.at = (n) => (issues[n].state === 'closed' ? 'closed' : names(issues[n]).filter((l) => l !== 'se:package').sort().join(' '));
-  w.words = (n) => issues[n].notes.map((c) => c.body).join('\n----\n');
-  w.log = (ref) => sh(['log', '--first-parent', '--format=%s', ref], w.git).split('\n');
-  return w;
-}
+const { issue } = require('./fixtures/acts/github.js');
 
 test('R5.y, R5.z: a design that waits is built on the shared branch, its worker decides the open points, others build on it, and main gets each issue\'s own work after its bless', async () => {
   const w = await start([{ n: 1, asks: true }, { n: 2, blockedBy: [1] }, { n: 3 }]);
@@ -163,11 +101,11 @@ test('R4.f, R5.z: a provisional build is held to its design before its work join
     await w.build(1, { 'a.txt': 'a\n' });
     const at = w.log(DEV).length;
     await w.claim(2);
-    w.write(2, { 'b.txt': 'b\n', 'out.txt': 'x\n' });
-    await assert.rejects(w.push(2, bodyOf(2)), (e) => /`out\.txt` changed, and `where` does not name it/.test(e.message) && !/a\.txt` changed/.test(e.message));
+    w.write(2, { 'b.txt': 'b\n', 'other.txt': 'x\n' });
+    await assert.rejects(w.push(2, bodyOf(2)), (e) => /`other\.txt` changed, and `where` does not name it/.test(e.message) && !/a\.txt` changed/.test(e.message));
     assert.strictEqual(w.log(DEV).length, at, 'a refused hand-in joins nothing');
     assert.strictEqual(w.at(2), 'se:build se:provisional');
-    w.write(2, {}, (mine) => sh(['rm', '-q', 'out.txt'], mine));
+    w.write(2, {}, (mine) => sh(['rm', '-q', 'other.txt'], mine));
     await w.push(2, bodyOf(2));
     assert.match(w.issues[2].body, /### Changes\n\n- `b\.txt` \+1 -0\n/, 'its own changes alone');
     assert.strictEqual(w.log(DEV)[0], 'Provisional ER1.2 #2');
@@ -184,19 +122,52 @@ test('R5.o, R5.z: a blessed work that conflicts with main and is reworked asks f
     sh(['commit', '-q', '-am', 'By hand'], mine); sh(['push', '-q', 'origin', 'main'], mine);
     await w.answer(1, 'bless');
     await w.merge();
-    assert.strictEqual(w.at(1), 'se:sent-back', w.words(1));
+    assert.strictEqual(w.at(1), 'se:provisional se:sent-back', w.words(1));
     await w.claim(1);
     w.write(1, { 'shared.txt': 'ONE uno\ntwo\nthree\n' }, (at) => { try { sh(['merge', '-q', 'origin/main'], at); } catch (e) { /* the files that follow solve it */ } });
     await w.push(1, bodyOf(1));
     await w.merge();
-    assert.strictEqual(w.at(1), 'se:wait-output', w.words(1));
-    assert.match(w.words(1), /Waits for you: Bless it again: /);
+    assert.strictEqual(w.at(1), 'se:provisional se:wait-output', 'the first yes stands for nothing any more');
+    assert.strictEqual(w.show('main', 'shared.txt'), 'uno\ntwo\nthree');
     await w.answer(1, 'bless');
     await w.merge();
     await w.sync();
     await w.merge();
     assert.strictEqual(w.show('main', 'shared.txt'), 'ONE uno\ntwo\nthree', `${w.at(1)}\n${w.words(1)}`);
     assert.strictEqual(w.at(1), 'closed');
+  } finally { await w.close(); }
+});
+
+for (const [how, handIn] of [['by its hand-in', (w) => w.push(1, bodyOf(1))], ['past the hand-in, as a tool of before did it', (w) => { w.waits(1); w.issues[1].labels = [{ name: 'se:package' }, { name: 'se:wait-output' }]; }]]) test(`R5.o, R5.z: no yes stands after a join that brought the provisional work of another issue along, ${how}, and main never gets that work`, async () => {
+  const w = await start([{ n: 1, state: 'se:build', text: bodyOf(1) }, { n: 2 }]);
+  try {
+    // The first one has a blessed design, and its branch is beside the shared one.
+    const m = w.clone('main');
+    sh(['checkout', '-q', '-b', 'work/ER1.1'], m);
+    w.put(m, { 'shared.txt': 'ONE\ntwo\nthree\n' }, 'Build 1');
+    sh(['push', '-q', 'origin', 'work/ER1.1'], m);
+    w.waits(1);
+    w.issues[1].labels = [{ name: 'se:package' }, { name: 'se:wait-output' }];
+    // Code that nobody sees: what is in it would not stop a yes by itself.
+    await w.build(2, { 'f.js': 'x\n' });
+    w.main({ 'shared.txt': 'one\nTWO\nthree\n' });
+    await w.answer(1, 'bless');
+    await w.merge();
+    assert.strictEqual(w.at(1), 'se:sent-back', w.words(1));
+    assert.match(w.words(1), /The yes of the person stands where the join changes nothing that they see/);
+    // Its rework takes the shared branch in, and with it the second one, which nobody blessed.
+    await w.claim(1);
+    w.write(1, { 'shared.txt': 'ONE\nTWO\nthree\n' }, (at) => { sh(['merge', '-q', '--no-edit', `origin/${DEV}`], at); try { sh(['merge', '-q', 'origin/main'], at); } catch (e) { /* the files that follow solve it */ } });
+    await handIn(w);
+    await w.merge();
+    assert.strictEqual(w.at(1), 'se:wait-output', w.words(1));
+    assert.match(w.words(1), /Waits for you: Bless it again: /);
+    await w.answer(1, 'bless');
+    const log = await w.merge();
+    assert.doesNotMatch(sh(['ls-tree', '-r', '--name-only', 'main'], w.git), /f\.js/, log);
+    assert.strictEqual(w.show('main', 'shared.txt'), w.at(1) === 'closed' ? 'ONE\nTWO\nthree' : 'one\nTWO\nthree');
+    assert.ok(w.at(1) === 'closed' || /#2/.test(log), `it went in alone, or the log says whose work is in the way: ${log}`);
+    assert.strictEqual(w.at(2), 'se:provisional se:wait-output');
   } finally { await w.close(); }
 });
 
@@ -254,7 +225,7 @@ test('R5.z: work that somebody merged there by hand goes to its issue: its decis
     by(1, 'a.txt', 'Provisional ER1.1 #1\n\nWhat the owner sees: nothing.\n\nProvisional decisions:\n- The word is `count`; instead of `tally`; why: it is shorter; if no: one line changes.\n- The table stays. Instead of: a list | or text.\n  Why: "one form". With a no: it goes.\n');
     sh(['push', '-q', 'origin', DEV], mine);
     const r = await w.sync();
-    assert.match(r.did.join('\n'), /#1 waits for the person, provisional, with 2 decisions from its commit/);
+    assert.match(r.did.join('\n'), /#1 waits for the person, provisional, with 2 decisions from 1 commit/);
     assert.strictEqual(w.at(1), 'se:provisional se:wait-output');
     const text = w.issues[1].body;
     assert.deepStrictEqual(template.gaps(text, 'wait-output', { trace: null }), []);
@@ -291,8 +262,7 @@ test('R5.y: a branch that holds the provisional work of another issue does not g
     await w.build(1, { 'a.txt': 'a\n' });
     sh(['branch', 'work/ER1.2', DEV], w.git);
     w.write(2, { 'b.txt': 'b\n' });
-    w.issues[2].notes.push({ id: 1, body: `Handed in (wait-output).${require('../src/merge.js').headMark(w.tip('work/ER1.2'))}`, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
-    w.pulls.push('work/ER1.2');
+    w.waits(2);
     await w.answer(2, 'bless');
     assert.match(await w.merge(), /#2: its branch holds the work of #1, which is not in main/);
     assert.deepStrictEqual(w.files('main'), ['shared.txt']);

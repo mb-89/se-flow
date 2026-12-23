@@ -18,9 +18,13 @@ function repository(ctx) {
     try { return run(args, { env }); } catch (e) { throw /rejected/.test(e.message) ? e : Object.assign(e, { fault: 'platform', passing: true }); }
   }, { wait: ctx.wait });
   const at = (ref) => { try { return run(['rev-parse', '-q', '--verify', `${ref}^{commit}`]); } catch (e) { if (e.fault) throw e; return ''; } };
-  const commit = (tree, parents, message) => run([...who, 'commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
-  const trees = (args) => {
-    try { return { tree: run(['merge-tree', '--write-tree', '--name-only', '--no-messages', ...args]) }; } catch (e) {
+  // The tree of a commit never changes, so git is asked once.
+  const known = new Map();
+  const treeOf = (c) => { if (!known.has(c)) known.set(c, run(['rev-parse', `${c}^{tree}`])); return known.get(c); };
+  const commit = (tree, parents, message) => { const c = run([...who, 'commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]); known.set(c, tree); return c; };
+  // `favour`: 'ours' or 'theirs' decides each conflict of lines; one of whole files stays.
+  const trees = (args, favour) => {
+    try { return { tree: run(['merge-tree', '--write-tree', '--name-only', '--no-messages', ...(favour ? ['-X', favour] : []), ...args]) }; } catch (e) {
       if (e.status !== 1) throw e;
       return { conflicts: [...new Set(e.out.split('\n').slice(1).filter(Boolean))] };
     }
@@ -35,14 +39,16 @@ function repository(ctx) {
     return names.map((file) => ({ file, text: changed(from, to, file), whole: `${show(from, file)}\n${show(to, file)}` }));
   };
   return {
-    fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', target, '+refs/heads/*:refs/remotes/origin/*']),
+    // A cloud session's checkout may hold the newest commits alone, and a merge needs the point where two branches parted.
+    fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', ...(run(['rev-parse', '--is-shallow-repository']) === 'true' ? ['--unshallow'] : []), target, '+refs/heads/*:refs/remotes/origin/*']),
     tip: (branch) => at(`refs/remotes/origin/${branch}`),
     holds: (commit, inside) => { try { run(['merge-base', '--is-ancestor', inside, commit]); return true; } catch (e) { if (e.fault) throw e; return false; } },
     // `into` with `from` merged into it: { commit } or { conflicts: [files] }.
-    merge: (into, from, message) => { const t = trees([into, from]); return t.conflicts ? t : { commit: commit(t.tree, [into, from], message) }; },
+    merge: (into, from, message, favour) => { const t = trees([into, from], favour); return t.conflicts ? t : { commit: commit(t.tree, [into, from], message) }; },
     // `ours` with what changed from `base` to `theirs`: { tree } or { conflicts: [files] }.
-    three: (base, ours, theirs) => trees([`--merge-base=${base}`, ours, theirs]),
+    three: (base, ours, theirs, favour) => trees([`--merge-base=${base}`, ours, theirs], favour),
     commit,
+    at,
     push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
     // Another history in place of the commit `was`, and of nothing newer.
     replace: (commit, branch, was) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', `--force-with-lease=refs/heads/${branch}:${was}`, target, `${commit}:refs/heads/${branch}`]),
@@ -50,7 +56,7 @@ function repository(ctx) {
     authors: (base, commit) => run(['log', '--format=%(trailers:key=Co-authored-by,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
     // The checkpoints of the process on a branch, which SE writes into its commits.
     steps: (base, commit) => checkpoints(run(['log', '--format=%(trailers:only,unfold)%x1e', `${base}..${commit}`])),
-    tree: (commit) => at(commit) && run(['rev-parse', `${commit}^{tree}`]),
+    tree: (commit) => { try { return treeOf(commit); } catch (e) { if (e.fault) throw e; return ''; } },
     run,
     // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
     onlyBase: (tip, head, base) => {
@@ -61,7 +67,7 @@ function repository(ctx) {
         try { run(['merge-base', '--is-ancestor', from, base]); } catch (e) { if (e.fault) throw e; return false; }
         let tree;
         try { tree = run(['merge-tree', '--write-tree', '--no-messages', into, from]); } catch (e) { if (e.fault) throw e; return false; }
-        if (tree !== run(['rev-parse', `${c}^{tree}`])) return false;
+        if (tree !== treeOf(c)) return false;
         c = into;
       }
       return c.startsWith(head);

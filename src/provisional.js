@@ -8,9 +8,10 @@
 //   onto(card, blockers, setting)    whether a build of the card may stand on its open blockers (cards)
 //   gaps(body)                       the open points of the design that its worker left undecided
 //   says(card, on, branch)           what the comment of the claim says, and what its worker reads first; on: the blockers it stands on
+//   is(card)                         whether the output that waits, or has its yes, was handed in as provisional: its mark, or the words of the tool
 //   unblessed(card, yes)             whether the newest yes to an output leaves its design out
 //   message(card, body)              the message of its commit on the shared branch, with its decisions
-//   read(message), chapter(body, r)  the same decisions from a message, and the Implementation chapter that shows them
+//   read(message), chapter(body, r)  the same decisions from messages, and the body with the chapters that show them
 //   mark(first), firstOf(comments)   the issues that must go into the base before this one, in the newest comment that says so
 'use strict';
 const answers = require('./answers.js');
@@ -42,7 +43,8 @@ function says(card, on, branch) {
 }
 const TELL = 'This build is provisional. Leave the Design as it stands. Decide each of its open points yourself: a row of ### Choices in the Implementation, like "OP1: <what you chose>", with the other option and why. The person keeps or changes each row.';
 
-const unblessed = (card, yes) => card.marks.provisional && !(yes && yes.design);
+const is = (card) => !!card.marks.provisional || answers.ahead(card.comments);
+const unblessed = (card, yes) => is(card) && !(yes && yes.design);
 
 const HEAD = 'Provisional decisions:';
 const SEES = 'What the person sees:';
@@ -82,29 +84,64 @@ function read(text) {
   };
 }
 
-// The body of an issue that was built outside this tool, with the chapters that its hand-in would have brought: what its commit says, and
-// where that says nothing, just that.
-function chapter(body, { sees, decisions }, { commit, branch }) {
+// The body of an issue that was built outside this tool, with the chapters that its hand-in would have brought: what its commits say, and
+// where they say nothing, just that. What stands there already stays: of a chapter that somebody wrote, only the decisions change. A newer
+// one for the same open point takes the place of the older, and one that the person sent back (`refused`: their IDs) goes.
+function chapter(body, { sees, decisions }, { commit, branch, refused = [] }) {
   const T = checks.TEMPLATE;
   const cell = (x) => String(x).replace(/\\?\|/g, '\\|');
-  const table = (shape, rows) => [T.heads[shape], T.heads[shape].map(() => '---'), ...rows].map((r) => `| ${r.map(cell).join(' | ')} |`).join('\n');
+  const table = (shape, rows) => [T.heads[shape], T.heads[shape].map(() => '---'), ...rows].map((r) => `| ${r.map(cell).join(' | ')} |`);
   const of = (name) => T.chapters.find((c) => c.name === name);
   const at = `\`${commit.slice(0, 7)}\` on \`${branch}\``;
   const w = checks.workItem(body);
-  let last = Math.max(0, ...choicesOf(w, 'Design').concat(choicesOf(w, 'Implementation')).map((p) => Number(p.id.replace(/\D+/, '')) || 0));
-  const [met, missing] = T.partly;
-  const rows = of('Implementation').questions.map((q) => [q.id, q.question, 'partly', '', `${met} the work is ${at}. ${missing} its commit names no run that shows it.`]);
-  // A rework: the decisions that stand there stay, and its commit brings the new ones.
   const old = choicesOf(w, 'Implementation').map((p) => p.cells);
-  const fresh = decisions.filter((d) => !old.some((c) => c[1] === d.choice)).map((d) => [`CH${last += 1}`, d.choice, d.instead, d.why]);
-  const lines = B.lines(B.withoutFooter(body));
-  const from = lines.findIndex((l) => l.level === 2 && B.same(l.name, 'Implementation'));
-  const before = lines.slice(0, from < 0 ? undefined : from).map((l) => l.text).join('\n');
-  const made = [['## Implementation', `The tool read this from the message of ${at}.`, table('checklist', rows),
-    ...(old.length + fresh.length ? ['### Choices', table('choices', [...old, ...fresh])] : []),
-    `Bottom line: ${sees || 'its commit does not say what the person sees'}.`],
-  ['## Field report', table('field report', of('Field report').questions.map((q) => [q.id, q.question, '', 'Its commit does not say it.'])), 'Bottom line: none was written.']];
-  return `${before.trimEnd()}\n\n${made.flat().join('\n\n')}\n`;
+  let last = Math.max(0, ...choicesOf(w, 'Design').map((p) => p.cells).concat(old).map(([id]) => Number(id.replace(/\D+/, '')) || 0));
+  const point = (choice) => (/^(OP\d+)\b/.exec(choice) || [])[1];
+  const rows = old.filter((c) => !refused.includes(c[0]));
+  for (const d of decisions) {
+    if (rows.some((c) => c[1] === d.choice)) continue;
+    const row = [`CH${last += 1}`, d.choice, d.instead, d.why];
+    const i = point(d.choice) ? rows.findIndex((c) => point(c[1]) === point(d.choice)) : -1;
+    if (i < 0) rows.push(row); else rows[i] = row;
+  }
+  const choices = rows.length ? table('choices', rows) : [];
+  const [met, missing] = T.partly;
+  const made = {
+    Implementation: [`The tool read this from ${at}.`, '', ...table('checklist', of('Implementation').questions.map((q) => [q.id, q.question, 'partly', '', `${met} the work is ${at}. ${missing} its commit names no run that shows it. ${T.in_way} it was built outside the flow.`])),
+      '', ...(choices.length ? ['### Choices', '', ...choices, ''] : []), `Bottom line: ${sees || 'its commit does not say what the person sees'}.`],
+    'Field report': [...table('field report', of('Field report').questions.map((q) => [q.id, q.question, '', 'Its commit does not say it.'])), '', 'Bottom line: none was written.'],
+  };
+  let out = B.lines(B.withoutFooter(body)).map((l) => l.text);
+  const places = () => B.lines(out.join('\n'));
+  // From the heading of a chapter or a list to the next one of its level.
+  const part = (level, name, from = 0, to = Infinity) => {
+    const all = places();
+    const i = all.findIndex((l, k) => k >= from && k < to && l.level === level && B.same(l.name, name));
+    if (i < 0) return null;
+    const end = all.findIndex((l, k) => k > i && l.level && l.level <= level);
+    return [i, end < 0 ? all.length : end];
+  };
+  const put = (from, to, text) => { out = [...out.slice(0, from), ...text, ...out.slice(to)]; };
+  const blank = (name) => { const c = w.chapters[name]; return c && !c.points.length && !c.text.length && c.rows.every((r) => !r.evidence.trim()); };
+  let after = part(2, 'Design') || [0, out.length];
+  for (const name of ['Implementation', 'Field report']) {
+    const there = part(2, name);
+    if (!there || blank(name)) put(there ? there[0] : after[1], there ? there[1] : after[1], [...(there ? [] : ['']), `## ${name}`, '', ...made[name], '']);
+    else if (name === 'Implementation' && choices.length) {
+      const list = part(3, 'Choices', ...there);
+      const all = places();
+      const grid = list && all.findIndex((l, k) => k > list[0] && k < list[1] && l.row);
+      if (list && grid >= 0) { let end = grid; while (end < list[1] && all[end].row) end += 1; put(grid, end, choices); }
+      else {
+        const sub = all.findIndex((l, k) => k > there[0] && k < there[1] && l.level === 3);
+        const bottom = all.findIndex((l, k) => k > there[0] && k < there[1] && /^Bottom line:/.test(l.text));
+        const to = sub >= 0 ? sub : bottom >= 0 ? bottom : there[1];
+        put(list ? list[0] : to, list ? list[1] : to, ['### Choices', '', ...choices, '']);
+      }
+    }
+    after = part(2, name);
+  }
+  return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
 }
 
 // ---------- what goes first ----------
@@ -114,4 +151,4 @@ const mark = (first) => `\n\n<!-- ${MARK} ${JSON.stringify(first)} --` + '>';
 const FIRST = new RegExp(`<!-- ${MARK} (\\[[\\d,]*\\]) --` + '>');
 const firstOf = (comments) => (comments || []).filter(answers.trusted).map((c) => FIRST.exec(c.body || '')).filter(Boolean).map((m) => JSON.parse(m[1])).pop() || [];
 
-module.exports = { off, onto, gaps, says, TELL, unblessed, message, read, chapter, mark, firstOf };
+module.exports = { off, onto, gaps, says, TELL, is, unblessed, message, read, chapter, mark, firstOf };

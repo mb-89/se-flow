@@ -5,18 +5,19 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const cp = require('child_process');
 const { again } = require('../door.js');
 
 const BOT = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 
-function git(args, { cwd, env } = {}) {
-  const r = spawnSync('git', args, { cwd, env: env || process.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function git(args, { cwd, env, whole = false } = {}) {
+  const r = cp.spawnSync('git', args, { cwd, env: env || process.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const long = r.error && r.error.code === 'ENOBUFS';
   if (r.error && !long) throw Object.assign(new Error(`git did not start (${r.error.message}); expected git on this machine; remedy: install it`), { fault: 'platform' });
   if (long || r.status !== 0) throw Object.assign(new Error(`git ${args.slice(0, 3).join(' ')}: ${long ? 'its answer is over 64 MB' : (r.stderr || r.stdout || '').trim()}`), { status: r.status, out: r.stdout });
-  return r.stdout.trim();
+  // `whole`: its last lines may be empty ones that count.
+  return whole ? r.stdout : r.stdout.trim();
 }
 
 // The work folder is inside the checkout, so the agent may write there; git is told to leave it out.

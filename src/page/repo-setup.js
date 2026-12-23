@@ -2,6 +2,7 @@
 // names the steps in their order, each with its link. What the project needs itself stands in src/parts.js, as for
 // `setup`. Pure: look() gets the function that asks GitHub; the cockpit draws the steps.
 'use strict';
+const def = require('../definition.js');
 const parts = require('../parts.js');
 const { FILE } = require('../manifest.js');
 
@@ -24,7 +25,8 @@ async function look(ask, waits = () => false) {
     found: true, hidden: !!repo.private, issues: repo.has_issues !== false, base: repo.default_branch,
     files: flows && FILES.filter((f) => !names(flows).includes(f)),
     tool: tool && names(tool).includes(FILE.split('/')[1]),
-    labels: have && parts.labelsOf().filter((l) => !have.includes(l.name.toLowerCase())),
+    // The mark of provisional work is missing nowhere: GitHub makes a label at its first use, and most projects never use this one.
+    labels: have && parts.labelsOf().filter((l) => !have.includes(l.name.toLowerCase()) && l.name !== def.marks.provisional.label),
     rules: rules && rules.map((r) => r.type),
   };
 }

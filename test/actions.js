@@ -138,7 +138,11 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       else Object.assign(i, body);
       return [200, {}];
     }
-    if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
+    if (/^issues\?/.test(p)) {
+      const q = new URLSearchParams(p.slice(7));
+      const [want, size, page] = [q.get('labels').split(','), Number(q.get('per_page') || 30), Number(q.get('page') || 1)];
+      return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).slice(size * (page - 1), size * page).map(seen)];
+    }
     const between = /^compare\/(.+)\.\.\.(.+)$/.exec(decodeURIComponent(p));
     if (between) {
       const [from, to] = between.slice(1).map((x) => quiet('rev-parse', '-q', '--verify', `${decodeURIComponent(x)}^{commit}`));

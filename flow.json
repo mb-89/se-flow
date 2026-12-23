@@ -352,7 +352,8 @@
         "ready",
         "wait-input",
         "input-blessed",
-        "sent-back"
+        "sent-back",
+        "wait-output"
       ],
       "to": "wait-output",
       "act": "read in",

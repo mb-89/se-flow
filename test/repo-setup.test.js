@@ -30,7 +30,8 @@ test('R5.r: a repository that has everything: each step the page can see is done
 
 test('R5.r: what is missing is named: workflows, the tool, labels; a rule is no part of it, for it may be left out', async () => {
   const { f, s } = await of({ '/contents/.github/workflows': files.slice(0, 2).map((name) => ({ name })), '/contents/.flow': 404, '/labels?per_page=100': [{ name: 'SE:Package' }], '/rules/branches/main': [] });
-  const n = parts.labelsOf().length - 1;
+  // The mark of provisional work counts for nothing: with the setting off nobody needs it, and GitHub makes it at its first use.
+  const n = parts.labelsOf().length - 2;
   assert.deepStrictEqual(missing(f), ['2 of 4 workflows', 'the file .flow/flow.html', n + ' labels']);
   assert.deepStrictEqual([s.files.done, s.labels.done, s.rule.done], [false, false, false]);
   assert.strictEqual(f.labels.length, n, 'GitHub sees no difference between capital and small letters in a label');

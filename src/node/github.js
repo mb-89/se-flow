@@ -347,4 +347,4 @@ function finished(repo, api, now = Date.now()) {
   return paged(api, `repos/${homeOf(repo)}/issues?state=closed&labels=${encodeURIComponent(def.github.card)}&since=${since}`);
 }
 
-module.exports = { restApi, fixtureApi, recording, read, readCard, finished, comments, isOpen, labelledAt, pool, POOL, FOREIGN };
+module.exports = { restApi, paged, fixtureApi, recording, read, readCard, finished, comments, isOpen, labelledAt, pool, POOL, FOREIGN };

@@ -22,6 +22,7 @@ const privates = require('../private.js');
 const forwards = require('../forward.js');
 const travel = require('../travel.js');
 const github = require('./github-write.js');
+const { paged } = require('./github.js');
 const provisional = require('../provisional.js');
 const engine = require('../engine.js');
 const { fromComments, sortRefs } = require('../card.js');
@@ -84,14 +85,7 @@ function numberOf(x) {
   return n;
 }
 
-async function comments(request, n) {
-  const out = [];
-  for (let page = 1; ; page++) {
-    const batch = (await request('GET', `issues/${n}/comments?per_page=100&page=${page}`)) || [];
-    out.push(...batch);
-    if (batch.length < 100) return out;
-  }
-}
+const comments = (request, n) => paged(request, `issues/${n}/comments`);
 
 function io(opts) {
   if (opts.request) return { request: opts.request, repo: opts.repo || { owner: 'owner', name: 'repo', full: 'owner/repo' } };

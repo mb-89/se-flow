@@ -750,10 +750,17 @@ function startCockpit() {
   let nextKey = null;
   const HUMAN_WORDS = 'for a human: in a session';
   // Built ahead of the bless of its design (SPEC R5.y): one review takes design, decisions and result. `goesAfter`: the issues whose work must
-  // go into the base first (R5.z). `builtOn`: the issues that stand on one, as far as links and comments are read: a change of it may change them.
+  // go into the base first (R5.z). `builtOn`: the issues that stand on one: a change of it may change them. null until all links and comments that
+  // may name one are read: a part of the list is none.
   const isProvisional = (i) => labelsOf(i).includes(PROVISIONAL);
   const goesAfter = (i) => (isProvisional(i) ? firstOf((ccache.get(i._key) || {}).comments) : []).map((n) => keyOf(i._repo, n)).filter((k) => (issues.get(k) || {}).state === 'open');
-  const builtOn = (k) => [...issues.values()].filter((i) => i.state === 'open' && (isProvisional(i) || labelsOf(i).includes(LABEL.done)) && (openBlockers.get(i._key) || []).concat(goesAfter(i)).includes(k)).map((i) => (k.startsWith(keyOf(i._repo, '')) ? '' : i._repo) + '#' + i.number).sort();
+  const mayStandOn = (k) => { const at = issues.get(k); return at && isProvisional(at) ? [...issues.values()].filter((i) => i.state === 'open' && i !== at && i._repo === at._repo && isProvisional(i)) : []; };
+  const builtOn = (k) => {
+    if ((LINKS.count(issues.get(k) || {}, 'out') > 0 && !outs.has(k)) || mayStandOn(k).some((i) => (ccache.get(i._key) || {}).updated !== i.updated_at)) return null;
+    const linked = ((outs.get(k) || {}).waiting || []).map((x) => x.key);
+    return [...issues.values()].filter((i) => i.state === 'open' && (isProvisional(i) || labelsOf(i).includes(LABEL.done)) && (linked.includes(i._key) || (openBlockers.get(i._key) || []).concat(goesAfter(i)).includes(k)))
+      .map((i) => (k.startsWith(keyOf(i._repo, '')) ? '' : i._repo) + '#' + i.number).sort();
+  };
   const STATE_WORD = { [LABEL['wait-input']]: 'design input', [LABEL['wait-output']]: 'design output', [LABEL['input-blessed']]: 'blessed' };
   function drawAttrs(d) {
     const i = issues.get(d.dataset.key);
@@ -771,7 +778,7 @@ function startCockpit() {
       ['Issue', el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number })],
       ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', orUnread(f.buf)], ['Dependencies', orUnread(f.dep)],
       ['Bless together with', goesAfter(i).map((k) => '#' + issues.get(k).number).join(', ')],
-      ['Built on it', builtOn(i._key).join(', ')],
+      ['Built on it', (builtOn(i._key) || []).join(', ')],
       ['Last change', new Date(i.updated_at).toLocaleString()]];
     // Drawn again only when a text changes, so a poll never takes the focus from the link.
     const has = rows.filter(([, v]) => v), box = $('.attrs', d), sig = JSON.stringify(has.map(([k, v]) => [k, v.href || v]));
@@ -2292,7 +2299,7 @@ function startCockpit() {
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
-    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) : [], tab, sha: sha256(o.issue.body) }, o.issue.title);
+    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) || [] : [], tab, sha: sha256(o.issue.body) }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
@@ -2403,7 +2410,7 @@ function startCockpit() {
     const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
     if (!stays) {
       // What stands on it is known once the comments of the others are read, and the text on screen does not move for it.
-      const built = tab === 'output' ? builtOn(swTop) : [];
+      const built = (tab === 'output' && builtOn(swTop)) || [];
       const group = goesAfter(i).map((x) => '#' + issues.get(x).number);
       $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : '');
     }
@@ -2452,6 +2459,12 @@ function startCockpit() {
         if (needsComments(i)) await commentTask(i, false);
         drawSwipe();
       }
+      // What stands on a provisional output is in its links, and in the comments of the other provisional ones.
+      const i = issues.get(swTop);
+      if (!i || !isProvisional(i) || builtOn(swTop)) return;
+      if (LINKS.count(i, 'out') > 0 && !outs.has(swTop)) await depTask(i, 'out');
+      for (const x of mayStandOn(swTop)) await commentTask(x, false);
+      drawSwipe();
     } catch (e) { handleError(e); }
   }
   const swUi = {

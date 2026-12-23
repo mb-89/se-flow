@@ -10,6 +10,7 @@
 //                      covers the design too (`design`: its hash): it counts as two, the design's and then the output's
 //   newest(comments)   the newest of them that can be read, or null
 //   handedIn(comment)  whether the tool wrote it for a hand-in
+//   ahead(comments)    whether the newest hand-in was provisional: only such a one says what goes first (src/provisional.js)
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
 //   said(comments)     each answer of a trusted writer, oldest first, for a reader outside: { comment: its id, at, writer, association,
 //                      edited, tab, act }, or bad: true in the place of the last two. writer: a key of WRITER
@@ -34,6 +35,7 @@ const BEFORE = /^(?:Claimed by [^\n]*\((?:design|build)\)|Handed in \((?:wait-in
 const ofTool = (c) => { const t = String(c.body || ''); return gh.bots.includes((c.user || {}).login) || MARKS.test(t) || BEFORE.test(t); };
 // Whether it is the comment of a hand-in.
 const handedIn = (c) => ofTool(c) && String(c.body || '').startsWith('Handed in');
+const ahead = (comments) => { const last = (comments || []).filter((c) => trusted(c) && handedIn(c)).pop(); return !!last && /<!-- flow:first\b/.test(last.body); };
 const FIND = 'A find for this card, by the ';
 const isFind = (c) => String(c.body || '').startsWith(FIND);
 const marked = (text) => (MARKS.test(text) || text.startsWith(`<!-- ${MARK}`) ? text : text.replace(/\s+$/, '') + TOOL);
@@ -64,4 +66,4 @@ const writerOf = (c, r) => (r.by === 'tool' || gh.bots.includes((c.user || {}).l
 const said = (comments) => comments.filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r)
   .map(({ c, r }) => ({ comment: c.id, at: c.created_at, writer: writerOf(c, r), association: c.author_association, edited: c.updated_at !== c.created_at, ...(r.bad ? { bad: true } : { tab: r.tab, act: r.act }) }));
 
-module.exports = { WRITER, said, MARK, FIND, trusted, ofTool, handedIn, isFind, marked, parse, records, newest };
+module.exports = { WRITER, said, MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest };
