@@ -25,7 +25,8 @@ const HANDED_IN = /^Handed in \(/;
 // A row that says only "none" is no point.
 const NONE = /^(none|n\/a|[-\u2013\u2014]*)\.?$/i;
 const pointsOf = (body) => Object.values(C.workItem(body).chapters).flatMap((c) => c.points)
-  .filter((p) => TEMPLATE.heads[p.shape] && p.cells.slice(1).some((x) => !NONE.test(x)));
+  // A row of Records goes when its record applies no more; what is missing there, records.js says.
+  .filter((p) => TEMPLATE.heads[p.shape] && p.shape !== 'records' && p.cells.slice(1).some((x) => !NONE.test(x)));
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // Whether a row of `now` says what became of the thing `id`. An open point that names another one is no answer to it.

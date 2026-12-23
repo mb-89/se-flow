@@ -38,9 +38,12 @@ const PROJECT = [
   { id: 'trace', value: '', does: "The project's trace file (JSON: { facets: { <unit>: <sentence> } }; SE: ch6/i2/trace65.json). Optional: levels, the steps from a requirement up to its value, and items, each { kind, title, text, why, path, up, way, every, quality, implied }: up names the items it serves, way is the one item on each step above a requirement, every marks what holds for every card, quality is the ISO quality of a quality requirement, and implied marks a value that a story serves without naming it; the page draws from them what a card is for. check, new, push, the gate and the runner's hand-in refuse a card that serves a facet the trace lacks." },
   { id: 'streams', value: '', does: "The project's file of its streams (YAML: streams: { <id>: { title, elements: [..] } }; SE: ch6/i2/streams.yaml). An issue is in the stream that names its element. The command streams says when each one ends. Empty: the group of an issue is its stream." },
   { id: 'requirements', value: '', does: "The project's file of requirements, for a design that starts by the rule (by_rule): it must serve one that exists. Empty: SPEC.md or requirements.md at the root. A project with a trace needs none." },
+  { id: 'records', value: '', does: "The project's decision records: Markdown files, separated by spaces (SE: ch5/i2/records.md). A record is a heading ### DEC-<id> with a bullet Applies to. A design then names each record that applies to it, as kept or replaced. Empty: no design is asked." },
   { id: 'agent_setup', value: '', does: "A script the runner runs before the agent, as sh <checkout>/<script> <checkout> (SE: tools/cloud-setup.sh). Empty: nothing runs." },
 ];
 const PATHS = PROJECT.map((x) => x.id);
+// The paths of a setting that names several.
+const filesOf = (value) => String(value || '').split(/\s+/).filter(Boolean);
 
 // Every setting: flow.json's, the runner's and the project's, each { id, value, does }.
 const all = () => def.settings.concat(RUNNER, PROJECT);
@@ -74,7 +77,7 @@ function check(id, value, dflt) {
     return out;
   }
   if (PATHS.includes(id)) {
-    if (typeof value !== 'string' || /^\//.test(value) || value.split('/').includes('..')) {
+    if (typeof value !== 'string' || filesOf(value).some((p) => /^\//.test(p) || p.split('/').includes('..'))) {
       throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected a path inside the project, like "tools/setup.sh"; remedy: write the path from the project's root`);
     }
     return value;
@@ -150,4 +153,4 @@ function fromFiles(files) {
   return s;
 }
 
-module.exports = { defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };
+module.exports = { filesOf, defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };

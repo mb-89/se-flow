@@ -1,13 +1,14 @@
 // `check <file> | --issue <n>`: the page's own item checks on one card, before anyone writes it (SPEC R2.a, R4.a).
 //
-//   node flow.html check <file> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json]
+//   node flow.html check <file> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--records <file>] [--json]
 //   node flow.html check <file> --card <n> [--repo <owner/name>] [--json]
 //   node flow.html check --issue <n> [--repo <owner/name>] [--trace <file>] [--json]
 //
 // <file>: the issue as it will be after the write, as GitHub's issue JSON (title, state, labels, body); or a list of
 // issues (each is checked, no comments then); or a Markdown body (its state from --state; none: ready). "-" reads
 // standard input. --comments: its comments as GitHub lists them, the new one included; an answered state needs them.
-// --was: the body before this hand-in; with it, the check names the points the hand-in dropped, as push does.
+// --was: the body before this hand-in; with it, the check names the points the hand-in dropped, and the records that a design does not name, as push does.
+// --records: a file of decision records; without it, the project's (the setting records).
 // --issue reads the issue and its comments from GitHub, and names each blocker of its text that GitHub has no link to (the token as every command finds it). --trace: a trace file, see
 // src/template/checks.js; without it, the project's (the setting trace).
 // --card: the file is the new text of that card: everything that push would refuse, from the same function
@@ -16,12 +17,15 @@
 'use strict';
 const C = require('../template/checks.js');
 const kept = require('../template/kept.js');
+const records = require('../template/records.js');
+const template = require('../template/index.js');
+const acts = require('../acts.js');
 const R = require('../ref.js');
 const blockers = require('../blockers.js');
 const { isOpen } = require('../node/github.js');
 const { CARD, FILE } = require('../node/cli-args.js');
 
-const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
+const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--records <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
 
 function parse(args) {
   const o = { files: [] };
@@ -36,6 +40,7 @@ function parse(args) {
     else if (a === '--state') o.state = val();
     else if (a === '--was') o.was = val();
     else if (a === '--trace') o.trace = val();
+    else if (a === '--records') o.records = val();
     else if (a === '--issue') o.issue = val();
     else if (a === '--card') o.card = val();
     else if (a === '--repo') o.repo = val();
@@ -92,7 +97,6 @@ async function inputs(o) {
 
 // The problems of a hand-in: the file against the card on GitHub, as push looks at it.
 async function handIn(o) {
-  const acts = require('../acts.js');
   const n = Number(String(o.card).replace(/^#/, ''));
   if (!Number.isInteger(n) || n <= 0 || o.files.length !== 1) throw new Error('--card takes one file and a card number; remedy: ' + USAGE);
   const { request } = require('../node/github-write.js').client({ repo: o.repo });
@@ -120,6 +124,7 @@ module.exports = {
     let o, list, was, hand, trace = null;
     try {
       o = parse(args);
+      if (o.records) { const given = { files: [o.records], records: records.recordsOf(readText(require('fs'), o.records)) }; template.useRecords(() => given); }
       if (o.card != null) hand = await handIn(o);
       else list = await inputs(o);
       if (o.was) was = { body: readText(require('fs'), o.was) };
@@ -133,8 +138,8 @@ module.exports = {
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
       const out = C.problems(issue, comments, trace).concat(more);
       // A new card: what `new` refuses beside.
-      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'), ...missing(issue.body, o));
-      if (was) out.push(...kept.gaps(was, issue.body, { comments }));
+      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'), ...missing(issue.body, o));
+      if (was) out.push(...kept.gaps(was, issue.body, { comments }), ...acts.ofRecords(issue, issue.body, C.stateIdsOf(issue)[0]));
       const st = C.stateIdsOf(issue)[0];
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');
       return { number: issue.number == null ? null : issue.number, title: issue.title || null, problems: out };

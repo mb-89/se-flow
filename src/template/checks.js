@@ -89,7 +89,7 @@ function shapeOf(head) {
   const h = head.map(norm);
   return Object.keys(TEMPLATE.heads).find((s) => norm(TEMPLATE.heads[s].join('|')) === h.join('|')) || null;
 }
-const POINT_SHAPES = ['choices', 'deviations', 'open points'];
+const POINT_SHAPES = ['choices', 'deviations', 'records', 'open points'];
 const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
 // The work item of a body: its metadata, its chapters with rows, points and bottom lines, its other sections, and the
 // loose text under its point lists: { chapter, list, text } per line that is no row.
@@ -144,6 +144,7 @@ function workItem(body) {
         for (const c of rows) {
           const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', cells: c, list: sub, chapter: ch.name, seq: seq++ };
           if (shape === 'deviations') x.why = c[2] || '';
+          else if (shape === 'records') { x.fate = norm(c[2]); x.why = c[3] || ''; }
           else if (shape === 'choices') { x.instead = c[2] || ''; x.why = c[3] || ''; }
           else { x.problem = c[2] || ''; x.needs = norm(c[3]); x.whyNot = c[4] || ''; x.proposal = c[5] || ''; x.disp = (c[6] || '').trim(); }
           ch.points.push(x);
@@ -313,6 +314,12 @@ function workItemProblems(body, st) {
       } else if (p.shape === 'choices') {
         if (!p.instead.trim()) out.push('choice ' + p.id + ' names no other option: say in "Instead of" what the person can have in its place');
         if (!p.why.trim()) out.push('choice ' + p.id + ' has no why');
+      } else if (p.shape === 'records') {
+        const named = p.text.match(/\bDEC-\w+/g) || [];
+        if (!TEMPLATE.records.includes(p.fate)) out.push('record row ' + p.id + ': "' + p.fate + '" is not one of ' + TEMPLATE.records.join(', '));
+        if (!named.length) out.push('record row ' + p.id + ' names no record, such as DEC-U1');
+        if (p.fate === TEMPLATE.records[1] && named.length > 1) out.push('record row ' + p.id + ' names ' + named.join(', ') + ': a replaced record has a row of its own');
+        if (!p.why.trim()) out.push('record row ' + p.id + ' has no why');
       } else {
         if (!p.problem.trim() && p.needs !== 'decision') out.push('open point ' + p.id + ' has no problem: say why it is a problem');
         if (!p.proposal.trim()) out.push('open point ' + p.id + ' has no proposal: say what is done when the person blesses it');
@@ -349,6 +356,8 @@ function colourOf(x) {
     if (x.shape === 'deviations') return 'n';
     // A choice the worker made is yellow: the person sees it and may overturn it; Bless does not wait for it.
     if (x.shape === 'choices') return 'y';
+    // A kept record is grey, a replaced one yellow, and one that the list leaves out (records.js) red.
+    if (x.shape === 'records') return x.missing ? 'r' : x.fate === TEMPLATE.records[1] ? 'y' : 'n';
     return ISSUE.test(x.disp || '') ? 'y' : 'r';
   }
   if (x.important) return 'r';
@@ -383,9 +392,9 @@ function decided(w) {
 }
 const undecided = (w) => decided(w).filter(([, by]) => !by).map(([p]) => p);
 // The generated Bottom line of a review (design, implementation, or both, SPEC R5.y): the lines to answer, most critical first, the
-// shares of the status bar, and each chapter's bottom line.
-function bottomLine(w, review) {
-  const all = [];
+// shares of the status bar, and each chapter's bottom line. `more`: lines of a design that stand in no text (records.js).
+function bottomLine(w, review, more = []) {
+  const all = more.map((x) => ({ ...x, colour: colourOf(x) }));
   const inIt = (def) => def.review && (review === 'both' || def.review === review);
   // Of both, an open point that the worker decided stands in the line of its decision.
   const pairs = review === 'both' ? decided(w).filter(([, by]) => by) : [];

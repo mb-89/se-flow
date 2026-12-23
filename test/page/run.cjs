@@ -2212,6 +2212,53 @@ test('T72f a trace that states no way, and no trace at all, draw nothing: the Ov
 });
 
 // A page with the Overview of one card open, which serves `serves`; `change` works on the items. Q5 and Q6 lead the same way,
+// A design with the list ### Records, in a project that names its records.
+const RECORDS_FILE = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'records.md'), 'utf8');
+const RECORD_ROWS = '### Records\n\n| ID | Record | Kept or replaced | Why |\n|---|---|---|---|\n| RC1 | DEC-1a, DEC-U3 | kept | The design changes neither. |\n| RC2 | DEC-U1 | replaced | One program starts faster. |\n\n### Open points';
+const designOf = (number, body) => ({ number, title: 'ER1.' + number + ' Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body });
+
+test('R4.i a kept record is grey, a replaced one yellow and one that the list leaves out red; a line opens to the text of the record, and Bless waits for the red one', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'records: docs/records.md\n');
+  fake.files.set('acme/proj@:docs/records.md', RECORDS_FILE);
+  fake.add(designOf(1, WI_BODY.replace('### Open points', RECORD_ROWS)));
+  fake.add(designOf(2, WI_BODY));
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await openItem(page, 1);
+  const line = (id) => '[data-item="1"] .ln[data-line="' + id + '"]';
+  await page.waitForSelector(line('DEC-U7'), { timeout: 5000 });
+  eq(JSON.stringify(await page.$$eval('[data-item="1"] .ln', (ls) => ls.filter((l) => /^(RC|DEC)/.test(l.dataset.line)).map((l) => [l.dataset.line, l.dataset.colour]))), '[["DEC-U7","r"],["RC2","y"],["RC1","n"]]', 'the colours, the red one first');
+  assert((await page.textContent(line('DEC-U7'))).includes('Written in a hurry: this record applies, and the list does not name it'), 'what is wrong');
+  await page.click(line('RC2') + ' .fold-btn');
+  const text = await page.textContent(line('RC2') + ' .detail');
+  assert(text.includes('Why:One program starts faster.') && text.includes('DEC-U1 One program per module') && text.includes('Decision: Each module is a program of its own.') && text.includes('every element package.'), 'the why, then the record: ' + text);
+  assert(!text.includes('DEC-U7'), 'and no other record');
+  const bless = '[data-item="1"] .row-acts [data-act="bless"]';
+  assert((await page.getAttribute(bless, 'title')).includes('DEC-U7'), 'Bless waits for the red one');
+  await page.click(line('DEC-U7') + ' .row-acts [data-act="bless"]');
+  eq((await page.getAttribute(bless, 'title') || '').includes('DEC-U7'), false, 'and no more after your word on it');
+  // A design that was handed in before the rule.
+  await openItem(page, 2);
+  eq(await page.$$eval('[data-item="2"] .ln', (ls) => ls.filter((l) => /^(RC|DEC)/.test(l.dataset.line)).length), 0, 'no list, no line');
+  if (process.env.SHOTS) {
+    for (const [name, width] of [['desktop', 1280], ['phone', 390]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('[data-item="1"] .bottom-line').first().screenshot({ path: process.env.SHOTS + '/2866-' + name + '.png' });
+    }
+  }
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R4.i a file of records that is not there makes the repository yellow with the remedy, and the page goes on', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'records: docs/gone.md\n');
+  fake.add(designOf(1, WI_BODY.replace('### Open points', RECORD_ROWS)));
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  await until(async () => (await page.textContent('#where .conn[data-repo="acme/proj"]')).includes('docs/gone.md, which the setting records names, is not there. Remedy:'), 5000, 'why it is yellow');
+  await openItem(page, 1);
+  eq(await page.$$eval('[data-item="1"] .ln', (ls) => ls.filter((l) => /^DEC/.test(l.dataset.line)).length), 0, 'no red line is guessed');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
 // Q7 leads another, and Q8 holds for every card.
 async function openTrace(b, fake, { serves = 'Q5, Q6', change = () => {}, viewport = { width: 1280, height: 900 }, touch } = {}) {
   const { levels, items } = JSON.parse(JSON.stringify(CHAIN));

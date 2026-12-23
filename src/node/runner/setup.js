@@ -14,6 +14,7 @@ const { ways } = require('./ways.js');
 const { FILE } = require('../../manifest.js');
 const sessions = require('../sessions.js');
 const yaml = require('../../yaml.js');
+const { filesOf } = require('../../settings.js');
 
 // The workflows of SE's runner before se-flow: with them, two runners would work the same cards. Setup names them;
 // it never deletes a file of the project.
@@ -95,8 +96,8 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   file.says.push(`Each job of the workflows takes ${FILE} of the default branch when it starts, the same file that the sessions run: a new version comes in as one commit, and the workflows need no update. A pull request that changes it changes no job before it is merged.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
-  for (const id of ['trace', 'agent_setup']) {
-    if (values[id] && !fs.existsSync(path.join(root, values[id]))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${values[id]}, which is not in the project; remedy: add the file, or fix the setting.`); }
+  for (const [id, name] of [['trace', values.trace], ['agent_setup', values.agent_setup], ...filesOf(values.records).map((f) => ['records', f])]) {
+    if (name && !fs.existsSync(path.join(root, name))) { file.status = 'todo'; file.says.push(`The setting ${id} names ${name}, which is not in the project; remedy: add the file, or fix the setting.`); }
   }
   const loaded = project.load(root);
   if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }

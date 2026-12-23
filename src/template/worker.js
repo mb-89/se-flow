@@ -3,10 +3,10 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
-const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
+const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).filter((p) => !p.setting).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
 const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
 
 module.exports = `# The worker
@@ -54,6 +54,9 @@ which guidance you follow (\`guidance\`).
    An ID is its letters and a number, counted from 1: ${IDS}.
    The Field report gets a part \`### Run\` at the hand-in: the tool writes there where the time went, in shares. Do not write that
    part. In F1 and F5 say what was lost and why, and no minutes: the push refuses a measured time there.
+   Where the format has the list \`### Records\`, the project keeps its decisions as records: name each one that applies to the
+   design, as \`${KEPT}\` or \`${REPLACED}\`, with why, in a row \`RC1\`, \`RC2\` and so on; \`check\` names the ones that you left out. One row may name several kept
+   ones, with commas. Replace one only where the build also changes its text in the file of the records.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed, in at most ${WORDS} words. Write
    no model name anywhere on the card: a session may not.
