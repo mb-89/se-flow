@@ -134,6 +134,8 @@ function build(cards, opts) {
     card: (x) => by.get(k(x)),
     done: (x) => done(k(x)),
     openDeps: (x) => unmerged(k(x)),
+    // The same without what only waits for its merge.
+    blockers: (x) => open(k(x)),
     upstream: (x) => upstream(k(x)),
     behind: (x) => behind(k(x)),
     depth: (x) => depth(k(x)),

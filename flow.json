@@ -715,6 +715,12 @@
       "new": true
     },
     {
+      "id": "deadline",
+      "value": "",
+      "does": "The day by which the open issues must be done, like 2027-03-01: the command streams says how many days each stream has to spare, or is late. Empty: none, or the one that SE holds (se cfg set plan.deadline).",
+      "new": true
+    },
+    {
       "id": "integrators_per_repo",
       "value": 1,
       "does": "How many integrator sessions the dispatcher keeps for each repository with open issues on the plan.",
@@ -1472,6 +1478,13 @@
       "new": true
     },
     {
+      "cmd": "streams",
+      "who": "person, dispatcher",
+      "says": "Will we make it? For each stream: how many issues are left, the day on which it probably ends by the time that the issues of the last 14 days took, and the days to spare before the deadline; what waits for another stream, and what is held or refused, with why.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "claim <issue>",
       "who": "agent",
       "says": "A worker session claims its issue once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
@@ -1683,6 +1696,7 @@
     "dispatcher": [
       "how",
       "waiting",
+      "streams",
       "new",
       "retro",
       "settings",

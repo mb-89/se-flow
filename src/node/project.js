@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const settings = require('../settings.js');
 const { FILE } = require('../manifest.js');
+const yaml = require('../yaml.js');
 
 const NAMES = ['se.yaml', 'flow.yaml'];
 
@@ -66,12 +67,12 @@ function effective(dir, env = process.env) {
   return { values, source, from: s.from, root: s.root };
 }
 
-// The project's trace (the setting `trace`), read again when the file changed (a server lives long): { facets } or null where none is named. A trace the setting
-// names that is not there, or is no JSON, is refused with the remedy.
-const traces = new Map();
-function trace(dir) {
+// A file of the project that the setting `id` names, read again when it changed (a server lives long), or null where none is named. One
+// that is not there, or that `parse` cannot read, is refused with the remedy.
+const read = new Map();
+function named(dir, id, parse, expected) {
   const s = load(dir);
-  const rel = s.values.trace;
+  const rel = s.values[id];
   if (!rel) return null;
   const file = path.join(s.root, rel);
   let t;
@@ -79,14 +80,18 @@ function trace(dir) {
   try {
     const is = fs.statSync(file);
     mark = `${is.mtimeMs} ${is.size} ${is.ino}`;
-    if ((traces.get(file) || {}).mark === mark) return traces.get(file).t;
-    t = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if ((read.get(file) || {}).mark === mark) return read.get(file).t;
+    t = parse(fs.readFileSync(file, 'utf8'));
   } catch (e) {
-    throw new Error(`the trace ${rel} (the setting trace, ${s.source.trace}) cannot be read: ${e.message}; expected a JSON file with facets; remedy: write the file, or fix the setting`);
+    throw new Error(`the ${id} ${rel} (the setting ${id}, ${s.source[id]}) cannot be read: ${e.message}; expected ${expected}; remedy: write the file, or fix the setting`);
   }
-  traces.set(file, { mark, t });
+  read.set(file, { mark, t });
   return t;
 }
+// The project's trace: { facets }.
+const trace = (dir) => named(dir, 'trace', JSON.parse, 'a JSON file with facets');
+// The file of its streams: { streams }.
+const streams = (dir) => named(dir, 'streams', yaml.parse, 'a YAML file with streams');
 
 // Writes one setting into the project's section, as a line of its own, where the section does not name it yet: { file } or null.
 // It writes nothing where the text with the line does not read as the same settings and this one more: then a person writes it.
@@ -109,4 +114,4 @@ function add(dir, id, value) {
   return { file };
 }
 
-module.exports = { ofFile, NAMES, add, find, load, effective, trace };
+module.exports = { ofFile, NAMES, add, find, load, effective, trace, streams };

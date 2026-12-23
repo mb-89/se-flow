@@ -42,3 +42,15 @@ test('R9.c: the YAML reader reads maps, lists and scalars', () => {
   assert.throws(() => yaml.parse('a: &x 1\n'), /anchor/);
   assert.throws(() => yaml.parse('a: 1\n    b: 2\n'), /indented more/);
 });
+
+test('R2.e, R9.c: the deadline is that of the flow section, else SE\'s in each form it writes; the section in flow.yaml holds then too', () => {
+  const se = (work) => `components:\n  se:\n    config:\n      work:\n${work}`;
+  const read = (files) => { const s = settings.fromFiles(files); return [s.values.deadline, s.source.deadline, s.values.depth]; };
+  const flow = 'depth: 7\n';
+  for (const work of ['        plan.deadline: 2027-03-01\n', '        plan.deadline:\n          value: 2027-03-01\n          why: first delivery\n', '        plan:\n          deadline: "2027-03-01"\n', '        plan:\n          deadline:\n            value: 2027-03-01\n            why: x\n']) {
+    assert.deepStrictEqual(read({ 'se.yaml': se(work), 'flow.yaml': flow }), ['2027-03-01', 'se.yaml plan.deadline', 7], work);
+    assert.deepStrictEqual(read({ 'se.yaml': se(work), 'flow.yaml': `${flow}deadline: 2027-02-01\n` }), ['2027-02-01', 'flow.yaml', 7]);
+  }
+  assert.deepStrictEqual(read({ 'se.yaml': se('        plan.deadline: soon\n'), 'flow.yaml': flow }), ['soon', 'se.yaml plan.deadline', 7], 'only the projection speaks of it');
+  assert.deepStrictEqual(read({ 'se.yaml': 'project:\n  name: x\n', 'flow.yaml': flow }), ['', 'default', 7]);
+});

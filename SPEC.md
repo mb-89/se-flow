@@ -74,6 +74,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   refused. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps `step`, `with_person`, `after` and `bless`.
   A send back, a yes with changes and the merge are those of every output. (UC1, UC4, UC5)
 
+- e. `streams` says for each stream how much is left and when it probably ends. A stream is a line of issues that runs beside the
+  others: the file that the setting `streams` names has the elements of each; without it, the group of an issue is its stream. The open
+  issues of the current iteration stand in rounds of at most `max_workers`, each after its blockers: what a worker has now first, then what
+  is urgent, then what most others wait for. One issue takes as long as one took in the last 14 days, its waiting too; fewer than 3
+  finished ones give no day. The setting `deadline`, else SE's `plan.deadline`, adds the days to spare. An issue that waits for work of
+  another stream is a sync point, and both are named. One that waits, directly or through others, for an open milestone or for another
+  iteration crosses a gate: it is refused, and counts in no stream. What gets no round, such as a parked issue, is named with
+  why. The command only reads, and writes the measured time nowhere. (UC2)
+
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
   and nobody acts as the person by asking (`pull --as person` is its older spelling). `pull --card <n>` gives one card to read, and a claim gives the same:
@@ -272,12 +281,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
   green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
   why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
-  and something is missing. No light is a colour alone. Remove keeps the token, so adding the repository
+  and something is missing, or a run on its main is red. Then the row names each red workflow, whatever else is wrong: how
+  long, how many runs in a row, the reason, and what only the person can repair. Runs that the token may not read are
+  said, never shown as green. The page asks at most every five minutes. No light is a colour alone. Remove keeps the token, so adding the repository
   again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
 - r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
   files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link and a
   sign: done, to do, or not visible to the page. GitHub's page for a new token opens filled in, with "Issues: Read and
-  write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
+  write" and, for a private repository, "Contents: Read-only" and "Actions: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 - s. The list is one table with one level of headers, from the start by the state of the card: what waits for the
@@ -310,6 +321,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
+- v. The Plan shows the streams of each repository (R2.e) as a progress map: for each stream how many issues are left, the day it
+  probably ends, and how that stands to the deadline, with a bar of what is in work, waits, is ready or is blocked. It is folded,
+  and its one line says whether all streams are in time. An opened stream lists its issues in the order of the schedule, each with its
+  day. The green points that the file names stand below, and an issue that crosses a gate stands apart, with its reason. The page asks
+  for the finished issues only while the Plan is open, every five minutes at most. No measured time leaves the memory of the page:
+  neither its storage nor a request holds one. (UC5)
 
 - s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
   its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
@@ -380,6 +397,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
+  A workflow that is red on main is told once, and again when it was green in between; `waiting` names it as long as it is red.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
   gone: said once, it holds until a worker claims the card. A card on which two sessions ended with no claim is named the same
   way, and starts no third one until then.

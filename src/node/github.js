@@ -15,6 +15,7 @@ const card = require('../card.js');
 const plan = require('../plan.js');
 const door = require('./door.js');
 const R = require('../ref.js');
+const { DAYS } = require('../streams.js');
 
 const PAGE = 100;
 const POOL = 20;
@@ -339,4 +340,11 @@ async function comments(repo, api, c) {
   return c;
 }
 
-module.exports = { restApi, fixtureApi, recording, read, readCard, comments, isOpen, labelledAt, pool, POOL, FOREIGN };
+// The issues that were closed or changed in the days that streams.js measures: of them it takes the finished ones. The address holds
+// only the day, so the saved copy answers the next read of the same day.
+function finished(repo, api, now = Date.now()) {
+  const since = new Date(now - DAYS * 86400000).toISOString().slice(0, 10);
+  return paged(api, `repos/${homeOf(repo)}/issues?state=closed&labels=${encodeURIComponent(def.github.card)}&since=${since}`);
+}
+
+module.exports = { restApi, fixtureApi, recording, read, readCard, finished, comments, isOpen, labelledAt, pool, POOL, FOREIGN };

@@ -13,6 +13,9 @@ const lookOf = require('../node/runner/merge.js');
 const { WORKFLOWS } = require('../parts.js');
 
 const looks = async (api, repo) => ((await api('GET', `repos/${repo}/actions/workflows/${WORKFLOWS.merge.file}/runs?per_page=5`)) || {}).workflow_runs || [];
+const red = require('../red-runs.js');
+const redRuns = require('../node/red-runs.js');
+const { need } = require('../node/token.js');
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now', 'repos'];
 
@@ -159,6 +162,11 @@ module.exports = {
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
       if (you.length) answer.with_you = you;
       answer.work = await workOf(src, values, project.effective(o.dir).values);
+      // The red runs on main, each time they stand.
+      if (src.save) {
+        const seen = await redRuns(repo, need);
+        answer.red = seen.red ? seen.red.map(red.told) : [seen.note].filter(Boolean);
+      }
       if (src.save) src.save();
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.
       for (const name of [...new Set(String(o.repos || '').split(/[\s,]+/).filter(Boolean))]) {
@@ -184,6 +192,7 @@ module.exports = {
     const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
     const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state : `${x.move.from} -> ${x.move.to}`}`
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
+    for (const l of answer.red || []) console.log(l);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html help <card> names what holds one back.`);

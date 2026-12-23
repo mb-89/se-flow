@@ -102,6 +102,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes) : []];
     const log = /^actions\/jobs\/(\d+)\/logs$/.exec(p);
     if (log) return [200, world.logs || '', true];
+    if (/^actions\/workflows\?/.test(p)) return [200, { workflows: [] }];
     const act = /^actions\/(?:workflows\/([\w-]+\.yml)\/(dispatches|runs)|runs\/(\d+)(\/jobs)?)/.exec(p);
     if (act) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];

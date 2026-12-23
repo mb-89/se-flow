@@ -31,6 +31,7 @@ function answer(method, url, body) {
   if (run && run[2]) return { jobs: [{ id: 1, name: 'run', status: 'completed', conclusion: 'success', steps: [] }] };
   if (run) return (hub.runs || {})[run[1]] || null;
   if (/\/runs$/.test(p)) return { workflow_runs: [] };
+  if (p === 'actions/workflows') return { workflows: [] };
   if (/annotations$/.test(p)) return [{ title: 'started', message: 'on opus' }];
   return [];
 }
