@@ -285,3 +285,26 @@ test('R5.z: a dropped issue takes nothing out that is in main and not yet on the
   await w.look();
   assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt')], [['c.txt', 'shared.txt', 'x.txt'], 'one\ntwo of main\nthree']);
 }));
+
+test('R5.z: of two blessed issues where one takes a line of the other away and the other keeps it, the word that joined later stands', within(issues(1), async (w) => {
+  w.main({ 'g.txt': 'x\n' });
+  const m = w.clone('main');
+  const at = (ref) => sh(['rev-parse', ref], m);
+  const go = (branch, from, text, words) => { sh(['checkout', '-q', '-B', branch, from], m); w.put(m, { 'g.txt': text }, words); };
+  const join = (branch, words) => { sh(['checkout', '-q', '-B', 'dev', sh(['branch', '--list', 'dev'], m) ? 'dev' : 'main'], m); sh(['merge', '-q', '--no-ff', '-m', words, branch], m); };
+  go('one', 'main', 'x\nline\n', 'Build 1');
+  join('one', 'Provisional ER1.1 #1');
+  go('two', 'dev', 'x\ntwo\n', 'Build 2');
+  join('two', 'Provisional ER1.2 #2');
+  // #1 goes on from its old branch, and keeps its line where the two conflict.
+  go('one', 'one', 'x\nline\nmore\n', 'Build 1 again');
+  try { sh(['merge', '-q', '--no-commit', 'dev'], m); } catch { /* they conflict */ }
+  w.put(m, { 'g.txt': 'x\nline\nmore\ntwo\n' }, 'Take the shared branch in');
+  join('one', 'Provisional ER1.1 #1');
+  const ask = (text) => {
+    go('change', 'origin/main', text, 'The change');
+    return uncovered(repository({ tree: m, repo: 'o/r' }), { from: at('origin/main'), tip: at('change'), shared: at('dev'), issues: [{ number: 1, head: at('one') }, { number: 2, head: at('two') }] }).map((x) => `${x.lacks ? 'lacks ' : ''}${x.line}`);
+  };
+  assert.deepStrictEqual(ask('x\nline\nmore\ntwo\n'), []);
+  assert.deepStrictEqual(ask('x\nmore\ntwo\n'), ['lacks + line']);
+}));

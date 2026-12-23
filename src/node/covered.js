@@ -94,7 +94,7 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   const holds = (map, part) => { const words = [...part].filter(([key, n]) => n && isWord(key) && isText(key)); return words.length > 0 && words.every(([key, n]) => Math.sign(map.get(key) || 0) === Math.sign(n) && Math.abs(map.get(key)) >= Math.abs(n)); };
 
   // By the commit that was read: `own`, what may go in, and `read`, what must; `last`: whether its last own commit with a line adds it (1) or takes it away (-1).
-  // `free`: what needs no yes.
+  // `free`: what needs no yes; `since`: the place of its newest join on the shared branch.
   const parts = [];
   const free = new Map();
   // The work of others that these commits hold: whose it is, 0 where it went out.
@@ -116,7 +116,7 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     }
     const each = patches([...mine]);
     const [own, read, last] = [new Map(), new Map(), new Map()];
-    parts.push({ head, own, read, last, mine });
+    parts.push({ head, own, read, last, mine, since: Math.max(-1, ...its.map((j) => -newest.get(j.commit))) });
     for (const x of each) {
       for (const map of [own, read]) add(map, x.map);
       for (const [key, n] of x.map) if (n && isText(key) && !last.has(key)) last.set(key, Math.sign(n));
@@ -141,12 +141,16 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   // Who may add a line of a file may add the file that holds it.
   const has = new Set([free, ...parts.map((p) => p.own)].flatMap((map) => [...map]).filter(([key, n]) => n > 0 && isText(key)).map(([key]) => nameOf(key)));
   const stands = (key) => heads.some((i) => count(i.head, key));
-  // How often they all add a line (`sign` 1) or take it away (-1). What one of them did against that counts only where its commit still shows it so: a line
-  // that it took away and got back with a later merge was read there.
+  // How often they all add a line (`sign` 1) or take it away (-1). What one of them did against that counts only where its commit still shows it so (a line
+  // that it took away and got back with a later merge was read there), and where it joined later: of two that say the opposite, the later word stands.
   const shows = (p, key, sign) => (sign > 0) === count(p.head, key) > 0;
   // Where it took the line away and wrote it once more, that is its last word: it adds the line.
   const does = (p, which, key) => p[which].get(key) || (p.last.get(key) > 0 && shows(p, key, 1) ? 1 : 0);
-  const sum = (which, key, sign) => parts.map((p) => [p, does(p, which, key)]).filter(([p, n]) => n * sign > 0 || !isText(key) || shows(p, key, n)).reduce((all, [, n]) => all + n, 0);
+  const sum = (which, key, sign) => {
+    const all = parts.map((p) => [p, does(p, which, key)]).filter(([, n]) => n), so = all.filter(([, n]) => n * sign > 0);
+    const latest = Math.max(-1, ...so.map(([p]) => p.since));
+    return [...so, ...all.filter(([p, n]) => n * sign < 0 && (!isText(key) || (shows(p, key, n) && p.since > latest)))].reduce((x, [, n]) => x + n, 0);
+  };
   const takes = new Map();
   const taken = (key) => { const f = nameOf(key); if (!takes.has(f)) takes.set(f, patches([...beneath.keys()], [f])); return takes.get(f).filter((x) => x.map.get(key) < 0).map((x) => beneath.get(x.commit)); };
   const got = between(repo, from, tip);
