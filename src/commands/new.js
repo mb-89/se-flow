@@ -9,7 +9,7 @@ const { repoOf, localTip } = require('../node/github-write.js');
 module.exports = {
   name: 'new',
   tool: {
-    writes: 'with attach, one comment on that card; else one new issue, the card, ready where it is marked trivial with its reason, else in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names; a step waits for the person at once, with a pull request from its branch',
+    writes: 'with attach, one comment on that card; else one new issue, the card, ready where it is marked trivial with its reason, else in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names; a step with its result waits for the person at once, with a pull request from its branch, and one without it is ready',
     input: {
       kind: { type: 'string', enum: template.kinds(), description: 'The template the card follows.', sample: '<kind>' }, file: FILE,
       title: { type: 'string', description: 'The issue\'s title; without it the title of the text.' }, plan: { type: 'string', description: 'The number of the milestone the card belongs to.' },
@@ -33,7 +33,7 @@ module.exports = {
     const body = act.readFile(file);
     const named = template.kindOf(body);
     if (named && named !== kind) throw new Error(`the body names template ${named}, not ${kind}; expected the two to agree; remedy: node flow.html new ${named} ${file}`);
-    const out = await act.run(null, 'create', { body, kind, title: a.title, plan: a.plan, role: act.roleOf(a), dry: a['dry-run'], ...(kind === 'step' ? { base: project.effective().values.runner_base, built: { local: (branch) => localTip(repoOf(a.repo).full, branch) } } : {}) }, { repoName: a.repo });
+    const out = await act.run(null, 'create', { body, kind, title: a.title, plan: a.plan, role: act.roleOf(a), dry: a['dry-run'], ...(kind === 'step' ? { base: project.effective().values.runner_base, settings: project.effective().values, built: { local: (branch) => localTip(repoOf(a.repo).full, branch) } } : {}) }, { repoName: a.repo });
     return act.report(out, a.json, 'Written');
   },
 };

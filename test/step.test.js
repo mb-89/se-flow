@@ -78,7 +78,7 @@ test('R2.e: a step with no work on its branch, with no id, or with a gap writes 
   }
 });
 
-test('R2.e: only a person lets a step in, and a step sent back is a rework of its output', () => {
+test('R2.e: only a person lets a step in that does not say otherwise, and a step sent back is a rework of its output', () => {
   const said = (act, text, by) => ({ id: 1, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z', body: bless.record({ tab: 'output', act, body: BODY, text, by }) });
   const at = (state, comments) => Object.assign(acts.cardOf(issue(70, [L(state)], { body: BODY })), { comments, answer: answers.newest(comments) });
   assert.strictEqual(merge.judge(at('wait-output', []), { files: [{ file: 'a.go', text: '', whole: '' }], visible: 'x/', branch: true }).to, 'wait');
@@ -105,4 +105,110 @@ test('R5.w: Git reads who blessed a merged card and when, and which step it was;
   assert.deepStrictEqual(said({ steps, squash: true }), [...others, ...blessed]);
   assert.deepStrictEqual(said({ steps, squash: true, yes: { ...yes, by: 'tool' } }), [...others, 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4']);
   assert.deepStrictEqual(said({ body: BODY.replace('step: gate-5', 'step: gate-5 and more') }).length, 2);
+});
+
+// ---------- a step before its result ----------
+const { mk, world } = require('./helpers.js');
+const pull = require('../src/pull.js');
+const steps = require('../src/steps.js');
+const defaults = require('../src/settings.js').defaults();
+const { stands } = require('../src/stands.js');
+const todo = (step, more = '') => `---\ntemplate: step\nstep: ${step}\nestimate_min: 10\n${more}---\n# ${step} Write it\n\n## Work\n\nWrite the chapter.\n`;
+const OWNER = { author_association: 'OWNER', user: { login: 'ann' } };
+const create = (gh, body) => act.run(null, 'create', { body, kind: 'step', role: 'agent', settings: defaults, built: { local: () => '' } }, { request: gh.request, repo: gh.repo });
+
+test('R2.e: a step without its result is ready, and has no branch and no pull request', async () => {
+  const gh = github();
+  const out = await create(gh, todo('5.1'));
+  assert.deepStrictEqual([out.to, out.branch, out.pull], ['ready', null, undefined]);
+  assert.deepStrictEqual(gh.writes().map((c) => [c.path, c.body.labels]), [['issues', ['se:package']]]);
+  assert.deepStrictEqual(template.problems(mk(70, [], { body: todo('5.1') })), []);
+  await assert.rejects(create(github(), todo('5.1').replace('## Work', '## Results')), /extra section "## Results"/, 'a result with another name is no step to do');
+});
+
+test('R2.e, R3.b: the first four chapters are done with the person, whatever the text says; a later step where it says so', async () => {
+  for (const [step, more, marked] of [['4.2', '', true], ['gate-3', 'bless: no\n', true], ['5.1', '', false], ['5.1', 'with_person: true\n', true]]) {
+    const gh = github();
+    await create(gh, todo(step, more));
+    assert.strictEqual(gh.writes()[0].body.labels.includes('se:with-person'), marked, step + more);
+  }
+  assert.strictEqual(steps.withYou(todo('4.2'), { person_chapters: 0 }), false, 'the project sets how far');
+});
+
+test('R2.e: after links to the open issue of the step it names, also past the first hundred, and a name with no open step is refused', async () => {
+  const open = [...Array.from({ length: 100 }, (_, i) => issue(200 + i, [], { body: 'x' })), issue(12, [], { body: todo('5.0') }), issue(13, [], { body: todo('5.10') })];
+  const list = (n) => `GET issues?state=open&labels=se%3Apackage&per_page=100&page=${n}`;
+  const gh = github({ [list(1)]: open.slice(0, 100), [list(2)]: open.slice(100), 'GET issues/12': open[100] });
+  const out = await create(gh, todo('5.1', 'after: ["5.0"]\n'));
+  assert.deepStrictEqual(out.behind, ['#12']);
+  assert.deepStrictEqual(gh.writes().pop(), { method: 'POST', path: 'issues/70/dependencies/blocked_by', body: { issue_id: 9012 } });
+  const none = github({ [list(1)]: open.slice(100) });
+  await assert.rejects(create(none, todo('5.2', 'after: [5.1]\n')), /after names the step "5\.1", and no open issue has it.*remedy/);
+  assert.deepStrictEqual(none.writes(), []);
+});
+
+test('R2.e: a step is pulled into its build with no design; its branch begins with its name, and a claim that ends keeps the branch', async () => {
+  const gh = fake({ 'GET git/ref/heads/work/5.1': { status: 404 }, 'GET git/ref/heads/main': { object: { sha: 'm' } }, 'GET git/commits/m': { tree: { sha: 't' } }, 'POST git/commits': { sha: 'c' }, 'POST issues/7/comments': { id: 5, created_at: '2026-12-22T10:00:00Z' }, 'GET issues/7': issue(7, [], { body: todo('5.1') }) });
+  const card = acts.cardOf(issue(7, [], { body: todo('5.1'), title: '5.1 Write it' }));
+  const s = acts.steps(card, 'pull', { role: 'agent', comments: [], owner: 'session:a' });
+  assert.deepStrictEqual([s.to, s.branch], ['build', 'work/5.1']);
+  await acts.perform(s.steps, gh.request, { repo: gh.repo });
+  assert.match(gh.calls.find((c) => c.path === 'git/commits').body.message, /^5\.1: step 5\.1 \(#7\)\n$/);
+  const held = acts.cardOf(issue(7, ['se:build'], { body: todo('5.1') }));
+  const ends = acts.steps(held, 'lease ends', { comments: [], note: 'x' });
+  assert.strictEqual(ends.to, 'ready');
+  assert.ok(!ends.steps.some((x) => /git/.test(x.path)), 'the branch stays');
+  assert.strictEqual(acts.steps(acts.cardOf(issue(8, ['se:build'])), 'lease ends', { comments: [], note: 'x' }).to, 'input-blessed', 'another card goes back as before');
+  assert.strictEqual(acts.steps(acts.cardOf(issue(8, [])), 'pull', { role: 'agent', comments: [] }).to, 'design');
+});
+
+const queue = (cards, role = 'agent') => pull.order({ role, ...world(cards) });
+test('R3.b: nobody is given a step with the person, also after a send back; a claim by its number works, and a round starts nothing for it', () => {
+  const said = [{ ...OWNER, id: 1, created_at: '2026-12-22T21:08:00Z', body: bless.record({ tab: 'output', act: 'send-back', body: todo('5.3'), text: 'x' }) }];
+  const cards = [mk(1, [], { body: todo('4.1') }), mk(2, ['se:with-person'], { body: todo('5.2') }), mk(3, ['se:sent-back', 'se:with-person'], { body: todo('5.3'), comments: said }), mk(4, [], { body: todo('5.4') }), mk(5, ['se:with-person'])];
+  for (const role of ['agent', 'person']) {
+    const o = role === 'person' ? pull.order({ role, queue: 'work', ...world(cards) }) : queue(cards, role);
+    assert.deepStrictEqual(o.order.map((x) => x.card.number).sort(), [4, 5], role);
+    assert.deepStrictEqual(o.held.filter((h) => h.held.id === 'with_person').map((h) => h.card.number), [1, 2, 3]);
+  }
+  assert.strictEqual(queue(cards).order.find((x) => x.card.number === 4).move.to, 'build');
+  const { propose } = require('../src/node/runner/propose.js');
+  const p = propose({ ...world(cards), settings: { ...defaults } });
+  assert.ok(!JSON.stringify(p).match(/"number":[123]\b/), 'no box for it');
+  assert.strictEqual(acts.steps(cards[0], 'pull', { role: 'agent', comments: [], only: defaults }).to, 'build', 'a claim by its number');
+  assert.throws(() => acts.steps(cards[3], 'pull', { role: 'agent', comments: [], only: defaults }), /#4 is no step that is done with the person/);
+  assert.match(stands(cards[0], defaults), /^It is a step with you\. Say in your session/);
+  assert.strictEqual(stands(mk(1, [], { body: todo('4.1'), blockedBy: [9] }), defaults), '', 'it waits for the step before it');
+});
+
+test('R2.e: a hand-in keeps who does the step and whether it needs a bless, and brings the result; no `where` holds its files', async () => {
+  const was = todo('gate-5');
+  const card = acts.cardOf(issue(70, ['se:build'], { body: was, title: 'gate-5 x' }));
+  const push = (body, gh = github()) => acts.perform(acts.steps(card, 'push', { role: 'agent', body, comments: [], built: { local: () => '' } }).steps, gh.request, { repo: gh.repo }).then(() => gh.writes());
+  for (const [body, why] of [[BODY.replace('step: gate-5', 'step: gate-5\nbless: no'), /front matter bless was "" and is "no"/], [BODY.replace('step: gate-5', 'step: gate-6'), /front matter step was "gate-5" and is "gate-6"/], [was.replace('Write the', 'Wrote the'), /chapter "Result" is missing/]]) {
+    assert.throws(() => acts.steps(card, 'push', { role: 'agent', body, comments: [] }), why);
+  }
+  const writes = await push(BODY);
+  assert.ok(writes.some((c) => c.path === 'issues/70/labels' && c.body.labels.includes(L('wait-output'))));
+  assert.doesNotMatch(JSON.stringify(writes), /changes the text the person blessed/);
+});
+
+test('R5.o: a step that says bless: no goes in with green checks; the mark, a question, a red row, a send back and by_rule hold it, and nobody is named as who blessed', () => {
+  const free = BODY.replace('step: gate-5', 'step: gate-5\nbless: no').replace(/### Open points[\s\S]*?(?=Bottom line)/, '');
+  const at = (body, comments = [], labels = []) => mk(70, ['se:wait-output', ...labels], { body, comments });
+  const files = [{ file: 'ch5/report.md', text: '+x', whole: 'x' }];
+  const to = (card, o) => { const j = merge.judge(card, { files, visible: 'ch5/', branch: true, settings: defaults, ...o }); return `${j.to}: ${j.why}`; };
+  assert.strictEqual(to(at(free)), 'accept: ');
+  assert.strictEqual(to(at(free), { visible: '' }), 'accept: ', 'what it changes asks nobody');
+  assert.match(to(at(free.replace('\nbless: no', ''))), /^wait: .*the person blesses its result/);
+  assert.match(to(at(free, [], ['se:with-person']), { marked: 'tool' }), /^wait: .*with-person/);
+  assert.match(to(at(free.replace('step: gate-5', 'step: gate-4'))), /^wait: .*with-person/, 'the first four chapters');
+  assert.match(to(at(BODY.replace('step: gate-5', 'step: gate-5\nbless: no'))), /^wait: OP1 asks the person/);
+  const red = free.replace('its checks? | yes', 'its checks? | no');
+  assert.match(to(at(red)), /^back: S2/);
+  assert.match(to(at(free), { byRule: 'the setting by_rule is off' }), /^wait: the setting by_rule/);
+  assert.match(to(at(free, [{ ...OWNER, id: 1, body: bless.record({ tab: 'output', act: 'send-back', body: free, text: 'x' }) }])), /^wait: the person sent it back/);
+  const on = { ...defaults, visible: '' };
+  assert.deepStrictEqual([merge.moves(at(free), on), merge.mayMove(at(free), on), merge.moves(at(BODY), on)], [true, true, false], 'the round looks at it');
+  assert.strictEqual(trailers({ body: free, id: 'gate-5', yes: { act: 'bless', by: 'tool', c: { user: { login: 'github-actions[bot]' } } }, issue: 'o/r#70' }), '');
 });

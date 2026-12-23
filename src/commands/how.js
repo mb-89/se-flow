@@ -22,7 +22,7 @@ module.exports = {
     const h = roles.how(role, project.load(o.dir).values, repo || undefined);
     // The tools the text names, each as the command it is: for a worker, and for a dispatcher that asks from a shell.
     const shell = role === 'agent' || (role === 'dispatcher' && self.door !== 'mcp');
-    h.commands = !shell ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
+    h.commands = !shell ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))], h.role);
     if (shell && role !== 'agent') h.commands.push('A further input of a tool is an option of its command: "repos" is --repos="<owner>/<name> <owner>/<name>", "attach" is --attach=<n>.');
     console.log(o.json ? JSON.stringify(h, null, 2) : roles.text(h));
     return 0;

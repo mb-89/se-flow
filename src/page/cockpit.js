@@ -1413,6 +1413,9 @@ function startCockpit() {
       ul.append(el('li', {}, a, ': ', x.text != null ? x.text : el('span', { class: 'meta', text: 'not yet' })));
     }
     top.append(ul);
+    // What a step of the process asked for.
+    const work = all.find((x) => x.level === 2 && x.title === 'work' && w.template.other.includes('Work'));
+    if (work) { const body = chapter('Work', false); for (const n of work.nodes) body.append(clean(inert(n))); }
     // The four chapters, folded. The Overview starts with the metadata of the front matter.
     for (const def of w.template.chapters) {
       const body = chapter(def.name, false);

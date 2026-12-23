@@ -1,5 +1,5 @@
-// The template of a step (SPEC R2.e): one step of the project's process, with its result, for one yes of the person. It has one
-// chapter and no design phase: the work is on the branch before the issue is there. The columns, the words of an answer and the
+// The template of a step (SPEC R2.e): one step of the project's process. It has one chapter, the result, and no design phase. A text
+// without the result is a step to do, and its section Work says what to write (src/steps.js). The columns, the words of an answer and the
 // rules of an open point are the work item's.
 'use strict';
 const { heads, met, needs, partly, why_not } = require('./work-item.js');
@@ -7,10 +7,13 @@ const { heads, met, needs, partly, why_not } = require('./work-item.js');
 module.exports = {
   name: 'step',
   version: 1,
-  says: 'A step of the process with its result, on the branch work/<id>: the person blesses it once, and the tool merges it.',
+  says: 'A step of the process: with its result on the branch work/<id>, or without the chapter Result as a step to do. The person blesses the result once, and the tool merges it.',
   heads, met, needs, partly, why_not,
   metadata: [
     { key: 'step', label: 'Step', says: 'the name of the step in the process, such as gate-5', required: true },
+    { key: 'with_person', label: 'With the person', says: 'true: it is done in a session with the person', required: false },
+    { key: 'after', label: 'After the steps', says: 'the `step:` of each step that must be done before, like ["5.0"]', required: false },
+    { key: 'bless', label: 'Bless', says: 'no: it decides nothing, and goes in when its checks are green', required: false },
     { key: 'serves', label: 'Serves', required: false },
     { key: 'blocked_by', label: 'Blocked by', required: false },
     { key: 'refs', label: 'References', required: false },
@@ -22,7 +25,7 @@ module.exports = {
       name: 'Result',
       writer: 'worker',
       review: 'implementation',
-      due: ['backlog', 'ready', 'build', 'wait-output', 'sent-back', 'done'],
+      due: ['wait-output', 'done'],
       shape: 'checklist',
       questions: [
         { id: 'S1', question: 'What is the result?', evidence: 'what the person blesses, in their words, and the files where it stands' },
@@ -35,6 +38,6 @@ module.exports = {
       ],
     },
   ],
-  other: ['Versions'],
+  other: ['Versions', 'Work'],
   blessed: { input: [], output: ['Result'] },
 };

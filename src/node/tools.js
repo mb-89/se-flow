@@ -64,12 +64,13 @@ function checked(c, input) {
   return out;
 }
 
-const argv = (c, input) => [...c.tool.args(input).map(String), ...(c.tool.text ? [] : ['--json'])];
+// `role`: of the server. The dispatcher claims nothing but a step with the person (SPEC R8.f).
+const argv = (c, input, role) => [...c.tool.args(input, role).map(String), ...(c.tool.text ? [] : ['--json'])];
 
-async function call(name, input) {
+async function call(name, input, role) {
   const c = table().find((x) => x.tool && short(x) === name);
   let r;
-  try { r = await require('../commands/serve.js').caught(c, argv(c, checked(c, input))); } catch (e) { return { text: e.message, refused: true }; }
+  try { r = await require('../commands/serve.js').caught(c, argv(c, checked(c, input), role)); } catch (e) { return { text: e.message, refused: true }; }
   let text = r.out;
   // The answer in one line: an agent pays for each space.
   if (!c.tool.text) try { text = JSON.stringify(JSON.parse(r.out)); } catch (e) { /* no JSON: as it is */ }
@@ -77,10 +78,10 @@ async function call(name, input) {
   return { text: [text, r.err].filter(Boolean).join('\n'), refused: r.exit !== 0 && !r.out };
 }
 
-function lines(names) {
+function lines(names, role) {
   return table().filter((c) => c.tool && names.includes(toolName(c.name))).map((c) => {
     const { input, needs = [] } = c.tool;
-    const args = argv(c, Object.fromEntries((c.tool.shown || needs).map((k) => [k, input[k].sample])));
+    const args = argv(c, Object.fromEntries((c.tool.shown || needs).map((k) => [k, input[k].sample])), role);
     return `${toolName(c.name)}: node flow.html ${[c.name, ...args].join(' ')}`;
   });
 }

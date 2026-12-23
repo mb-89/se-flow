@@ -14,9 +14,11 @@
 // text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
 // The acts and their opts:
-//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built? }   a new card: backlog, or ready when planned;
-//                 a step waits for its output's bless at once, with its branch and its pull request
-//   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
+//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built?, after?, settings? }   a new card: backlog, or ready when
+//                 planned; a step with its result waits for its output's bless at once, with its branch and its pull request, and one without
+//                 it is ready. after: the refs of the steps before it (src/steps.js `before`)
+//   pull        { role, comments, base?, by?, owner?, only? }                     the claim; a build gets its branch. only: the settings,
+//                 for one who takes nothing but a step with the person
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; tests: whether a design brings
 //                 its tests (red_tests), red: the rows of their run (src/node/red.js), contracts: the files of the setting
@@ -39,6 +41,7 @@ const answers = require('./answers.js');
 const merge = require('./merge.js');
 const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
+const processSteps = require('./steps.js');
 const tests = require('./template/tests.js');
 const built = require('./template/built.js');
 const { gaps: privateGaps, clean } = require('./private.js');
@@ -135,12 +138,14 @@ const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(templ
 const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body));
 
 // What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
-// blockers, for the links on GitHub are made with the card, and a push makes none.
+// blockers, for the links on GitHub are made with the card, and a push makes none; and of a step who does it and whether it needs a bless.
 function named(card, body) {
   const pairs = [['id', idOf(card), idOf({ ...card, body })], ['template', template.kindOf(card.body), template.kindOf(body)]];
   const [was, now] = [card.body, body].map((b) => { const x = blockers.named(b, card.repo); return [...x.refs, ...x.ids, ...x.loose].sort().map((r) => (x.refs.includes(r) ? R.short(r, card.repo) : r)).join(', '); });
+  const said = (b, k) => JSON.stringify(B.front(b).fields[k] ?? '');
+  const keys = processSteps.isStep(card.body) ? processSteps.KEYS.filter((k) => said(card.body, k) !== said(body, k)) : [];
   return pairs.filter(([, a, b]) => a && b && a !== b).map(([key, a, b]) => `front matter ${key} was "${a}" and is "${b}": a hand-in keeps it; remedy: write "${key}: ${a}"`)
-    .concat(was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
+    .concat(keys.map((k) => `front matter ${k} was ${said(card.body, k)} and is ${said(body, k)}: a hand-in keeps it; remedy: write it as it was`), was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
 }
 
 function mustHaveNoGaps(gaps, state, what = 'card') {
@@ -219,27 +224,30 @@ const ACTS = {
     const plan = issuesOf(o.plan)[0];
     // A trivial find of an agent needs no plan of the person.
     const step = kind === 'step';
-    const t = transition(null, 'create', o.role, step ? 'wait-output' : plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
+    const done = step && processSteps.hasResult(o.body);
+    const t = transition(null, 'create', o.role, done ? 'wait-output' : step || plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
     mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role)), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names
     // is read first: a name that leads nowhere writes no card.
-    const { refs } = blockers.named(o.body);
+    const refs = [...new Set([...blockers.named(o.body).refs, ...(o.after || [])])];
     const steps = [...refs.map(pathOf), ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
     // A step comes with its result: the branch is looked at before the issue is written, and its pull request opens after it.
     const branch = step ? branchOf({ body: o.body, title: title.trim(), number: '' }) : null;
     if (step && branch === 'work/') throw refuse('the step has no id, and the id names its branch', 'an id with a number at the start of the title, such as gate-5, or `id:` in the front matter', 'write it, and push the result to work/<id>');
-    if (step) steps.push(...hasWork({ branch, base: o.base || 'main' }, o.built || {}));
-    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' });
+    if (done) steps.push(...hasWork({ branch, base: o.base || 'main' }, o.built || {}));
+    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to).concat(!done && processSteps.withYou(o.body, o.settings) ? [labelOf('with-person')] : []) }, save: 'new' });
     refs.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
     if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
-    if (step) steps.push(...opens({ branch, base: o.base || 'main', title: title.trim() }, ['Step: #', from('new.number')]), handedIn('{new.number}', `Handed in (${t.to}).`));
-    return { from: 'new', to: t.to, steps, behind: refs, branch };
+    if (done) steps.push(...opens({ branch, base: o.base || 'main', title: title.trim() }, ['Step: #', from('new.number')]), handedIn('{new.number}', `Handed in (${t.to}).`));
+    return { from: 'new', to: t.to, steps, behind: refs, branch: done ? branch : null };
   },
 
   pull(card, o) {
-    let to = null;
+    const step = processSteps.isStep(card.body);
+    if (o.only && !(step && (card.marks.withPerson || processSteps.withYou(card.body, o.only)))) throw refuse(`#${card.number} is no step that is done with the person`, 'a step of the process with the mark with-person', 'leave it to a worker: the integrator starts one');
+    let to = card.state === 'ready' ? require('./engine.js').phaseOf(card) : null;
     if (card.state === 'sent-back') {
       to = require('./engine.js').reworkPhase(Object.assign({}, card, { answer: answers.newest(o.comments) }));
     }
@@ -248,18 +256,18 @@ const ACTS = {
     const base = o.base || 'main';
     // The git steps come first: one that fails leaves the card's labels as they were, with no dead claim.
     const steps = [];
-    if (t.to === 'build' && card.state === 'input-blessed') {
-      // The guard "bless fits body": the newest bless covers the body as it stands.
+    if (t.to === 'build' && (step ? card.state === 'ready' : card.state === 'input-blessed')) {
+      // The guard "bless fits body": the newest bless covers the body as it stands. A step has no design to bless.
       const r = answers.newest(o.comments);
-      if (!bless.standsFor(card.body, r) || r.tab !== 'input') {
+      if (!step && (!bless.standsFor(card.body, r) || r.tab !== 'input')) {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
       }
-      // The branch work/<id>, its first commit the blessed text. Pure REST: the page can do it too; a cloud session
+      // The branch work/<id>, its first commit the blessed text, or the name of the step. Pure REST: the page can do it too; a cloud session
       // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
-      const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
+      const message = step ? `${idOf(card)}: step ${B.front(card.body).fields.step} (#${n})\n` : `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
       const carries = (r) => Array.isArray(r.history) && r.history.some((c) => c && c.commit && String(c.commit.message).trim() === message.trim());
       steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
       // A new branch from the base.
@@ -336,7 +344,7 @@ const ACTS = {
     const said = [`Handed in (${t.to}).`];
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
-    if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    if (card.state === 'build' && !processSteps.isStep(card.body) && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     steps.push(branch ? handedIn(n, said.join('\n\n')) : comment(n, said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
@@ -410,7 +418,8 @@ const ACTS = {
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
-    const { claimedLabels } = require('./engine.js');
+    const engine = require('./engine.js');
+    const { claimedLabels } = engine;
     const states = def.states.filter((s) => s.labels.some((l) => (card.labels || []).includes(l)));
     const claimed = states.find((s) => claimedLabels.has(s.labels[0]));
     // A change of state cut short leaves two state labels; the claimed one goes, and the other says where the card is.
@@ -419,7 +428,7 @@ const ACTS = {
     let add = [];
     if (claimed && !other) {
       const back = (answers.newest(o.comments) || {}).act === 'send-back';
-      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back).to;
+      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back && (back || !t.guard || !engine.guards[t.guard](card))).to;
       add = [labelOf(to)];
     }
     const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card)]);

@@ -6,6 +6,7 @@ const def = require('./definition.js');
 const engine = require('./engine.js');
 const B = require('./body.js');
 const template = require('./template/index.js');
+const steps = require('./steps.js');
 const ORDER = require('./order.js');
 const R = require('./ref.js');
 const { trusted } = require('./answers.js');
@@ -78,6 +79,8 @@ const filters = {
     const why = move.rework ? '' : broken(c);
     return why ? `its form is broken: ${why}; remedy: whoever wrote it repairs the text (node flow.html check <file>)` : null;
   },
+  // A step only: a card that a run stopped on has the mark too, and a session must take that one.
+  with_person: (c, ctx) => (steps.isStep(c.body) && (c.marks.withPerson || steps.withYou(c.body, ctx.settings)) ? 'it is a step that is done with the person: the session they talk to claims it by its number' : null),
   review_ceiling: (c, ctx, move) => {
     if (!newDesign(c, ctx, move)) return null;
     const l = ctx.limits || limits(ctx);

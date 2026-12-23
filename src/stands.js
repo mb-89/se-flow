@@ -19,7 +19,8 @@ function stands(card, settings, now = Date.now()) {
     return settings.merge !== 'on' ? 'It has its yes; merge its pull request (the setting merge is off).' : late ? `It has had its yes for more than ${LATE_H} hours, and is not merged: the last run of the workflow flow-merge says why.` : '';
   }
   if (engine.claimedStates.has(card.state)) return card.labels.includes(def.github.claim) ? '' : `A session holds it, and the tool cannot see whether that session still lives. If it has ended, tell the integrator, or run node flow.html release ${card.number} --owner with the owner its claim names.`;
-  const to = card.state === 'sent-back' ? engine.reworkPhase(card) : { ready: 'design', 'input-blessed': 'build' }[card.state];
+  const to = engine.phaseOf(card);
+  if (to && pull.filters.with_person(card, { settings })) return card.blockedBy.length ? '' : 'It is a step with you. Say in your session that you want to do it: that session claims it and works it with you.';
   const why = to && pull.forSession(card, to, settings);
   return why ? `No run takes its ${to} by itself: ${why.split(/[:;] a session/)[0]}. ${byHand}` : '';
 }

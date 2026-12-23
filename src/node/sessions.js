@@ -48,7 +48,7 @@ const BY = '<!-- Written by se-flow (setup --write). It only starts the role: ch
 // `as`: the role in flow.json. The server keeps the agent to that role's tools (src/commands/mcp.js): a session that another one
 // starts reads this file as a text, so a list of tools in it would hold nobody.
 const AGENTS = {
-  dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself.' },
+  dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself, but a step of the process that is done with them.' },
   integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until no work is left for some hours, or the person closes you.' },
   worker: { as: 'agent', says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
 };

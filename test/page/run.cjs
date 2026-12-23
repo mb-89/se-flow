@@ -2060,6 +2060,22 @@ const openOverview = async (page, n) => { await openItem(page, n); await page.$e
 
 // The text of a gate, as SE writes it (test/fixtures/step.md).
 const STEP_BODY = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'step.md'), 'utf8');
+test('T72t a step to do shows on a phone what it asks for, and that it is for the person; in the review of its result that stands folded (R2.e, R3.b)', async (b, fake) => {
+  fake.add({ number: 1, title: '3.1 Write the stories', labels: ['se:package', 'se:with-person'], body: '---\ntemplate: step\nstep: 3.1\nestimate_min: 10\n---\n# 3.1 Write the stories\n\n## Work\n\nWrite one story for each person.\n' });
+  fake.add({ number: 2, title: '5.2 Done', labels: ['se:package', 'se:wait-output'], body: '---\ntemplate: step\nstep: 5.2\nestimate_min: 10\n---\n# 5.2 Done\n\n## Work\n\nWrite it well.\n\n## Result\n\nOutcome: x.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | a |\n| S2 | Does the step pass its checks? | yes | | b |\n\nBottom line: c.\n' });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 390, height: 844 }, touch: true });
+  await ready(page);
+  await openItem(page, 1);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/step.png', fullPage: true });
+  await page.click('[data-item="1"] [data-section="Work"] > summary');
+  eq(await page.isVisible('[data-item="1"] >> text=Write one story for each person.'), true, 'its work');
+  await openItem(page, 2);
+  eq(await page.$eval('[data-item="2"] [data-chapter="Work"]', (d) => d.open + ' ' + d.textContent.includes('Write it well.')), 'false true', 'the work of a result');
+  assert((await page.textContent('[data-item="1"] .attrs')).includes('for a session or you'), 'who it is for');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T72s a step is read and blessed on a phone: its result, its choice, and its question, which Bless waits for (R2.e)', async (b, fake) => {
   fake.add({ number: 1, title: 'gate-1 The gate of the chapter', labels: ['se:package', 'se:wait-output'], body: STEP_BODY });
   const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 390, height: 844 }, touch: true });
