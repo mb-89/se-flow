@@ -3958,7 +3958,7 @@ test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down
       while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (walk.currentNode.data.trim() && e.checkVisibility() && !e.closest('#sw-card, script, style')) out.push(walk.currentNode.data.trim()); }
       return out;
     });
-    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|List|Plan|Send back|Park|Comment|Bless', 'the page around the card');
+    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|List|Plan|Statistics|Send back|Park|Comment|Bless', 'the page around the card');
     eq((await page.$$('#sw-card')).length, 1, 'one card');
     const t = await page.innerText('#sw-card');
     assert(t.startsWith('acme/proj #1 · Design: bless the plan\n') && !/blessed it before|newest version:|the plan:|you get/i.test(t), 'the card has its head and its text only: ' + t.slice(0, 300));
