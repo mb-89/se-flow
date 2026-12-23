@@ -68,6 +68,14 @@ const asksOf = async (page) => (await page.evaluate(() => window.asked)).map((x)
 });
 // The page has stood still for more than the half second of SPEC R5.t, by its own timers: they run beside those of its rule.
 const rest = (page) => page.evaluate(() => new Promise((ok) => { let n = 0; const t = setInterval(() => { if (++n === 7) { clearInterval(t); ok(); } }, 100); }));
+// Changes what the browser keeps for the page, with the page gone: an open page saves its own state at any moment.
+async function inStore(page, change, arg) {
+  const url = page.url(), blank = new URL('blank.html', url).href;
+  await page.route(blank, (r) => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html>' }));
+  await page.goto(blank);
+  await page.evaluate(change, arg);
+  return url;
+}
 // The page asks the fake GitHub. still: how long a button stands before a tap on it counts (SPEC R5.t); 0, for a test aims
 // in no time.
 const hashOf = (fake, still = 0) => '#api=' + fake.url + '&still=' + still;
@@ -3058,6 +3066,22 @@ test('R5.i: the saved state has one record per card, and a change writes that ca
   await new Promise((r) => setTimeout(r, 400));
   eq(JSON.stringify([...new Set(await page.evaluate(() => window.__puts))].sort()), '["card acme/proj#3","snap"]', 'one card and the page\'s own record');
   eq((await savedState(page)).issues.find((i) => i.number === 3).title, 'AA1.3 New', 'saved');
+});
+
+test('R5.i: where another tab emptied the saved state, the next save writes every card again', async (b, fake) => {
+  for (let n = 1; n <= 5; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page, ctx } = await open(b, fake, { poll: 100 });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await inStore(two, () => new Promise((ok, fail) => {
+    const r = indexedDB.open('se-flow-state', 1);
+    r.onsuccess = () => { const t = r.result.transaction('state', 'readwrite'); t.objectStore('state').clear(); t.oncomplete = () => { r.result.close(); ok(); }; t.onabort = fail; };
+  }));
+  fake.change(3, (i) => { i.title = 'AA1.3 New'; });
+  await until(async () => ((await savedState(page)) || { issues: [] }).issues.some((i) => i.title === 'AA1.3 New'), 5000, 'saved again');
+  eq((await savedState(page)).issues.map((i) => i.number).sort().join(), '1,2,3,4,5', 'every card');
 });
 
 test('R5.i: a saved state with every card in one record is taken over with no read', async (b, fake) => {
