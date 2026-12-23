@@ -1504,13 +1504,18 @@ function startCockpit() {
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
       const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), outs.get(k)]]));
-      const fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
+      let fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
       const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
       try {
         await stateDo('readwrite', (st) => {
-          for (const [k, [i, cc, dep, out]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, out }, CARD_KEY + k);
-          for (const k of gone) st.delete(CARD_KEY + k);
-          return st.put(snap, 'snap');
+          const had = st.getKey('snap');
+          had.onsuccess = () => {
+            // Another tab, or the browser, emptied the store: a record of the page with no cards would hide them all.
+            if (!had.result) fresh = [...parts];
+            for (const [k, [i, cc, dep, out]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, out }, CARD_KEY + k);
+            for (const k of gone) st.delete(CARD_KEY + k);
+            st.put(snap, 'snap');
+          };
         });
         for (const [k, x] of fresh) savedCards.set(k, x);
         for (const k of gone) savedCards.delete(k);
