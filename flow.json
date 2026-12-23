@@ -980,7 +980,7 @@
         },
         {
           "id": "end_twin",
-          "label": "The newest one ends itself",
+          "label": "The newest one says so and archives itself, as in the last step",
           "new": true
         },
         {

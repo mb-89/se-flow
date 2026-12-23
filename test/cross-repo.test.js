@@ -8,6 +8,7 @@ const roles = require('../src/roles.js');
 const ref = require('../src/ref.js');
 const settings = require('../src/settings.js');
 const card = require('../src/card.js');
+const def = require('../flow.json');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
 const fs = require('node:fs');
@@ -146,9 +147,11 @@ test('R6.e: waiting writes each repository as GitHub does, for the title of its 
   // The checkout may have the name in small letters.
   const a = waiting('mb-89/se');
   assert.deepStrictEqual([a.work, a.repos], [{ 'mb-89/se-flow': 2, 'mb-89/SE': 1 }, { 'mb-89/SE': 2, 'mb-89/se-flow': 2 }]);
-  assert.deepStrictEqual([a.held.ready, a.ready], [3, undefined], 'each ready issue is work');
-  const b = waiting('mb-89/SE', issue('mb-89/SE', 3, ['se:parked']), issue('mb-89/SE', 4, []));
-  assert.deepStrictEqual([b.work['mb-89/SE'], b.held.ready, b.ready], [2, 5, '1 of 5 ready issues wait for another issue or for the person']);
+  assert.strictEqual(a.ready, undefined, 'each ready issue is work');
+  // Neither a claim that nobody works any more, which is work, nor an issue of a stranger waits.
+  const old = { updated_at: '2026-12-01T00:00:00Z' };
+  const b = waiting('mb-89/SE', issue('mb-89/SE', 3, ['se:parked']), issue('mb-89/SE', 4, []), issue('mb-89/SE', 5, [def.github.claim], {}, old), issue('mb-89/SE', 6, [], {}, { author_association: 'NONE' }));
+  assert.deepStrictEqual([b.work['mb-89/SE'], b.ready], [3, { 'mb-89/SE': '1 of 5 ready issues wait for another issue or for the person' }]);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

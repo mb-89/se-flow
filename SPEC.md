@@ -311,9 +311,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   `integrator <owner>/<name>`, so the person sees it. The dispatcher looks when the person speaks to it, and nothing
   else starts an integrator. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work now: an issue
   that a worker may take, a claim that nobody seems to work any more, an output for the merge. An output that a finished look of
-  the merge left to the person is no work until it changes. It writes a repository's name as GitHub does, for the title of its integrator, and says how many
-  ready issues wait for another issue or for the person. The look comes before any integrator: only where there is work does
-  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one: archived, failed, or at work with no sign for longer than `idle_look_min`, never one that sleeps. Where there is none, it starts
+  the merge left to the person is no work until it changes. It writes a repository's name as GitHub does, for the title of its integrator, and says for each how many
+  ready issues wait for another issue or for the person, and which have a broken form. The look comes before any integrator: only where there is work does
+  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one: archived, failed, or running with its worker lost, as the list of sessions says it; never one that sleeps, and never by a time.
+  It reads each page of that list, and starts none where a page fails. An integrator that finds an older one tells the dispatcher and closes itself. Where there is none, it starts
   none and wakes none, and says so, with what waits for the person. That message and the reports of its workers start the rounds of the integrator.
   It also ends each turn with one timer to itself, of `idle_look_min`: then it looks for work and at its workers. Work or a dead worker starts a round. After
   `idle_looks` looks in a row with no work and no worker at work it tells the dispatcher and closes itself. The person may say it another way, to either of the two. No scheduled
