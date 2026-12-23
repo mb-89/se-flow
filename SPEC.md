@@ -235,7 +235,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
   the commit, and lets GitHub merge that commit alone. Where the setting `runner_check_jobs` names jobs, they alone decide; another
-  red one holds up nothing, and the comment of the merge names it. The tool merges in a way that the repository and the rules of the base allow:
+  red one holds up nothing, and the comment of the merge names it. Before a merge the tool names each other output that changes a file of this one too, by what
+  their branches change, in the order in which it takes them; the comment of the merge says the same. A file of the setting `shared_files` does not count. The tool merges in a way that the repository and the rules of the base allow:
   a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
   proof that the base holds the work is another: merging the branch once more changes nothing, each file of the branch stood in the base as
   the branch left it, or GitHub says that its pull request was merged at that commit. Held means now: work that was taken out again is not held.
