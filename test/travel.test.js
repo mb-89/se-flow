@@ -1,4 +1,4 @@
-// How a change travels to the open issues (SPEC R5.x, SE's F57.i and its test IT18). The checks are the real ones; GitHub is recorded.
+// How a change travels to the open issues (SPEC R5.ae, SE's F57.i and its test IT18). The checks are the real ones; GitHub is recorded.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -46,7 +46,7 @@ function world(cards) {
 const points = (body, chapter = 'Design') => C.workItem(body).chapters[chapter].points.filter((p) => p.shape === 'open points');
 const answer = (body, tab = 'input') => bless.record({ tab, act: 'bless', body });
 
-test('R5.x: an issue rests on an ID that its front matter, its Overview or its Design names; an ID of its own rows is none', () => {
+test('R5.ae: an issue rests on an ID that its front matter, its Overview or its Design names; an ID of its own rows is none', () => {
   const card = (body) => ({ body });
   const uses = (body, ...ids) => travel.uses(card(body), ids);
   assert.deepStrictEqual(uses(DESIGN, 'F12', 'F12.b', 'F12.c', 'F1', 'Q9', 'Q90'), ['F12', 'F12.b', 'Q9']);
@@ -57,7 +57,7 @@ test('R5.x: an issue rests on an ID that its front matter, its Overview or its D
   assert.deepStrictEqual(uses(DESIGN.replace(/^Bottom line:/m, 'It follows F77.\n\nBottom line:'), 'F77'), ['F77']);
 });
 
-test('R5.x: a wording change is a row in Versions: no point, and the bless stands', async () => {
+test('R5.ae: a wording change is a row in Versions: no point, and the bless stands', async () => {
   const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input', body: DESIGN.replace('F12.b, ', '') } });
   const [one, ...more] = await w.tell({ wording: 'rows is lines now' });
   assert.deepStrictEqual([one.number, one.uses, one.did, more.length], [5, ['F12'], 'a row in its Versions', 0]);
@@ -71,7 +71,7 @@ test('R5.x: a wording change is a row in Versions: no point, and the bless stand
   assert.strictEqual(w.store[5].body, now);
 });
 
-test('R5.x: a changed decision is one open point in each open issue that rests on it, and a blessed design waits for the person', async () => {
+test('R5.ae: a changed decision is one open point in each open issue that rests on it, and a blessed design waits for the person', async () => {
   const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input' }, 7: { state: 'wait-output', body: LONG } });
   const had = points(DESIGN).length;
   const out = await w.tell({ what: WHAT });
@@ -94,14 +94,14 @@ test('R5.x: a changed decision is one open point in each open issue that rests o
   assert.strictEqual(JSON.stringify([w.store, w.notes]), before);
 });
 
-test('R5.x: an issue with no design yet takes it into `inherited`', async () => {
+test('R5.ae: an issue with no design yet takes it into `inherited`', async () => {
   const w = world({ 5: { state: 'backlog', body: OVERVIEW } });
   assert.strictEqual((await w.tell({ what: WHAT }))[0].did, 'an entry of its inherited points');
   assert.deepStrictEqual(B.front(w.store[5].body).fields.inherited, [`F12: ${WHAT}`]);
   assert.strictEqual(w.state(5), 'backlog');
 });
 
-test('R5.x: an issue in work gets a comment, and its next hand-in keeps the point or answers it', async () => {
+test('R5.ae: an issue in work gets a comment, and its next hand-in keeps the point or answers it', async () => {
   const w = world({ 5: { state: 'design', comments: ['Handed in (wait-input).'] }, 6: { state: 'build' }, 7: { state: 'sent-back' } });
   const out = await w.tell({ what: WHAT });
   assert.ok(out.every((x) => x.did === 'a comment, which the next hand-in keeps or answers'), JSON.stringify(out));
@@ -117,7 +117,7 @@ test('R5.x: an issue in work gets a comment, and its next hand-in keeps the poin
   assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));
 });
 
-test('R5.x: where the point makes the text untrue, the issue goes back to its worker', async () => {
+test('R5.ae: where the point makes the text untrue, the issue goes back to its worker', async () => {
   const body = DESIGN.replace(/\n### Open points\n[^]*?(?=\nBottom line:)/, '\n').replace(/^implementation_trivial: false$/m, 'implementation_trivial: true');
   const base = template.gaps(body, 'input-blessed');
   const w = world({ 5: { state: 'input-blessed', body } });
@@ -128,14 +128,14 @@ test('R5.x: where the point makes the text untrue, the issue goes back to its wo
   assert.match(w.notes[5].map((c) => c.body).join('\n'), /Align with F12[^]*Sent back by the tool/);
 });
 
-test('R5.x: with no option, and with a dry run, nothing is written', async () => {
+test('R5.ae: with no option, and with a dry run, nothing is written', async () => {
   const w = world({ 5: { state: 'input-blessed' } });
   assert.deepStrictEqual(await w.tell({}), [{ number: 5, title: w.store[5].title, state: 'input-blessed', uses: ['F12'] }]);
   assert.match((await w.tell({ what: WHAT, dry: true }))[0].did, /waits for the person again/);
   assert.deepStrictEqual(w.writes(), []);
 });
 
-test('R5.x: a result that goes back names the open issues that wait for it; a design does not', async () => {
+test('R5.ae: a result that goes back names the open issues that wait for it; a design does not', async () => {
   const blocking = [{ number: 12, state: 'open' }, { number: 13, state: 'closed' }, { number: 14, state: 'open' }];
   const w = world({ 5: { state: 'wait-output', body: LONG, blocking }, 6: { state: 'wait-input', blocking } });
   const back = (n) => act.run(n, 'send back', { text: 'The list is too long.', role: 'person' }, { request: w.request, repo: w.repo, env: {} });

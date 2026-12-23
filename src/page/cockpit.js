@@ -19,6 +19,11 @@ const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
 const { statistics } = require('./statistics.js');
+const { roadMap } = require('./road.js');
+const { planDone } = require('./plan-done.js');
+const { phaseOf } = require('../road.js');
+const PLAN = require('../plan.js');
+const { front } = require('../body.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -43,7 +48,7 @@ const N = require('../statistics.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', runs: 'se-flow.runs' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', planDone: 'se-flow.plan-done', runs: 'se-flow.runs' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -525,7 +530,7 @@ function startCockpit() {
           if (i.pull_request) continue;
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
-          if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
+          if (baseLabels(i).includes(PACKAGE)) { FINISHED.see(st.done, k, i); finished.see(repo, i); }
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
@@ -996,8 +1001,9 @@ function startCockpit() {
   function removeRepo(repo) {
     setRepos(repos().filter((r) => r !== repo));
     for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (R.repoOf(k) === repo.toLowerCase()) m.delete(k);
-    for (const m of [repoState, calFiles, traces, finished, mapOpen]) m.delete(repo);
+    for (const m of [repoState, calFiles, traces, lately, mapOpen]) m.delete(repo);
     setRuns(repo, undefined);
+    finished.forget(repo);
     computeFlow();
     calibrate();
     render();
@@ -1035,7 +1041,7 @@ function startCockpit() {
   }
 
   // ---------- The plan order and the review order: src/page/order.js ----------
-  const { packageId, groupOf, natural, planCmp } = ORDER;
+  const { packageId, groupOf, planCmp } = ORDER;
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
   function reviewOrder(cards) {
     const path = urgentPath();
@@ -1072,19 +1078,68 @@ function startCockpit() {
     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
   }
-  // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+  // ---------- The Plan: the road (src/page/road.js), and under it the list of all issues ----------
+  // The open issues of the plan of a repository, in plan order. While the person set no iteration, one that has none belongs to it too.
+  function planIssues(repo) {
+    const it = currentIter(repo), loose = (i) => !load(KEY.iter) && !labelsOf(i).some((l) => l.startsWith(ITER));
+    return [...issues.values()].filter((i) => i._repo === repo && (inIter(i, it) || loose(i)) && planState(i)[0] !== 'done').sort(planCmp([repo]));
+  }
+  // The open milestones: goals of the road, and no issues of the list. One of another iteration is not of this plan.
+  const planMiles = () => repos().flatMap((repo) => { const it = currentIter(repo); return milesOf(repo).list.filter((i) => !issues.has(i._key) && (it == null || labelsOf(i).includes(ITER + it) || !labelsOf(i).some((l) => l.startsWith(ITER)))); });
+  const finished = planDone({ gh, repoPath, nextLink, load: () => loadJson(KEY.planDone, {}), store: (text) => store(KEY.planDone, text), wait: () => pausedUntil - Date.now(), changed: () => renderPlan(), failed: (e) => { if (rateLimited(e)) handleError(e); } });
+  const settledRepo = (repo) => rs(repo).read || !!rs(repo).error;
+  // The plan over all repositories, made again only where an issue has changed.
+  let planWas = { cards: [], plan: null };
+  function planNow(miles) {
+    const cards = [...issues.values(), ...miles].map(cardOf);
+    if (!planWas.plan || cards.length !== planWas.cards.length || cards.some((c, n) => c !== planWas.cards[n])) planWas = { cards, plan: PLAN.build(cards, { repo: repos()[0] }) };
+    return planWas.plan;
+  }
+  function roadFacts() {
+    const list = repos(), miles = planMiles(), plan = planNow(miles), turn = new Map(swDeck.map((i, n) => [i._key, n + 1]));
+    const isDone = (i) => planState(i)[0] === 'done';
+    // The first word of the title is its name, where the ID stands in it: "PS2.5a".
+    const named = (repo, i) => { const id = i.pid || packageId(i), t = i.title || '', word = t.split(' ')[0], has = !!id && word.startsWith(id); return { key: keyOf(repo, i.number), repo, number: i.number, id, name: has ? word : id || '#' + i.number, title: has ? t.slice(word.length).trim() : t, url: 'https://github.com/' + repo + '/issues/' + i.number }; };
+    const openOf = (i) => plan.openDeps(i._key).filter((k) => !issues.has(k) || !isDone(issues.get(k)));
+    const shown = list.flatMap(planIssues), has = new Set(shown), settled = list.length > 0 && list.every(settledRepo);
+    const whole = settled && [...issues.values()].every((i) => links.knows(i._key));
+    const stops = [...shown, ...miles].map((i) => {
+      const mile = !issues.has(i._key);
+      const phase = phaseOf(cardOf(i), labelsOf(i).includes(PROVISIONAL)), you = turn.get(i._key) || 0, [cat, word] = planState(i), n = i.issue_dependencies_summary || {};
+      const blockers = openOf(i), at = mile ? '' : you ? { built: 'result waits for you', design: 'design waits for you' }[phase] || 'waits for you' : (placed.get(i._key) || { c: {} }).c.q === 'problem' ? 'problem' : cat === 'blocked' && blockers.length ? '' : word;
+      return { ...named(i._repo, i), mile, phase, you, blockers, known: mile || links.knows(i._key), waits: n.blocked_by || 0, total: n.total_blocked_by || 0, goal: labelsOf(i).includes(MILESTONE) || front(i.body).fields.kind === 'milestone',
+        level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: mile ? whole : flowOf(i).dep != null, word: [phase === 'provisional' && phase, at, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ') };
+    });
+    // Done: what closed, and a blessed result that waits only for its merge.
+    const known = list.filter((repo) => finished.of(repo));
+    const done = known.flatMap((repo) => finished.of(repo).filter((d) => !issues.has(keyOf(repo, d.number))).concat([...issues.values()].filter((i) => i._repo === repo && isDone(i))).map((d) => named(repo, d)));
+    // One that cannot be read holds up no number.
+    const doneAll = settled && list.every((repo) => finished.of(repo) || !rs(repo).read);
+    const hidden = [...issues.values()].filter((i) => !has.has(i) && !isDone(i)).map((i) => ({ key: i._key, blockers: openOf(i), known: links.knows(i._key) }));
+    return { repos: list.join(), stops, hidden, done: known.length ? done : null, doneAll, settled };
+  }
+  // MVP with this issue on screen. What is typed there stays with its issue.
+  function answerInMvp(k) {
+    showView('mvp');
+    if (swTop !== k) { swGo(k); drawSwipe(); }
+  }
+  const road = roadMap({ $, el, facts: roadFacts, answer: answerInMvp });
+  // The groups of the list fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
   const planFolded = new Set();
   function renderPlan() {
     if ($('#plan').hidden) return;
+    road.draw();
+    $('#plan-unread').hidden = issues.size > 0 || (repos().length > 0 && repos().every(settledRepo));
+    finished.read(repos().filter((repo) => rs(repo).read && !rs(repo).error));
+    if ($('#plan-all').open) road.still(planList);
+  }
+  function planList() {
     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
     const list = $('#plan-list');
     list.textContent = '';
-    // Grouped by repository, in the order of the setting.
+    // Grouped by repository, in the order of the setting. Done work never shows in the list: a closed issue or a blessed design output (CP1.4).
     for (const repo of repos()) {
-      const it = currentIter(repo);
-      const rows = [];
-      // Done work never shows: a closed issue or a blessed design output (CP1.4).
-      for (const i of issues.values()) if (i._repo === repo && inIter(i, it) && planState(i)[0] !== 'done') rows.push({ i, id: packageId(i) });
+      const it = currentIter(repo), rows = planIssues(repo);
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
@@ -1098,12 +1153,12 @@ function startCockpit() {
   }
   // ---------- The progress map (SPEC R5.v) ----------
   // The issues of each repository that were finished lately, as GitHub's list gives them, page by page: { at, pages }. In memory only, for
-  // they tell how long the work takes. Asked while the Plan is open, every LIST_MS at most.
-  const finished = new Map(), mapOpen = new Map();
+  // they tell how long the work takes. Asked while the list of all issues is open, every LIST_MS at most.
+  const lately = new Map(), mapOpen = new Map();
   function lookFinished(repo) {
-    const st = finished.get(repo) || { at: 0, pages: [] };
+    const st = lately.get(repo) || { at: 0, pages: [] };
     if (!rs(repo).read || rs(repo).error || Date.now() - st.at < LIST_MS) return;
-    finished.set(repo, { ...st, at: Date.now() });
+    lately.set(repo, { ...st, at: Date.now() });
     (async () => {
       const pages = [];
       const since = new Date(Date.now() - STREAMS.DAYS * 86400000).toISOString().slice(0, 10);
@@ -1113,8 +1168,8 @@ function startCockpit() {
         pages.push(r.status === 304 ? was : { path: p, etag: r.etag, next: nextLink(r.link), issues: r.data });
         p = pages[n].next;
       }
-      const now = finished.get(repo) || {};
-      finished.set(repo, { at: now.at, pages, read: true });
+      const now = lately.get(repo) || {};
+      lately.set(repo, { at: now.at, pages, read: true });
       if (!st.read || pages.some((x, n) => x !== st.pages[n])) renderSoon();
     })().catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
   }
@@ -1128,9 +1183,9 @@ function startCockpit() {
     if (!mapOpen.has(repo)) mapOpen.set(repo, new Set());
     const { values = DEFAULTS, streams: file, noStreams, why } = traces.get(repo) || {};
     const of = new Map([...issues.values()].filter((i) => i._repo === repo).map((i) => [i._key, i]));
-    const now = Date.now(), done = finished.get(repo) || {}, d = new Date(now);
+    const now = Date.now(), done = lately.get(repo) || {}, d = new Date(now);
     const today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-    const list = (keys, more) => { const box = el('div', { class: 'plan-list' }); planRows(keys.map((k) => of.get(k)).filter(Boolean).map((i) => ({ i, id: packageId(i) })), box, show, more); return box; };
+    const list = (keys, more) => { const box = el('div', { class: 'plan-list' }); planRows(keys.map((k) => of.get(k)).filter(Boolean), box, show, more); return box; };
     const ctx = {
       el, today, open: mapOpen.get(repo), rows: list,
       partOf: (k) => { const i = of.get(k); return i ? partOf(planState(i)[0], ((i.issue_dependencies_summary || {}).blocked_by || 0) > 0) : 'ready'; },
@@ -1151,28 +1206,17 @@ function startCockpit() {
     }
     return streamMap({ result, points, ctx });
   }
-  // more(key): what stands after the state; with it the rows keep the order in which they come.
+  // more(key): what stands after the state, for the rows of a stream.
   function planRows(rows, list, show, more) {
-    if (!more) rows.sort((a, b) => {
-      if (a.id && b.id) {
-        const g = natural(a.id.split('.')[0], b.id.split('.')[0]);
-        return g || natural(a.id, b.id) || a.i.number - b.i.number;
-      }
-      if (a.id || b.id) return a.id ? -1 : 1;
-      return a.i.number - b.i.number;
-    });
-    let shown = 0;
-    for (const { i, id } of rows) {
+    for (const i of rows) {
       const [cat, word] = planState(i);
-      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-cat': cat },
-        el('span', { class: 'pid', text: id || '#' + i.number }),
+      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-spot': more ? null : 'all ' + i._key, 'data-cat': cat },
+        el('span', { class: 'pid', text: packageId(i) || '#' + i.number }),
         el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
         el('span', { class: 'state', text: [word, more && more(i._key)].filter(Boolean).join(' · ') }), fillFlow(el('span', { class: 'flow' }), i));
       row.hidden = !show.has(cat);
-      if (!row.hidden) shown += 1;
       list.append(row);
     }
-    return shown;
   }
 
   // ---------- Sanitizer (D5) ----------
@@ -1783,6 +1827,7 @@ function startCockpit() {
   }
   async function clearCache() {
     stats.forget();
+    finished.forget();
     store(OLD_KEY, null);
     savedCards.clear();
     try { await stateDo('readwrite', (st) => st.clear()); } catch (e) { /* not there */ }
@@ -2810,13 +2855,16 @@ function startCockpit() {
     if (name === 'statistics') stats.show();
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
+    road.opened();
     renderPlan();
   }
   // The person opens a view. MVP and Statistics read the comments of two cards at most: the list and Plan read the rest now, with ETags.
   function openView(name) {
     const was = readsFew();
     showView(name);
-    if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    // While GitHub wants the page to wait, the next poll reads them.
+    if (was && !readsFew() && Date.now() < pausedUntil) partial = true;
+    else if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -3031,7 +3079,8 @@ function startCockpit() {
     const b = ev.target.closest('[data-tab]');
     if (b) openView(b.dataset.tab);
   });
-  $('#plan-filters').addEventListener('change', () => renderPlan());
+  $('#plan-filters').addEventListener('change', planList);
+  $('#plan-all').addEventListener('toggle', renderPlan);
 
   // ---------- The version mark (DEC-U69) ----------
   // The page shows its version. If cockpit.html in Git has a newer one, the version gets an asterisk; a click downloads

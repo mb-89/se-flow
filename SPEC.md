@@ -347,24 +347,29 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
-- v. The Plan shows the streams of each repository (R2.f) as a progress map: for each stream how many issues are left, the day it
+- v. The list "All issues" of the Plan shows the streams of each repository (R2.f) as a progress map: for each stream how many issues are left, the day it
   probably ends, and how that stands to the deadline, with a bar of what is in work, waits, is ready or is blocked. It is folded,
   and its one line says whether all streams are in time. An opened stream lists its issues in the order of the schedule, each with its
   day. The green points that the file names stand below, and an issue that crosses a gate stands apart, with its reason. The page asks
-  for the finished issues only while the Plan is open, every five minutes at most. No measured time leaves the memory of the page:
+  for the finished issues only while that list is open, every five minutes at most. No measured time leaves the memory of the page:
   neither its storage nor a request holds one. (UC5)
+- x. The Plan is a road (23 Dec: "like either a skill tree that's filled in or like a process that's walked through", "when you open that plan, you get jumped onto the
+  level where we are currently at. And then you could see that maybe on one branch we're farther than on the other"). Each branch, the letters of the ID, is a line from
+  what is done at the top to its last open issue, and all lines end at one height: the one that stands higher has more to go. Two borders cross them, how far it is built
+  and how far it is designed. Provisional work stands under the first, with a look of its own that shows without colour: it counts neither as built nor as done.
+  Milestones, also those with only the milestone label, stand under the lines as goals, with the number of issues to go. A number is `?` or `8+` until all it counts is
+  read, and the goals keep their places until then. At the top stand the totals: done, waiting for the person (the number and the order of MVP) and blocked behind that.
+  The Plan opens with the band between the borders in the middle of the screen, unless all of it is in sight from the top or the person scrolls first. This is so with the
+  first map, and the band stays there, in sight, while the rest is read. New data later moves neither the lines' places nor what they look at; other repositories order the lines
+  anew. A tap on a line, a stop, a goal or a number shows its issues, on a phone in a sheet at the bottom: what blocks each, what it blocks, and the way to answer it in
+  MVP. What the tap marks stands above the sheet. After Answer, the Plan opens on the same list. "All issues" is the list with the states, of the same issues. The issues
+  that are done are read for the Plan alone, once for each device and repository, then once in a visit what changed since; MVP and List never ask for them. (UC2, UC5)
 
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and `SE-Blessed: <login> <time>`, beside the
   note of a release; for a step also `SE-Step: <step>` with the evidence that was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest
   checkpoint of the step on the branch. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines.
   A squash drops the commits of the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output` and,
   where it has one, `SE-Review`), oldest first and before `SE-Issue`. (UC4, UC5)
-- x. A change of a requirement, a decision or a test travels to each open issue that rests on it (SE's F57.i): `changed F12 --what "<what it says now>"`.
-  An issue rests on an ID that its `serves`, `in` or `refs` name, or its Overview or Design; F37 finds F37.b. With `--wording` only words changed: the
-  issue gets a row in Versions, and a bless stands. With `--what` it gets one open point, or an entry of `inherited` where it has no Design yet. A design with
-  a yes that nobody builds yet then waits for the person again (the move `align`). An issue in work or sent back gets a comment, and its next hand-in keeps the point or
-  answers it (R4.d). The same change said again adds nothing, and with no option the command only lists the issues. A result that goes back names the open issues that wait for it. They keep
-  their state, for no build starts before what it waits for is done. (UC5, UC6)
 - y. Work does not stop for the review (22 Dec: "make decisions yourself and mark them as provisional. And then provisionals also end up for me to review.
   But you can continue to work"; "I'd rather we do some work and throw it away because it turns out it wasn't correct than waste this allowance"). With the
   setting `provisional` (off; on; or paths and groups, as `by_rule`), a session may build a design that still waits for the person, and a build may stand on work
@@ -409,6 +414,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
   line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue.
   A step (R2.e) forwards to every open work item whose design is not blessed: no link says what comes after a step of the process. (UC5)
+- ae. A change of a requirement, a decision or a test travels to each open issue that rests on it (SE's F57.i): `changed F12 --what "<what it says now>"`.
+  An issue rests on an ID that its `serves`, `in` or `refs` name, or its Overview or Design; F37 finds F37.b. With `--wording` only words changed: the
+  issue gets a row in Versions, and a bless stands. With `--what` it gets one open point, or an entry of `inherited` where it has no Design yet. A design with
+  a yes that nobody builds yet then waits for the person again (the move `align`). An issue in work or sent back gets a comment, and its next hand-in keeps the point or
+  answers it (R4.d). The same change said again adds nothing, and with no option the command only lists the issues. A result that goes back names the open issues that wait for it. They keep
+  their state, for no build starts before what it waits for is done. (UC5, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

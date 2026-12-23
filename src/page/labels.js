@@ -27,6 +27,8 @@ module.exports = {
   PROVISIONAL: card.labelOf('provisional'),
   // The states in which a card waits for the person.
   PERSONS: def.states.filter((s) => s.person).map((s) => card.labelOf(s.id)),
+  // Built before the person blessed its design. The name stands here only until flow.json has the mark.
+  PROVISIONAL: (def.marks.provisional || { label: 'se:provisional' }).label,
   // The iteration: ITER + a number (SE's).
   ITER: require('../streams.js').ITER,
 };

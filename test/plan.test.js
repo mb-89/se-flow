@@ -20,6 +20,15 @@ test('R3.b: depth is the longest chain of open blockers; a cycle is endless (SE 
   assert.strictEqual(p.depth(8), Infinity);
 });
 
+test('R3.b: a cycle with many layers behind it is seen in one pass', () => {
+  const g = { 1: [2], 2: [1] };
+  for (let n = 3; n < 80; n += 2) { g[n] = [n - 2, n - 1]; g[n + 1] = [n - 2, n - 1]; }
+  const p = plan.build(graph(g));
+  let asked = 0;
+  for (const [, c] of p.cards) { const { blockedBy } = c; Object.defineProperty(c, 'blockedBy', { get: () => { asked += 1; if (asked > 10000) throw new Error('asked over 10000 times'); return blockedBy; } }); }
+  assert.ok(Object.keys(g).reverse().every((n) => p.depth(Number(n)) === Infinity));
+});
+
 test('R3.b: a done or closed blocker holds nothing back; an unknown open issue does', () => {
   const p = plan.build([mk(1, ['se:accepted']), mk(2, [], { blockedBy: [1] }), mk(3, [], { blockedBy: [99] })]);
   assert.strictEqual(p.depth(2), 0);

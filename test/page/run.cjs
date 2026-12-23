@@ -506,13 +506,15 @@ function seedPlan(fake, offset = 0) {
   add({ number: 7, title: 'No id here' });
   add({ number: 8, title: 'AA1 Other iteration', labels: ['se:package', 'se:iter-1'] });
 }
+// The Plan with its list of all issues open: the road stands above it.
+async function openPlan(page) { await page.click('#tabs [data-tab="plan"]'); await page.$eval('#plan-all', (d) => { d.open = true; }); await drawn(page); }
 async function planRows(page) { return page.$$eval('#plan [data-plan-item]', (els) => els.filter((e) => !e.hidden).map((e) => Number(e.dataset.planItem))); }
 
 test('T16 the plan tab shows every package of the iteration in plan order, with state and filters', async (b, fake) => {
   seedPlan(fake);
   const { page } = await open(b, fake, { poll: 150 });
   await ready(page);
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   await page.waitForSelector('#plan:not([hidden])');
   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'group, then package id; no id last; done is not read');
   const st = async (n) => (await page.textContent('#plan [data-plan-item="' + n + '"] .state')).trim();
@@ -529,7 +531,7 @@ test('T16 the plan tab shows every package of the iteration in plan order, with 
   await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
   const rate0 = fake.rateUsed;
   await page.click('#tabs [data-tab="queues"]');
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq(fake.rateUsed, rate0, 'switching tabs costs no rate');
 });
 
@@ -539,7 +541,7 @@ test('T16b a card parked for a later iteration does not make that iteration the 
   const { page } = await open(b, fake, { poll: 150 });
   await ready(page);
   assert((await page.textContent('header .conn')).includes('iteration 2'), 'iteration 2 is shown: ' + await page.textContent('header .conn'));
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   await page.waitForSelector('#plan:not([hidden])');
   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'the plan of iteration 2');
 });
@@ -616,8 +618,11 @@ test('T19 the page reads on a phone 412 px wide', async (b, fake) => {
   await openItem(page, 7);
   await phoneCheck(page, 'open output');
   await phoneCheck(page, 'queues with estimates');
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   await phoneCheck(page, 'plan');
+  await page.click('.rd-line', { position: { x: 20, y: 10 } });
+  await page.click('.rd-sheet .rd-item[data-road-item] .rd-row');
+  await phoneCheck(page, 'plan with its sheet');
   await page.click('#menu > summary');
   await phoneCheck(page, 'menu');
   await page.click('#menu [data-action="help"]');
@@ -666,7 +671,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   const p1 = await polls(page);
   await until(async () => (await polls(page)) >= p1 + 8, 8000, 'two full rounds of polls');
   // Plan: one group per repository, in the order of the setting.
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq(JSON.stringify(await page.$$eval('#plan [data-plan-repo]', (g) => g.map((x) => x.dataset.planRepo))), '["acme/proj","acme/obs","acme/gone","acme/locked"]', 'plan groups');
   eq(await page.$$eval('[data-plan-repo="acme/obs"] [data-plan-item]', (r) => r.length), 2, 'obs rows');
   // The Plan reads the finished issues of each once: that is paid for too.
@@ -952,7 +957,7 @@ test('T31e a draw asks for the iteration once for each repository, not once for 
   const asked = await page.evaluate(() => window.asked);
   assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
-  await page.click('[data-tab="plan"]');
+  await openPlan(page);
   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
 });
 
@@ -1178,7 +1183,7 @@ test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn
   const both = async (q) => (await attr(page, q, 'Buffer')) + ' ' + (await attr(page, q, 'Dependencies'));
   await until(async () => (await both('1"][data-repo="acme/proj')) === '2 4', 5000, 'the attributes of #1');
   eq(await both('1"][data-repo="acme/other'), '1 1', 'cross-repository');
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq(await tags('#plan [data-key="acme/proj#1"]'), 'BUF02 DEP04', 'plan: #1');
   eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
   eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
@@ -1671,7 +1676,7 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
   eq(await count(page, 'waiting'), 0, 'nothing waits');
   eq(await count(page, 'problem'), 0, 'no problem');
   assert(!fake.log.some((r) => r.path.endsWith('/issues/comments')), 'no read of comments for accepted items');
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
   assert(/· 1 issue$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
   assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
@@ -1682,6 +1687,7 @@ async function inBacklog(b, fake, o) {
   fake.add({ number: 1, title: 'Dropped', labels: ['se:package', 'se:iter-2', 'se:backlog'], body: INPUT_BODY });
   fake.add({ number: 2, title: 'Ready one' });
   const r = await open(b, fake, Object.assign({ view: 'plan' }, o));
+  await r.page.$eval('#plan-all', (d) => { d.open = true; });
   await ready(r.page);
   return r;
 }
@@ -1946,7 +1952,7 @@ test('T62 every header of the list folds and opens on a click (CP1.6)', async (b
   eq(await page.$eval(g, (d) => d.open), true, 'Enter opens it');
   assert(await page.isVisible('[data-item="4"]'), 'its rows show again');
   // The Plan: each repository heading folds too.
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   const pg = '#plan details.plan-repo[data-plan-repo="acme/proj"]';
   assert(await page.$(pg), 'plan group is a fold');
   eq(await page.$eval(pg, (d) => d.open), true, 'plan group open');
@@ -2003,7 +2009,7 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
   const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   await openItem(page, 7);
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   await page.click('#tabs [data-tab="queues"]');
   const words = await pageWords(page);
   assert(words.includes('design output'), 'the words of the opened row are there');
@@ -2079,7 +2085,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
   for (const [n] of cases) eq(await page.$('[data-item="' + n + '"]'), null, '#' + n + ' is done: not shown');
   eq(JSON.stringify(await items(page, 'buffer')), '[8]', 'only the open work');
   eq(await count(page, 'problem'), 0, 'no problem');
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq(JSON.stringify(await planRows(page)), '[8]', 'the plan shows no done item');
   // check.cjs: the same verdict for each.
   for (const [n, ls, cs] of cases) {
@@ -3842,7 +3848,7 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
     await page.click('[data-sort="buffer"]');
     eq((await items(page, 'waiting')).slice(-2).sort().join(), '1,3', dir + ': the unknown last');
   }
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   eq((await page.textContent('#plan [data-item="1"], #plan [data-key="acme/proj#1"] .flow')).replace(/\s+/g, ' ').trim().replace(/^.*(BUF)/, '$1'), 'BUF? DEP?', 'the plan');
   await page.click('#tabs [data-tab="queues"]');
   fake.failFn = null;
@@ -3866,11 +3872,11 @@ test('R5.s: GitHub stops the read of the list: each count says that there are mo
   await menuOpen(page, 'Filter');
   assert(/^\d+\+$/.test(await page.textContent('[data-field="group"] small')), 'the filter');
   await menuShut(page);
-  await page.click('#tabs [data-tab="plan"]');
-  assert((await page.textContent('#plan h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan h3'));
+  await openPlan(page);
+  assert((await page.textContent('#plan-list h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan-list h3'));
   eq(await emptyText(page) === 'Nothing waits for you.', false, 'MVP does not say that nothing waits');
   stop = false;
-  await until(async () => (await page.textContent('#plan h3')).includes('40 issues'), 15000, 'all of them');
+  await until(async () => (await page.textContent('#plan-list h3')).includes('40 issues'), 15000, 'all of them');
   eq(await page.textContent('[data-queue="buffer"] .count'), '40', 'and no sign any more');
 });
 
@@ -5989,8 +5995,11 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await look(page, 'List with every column');
   for (const name of ['Filter', 'Group / Sort', 'Properties']) { await menuOpen(page, name); await look(page, 'the options of the list, ' + name); }
   await menuShut(page);
-  await page.click('#tabs [data-tab="plan"]');
+  await openPlan(page);
   await look(page, 'Plan');
+  await page.click('.rd-line', { position: { x: 20, y: 10 } });
+  await page.click('.rd-sheet .rd-item[data-road-item] .rd-row');
+  await look(page, 'Plan with its sheet');
   inGit(fake, growing(3));
   await page.click('#tabs [data-tab="statistics"]');
   await updated(page);
@@ -6611,7 +6620,11 @@ test('R5.s: with two repositories the number is of both, and there is none while
 const MAP = '#plan [data-plan-repo="acme/proj"] .stream-map';
 const dayIn = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); };
 const ago = (n) => new Date(Date.now() - n * 86400000).toISOString();
-const isDone = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'closed';
+// The map asks from a day on, the road (R5.x) for all of them, or from a moment on.
+const isDone = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'closed' && /^\d{4}-\d\d-\d\d$/.test(r.query.since);
+// It stands in the list of all issues.
+const openAll = (page) => page.$eval('#plan-all', (d) => { d.open = true; });
+const onMap = async (...a) => { const r = await open(...a); await openAll(r.page); return r; };
 const STREAM_FILE = `streams:
   S1: { title: Checks, elements: [Checks] }
   S2: { title: Pages, elements: [Pages] }
@@ -6644,7 +6657,7 @@ const short = (day) => { const [y, m, d] = day.split('-').map(Number); return `$
 test('R5.v: the map shows for each stream what is left, when it ends and whether that is in time; it opens to its issues in their order (F58.b)', async (b, fake) => {
   const until4 = dayIn(4);
   seedStreams(fake, { deadline: until4 });
-  const { page, errors, outside } = await open(b, fake, { view: 'plan' });
+  const { page, errors, outside } = await onMap(b, fake, { view: 'plan' });
   await ready(page);
   await mapSays(page, `1 of 2 streams ends after ${short(until4)}`);
   eq(await page.$eval(MAP, (d) => d.open), false, 'folded at first');
@@ -6672,7 +6685,7 @@ test('R5.v: the map shows for each stream what is left, when it ends and whether
 
 test('R5.v: without a deadline the map says when the last stream ends; with too few finished issues it gives no day (F58.b)', async (b, fake) => {
   seedStreams(fake);
-  const { page, ctx } = await open(b, fake, { view: 'plan' });
+  const { page, ctx } = await onMap(b, fake, { view: 'plan' });
   await ready(page);
   await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
   await openMap(page);
@@ -6680,7 +6693,7 @@ test('R5.v: without a deadline the map says when the last stream ends; with too 
   eq((await cells(page, 'S1'))[3], '', 'nothing to spare');
   await ctx.close();
   for (const i of [...fake.issues.values()]) if (i.state === 'closed' && i.number > 101) fake.issues.delete(i.number);
-  const two = await open(b, fake, { view: 'plan' });
+  const two = await onMap(b, fake, { view: 'plan' });
   await ready(two.page);
   await mapSays(two.page, '2 streams, no date yet');
   await openMap(two.page);
@@ -6691,7 +6704,7 @@ test('R5.v: an issue behind an open gate stands apart with its reason, and in no
   seedStreams(fake);
   fake.add({ number: 40, title: 'Gate 7', labels: ['se:milestone'], blockedBy: [1] });
   fake.add({ number: 6, title: 'PG2 Later', body: '---\nid: PG2\nelement: Pages\nestimate_min: 10\n---\n', blockedBy: [40] });
-  const { page } = await open(b, fake, { view: 'plan' });
+  const { page } = await onMap(b, fake, { view: 'plan' });
   await ready(page);
   await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
   await openMap(page);
@@ -6703,7 +6716,7 @@ test('R5.v: an issue behind an open gate stands apart with its reason, and in no
 test('R5.v: a green point is not reached while an issue is open; then the check of main colours it (F58.b)', async (b, fake) => {
   seedStreams(fake);
   fake.actions['acme/proj'] = { workflows: [{ id: 7, name: 'check', file: 'check.yml' }], runs: { 7: [{ conclusion: 'success', at: ago(1), says: [] }] } };
-  const { page, ctx } = await open(b, fake, { view: 'plan' });
+  const { page, ctx } = await onMap(b, fake, { view: 'plan' });
   await ready(page);
   await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
   await openMap(page);
@@ -6717,14 +6730,14 @@ test('R5.v: a green point is not reached while an issue is open; then the check 
   assert((await page.textContent(MAP + ' [data-point="Story 11 runs"] li')).includes('ZZ9 · no open issue'), 'an ID that nobody has shows');
   await ctx.close();
   fake.actions['acme/proj'].runs[7].unshift({ conclusion: 'failure', at: ago(0), says: ['x'] });
-  const two = await open(b, fake, { view: 'plan' });
+  const two = await onMap(b, fake, { view: 'plan' });
   await ready(two.page);
   await until(async () => two.page.$(MAP), 5000, 'the map');
   await openMap(two.page);
   await until(async () => (await point(two.page, 'Story 11 runs')) === 'Story 11 runs|0||red', 5000, 'red');
 });
 
-test('R5.v: the finished issues are asked only while the Plan is open, and no measured time is stored or sent (F58.b)', async (b, fake) => {
+test('R5.v: the finished issues are asked only while the list of all issues is open, and no measured time is stored or sent (F58.b)', async (b, fake) => {
   seedStreams(fake);
   const { page } = await open(b, fake);
   await ready(page);
@@ -6732,6 +6745,10 @@ test('R5.v: the finished issues are asked only while the Plan is open, and no me
   await until(async () => (await polls(page)) > n + 3, 5000, 'some polls');
   eq(fake.log.filter(isDone).length, 0, 'the list asks for none');
   await page.click('#tabs [data-tab="plan"]');
+  const more = await polls(page);
+  await until(async () => (await polls(page)) > more + 3, 5000, 'some polls');
+  eq(fake.log.filter(isDone).length, 0, 'the road asks for none of them');
+  await openAll(page);
   await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
   await page.click('#tabs [data-tab="queues"]');
   await page.click('#tabs [data-tab="plan"]');
@@ -6752,13 +6769,13 @@ test('R5.v: the finished issues are asked only while the Plan is open, and no me
     }
     return out.join('\n');
   });
-  assert(!/closed_at":"|"each"|CK5\d Issue|"spare"/.test(kept), 'nothing measured is kept: ' + (/.{40}(closed_at":"|"each"|CK5\d Issue|"spare").{40}/.exec(kept) || [''])[0]);
+  assert(!/closed_at":"|"each"|"spare"/.test(kept), 'nothing measured is kept: ' + (/.{40}(closed_at":"|"each"|"spare").{40}/.exec(kept) || [''])[0]);
 });
 
 test('R5.v: with no streams file the groups are the streams; a file that is not there or has another form gives the reason, and the list stays (F58.b)', async (b, fake) => {
   seedStreams(fake);
   fake.files.set('acme/proj@:flow.yaml', 'max_workers: 1\n');
-  let r = await open(b, fake, { view: 'plan' });
+  let r = await onMap(b, fake, { view: 'plan' });
   await ready(r.page);
   await mapSays(r.page, `The last stream ends about ${short(dayIn(5))}`);
   await openMap(r.page);
@@ -6767,7 +6784,7 @@ test('R5.v: with no streams file the groups are the streams; a file that is not 
   for (const [text, says] of [[null, 'plan/streams.yaml is not there'], ['streams: [1, 2]\n', 'has no map "streams"'], ['points: 3\nstreams: {}\n', 'points in another form']]) {
     fake.files.delete('acme/proj@:plan/streams.yaml');
     seedFile(fake, text);
-    r = await open(b, fake, { view: 'plan' });
+    r = await onMap(b, fake, { view: 'plan' });
     await ready(r.page);
     await until(async () => (await mapHead(r.page)).includes(says), 5000, says);
     eq((await planRows(r.page)).length, 5, 'the list stays');
@@ -6785,7 +6802,7 @@ test('R5.v: nothing scrolls to the side at 360, 412 and 1280 px, folded and open
   for (const deadline of [true, false]) {
     if (!deadline) fake.files.set('acme/proj@:flow.yaml', 'streams: plan/streams.yaml\nmax_workers: 1\n');
     for (const width of [360, 412, 1280]) {
-      const { page, ctx } = await open(b, fake, { view: 'plan', viewport: { width, height: 800 }, touch: width < 1000 });
+      const { page, ctx } = await onMap(b, fake, { view: 'plan', viewport: { width, height: 800 }, touch: width < 1000 });
       await ready(page);
       await until(async () => /^(The last|2 streams in time)/.test(await mapHead(page)), 5000, 'the map');
       await phoneCheck(page, `${width} folded`);
@@ -6796,9 +6813,666 @@ test('R5.v: nothing scrolls to the side at 360, 412 and 1280 px, folded and open
       await ctx.close();
     }
   }
-  const { page } = await open(b, fake, { view: 'plan', storage: { 'se-flow.token': '' } });
+  const { page } = await onMap(b, fake, { view: 'plan', storage: { 'se-flow.token': '' } });
   await until(async () => page.$(MAP), 5000, 'a map with no token');
   eq(await mapHead(page), 'Not read yet', 'no token');
+});
+
+// ---------- The road of the Plan (SPEC R5.x) ----------
+const P = ['se:package', 'se:iter-2'];
+const AT = { built: { labels: [...P, 'se:wait-output'], body: OUTPUT_BODY }, provisional: { labels: [...P, 'se:wait-output', 'se:provisional'], body: OUTPUT_BODY }, blessed: { labels: [...P, 'se:build'] }, design: { labels: [...P, 'se:wait-input'], body: INPUT_BODY }, none: { labels: P } };
+const onRoad = (fake, number, title, at, more) => fake.add({ number, title, ...AT[at], ...more });
+// A branch of `n` issues, from the number `from` on.
+const branch = (fake, name, from, n, at, more) => { for (let k = 0; k < n; k += 1) onRoad(fake, from + k, name + (k + 1) + ' Issue', typeof at === 'function' ? at(k) : at, more); };
+const isClosedRead = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'closed';
+const THUMB = { width: 412, height: 780 };
+async function onPlan(b, fake, o) {
+  const r = await open(b, fake, { view: 'plan', viewport: THUMB, touch: true, ...o });
+  await ready(r.page);
+  await r.page.waitForSelector('.rd-left button, #plan-unread:not([hidden])');
+  return r;
+}
+// Everything is read: the lists, the links and the done ones.
+const wholePlan = (page) => until(() => page.evaluate(() => !!document.querySelector('.rd-map .line-done') && !/[?+]/.test(document.querySelector('.rd-left').textContent)), 10000, 'all of the Plan');
+const inSet = async (page, id) => { const b = await page.$('[data-set="' + id + '"]'); return b ? parseInt(await b.textContent(), 10) : null; };
+const linesOf = (page) => page.$$eval('.rd-line', (l) => l.map((x) => x.dataset.line).join(' '));
+const sheetRows = (page) => page.$$eval('.rd-sheet .rd-body > .rd-list > li', (l) => l.map((x) => (x.dataset.roadItem ? x.dataset.roadItem.split('#')[1] : x.textContent)).join(' '));
+// The heights of the two borders on the screen, at the left of the map.
+const bandOf = (page) => page.evaluate(() => { const y = (c) => { const r = document.querySelector('.rd-map .' + c).getBoundingClientRect(); return [r.top, r.bottom]; }, [a] = y('e-built'), [, z] = y('e-design'); return { top: a, low: z, head: document.querySelector('header').getBoundingClientRect().bottom, scroll: scrollY }; });
+
+test('R5.x: the Plan has a line for each branch, the borders, and the goals; a tap shows the issues, and a poll moves them', async (b, fake) => {
+  onRoad(fake, 1, 'AB1.1 One', 'built');
+  onRoad(fake, 2, 'AB1.2 Two', 'provisional', { blockedBy: [1] });
+  onRoad(fake, 3, 'AB1.3 Three', 'design', { blockedBy: [1] });
+  onRoad(fake, 4, 'AB1 The goal', 'none', { blockedBy: [2, 3], body: '---\nkind: milestone\nestimate_min: 10\n---\n' });
+  onRoad(fake, 5, 'AB1.0 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const { page, errors } = await onPlan(b, fake);
+  await wholePlan(page);
+  eq((await page.textContent('.rd-totals')).trim(), '1 done3 wait for you3 blocked', 'the totals: the goal is blocked too');
+  eq(await page.$$eval('.rd-marks button', (l) => l.map((x) => x.textContent).join()), '1built,1provisional,1designed,1no design', 'the marks: the goal is counted too');
+  eq(await page.textContent('.rd-map .line-done'), '1/4', 'done of all under the name');
+  await until(async () => (await page.textContent('.rd-rest')).startsWith('Waiting for you, blocks mostAB1.1 Oneresult waits for youblocks 3'), 5000, 'what the person can free: ' + await page.textContent('.rd-rest'));
+  await page.tap('[data-line="AB"]', { position: { x: 20, y: 10 } });
+  eq(await sheetRows(page), '1 doneAB1.0 Done 1 built 2 3 designed', 'the line, with its borders');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#3"] .rd-row');
+  assert((await page.textContent('.rd-sheet [data-road-item="acme/proj#3"] .rd-more')).startsWith('blocked byAB1.1blocksAB1'), 'what it waits for, and what waits for it');
+  eq(await page.getAttribute('.rd-sheet .rd-acts a', 'href'), 'https://github.com/acme/proj/issues/3', 'the way to the issue');
+  await page.tap('.rd-sheet .rd-chips button >> text=AB1.1');
+  eq(await page.getAttribute('.rd-sheet [data-road-item="acme/proj#1"] .rd-row', 'aria-expanded'), 'true', 'a blocker opens on its line');
+  await page.tap('.rd-sheet .rd-chips button >> text=AB1.2');
+  await page.tap('.rd-sheet .rd-chips >> text=AB1 >> nth=-1');
+  eq(await page.textContent('.rd-sheet h3'), 'AB1 3 to go', 'the goal');
+  eq(await sheetRows(page), '1 2 3 4', 'its way, the goal last');
+  await page.tap('.rd-sheet [aria-label="Close"]');
+  assert(!(await page.isVisible('.rd-sheet')), 'closed');
+  fake.change(1, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
+  await until(async () => (await inSet(page, 'done')) === 2, 5000, 'a poll brings the new done one');
+  eq(await inSet(page, 'built'), null, 'and a mark with 0 goes');
+  eq(fake.log.filter(isClosedRead).length, 1, 'with no read of the done ones');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.x: the Plan opens on the band between the borders; a scroll of the person before it wins', async (b, fake) => {
+  branch(fake, 'AB', 1, 90, (k) => (k < 50 ? 'built' : k < 80 ? 'design' : 'none'));
+  for (const viewport of [THUMB, { width: 360, height: 740 }, { width: 1280, height: 600 }]) {
+    const { page, ctx } = await onPlan(b, fake, { viewport, touch: viewport.width < 900 });
+    // The list came in page by page: the band is in sight, wherever the first map put it.
+    await wholePlan(page);
+    await scrollRests(page);
+    const first = await bandOf(page);
+    assert(first.scroll > 0 && first.top >= first.head && first.low <= viewport.height, viewport.width + ' px: in sight: ' + JSON.stringify(first));
+    // With all of it on the device it opens in the middle.
+    await page.click('#tabs [data-tab="queues"]');
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.click('#tabs [data-tab="plan"]');
+    const middle = async () => { const at = await bandOf(page); return (at.top + at.low) / 2 - (at.head + viewport.height) / 2; };
+    await until(async () => Math.abs(await middle()) < 30, 5000, viewport.width + ' px: the band in the middle');
+    await ctx.close();
+  }
+  const { page } = await onPlan(b, fake, { init: () => { const t = setInterval(() => { dispatchEvent(new Event('wheel')); if (document.body && document.body.dataset.ready) clearInterval(t); }, 5); } });
+  await until(async () => (await page.$$('.rd-map .stop')).length === 90, 5000, 'all drawn');
+  eq((await bandOf(page)).scroll, 0, 'the person moved it: no jump');
+  // Where the band is in sight from the top, nothing moves.
+  const few = createFake({ owner: 'acme', repo: 'proj' });
+  branch(few, 'AB', 1, 6, 'design', { body: INPUT_BODY });
+  await few.start();
+  try { const r = await onPlan(b, few); await r.page.waitForSelector('.rd-map .stop'); eq((await bandOf(r.page)).scroll, 0, 'it stays at the top'); await r.ctx.close(); } finally { await few.stop(); }
+});
+
+test('R5.x: a map that fits the screen only until the done issues are read opens on the band too', async (b, fake) => {
+  branch(fake, 'AB', 1, 40, 'design');
+  for (let n = 101; n <= 130; n += 1) onRoad(fake, n, 'AB' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const low = async (height) => { const r = await onPlan(b, fake, { viewport: { width: 412, height } }); await until(async () => (await inSet(r.page, 'done')) === 30, 5000, 'the done ones'); await scrollRests(r.page); const at = await bandOf(r.page); await r.ctx.close(); return at; };
+  const whole = await low(1400);
+  eq(whole.scroll, 0, 'in sight from the top');
+  const cut = await low(Math.floor(whole.low) - 10);
+  assert(cut.scroll > 0 && cut.low < whole.low - 10, 'all of the band is in sight: ' + JSON.stringify(cut));
+});
+
+test('R5.x: a tap on a line opens the nearest stop in the sheet, and the stop stays in sight above it; closed, the page is where it was', async (b, fake) => {
+  branch(fake, 'AB', 1, 70, 'design');
+  branch(fake, 'CD', 101, 4, 'none');
+  const { page, errors } = await onPlan(b, fake);
+  await wholePlan(page);
+  await page.evaluate(() => scrollTo(0, 60));
+  await scrollRests(page);
+  const stops = await page.$$eval('.rd-map .stop > circle:first-child', (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }));
+  // Low on the screen, where the sheet will stand, and 9 px beside the stop.
+  const [x, y] = stops.filter(([sx, sy]) => sx < 206 && sy < 700).pop();
+  await page.touchscreen.tap(x + 9, y + 3);
+  const it = '.rd-sheet .rd-item:has([aria-expanded="true"])';
+  await page.waitForSelector(it);
+  eq(await page.textContent('.rd-sheet h3'), 'AB 70 open', 'its line');
+  const [sheet, on, item, body] = await page.evaluate((q) => { const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }; return [box(document.querySelector('.rd-sheet')), [...document.querySelectorAll('.rd-map .stop.on')].map(box), box(document.querySelector(q)), box(document.querySelector('.rd-body'))]; }, it);
+  eq(on.length, 1, 'one stop stands out');
+  assert(on[0].bottom <= sheet.top && on[0].top > 52, 'above the sheet: ' + JSON.stringify([on, sheet]));
+  assert(item.top >= body.top - 1 && item.top < body.bottom, 'its row is in sight');
+  assert(sheet.bottom - sheet.top <= 780 * 0.55 + 1 && sheet.bottom === 780, 'at the bottom, at most 55 %');
+  await page.keyboard.press('Escape');
+  assert(!(await page.isVisible('.rd-sheet')), 'Escape closes it');
+  eq(await page.evaluate(() => scrollY), 60, 'where it was');
+  // The lit thing again closes too, and so does another view.
+  for (const sel of ['[data-set="design"]', '[data-line="CD"]']) {
+    const o = sel.includes('line') ? { position: { x: 20, y: 10 } } : {};
+    await page.tap(sel, o);
+    assert(await page.isVisible('.rd-sheet'), sel);
+    await page.tap(sel, o);
+    assert(!(await page.isVisible('.rd-sheet')), sel + ' again');
+  }
+  await page.tap('[data-set="none"]');
+  await page.tap('#tabs [data-tab="queues"]');
+  await page.tap('#tabs [data-tab="plan"]');
+  assert(!(await page.isVisible('.rd-sheet')), 'opened new');
+  // The keyboard has no point: Enter opens the line, and the focus stays.
+  await page.focus('[data-line="CD"]');
+  await page.keyboard.press('Enter');
+  eq(await page.textContent('.rd-sheet h3'), 'CD 4 open', 'by key');
+  eq(await page.evaluate(() => document.activeElement.dataset.line), 'CD', 'the focus');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.x: Answer opens MVP on that issue and keeps the text typed there', async (b, fake) => {
+  branch(fake, 'AB', 1, 4, 'design');
+  const { page } = await open(b, fake, { view: 'mvp', viewport: THUMB, touch: true });
+  await ready(page);
+  await until(async () => (await page.textContent('#sw-title')).includes('AB'), 5000, 'a first one');
+  const first = await page.getAttribute('#sw-card', 'data-card'), other = first === '3' ? '2' : '3';
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'half a sentence');
+  await page.tap('#tabs [data-tab="plan"]');
+  await page.tap('[data-set="you"]');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#' + other + '"] .rd-row');
+  await page.tap('.rd-sheet .rd-answer');
+  eq(await page.getAttribute('#sw-card', 'data-card'), other, 'that issue is on screen');
+  assert(await page.isVisible('#swipe') && !(await page.isVisible('#plan')), 'in MVP');
+  eq(await page.inputValue('#sw-text'), '', 'with its own text');
+  await page.tap('#tabs [data-tab="plan"]');
+  eq(await page.textContent('.rd-sheet h3'), 'Waiting for you 4', 'back in the list they came from');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#' + first + '"] .rd-row');
+  await page.tap('.rd-sheet .rd-answer');
+  eq(await page.inputValue('#sw-text'), 'half a sentence', 'the text of the first one');
+  assert(!fake.log.some((r) => r.method !== 'GET'), 'nothing is written');
+});
+
+test('R5.x: "wait for you" is the number MVP has, and its list has the order of MVP', async (b, fake) => {
+  onRoad(fake, 1, 'AB1 One', 'design', { labels: [...AT.design.labels, 'se:parked'] });
+  onRoad(fake, 2, 'AB2 Two', 'design', { blockedBy: [4] });
+  onRoad(fake, 3, 'AB3 Three', 'built');
+  onRoad(fake, 4, 'AB4 Four', 'design');
+  onRoad(fake, 5, 'AB5 Five', 'design', { labels: [...AT.design.labels, 'se:urgent'] });
+  onRoad(fake, 6, 'AB6 No design in it', 'built', { body: '---\nid: AB6\n---\nNothing.' });
+  const { page } = await open(b, fake, { view: 'mvp', viewport: THUMB, touch: true });
+  await ready(page);
+  const deck = await page.getAttribute('#swipe', 'data-deck');
+  await page.tap('#tabs [data-tab="plan"]');
+  await page.waitForSelector('[data-set="you"]');
+  eq(await inSet(page, 'you'), deck.split(',').length, 'the number');
+  await page.tap('[data-set="you"]');
+  eq((await sheetRows(page)).replace(/ /g, ','), deck, 'the order');
+});
+
+test('R5.x: provisional has its own mark, stands under the built border and is in no number of built or done', async (b, fake) => {
+  branch(fake, 'AB', 1, 6, (k) => (k < 2 ? 'built' : k < 5 ? 'provisional' : 'design'));
+  onRoad(fake, 9, 'AB9 Built ahead, its design waits', 'design', { labels: [...AT.design.labels, 'se:provisional'] });
+  onRoad(fake, 10, 'AB10 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const { page } = await onPlan(b, fake);
+  await until(async () => (await inSet(page, 'done')) === 1, 5000, 'the done one');
+  eq([await inSet(page, 'built'), await inSet(page, 'provisional'), await inSet(page, 'design')].join(), '2,4,1', 'the label decides');
+  const ys = await page.evaluate(() => { const mid = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }, all = (q) => [...document.querySelectorAll('.rd-map ' + q)].map(mid); return { built: all('.p-built'), ahead: all('.p-provisional'), edge: all('.e-built')[0], strokes: document.querySelectorAll('.rd-map .p-provisional .hatch').length }; });
+  assert(Math.max(...ys.built) < ys.edge && Math.min(...ys.ahead) > ys.edge, 'under the border: ' + JSON.stringify(ys));
+  eq(ys.strokes, 4, 'strokes, which show without colour');
+  await page.tap('[data-set="provisional"]');
+  assert((await page.textContent('.rd-sheet .rd-sub')).startsWith('provisional \u00b7 '), 'the row says it');
+});
+
+test('R5.x: without the label nothing says provisional', async (b, fake) => {
+  branch(fake, 'AB', 1, 6, (k) => (k < 3 ? 'built' : 'design'));
+  const { page } = await onPlan(b, fake);
+  await page.tap('[data-line="AB"]', { position: { x: 20, y: 10 } });
+  assert(!/provisional/i.test(await page.innerText('#plan')), 'no word');
+  eq((await page.$$('#plan .p-provisional, #plan .hatch')).length, 0, 'no mark');
+});
+
+test('R5.x: the done issues are read once, with the Plan open, then with since; MVP and List never ask', async (b, fake) => {
+  branch(fake, 'AB', 1, 3, 'design');
+  for (let n = 101; n <= 230; n += 1) onRoad(fake, n, 'AB' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const { page } = await open(b, fake, { viewport: THUMB });
+  await ready(page);
+  await page.click('#tabs [data-tab="mvp"]');
+  await page.click('#tabs [data-tab="queues"]');
+  const p1 = await polls(page);
+  await until(async () => (await polls(page)) >= p1 + 3, 5000, 'polls');
+  eq(fake.log.filter(isClosedRead).length, 0, 'the List and MVP ask nothing');
+  await page.click('#tabs [data-tab="plan"]');
+  await until(async () => (await inSet(page, 'done')) === 130, 5000, 'all of them');
+  const whole = fake.log.filter(isClosedRead);
+  eq(whole.map((r) => (r.query.since || 'all') + ' ' + (r.query.page || 1)).join(), 'all 1,all 2', 'both pages');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="plan"]');
+  await page.waitForSelector('[data-set="done"]');
+  eq(fake.log.filter(isClosedRead).length, 2, 'opened again in the same visit: none');
+  await page.reload();
+  await ready(page);
+  eq(fake.log.filter(isClosedRead).length, 2, 'the next visit, in the List: none');
+  await page.click('#tabs [data-tab="plan"]');
+  await until(() => fake.log.filter(isClosedRead).length === 3, 5000, 'one more');
+  assert(/^\d{4}-/.test(fake.log.filter(isClosedRead)[2].query.since), 'only what has changed since');
+  eq(await inSet(page, 'done'), 130, 'and the number stands');
+  // Forget token takes them from the device.
+  assert((await page.evaluate(() => localStorage.getItem('se-flow.plan-done'))).includes('AB101 Done'), 'kept');
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="forget"]');
+  await until(() => page.evaluate(() => localStorage.getItem('se-flow.plan-done') === null), 5000, 'gone');
+});
+
+test('R5.x: a dropped issue is not done; a reopened one is open again', async (b, fake) => {
+  branch(fake, 'AB', 1, 3, 'design');
+  onRoad(fake, 11, 'AB11 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  onRoad(fake, 12, 'AB12 Dropped', 'none', { state: 'closed', state_reason: 'not_planned' });
+  const { page } = await onPlan(b, fake);
+  await until(async () => (await inSet(page, 'done')) === 1, 5000, 'one is done');
+  fake.change(1, (i) => { i.state = 'closed'; i.state_reason = 'not_planned'; });
+  await until(async () => (await inSet(page, 'design')) === 2, 5000, 'the one dropped now is gone');
+  eq(await inSet(page, 'done'), 1, 'and not done');
+  fake.change(11, (i) => { i.state = 'open'; i.state_reason = 'reopened'; });
+  await until(async () => (await inSet(page, 'none')) === 1, 5000, 'open again');
+  eq(await inSet(page, 'done'), null, 'nothing is done');
+});
+
+test('R5.x: a repository that fails holds neither the jump nor the done ones of the others', async (b, fake) => {
+  branch(fake, 'AB', 1, 90, (k) => (k < 50 ? 'built' : 'design'));
+  onRoad(fake, 101, 'AB101 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  fake.forbidden.add('acme/locked');
+  const { page } = await onPlan(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/locked' } });
+  await until(async () => (await bandOf(page)).scroll > 0, 5000, 'the jump');
+  await until(async () => (await inSet(page, 'done')) === 1, 5000, 'the done one');
+  assert(!(await page.textContent('.rd-left')).includes('+'), 'no number is open for ever');
+  assert(await page.isVisible('#repo-errors [data-repo="acme/locked"]'), 'its message');
+});
+
+test('R5.x: a poll that brings nothing new draws nothing; one that does keeps the order of the lines, the scroll and the sheet', async (b, fake) => {
+  branch(fake, 'AB', 1, 60, (k) => (k < 10 ? 'built' : 'design'));
+  branch(fake, 'CD', 101, 40, 'design');
+  onRoad(fake, 201, 'CD41 Being built', 'blessed');
+  const { page } = await onPlan(b, fake);
+  await until(async () => (await bandOf(page)).scroll > 0, 5000, 'the jump');
+  await wholePlan(page);
+  eq(await linesOf(page), 'AB CD', 'the longest way first');
+  await page.evaluate(() => { document.querySelector('.rd-map svg').id = 'was'; });
+  // A change that no part of the road shows: the list is drawn again, the map is not.
+  fake.change(201, (i) => { i.assignee = 'worker-a'; });
+  const p1 = await polls(page);
+  await until(async () => (await polls(page)) >= p1 + 5, 5000, 'polls');
+  assert(await page.$('svg#was'), 'the same drawing');
+  // 25 issues of AB close: CD has the longer way now, and the map gets lower. What stands in the middle of the screen stays there.
+  await page.evaluate(() => scrollBy(0, 40));
+  await scrollRests(page);
+  const seen = () => page.evaluate(() => { const r = document.querySelectorAll('.rd-map .stop'); const l = [...document.querySelectorAll('.rd-map .p-design')]; return { n: r.length, last: l[l.length - 1].getBoundingClientRect().top }; });
+  const was = await seen();
+  for (let n = 11; n <= 35; n += 1) fake.change(n, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
+  await until(async () => (await seen()).n === 76, 5000, 'they left');
+  eq(await linesOf(page), 'AB CD', 'the lines keep their places');
+  assert(Math.abs((await seen()).last - was.last) < 3, 'nothing moved under the eye: ' + JSON.stringify([was, await seen()]));
+  // The list of a sheet stands still too, with the row that is opened in it.
+  await page.tap('[data-set="design"]');
+  await page.tap('.rd-sheet .rd-all');
+  await page.$eval('.rd-sheet [data-road-item="acme/proj#120"] .rd-row', (x) => x.click());
+  await page.$eval('.rd-sheet [data-road-item="acme/proj#120"]', (x) => { x.closest('.rd-body').scrollTop = x.offsetTop - 60; });
+  const top = () => page.$eval('.rd-sheet [data-road-item="acme/proj#120"]', (x) => [Math.round(x.getBoundingClientRect().top), x.querySelector('.rd-row').getAttribute('aria-expanded')].join());
+  const before = await top();
+  for (let n = 101; n <= 105; n += 1) fake.change(n, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
+  await until(async () => (await inSet(page, 'design')) === 60, 5000, 'five more left');
+  eq(await top(), before, 'the opened row');
+  // Opened again, the order is new.
+  await page.tap('.rd-sheet [aria-label="Close"]');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="plan"]');
+  eq(await linesOf(page), 'CD AB', 'opened again');
+});
+
+test('R5.x: a blocker in another repository is a link to GitHub', async (b, fake) => {
+  fake.add({ repo: 'acme/other', number: 7, title: 'Elsewhere', labels: ['bug'] });
+  onRoad(fake, 1, 'AB1 One', 'design', { blockedBy: [{ repo: 'acme/other', number: 7 }] });
+  onRoad(fake, 2, 'AB2 The goal', 'none', { blockedBy: [1], body: '---\nkind: milestone\nestimate_min: 10\n---\n' });
+  const { page } = await onPlan(b, fake);
+  await until(async () => (await page.textContent('.rd-goal')).includes('2 to go'), 5000, 'it counts on the way');
+  eq((await page.$$('.rd-map .stop')).length, 1, 'and has no stop');
+  await page.tap('.rd-goal');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#1"] .rd-row');
+  eq(await page.$eval('.rd-sheet .rd-chips a', (a) => a.textContent + ' ' + a.href), 'acme/other#7 https://github.com/acme/other/issues/7', 'the link');
+});
+
+test('R5.x: no issue, one issue', async (b, fake) => {
+  onRoad(fake, 5, 'AB5 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const { page, errors } = await onPlan(b, fake);
+  await until(async () => (await inSet(page, 'done')) === 1, 5000, 'the done one');
+  eq((await page.innerText('#road')).trim(), '1 done', 'no map, no marks, no goals');
+  assert(await page.isVisible('#plan-all > summary'), 'All issues');
+  onRoad(fake, 1, 'AB1 One', 'none');
+  await until(async () => (await page.$$('.rd-map .stop')).length === 1, 5000, 'one stop');
+  eq(await linesOf(page), 'AB', 'its own name');
+  eq((await page.innerText('#road')).replace(/\s+/g, ' ').trim(), '1 done 1 no design AB 1/2 built designed', 'both borders, no 0, no other word');
+  fake.change(1, (i) => { i.body = '---\nkind: milestone\nestimate_min: 10\n---\n'; });
+  await until(async () => (await page.$$('.rd-goal')).length === 1, 5000, 'nothing but a goal');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="plan"]');
+  eq((await page.innerText('#road')).replace(/\s+/g, ' ').trim(), '1 done 1 no design AB1 0 to go One', 'no empty map');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.x: map and "All issues" show the same issues', async (b, fake) => {
+  seedPlan(fake);
+  onRoad(fake, 20, 'AB20 In no iteration', 'none', { labels: ['se:package'] });
+  onRoad(fake, 21, 'AB21 In the backlog', 'none', { labels: ['se:package', 'se:backlog'] });
+  onRoad(fake, 22, 'AB22 Of the iteration before', 'none', { labels: ['se:package', 'se:iter-1'] });
+  const { page } = await open(b, fake);
+  await ready(page);
+  await openPlan(page);
+  const both = async () => { const n = (await planRows(page)).sort((x, y) => x - y).join(), sum = await page.$$eval('.rd-marks b, .rd-marks .rd-n', (l) => l.reduce((m, x) => m + parseInt(x.textContent, 10), 0)); eq(sum, n.split(',').length, 'as many in the map'); return n; };
+  eq(await both(), '1,2,3,5,6,7,20,21', 'those of no iteration too, not those of another one');
+  await page.evaluate(() => localStorage.setItem('se-flow.iter', '2'));
+  await page.reload();
+  await ready(page);
+  await openPlan(page);
+  eq(await both(), '1,2,3,5,6,7', 'the person set the iteration');
+});
+
+// What the Plan said at any moment: its numbers, the places of the goals, and where the band stood on the screen.
+const watchPlan = () => {
+  window.said = [];
+  const look = () => {
+    const q = (s) => [...document.querySelectorAll(s)], t = (s) => q(s).map((x) => x.textContent);
+    if (q('.rd-map .e-built').length && !document.querySelector('#plan').hidden) {
+      const now = { blocked: (t('[data-set="blocked"] b')[0] || 'none'), goals: t('.rd-goal').map((x) => x.replace(/^(\S+?\d) ?([\d?+]+) to go.*$/, '$1 $2')).join(', '), done: q('.rd-line').map((l, n) => l.dataset.line + ' ' + (t('.line-done')[n] || '')).join(', '), held: t('.rd-held b').join(),
+        mid: Math.round((q('.rd-map .e-built')[0].getBoundingClientRect().top + q('.rd-map .e-design')[0].getBoundingClientRect().bottom) / 2), low: Math.round(q('.rd-map .e-design')[0].getBoundingClientRect().bottom), y: Math.round(scrollY) };
+      if (JSON.stringify(now) !== JSON.stringify(said[said.length - 1])) said.push(now);
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+const isLink = (r) => /\/dependencies\//.test(r.path);
+
+test('R5.x: until the links and the done issues are read each number says that there may be more, and the goals keep their places', async (b, fake) => {
+  onRoad(fake, 1, 'AB1 First', 'built');
+  for (let n = 2; n <= 7; n += 1) onRoad(fake, n, 'AB' + n + ' Next', 'design', { blockedBy: [n - 1] });
+  const goal = { body: '---\nkind: milestone\nestimate_min: 10\n---\n' };
+  onRoad(fake, 20, 'GO1 Leads on', 'none', { ...goal, blockedBy: [3] });
+  onRoad(fake, 21, 'GO2 The end', 'none', { ...goal, blockedBy: [7, 20] });
+  onRoad(fake, 22, 'GO3 Alone', 'none', { ...goal, blockedBy: [7] });
+  onRoad(fake, 40, 'AB40 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (let n = 1; n <= 4; n += 1) onRoad(fake, n, 'AB9' + n + ' Done there', 'none', { repo: 'acme/other', state: 'closed', state_reason: 'completed' });
+  onRoad(fake, 9, 'CD1 Elsewhere', 'design', { repo: 'acme/other' });
+  let stop = true;
+  fake.delayFn = (r) => (isLink(r) ? 120 : isClosedRead(r) && r.path.includes('/other/') ? 700 : 0);
+  // GitHub says no to the links at first, as it does where the page has asked too much.
+  fake.failFn = (r) => (stop && isLink(r) ? { status: 500, body: { message: 'no' } } : null);
+  const { page } = await open(b, fake, { view: 'mvp', viewport: THUMB, touch: true, poll: 300, storage: { 'se-flow.repos': 'acme/proj\nacme/other' }, init: watchPlan });
+  await ready(page);
+  await page.tap('#tabs [data-tab="plan"]');
+  await page.waitForSelector('.rd-goal');
+  eq(await page.textContent('[data-set="blocked"]'), '? blocked', 'nothing is known yet');
+  assert((await page.$$eval('.rd-left-over', (l) => l.map((x) => x.textContent))).every((x) => /^(\?|\d+\+) to go$/.test(x)), 'the goals: ' + await page.textContent('.rd-goals'));
+  // By script: the answers that come in draw the page again and again.
+  const press = (sel) => page.$eval(sel, (x) => x.click());
+  await press('.rd-goal');
+  assert(/(\?|\+) to go$/.test(await page.textContent('.rd-sheet h3')), 'its list: ' + await page.textContent('.rd-sheet h3'));
+  await press('.rd-sheet [aria-label="Close"]');
+  await press('[data-set="blocked"]');
+  eq(await page.textContent('.rd-sheet h3'), 'Blocked ?', 'the list of the blocked');
+  await press('.rd-sheet [aria-label="Close"]');
+  stop = false;
+  await wholePlan(page);
+  const said = await page.evaluate(() => window.said), last = said[said.length - 1];
+  eq(last.blocked, '9', 'the blocked');
+  eq(await page.$$eval('.rd-goal-col', (l) => l.map((x) => [...x.querySelectorAll('.rd-goal-name')].map((g) => g.textContent).join(' ')).join(' | ')), 'GO13 to go GO28 to go | GO37 to go', 'the goals: one that leads into another above it');
+  eq(last.done, 'AB 5/12, CD 0/1', 'done of all');
+  const bad = said.filter((x) => (!/[?+]/.test(x.blocked) && x.blocked !== '9') || x.goals.split(', ').some((g) => !/[?+]/.test(g) && !last.goals.includes(g)) || x.done.split(', ').some((d) => /\/\d/.test(d) && !last.done.includes(d)));
+  eq(JSON.stringify(bad), '[]', 'no number that is firm and wrong');
+  const places = said.map((x) => x.goals.replace(/ [\d?+]+/g, '')).filter((x, n, all) => x !== all[n - 1]);
+  assert(places.length <= 2, 'the goals changed places: ' + places.join(' | '));
+});
+
+test('R5.x: the Plan opens on the band with the first map, and the band stands still while the rest is read', async (b, fake) => {
+  branch(fake, 'AB', 1, 34, (k) => (k < 6 ? 'built' : 'design'), { blockedBy: [90] });
+  onRoad(fake, 90, 'CD1 Before all', 'built');
+  for (let n = 101; n <= 130; n += 1) onRoad(fake, n, 'AB' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const opened = async (viewport, slow) => {
+    fake.delayFn = (r) => (slow && isClosedRead(r) ? slow : slow && isLink(r) ? 300 : 0);
+    const { page, ctx } = await open(b, fake, { view: 'mvp', viewport, touch: true, init: watchPlan });
+    await ready(page);
+    await page.tap('#tabs [data-tab="plan"]');
+    await wholePlan(page);
+    await scrollRests(page);
+    const said = await page.evaluate(() => window.said);
+    await ctx.close();
+    return said;
+  };
+  const tall = await opened({ width: 360, height: 1400 }, 0), whole = tall[tall.length - 1];
+  assert(whole.y === 0 && whole.low < 1300, 'in sight from the top: ' + JSON.stringify(whole));
+  // On this screen the first map fits, and the whole one does not. A slow network: the done ones come after more than 5 s.
+  const height = whole.low - 40, said = await opened({ width: 360, height }, 5600), end = said[said.length - 1];
+  assert(said[0].y === 0 && said[0].low < height && end.y > 0, 'the case: ' + JSON.stringify([said[0], end]));
+  for (const x of said) assert(x.low <= height && Math.abs(x.mid - said[0].mid) <= 50, 'the band is in sight, where it was: ' + JSON.stringify(said));
+  // On this one not even the first does: the page is there at once, and nothing moves later.
+  const low = 420, small = await opened({ width: 360, height: low }, 600);
+  assert(small[0].y > 0, 'at once: ' + JSON.stringify(small[0]));
+  for (const x of small) assert(Math.abs(x.mid - (53 + low) / 2) < 30, 'and it stays: ' + JSON.stringify(small));
+});
+
+test('R5.x: a repository that comes or goes while the Plan is open orders the lines anew', async (b, fake) => {
+  for (const [k, name] of ['CK', 'MO', 'PG', 'PS', 'RD', 'SE', 'TP', 'UX', 'WW', 'ZZ'].entries()) for (let n = 0; n < 3 + k; n += 1) onRoad(fake, 100 * k + n + 1, name + (n + 1) + ' Issue', 'design', { repo: 'acme/other' });
+  branch(fake, 'AB', 1, 6, 'design');
+  const { page } = await onPlan(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/other' } });
+  await wholePlan(page);
+  const all = 'ZZ WW UX TP SE RD AB PS others';
+  eq(await linesOf(page), all, 'the longest way first');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/other"]');
+  await until(async () => (await linesOf(page)) === 'AB', 5000, 'no line that has nothing');
+  eq(await page.textContent('.rd-map .line-done'), '0/6', 'its numbers');
+  await page.click('#where [data-act="add"]');
+  await page.fill('#a-repo', 'acme/other');
+  await page.click('#a-add');
+  await until(async () => (await linesOf(page)) === all, 10000, 'the same as before');
+});
+
+test('R5.x: what a number or a branch name marks stands above the sheet', async (b, fake) => {
+  branch(fake, 'TPL', 1, 30, 'design');
+  branch(fake, 'PS', 101, 20, (k) => (k < 8 ? 'built' : k < 14 ? 'design' : 'none'));
+  for (let n = 201; n <= 240; n += 1) onRoad(fake, n, 'PS' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (const viewport of [THUMB, { width: 360, height: 740 }]) {
+    const { page, ctx } = await onPlan(b, fake, { viewport });
+    await wholePlan(page);
+    const lit = () => page.evaluate(() => { const [top] = [document.querySelector('.rd-sheet').getBoundingClientRect().top], head = document.querySelector('header').getBoundingClientRect().bottom, l = [...document.querySelectorAll('.rd-map .stop.on')].map((e) => e.getBoundingClientRect()); return [l.filter((r) => r.top >= head && r.bottom <= top).length, l.length]; });
+    for (const [sel, least] of [['[data-set="built"]', 1], ['[data-set="design"]', 0.8], ['[data-set="none"]', 1], ['[data-line="TPL"]', 0.9], ['[data-line="PS"]', 0.8]]) {
+      const o = sel.includes('line') ? { position: { x: 20, y: 10 } } : {};
+      await page.evaluate(() => scrollTo(0, 0));
+      const y = await page.evaluate(() => scrollY);
+      await page.tap(sel, o);
+      const [seen, of] = await lit();
+      assert(of > 5 && seen >= of * least, sel + ' at ' + viewport.width + ': ' + seen + ' of ' + of);
+      await page.tap('.rd-sheet [aria-label="Close"]');
+      eq(await page.evaluate(() => scrollY), y, 'closed, the page is where it was');
+    }
+    await ctx.close();
+  }
+});
+
+test('R5.x: an opened row shows its buttons, and the list of the page behind the sheet stays as it was', async (b, fake) => {
+  for (let n = 1; n <= 12; n += 1) onRoad(fake, n, 'AB' + n + ' Waits', 'design');
+  for (let n = 1; n <= 12; n += 1) onRoad(fake, 100 + n, 'CD' + n + ' Is held', 'none', { blockedBy: [n] });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  const behind = () => page.$$eval('.rd-rest .rd-item', (l) => l.length + ' ' + l.filter((x) => x.querySelector('[aria-expanded="true"]')).length);
+  await until(async () => (await behind()) === '7 0', 5000, 'six, and the rest');
+  const inSight = (box) => page.evaluate((q) => { const r = document.querySelector(q + ' .rd-answer').getBoundingClientRect(); return r.top > 53 && r.bottom <= innerHeight; }, box);
+  await page.tap('[data-set="you"]');
+  const last = await page.evaluate(() => { const end = document.querySelector('.rd-body').getBoundingClientRect().bottom, l = [...document.querySelectorAll('.rd-sheet .rd-row')].filter((r) => r.getBoundingClientRect().bottom <= end); return l[l.length - 1].closest('[data-road-item]').dataset.roadItem; });
+  await page.tap('.rd-sheet [data-road-item="' + last + '"] .rd-row');
+  assert(await inSight('.rd-sheet'), 'Answer in the sheet');
+  eq(await behind(), '7 0', 'the page behind it');
+  // Answer, and back: the same list at the same place.
+  const at = () => page.$eval('.rd-sheet [data-road-item="' + last + '"]', (x) => [Math.round(x.getBoundingClientRect().top), x.querySelector('.rd-row').getAttribute('aria-expanded'), document.querySelector('.rd-sheet h3').textContent].join());
+  const was = await at();
+  await page.tap('.rd-sheet .rd-answer');
+  await page.tap('#tabs [data-tab="plan"]');
+  eq(await at(), was, 'back from Answer');
+  // From another view the Plan opens new.
+  await page.tap('#tabs [data-tab="queues"]');
+  await page.tap('#tabs [data-tab="plan"]');
+  assert(!(await page.isVisible('.rd-sheet')), 'no sheet');
+  // In the list of the page too.
+  const row = await page.$('.rd-rest .rd-item:nth-child(6) .rd-row');
+  await page.evaluate(() => scrollTo(0, 0));
+  await row.evaluate((e) => { scrollBy(0, e.getBoundingClientRect().bottom - innerHeight); });
+  await row.tap();
+  assert(await inSight('.rd-rest'), 'Answer in the list of the page');
+});
+
+test('R5.x: a milestone is a goal, and in no number of the issues', async (b, fake) => {
+  branch(fake, 'AB', 1, 4, 'none');
+  fake.add({ number: 50, title: 'First release', labels: ['se:milestone'], body: '---\nkind: milestone\n---\n', blockedBy: [1, 2, 3] });
+  onRoad(fake, 9, 'AB9 After it', 'none', { blockedBy: [50] });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  eq((await page.textContent('.rd-goal')).trim(), '#503 to goFirst release', 'the goal');
+  eq(await page.textContent('.rd-marks'), '5no design', 'the numbers');
+  await page.tap('.rd-goal');
+  eq(await sheetRows(page), '1 2 3 50', 'its way');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#50"] .rd-row');
+  await page.tap('.rd-sheet .rd-chips button >> text=AB9');
+  eq(await page.textContent('.rd-sheet h3'), 'AB 5 open', 'what waits for it');
+  await page.tap('.rd-sheet .rd-chips button >> text=#50');
+  eq(await page.textContent('.rd-sheet h3'), '#50 3 to go', 'and back');
+});
+
+test('R5.x: while GitHub wants the page to wait the Plan asks nothing, and then it reads', async (b, fake) => {
+  branch(fake, 'AB', 1, 4, 'none', { blockedBy: [9] });
+  onRoad(fake, 9, 'AB9 Before them', 'none');
+  onRoad(fake, 10, 'AB10 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  // Its minute is short.
+  const init = () => { const { setTimeout } = window; window.setTimeout = (fn, ms, ...x) => setTimeout(fn, ms === 60000 ? 300 : ms, ...x); };
+  for (const view of ['queues', 'mvp']) {
+    const { page, ctx } = await open(b, fake, { view, poll: 300, viewport: THUMB, init });
+    await ready(page);
+    fake.failFn = () => ({ status: 403, headers: { 'Retry-After': '3' }, body: { message: 'You have exceeded a secondary rate limit.' } });
+    await until(() => page.evaluate(() => document.querySelector('#banner').dataset.kind === 'paused'), 5000, 'the pause');
+    const n = fake.log.length;
+    await page.click('#tabs [data-tab="plan"]');
+    await page.waitForTimeout(1500);
+    eq(fake.log.slice(n).map((r) => r.path).join(), '', 'from ' + view + ': nothing is asked');
+    fake.failFn = null;
+    await wholePlan(page);
+    eq(await inSet(page, 'done'), 1, 'and all is read after it');
+    await ctx.close();
+  }
+});
+
+test('R5.x: a done issue stays on its line, also where the ID stands only in its text', async (b, fake) => {
+  for (let n = 1; n <= 6; n += 1) onRoad(fake, n, 'Write part ' + n, 'none', { body: '---\nid: AB' + n + '\nestimate_min: 10\n---\n' });
+  branch(fake, 'CD', 11, 4, 'none');
+  onRoad(fake, 21, 'Closed before', 'none', { body: '---\nid: AB21\nestimate_min: 10\n---\n', state: 'closed', state_reason: 'completed' });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  for (const n of [1, 2]) fake.change(n, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
+  await until(async () => (await inSet(page, 'done')) === 3, 5000, 'they are done');
+  eq(await page.$$eval('.rd-line', (l) => l.map((x, n) => x.dataset.line + ' ' + document.querySelectorAll('.line-done')[n].textContent).join()), 'AB 3/7,CD 0/4', 'on the line of their ID');
+});
+
+test('R5.x: a record of the done issues in another shape is read anew, and stops nothing', async (b, fake) => {
+  branch(fake, 'AB', 1, 3, 'none');
+  onRoad(fake, 9, 'AB9 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (const kept of ['null', '[]', '7', 'no json', '{"acme/proj":[1]}', '{"acme/proj":null}', '{"acme/proj":{"at":"2026-01-01T00:00:00Z","list":[7]}}', '{"acme/proj":{"at":"","list":{}}}']) {
+    const { page, ctx, errors } = await open(b, fake, { view: 'plan', viewport: THUMB, storage: { 'se-flow.plan-done': kept } });
+    await ready(page);
+    await until(async () => (await inSet(page, 'done')) === 1, 5000, kept);
+    eq(JSON.stringify(errors), '[]', kept);
+    await ctx.close();
+  }
+});
+
+test('R5.x: the words "built" and "designed" lie on no stop and on no thick line', async (b, fake) => {
+  const free = async (o) => {
+    const { page, ctx } = await onPlan(b, fake, o);
+    await wholePlan(page);
+    const hit = await page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect(), bad = [], words = [...document.querySelectorAll('.rd-map .edge-word')];
+      const over = (a, z) => a.left < z.right && a.right > z.left && a.top + 3 < z.bottom && a.bottom - 3 > z.top;
+      for (const w of words) {
+        const a = box(w);
+        for (const s of document.querySelectorAll('.rd-map .stop')) if (over(a, box(s))) bad.push(w.textContent + ' on a stop');
+        for (const p of document.querySelectorAll('.rd-map .join.many')) { const from = box(p.ownerSVGElement); for (let n = 0; n <= p.getTotalLength(); n += 3) { const c = p.getPointAtLength(n), at = { left: from.left + c.x, right: from.left + c.x, top: from.top + c.y, bottom: from.top + c.y }; if (over(a, at)) { bad.push(w.textContent + ' on a thick line'); break; } } }
+        if (a.left < 0 || a.right > innerWidth) bad.push(w.textContent + ' outside');
+      }
+      if (words.length !== 2 || over(box(words[0]), box(words[1]))) bad.push('one on the other');
+      return bad.join();
+    });
+    eq(hit, '', JSON.stringify(o));
+    await ctx.close();
+  };
+  branch(fake, 'AB', 1, 6, (k) => (k ? 'none' : 'design'));
+  await free({});
+  for (const [k, name] of ['TPL', 'PS', 'SE', 'RD', 'CK', 'PG', 'MOD', 'LN', 'QA'].entries()) branch(fake, name, 100 * (k + 1), 14 - k, (n) => (n < k ? 'built' : n < (k ? 9 : 99) ? 'design' : 'none'));
+  onRoad(fake, 2000, 'GO1 The goal', 'none', { body: '---\nkind: milestone\nestimate_min: 10\n---\n', blockedBy: Array.from({ length: 14 }, (_, n) => 100 + n).concat([800, 801, 802]) });
+  await free({});
+  await free({ viewport: { width: 360, height: 740 } });
+  await free({ viewport: { width: 1280, height: 900 }, touch: false });
+});
+
+test('R5.x: 400 issues draw in under 100 ms, on 9 lines at 412 px and 8 at 360 px, each 44 px wide or more', async (b, fake) => {
+  for (let k = 0; k < 400; k += 1) onRoad(fake, k + 1, 'ABCDEFGHIJKLMN'[k % 14] + 'X' + k + ' Issue', ['none', 'blessed', 'none', 'none'][k % 4], { blockedBy: k > 20 ? [1 + (k * 7) % 20] : [] });
+  for (const [width, n] of [[412, 9], [360, 8]]) {
+    const { page, ctx } = await onPlan(b, fake, { viewport: { width, height: 780 }, init: () => { window.ms = []; addEventListener('DOMContentLoaded', () => new MutationObserver(() => window.ms.push(Number(document.querySelector('#road').dataset.ms))).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-ms'] })); } });
+    await until(async () => (await page.$$('.rd-map .stop')).length === 400, 15000, 'all of them');
+    const wide = await page.$$eval('.rd-line', (l) => l.map((x) => x.getBoundingClientRect().width));
+    eq(wide.length, n, 'lines at ' + width);
+    assert(Math.min(...wide) >= 44, 'the least: ' + Math.min(...wide));
+    // The best of some draws: the machine of the tests has other work too.
+    const ms = await page.evaluate(() => { const b0 = '[data-line="others"]', all = []; for (let k = 0; k < 8; k += 1) { const t = performance.now(); document.querySelector(b0).click(); document.body.offsetHeight; all.push(performance.now() - t); } return Math.min(...all); });
+    assert(ms < 100, 'a draw took ' + ms + ' ms');
+    await page.evaluate(() => { window.ms = []; });
+    for (let k = 1; k <= 6; k += 1) { fake.change(k, (i) => { i.title += '!'; }); await until(() => page.evaluate((j) => window.ms.length >= j, k), 15000, 'draw ' + k); }
+    const data = await page.evaluate(() => window.ms);
+    assert(Math.min(...data) < 100, 'a draw of new data took ' + data);
+    await ctx.close();
+  }
+});
+
+test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the side, and the words can be read, on a phone and a computer, light and dark', async (b, fake) => {
+  branch(fake, 'AB', 1, 14, (k) => ['built', 'provisional', 'blessed', 'design', 'none'][k % 5], { });
+  branch(fake, 'MOD', 101, 12, 'design', { blockedBy: [1] });
+  branch(fake, 'TPL', 201, 9, 'none', { blockedBy: [101] });
+  onRoad(fake, 301, 'MOD1 ' + WORD, 'none', { blockedBy: [101, 201], body: '---\nkind: milestone\nestimate_min: 10\n---\n' });
+  onRoad(fake, 302, 'Q1 One', 'none');
+  onRoad(fake, 303, 'R1 Two', 'none', { blockedBy: [301] });
+  for (let n = 401; n <= 520; n += 1) onRoad(fake, n, 'Q' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (const [width, scheme] of [[360, 'light'], [412, 'dark'], [1280, 'light'], [1280, 'dark']]) {
+    const { page, ctx } = await onPlan(b, fake, { viewport: { width, height: 780 }, touch: width < 900, poll: 60000 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await until(async () => (await inSet(page, 'done')) === 120, 5000, 'the done ones');
+    const look = async (what) => {
+      const where = what + ' at ' + width + ' px, ' + scheme;
+      await drawn(page);
+      eq((await sideways(page)).join('; '), '', where);
+      await phoneCheck(page, where);
+      const found = await page.evaluate(() => {
+        const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+        const light = (c) => { const [r, g, bl] = rgb(c); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+        const ground = (e) => { for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor; if (!/, 0\)$/.test(c)) return c; } return 'rgb(255,255,255)'; };
+        const bad = [];
+        for (const e of document.querySelectorAll('#road button, #road a, #road summary, #plan-all summary, #plan-all label, #plan-all a')) { const r = e.getBoundingClientRect(); if (r.width && (r.width < 44 || r.height < 44)) bad.push(e.outerHTML.slice(0, 80) + ' ' + r.width + 'x' + r.height); }
+        for (const e of document.querySelectorAll('#road *')) {
+          if (![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) || !e.getClientRects().length || e.closest('.stop')) continue;
+          const c = getComputedStyle(e), [x, y] = [light(e.closest('svg') ? c.fill : c.color), light(ground(e))].sort((a, z) => z - a);
+          if ((x + 0.05) / (y + 0.05) < 4.5) bad.push('"' + e.textContent + '" ' + ((x + 0.05) / (y + 0.05)).toFixed(1));
+        }
+        // The frame of a pressed mark does not touch its word, and each fold shows that it opens.
+        for (const x of document.querySelectorAll('.rd-marks button')) { const w = document.createRange(); w.selectNodeContents(x.lastChild); const [i, o] = [w.getBoundingClientRect(), x.getBoundingClientRect()]; if (i.left - o.left < 3 || o.right - i.right < 3) bad.push('the frame of ' + x.textContent); }
+        for (const x of document.querySelectorAll('.rd-done > summary, #plan-all > summary')) if (!/^"[\u25b8\u25be]"/.test(getComputedStyle(x, '::after').content)) bad.push('no triangle: ' + x.textContent);
+        // No name touches the next one.
+        const names = [...document.querySelectorAll('.rd-map .line-name, .rd-map .line-done')].map((t) => t.getBoundingClientRect());
+        for (const a of names) for (const z of names) if (a !== z && Math.abs(a.top - z.top) < 2 && a.left < z.left && a.right > z.left) bad.push('two names touch');
+        return bad;
+      });
+      eq(found.join('\n'), '', where);
+    };
+    const tap = (sel, o = {}) => (width < 900 ? page.tap(sel, o) : page.click(sel, o));
+    await look('the map');
+    await tap('[data-line="MOD"]', { position: { x: 20, y: 10 } });
+    await tap('.rd-sheet .rd-item[data-road-item] .rd-row');
+    await look('a line');
+    await tap('.rd-goal');
+    await tap('.rd-sheet .rd-item:last-child .rd-row');
+    await look('a goal');
+    await tap('[data-set="done"]');
+    await tap('.rd-sheet summary');
+    await look('the done ones');
+    await tap('.rd-sheet [aria-label="Close"]');
+    await tap('#plan-all > summary');
+    await look('All issues');
+    await ctx.close();
+  }
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").

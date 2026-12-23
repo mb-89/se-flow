@@ -4,6 +4,7 @@
 'use strict';
 
 const def = require('./definition.js');
+const { dropped } = require('./card.js');
 
 const LANGUAGE = /\.(go|[cm]?js|jsx|[cm]?ts|tsx|vue|svelte|py|rb|php|pl|lua|r|jl|ex|exs|erl|hs|ml|clj|scala|kt|kts|java|cs|fs|swift|dart|rs|zig|c|h|cc|cpp|hpp|m|mm|s|asm|sh|bash|ps1|cmd|bat|sql|css|scss|less|cue|proto|tf)$/i;
 // What a tool wrote or somebody else did; and what tests only read. HTML is left out as a language: pages are texts, or are built.
@@ -146,7 +147,7 @@ const inBacklog = (labels) => labels.some((l) => BACKLOG.includes(l));
 const inPlan = (labels) => labels.includes(def.github.card) && !inBacklog(labels) && !labels.includes(def.github.milestone);
 // What is kept of an issue: [created, closed or null, whether it is finished]. A finished one has the yes of the person; one that was closed in
 // any other way is dropped.
-const issueOf = (created, closed, reason, labels) => [Date.parse(created), closed ? Date.parse(closed) : null, !!closed && !/^(not_planned|duplicate)$/i.test(reason || '') && labels.some((l) => DONE.includes(l))];
+const issueOf = (created, closed, reason, labels) => [Date.parse(created), closed ? Date.parse(closed) : null, !!closed && !dropped(reason) && labels.some((l) => DONE.includes(l))];
 // Each day of the plan: { day, open, new, work, finished, dropped }; work: the new ones that were not dropped since. The issues of the first day are
 // the stock: it has `open` alone.
 function burnDown(issues, today) {

@@ -1,4 +1,4 @@
-// How a change travels to the open issues (SPEC R5.x, SE's F57.i): somebody changed a requirement, a decision or a test, and
+// How a change travels to the open issues (SPEC R5.ae, SE's F57.i): somebody changed a requirement, a decision or a test, and
 // each open issue that rests on it says so. Shared: no node built-ins.
 //
 //   uses(card, ids)               those of the ids that the issue rests on: its front matter names them, or its Overview or Design
