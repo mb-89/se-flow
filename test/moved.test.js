@@ -31,9 +31,9 @@ const WHERE = ['se/internal/registry/manifest.go', 'se/internal/registry/manifes
 
 test('R5.o: close takes a file that was moved since the card was made, and no other (mb-89/SE#2649)', async () => {
   const { request } = hub(SE);
-  await mustBeIts(request, card(WHERE), ['se/internal/resolve/manifest.go', 'se/internal/resolve/module_test.go'], 'main');
+  assert.deepStrictEqual(await mustBeIts(request, card(WHERE), ['se/internal/resolve/manifest.go', 'se/internal/resolve/module_test.go'], 'main'), ['se/internal/resolve/manifest.go'], 'the proof says which one counts by a move');
   for (const file of ['se/internal/checks/run.go', 'se/internal/resolve/correct.go', 'se/internal/resolve/manifest.cue']) {
-    await assert.rejects(mustBeIts(request, card(WHERE), [file], 'main'), /none of the files is in the card's where \(se\/internal\/registry\/manifest\.go, .*\), which is at se\/internal\/resolve\/manifest\.go today; .*remedy: /, `${file} never came from the card's files`);
+    await assert.rejects(mustBeIts(request, card(WHERE), [file], 'main'), /none of the files is in the card's where \(se\/internal\/registry\/manifest\.go, .*\), which GitHub sees moved to se\/internal\/resolve\/manifest\.go; .*remedy: /, `${file} never came from the card's files`);
   }
   await assert.rejects(mustBeIts(request, card(WHERE, '2026-12-18T00:00:00Z'), ['se/internal/resolve/manifest.go'], 'main'), /remedy: /, 'a move before the card is no move of its files');
 });
@@ -51,5 +51,8 @@ test('R5.o: a move is followed from name to name, also of a whole folder; a file
   const at = (...places) => moved(request, places, { base: 'main', since: '2026-12-01' });
   assert.deepStrictEqual(await at('src/f310.js'), ['lib/f310.js', 'app/a.js'], 'the second page of a big commit, then the next move');
   assert.strictEqual((await at('./src/')).includes('lib/f0.js'), true, 'a folder');
+  const { request: once, asked } = hub([{ sha: 'c2', at: '2026-12-19', files: many.slice(0, 20) }]);
+  for (const place of ['src', 'src/f3.js']) await moved(once, [place], { base: 'main', since: '2026-12-01', there: () => true });
+  assert.deepStrictEqual([asked.length, asked.filter((p) => p === 'commits/c2?page=1').length], [3, 1], 'a name that stands in the base is not followed, and a commit is asked once');
   assert.deepStrictEqual([await at('keep.js'), await at('nothing.js'), await at('src/f31')], [[], [], []]);
 });
