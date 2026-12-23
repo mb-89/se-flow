@@ -14,9 +14,10 @@
 // text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
 // The acts and their opts:
-//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built?, after?, settings? }   a new card: backlog, or ready when
+//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built?, after?, settings?, gaps? }   a new card: backlog, or ready when
 //                 planned; a step with its result waits for its output's bless at once, with its branch and its pull request, and one without
-//                 it is ready. after: the refs of the steps before it (src/steps.js `before`)
+//                 it is ready. after: the refs of the steps before it (src/steps.js `before`); gaps: what node found
+//                 beside (src/node/where.js)
 //   pull        { role, comments, base?, by?, owner?, only? }                     the claim; a build gets its branch. only: the settings,
 //                 for one who takes nothing but a step with the person
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
@@ -226,7 +227,7 @@ const ACTS = {
     const step = kind === 'step';
     const done = step && processSteps.hasResult(o.body);
     const t = transition(null, 'create', o.role, done ? 'wait-output' : step || plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
-    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role)), t.to);
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role), o.gaps || []), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names

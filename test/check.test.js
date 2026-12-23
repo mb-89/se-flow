@@ -11,7 +11,9 @@ const { tmp } = require('./tmp.js');
 const BUILT = require('./built.js');
 
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
-const check = (args, input) => spawnSync(process.execPath, [BUILT, 'check', ...args], { input, encoding: 'utf8' });
+// In a folder of no project, for the texts name files of another one.
+const AWAY = tmp();
+const check = (args, input) => spawnSync(process.execPath, [BUILT, 'check', ...args], { input, encoding: 'utf8', cwd: AWAY });
 const dir = tmp();
 const put = (name, v) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)); return f; };
 const iss = (labels, body, state) => ({ number: 9, title: 'AA9 X', state: state || 'open', labels: labels.map((name) => ({ name })), body });
