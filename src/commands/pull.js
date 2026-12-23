@@ -145,6 +145,7 @@ module.exports = {
     };
     // The dispatcher's look.
     if (o.as === 'person') {
+      answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title }));
       answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save) src.save();
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.

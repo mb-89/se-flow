@@ -41,7 +41,10 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
     /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
     /mcp__flow__new with attach puts a find on an open card that it fits/,
-    /end your turn, so you are free/,
+    /which issues wait for them in the cockpit, with its link/,
+    /https:\/\/mb-89\.github\.io\/se-flow\/dev\/#repos=mb-89\/SE/,
+    /Your session has none of them, for it started in a folder above its checkouts\? Then each is the command that stands below/,
+    /End your turn, so you are free/,
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
   const h = roles.how('dispatcher', values);
   assert.deepStrictEqual([h.queues, h.moves, h.marks], [[], [], []], 'it pulls no card and makes no move');

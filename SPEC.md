@@ -291,7 +291,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   projects: `waiting` looks into each, and one that the session may not read gets its integrator all the same. Their sentence that they want to work is the go, as is a
   later "look" or "go on": the look comes at once, and where there is work the integrator starts with no question before it, unless they said to start nothing. No agent asks for
   a go-ahead for a step of its `how`; it asks only for the person's acts and answers. It stays free for them: it works no card
-  and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
+  and waits for no other agent. At the end of a look it says what it started, and which issues wait for them in the page, with its link. For each repository with work it starts one integrator, as a session of its own titled
   `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
   the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work, an output that a round can merge too; the dispatcher wakes the
@@ -386,7 +386,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one table: one tool for each act, with what `flow.json` says of it, and whether it writes and what. An act that is the
   person's (`reserved`: bless, send back, park, urgent) is no tool, and the server speaks for an agent whatever its
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
-  the project's repository. (UC3, UC4, UC8)
+  the project's repository. A session that starts in a folder above several checkouts has no such server. There the dispatcher
+  runs the commands of `how` in the shell, and the file of a checkout finds its project by its own place. (UC3, UC4, UC6, UC8)
 - f. The server serves one role: `how` sets it, or `mcp --role`. Then it has the tools `flow.json` names for that role, and
   refuses any other, with whose it is. It keeps the role for its session, so a server that starts again knows it; another
   session, and a server with `--role`, never take it from there. The rules of a project may not count in a cloud session, and an agent file is only a

@@ -3,6 +3,7 @@
 const commands = require('./commands/index.js');
 
 async function main(argv) {
+  require('./node/project.js').ofFile();
   // The project's trace (the setting trace) reaches every check a command runs, read when a check needs it.
   require('./template/index.js').useTrace(() => require('./node/project.js').trace());
   // What a command prints names the file as it was run, so a printed command runs as it is printed.

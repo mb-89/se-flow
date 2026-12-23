@@ -840,7 +840,7 @@
         },
         {
           "id": "sleep",
-          "label": "Tell the person in one line what you started or replaced, else nothing, and end your turn, so you are free",
+          "label": "Tell the person in a few lines what you started, woke or replaced, and which issues wait for them in the cockpit, with its link; where only the timer rang, one line, and nothing where you started nothing. End your turn, so you are free",
           "new": true
         }
       ],

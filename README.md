@@ -132,8 +132,8 @@ What no file of the project can take away, and what you do about it:
 
 - **The mode.** A session you start yourself is in the mode you pick. Pick Auto: Claude Code ignores `defaultMode: auto` in a project's settings. The sessions that agents start are in
   Auto mode already.
-- **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. Start a session
-  with one repository, and name the other projects in the chat.
+- **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. The dispatcher works there
+  from the shell: `node <checkout>/.flow/flow.html how dispatcher` finds its project by the file. Nothing tells a plain session so, unless SE is installed: say "Run that command and follow it".
 - **The first merge.** Until a merge has worked once, look at what `setup` says of its rules: a rule of the branch that the job cannot meet makes each output wait for you.
 
 ## For the people who build se-flow

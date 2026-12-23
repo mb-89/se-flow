@@ -4,14 +4,17 @@
 const def = require('./definition.js');
 
 const { FILE, toolName: tool } = require('./manifest.js');
+const { DEV_URL } = require('./parts.js');
 
 const flow = 'node flow.html';
 // How a session runs the flow (SPEC R8.d): its commands are tools, which the file of the project serves (setup --write puts
 // both there), so no start downloads anything and no shell stands between.
 const own = `The flow is the MCP server flow of the project's .mcp.json: call its tools (${tool('')}*), and download no file`;
-// The two agents that use no shell, and the worker, which has one for its code.
+// The integrator uses no shell, and the worker has one for its code.
 const noShell = `${own}. Your session has none of them? Say so in one sentence and stop: the project needs its setup, or the session has more than one repository`;
 const withShell = `${own}. Your session has none of them? Say so, once; then each is the command that stands below`;
+// The dispatcher has a shell only where it starts above several checkouts: there no .mcp.json is loaded.
+const above = `${own}. Your session has none of them, for it started in a folder above its checkouts? Then each is the command that stands below: run it as it stands, from the folder you asked this in, and go on. That is no fault, so say nothing of it`;
 const session = (name) => `mcp__claude-code-remote__${name}`;
 
 // Each step of each procedure: (settings, the role that asks) -> the detail that goes after the label, or ''.
@@ -34,12 +37,12 @@ const steps = {
     ready: () => `label ${def.github.card}, no state label`,
   },
   dispatcher: {
-    started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${noShell}`,
+    started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
     talk: () => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro`,
     bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
     work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: tell the person so in one line, with what waits for them (say nothing where only the timer rang), and end your turn. They named other projects too? Give them in "repos": the ones in "unseen" this session may not read, and you wake or start their integrators all the same, for those look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
     wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below; for another repository its own name stands in all of these. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one. One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces, and tell the person that they can close the old one`,
-    sleep: () => 'for example: "Started the integrator of <owner>/<name>: 2 issues are ready." Or: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
+    sleep: () => `for example: "Started the integrator of <owner>/<name>: 2 issues are ready. 5 issues wait for you in the cockpit, first #12 <title> and #9 <title>: ${DEV_URL}#repos=<owner>/<name>". Their number and the first of them are "waiting" and "first" in the answer of ${tool('waiting')}. Always give the link; the cockpit has their questions and choices, so tell those only when asked. An old integrator did not answer? Say that they can close it. Never wait in a turn for another agent`,
   },
   agent: {
     started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
