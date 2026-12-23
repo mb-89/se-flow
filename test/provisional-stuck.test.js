@@ -211,3 +211,39 @@ test('R5.z: a line that both sides of a conflict hold, and that the worker kept,
   const lines = uncovered(repo, { from, tip: head, base: w.tip('main'), shared: w.tip(DEV), issues: [{ number: 1, head }] }).map((x) => x.line);
   assert.ok(!lines.includes('+ mine'), lines.join('; '));
 }));
+
+test('R5.z: work that went out, and that then went into main with its yes, comes back to the shared branch, and no later work takes it out of main', within(issues(2), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\nof 1\ntwo\nthree\n' });
+  await w.claim(2);
+  await w.answer(1, 'send back', { text: 'And a.txt.' });
+  await w.sync();
+  assert.strictEqual(w.show(DEV, 'shared.txt'), 'one\ntwo\nthree');
+  // It goes on without the shared branch, as after the yes to its design.
+  w.solve('main', 'work/ER1.1', {}, 'Merge the work of 1');
+  await w.sync();
+  assert.strictEqual(w.show(DEV, 'shared.txt'), 'one\nof 1\ntwo\nthree');
+  // The branch of #2 is from before, and its worker had taken the line out, for it was not its own.
+  w.write(2, { 'shared.txt': 'one\ntwo\nthree\n', 'b.txt': 'b\n' });
+  w.solve('work/ER1.2', DEV, { 'shared.txt': 'one\nof 1\ntwo\nthree\n' }, 'Take the shared branch in');
+  await w.push(2, bodyOf(2));
+  await w.answer(2, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.files('main'), w.at(2)], ['one\nof 1\ntwo\nthree', ['b.txt', 'shared.txt'], 'closed']);
+}));
+
+test('R5.z: a ring over lines and over the words "blocked by", all of it blessed, goes in together; and the tool names each one whose yes is missing', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER), blockedBy: [1] }, { n: 3, text: DESIGN(bodyOf(3).replace('blocked_by: []', 'blocked_by: [2]')), blockedBy: [2] }], async (w) => {
+  const three = bodyOf(3).replace('blocked_by: []', 'blocked_by: [2]');
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'b.txt': 'b\n' }, AFTER);
+  await w.build(3, { 'shared.txt': 'one\ntwo 3\nthree\n' }, three);
+  // The rework of #1 changes a line of #3, which waits for #2, which waits for #1.
+  await w.answer(1, 'send back', { text: 'And the second line.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo 3 1\nthree\n' });
+  await w.answer(1, 'bless'); await w.answer(3, 'bless');
+  assert.match(await w.look(), /#1: its own work does not go alone; it goes into main after #2, #3: bless #2 too\./);
+  assert.deepStrictEqual(w.files('main'), ['shared.txt']);
+  await w.answer(2, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt'), [1, 2, 3].map(w.at)], [['a.txt', 'b.txt', 'shared.txt'], 'one\ntwo 3 1\nthree', ['closed', 'closed', 'closed']]);
+}));

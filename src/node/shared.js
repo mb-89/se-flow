@@ -119,7 +119,8 @@ function shared(repo, { base, branch }) {
     // in these files, so its merge solved the conflict of others too, and nobody can tell its own work from theirs.
     own: (j) => once(`own ${j.commit} ${main()}`, () => {
       let at = j.onto;
-      for (const b of j.work === j.commit ? [] : run(['merge-base', '--all', main(), j.work]).split('\n').filter(Boolean)) {
+      // Where the base has the work itself by now, that is no base which it brought along.
+      for (const b of j.work === j.commit ? [] : run(['merge-base', '--all', main(), j.work]).split('\n').filter((x) => x && x !== j.work)) {
         if (repo.holds(at, b)) continue;
         const m = repo.merge(at, b, `Take in ${base}`);
         if (m.conflicts) return { ...m, to: b };

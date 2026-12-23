@@ -359,11 +359,18 @@ async function one(ctx, n) {
       const first = needs(card);
       if (first.loose.length) { say(`#${n}: it stands on the commit ${first.loose.map((x) => `${short(x.commit)} of ${S.branch} ("${plainer(x.subject)}")`).join(', ')}, which names no issue; ${REMEDY} --commit ${short(first.loose[0].commit)} --card <n>, with the issue it is the work of: that one is read once more`); return false; }
       if (!first.conflicts && first.issues.length) {
-        const need = await Promise.all(first.issues.map(async (x) => ({ x, card: await read(ctx, x) })));
-        const closed = need.filter((x) => !x.card.open).map((x) => `#${x.x}`);
-        if (closed.length) { say(`#${n}: it stands on ${closed.join(', ')}, which is closed; ${REMEDY}`); return false; }
-        const both = need.map((x) => ({ ...x, yes: yesOf(x.card), first: needs(x.card) }));
-        if (!both.every((x) => !x.first.conflicts && x.first.issues.includes(n) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(first.issues, why, both.filter((x) => x.yes.head).map((x) => x.x));
+        // Those too that they need, and so on. They go in together where each of them needs this one again, also through others.
+        const both = [];
+        for (let next = first.issues; next.length;) {
+          const need = await Promise.all(next.map(async (x) => ({ x, card: await read(ctx, x) })));
+          const closed = need.filter((x) => !x.card.open).map((x) => `#${x.x}`);
+          if (closed.length) { say(`#${n}: it stands on ${closed.join(', ')}, which is closed; ${REMEDY}`); return false; }
+          both.push(...need.map((x) => ({ ...x, yes: yesOf(x.card), first: needs(x.card) })));
+          next = [...new Set(both.flatMap((x) => x.first.issues))].filter((x) => x !== n && !both.some((y) => y.x === x));
+        }
+        const ring = new Set([n]);
+        for (let was = 0; was < ring.size;) { was = ring.size; for (const x of both) if (x.first.issues.some((y) => ring.has(y))) ring.add(x.x); }
+        if (!both.every((x) => !x.first.conflicts && ring.has(x.x) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(both.map((x) => x.x).sort((a, b) => a - b), why, both.filter((x) => x.yes.head).map((x) => x.x));
         cards = [...cards, ...both.map((x) => ({ card: x.card, head: x.yes.head }))];
       }
       m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
