@@ -641,7 +641,10 @@ function startCockpit() {
       polls += 1;
       statusEl.dataset.polls = String(polls);
       statusEl.dataset.lastStatus = String(last);
-      if (changed || partial || linksMissed) { await fillDetails(false); partial = false; render(); saveSoon(); }
+      // A card of MVP whose read failed is asked again now that GitHub answers.
+      const missed = swMissed;
+      if (missed) { swMissed = false; swReadFor = ''; }
+      if (changed || partial || linksMissed || missed) { await fillDetails(false); partial = false; render(); saveSoon(); }
       setLive();
       lookAround();
       outbox.pump();
@@ -2407,6 +2410,7 @@ function startCockpit() {
   let swFrom = Infinity;           // from when on a start shows a card, though it does not know the whole order yet
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
   let swReadFor = '';              // the keys read last
+  let swMissed = false;            // that read failed
   const swTexts = new Map();       // key -> the comment typed on a card that is not on screen
   const swNotes = new Map();       // key -> why its answer was not written, for when it is on screen again
   const swSkip = [];               // parked cards parked again in this pass: to the end, nothing written
@@ -2509,7 +2513,7 @@ function startCockpit() {
       if (LINKS.count(i, 'out') > 0 && !outs.has(swTop)) await depTask(i, 'out');
       for (const x of mayStandOn(swTop)) await commentTask(x, false);
       drawSwipe();
-    } catch (e) { handleError(e); }
+    } catch (e) { swMissed = true; handleError(e); }
   }
   const swUi = {
     ask(text) { swComment(true); swEl.msg.textContent = text; swEl.text.focus(); },
