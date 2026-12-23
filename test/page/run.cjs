@@ -4132,6 +4132,47 @@ test('R5.q: the repositories are one drop-down: closed a number and a light, ope
   assert((await page.textContent('#where .conn[data-repo="acme/proj"]')).includes('gone.json, which the setting trace names, is not there'), 'why it is yellow');
 });
 
+test('R5.q: a red run on main turns the light yellow, and its row says which workflow, how long, why, and what only the owner can repair', async (b, fake) => {
+  twoFine(fake);
+  const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+  const bad = (h, ...says) => ({ conclusion: 'failure', at: ago(h), says });
+  fake.actions['acme/proj'] = { workflows: [{ id: 1, name: 'pages', file: 'pages.yml' }, { id: 2, name: 'check', file: 'check.yml' }, { id: 3, name: 'cleanup', file: 'cleanup.yml' }, { id: 4, name: 'old', file: 'old.yml', gone: true }, { id: 5, name: 'side', file: 'side.yml' }],
+    runs: { 1: [bad(1, 'Process completed with exit code 1.', 'Error: No artifact was found'), { conclusion: 'cancelled', at: ago(20) }, bad(30), bad(50), { conclusion: 'success', at: ago(60) }], 2: [{ conclusion: 'success', at: ago(1) }, bad(5)],
+      3: [bad(0.75, 'HTTP 403: Resource not accessible by integration')], 4: [bad(3)], 5: [{ ...bad(1), branch: 'work/x' }] } };
+  const { page, errors } = await open(b, fake, { storage: TWO, viewport: { width: 390, height: 844 } });
+  await ready(page);
+  await until(async () => (await closed(page)) === '2 repositories: 1 green, 1 yellow | warn ▲ 1', 5000, 'yellow: ' + await closed(page));
+  await page.click('#where > summary');
+  const row = '#where .conn[data-repo="acme/proj"]';
+  eq(await page.textContent(row + ' .why'), 'A run on main is red.', 'the sentence');
+  eq(JSON.stringify(await page.$$eval(row + ' .run', (l) => l.map((x) => x.textContent))), JSON.stringify(['pages: red for 2 d, 3 runs in a row. No artifact was found.',
+    'cleanup: red for 45 min, 1 run. HTTP 403: Resource not accessible by integration. Give this workflow the right it lacks: in its permissions block, or in its secret. Then run it again.']), 'a line for each');
+  eq(await page.getAttribute(row + ' .run a', 'href'), 'https://github.com/acme/proj/actions/runs/100', 'the name opens the run');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  const asks = () => fake.requests((r) => /\/(actions|check-runs)\//.test(r.path)).length;
+  const n = asks();
+  await page.reload();
+  await ready(page);
+  await until(async () => (await closed(page)).startsWith('2 repositories: 1 green, 1 yellow'), 5000, 'it stands after a reload');
+  const p = await polls(page);
+  await until(async () => (await polls(page)) >= p + 2, 8000, 'two polls');
+  eq(asks(), n, 'within five minutes nothing is asked again');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.q: runs that the token may not read are said and never green, and the cards load; a hidden reason is said too', async (b, fake) => {
+  twoFine(fake);
+  fake.actions['acme/proj'] = { refused: true };
+  fake.actions['acme/obs'] = { mute: 'all', workflows: [{ id: 1, name: 'pages', file: 'pages.yml' }], runs: { 1: [{ conclusion: 'timed_out', at: new Date(Date.now() - 7200000).toISOString(), says: ['x'] }] } };
+  const { page } = await open(b, fake, { storage: TWO });
+  await ready(page);
+  await until(async () => (await closed(page)) === '2 repositories: 2 yellow | warn ▲ 2', 5000, await closed(page));
+  await page.click('#where > summary');
+  eq(await page.textContent('#where .conn[data-repo="acme/proj"] .why'), 'The runs on main were not read. The token needs "Actions: Read-only".', 'not read');
+  eq(await page.textContent('#where .conn[data-repo="acme/obs"] .run'), 'pages: red for 2 h, 1 run. Reason not read.', 'no reason');
+  eq(await count(page, 'buffer') >= 1, true, 'the cards are there');
+});
+
 test('R5.q: remove takes a repository off the list and keeps its token; the link does not bring it back, the plus does', async (b, fake) => {
   twoRepos(fake);
   const hash = hashOf(fake) + '&poll=150&view=queues&repos=acme/proj,acme/obs';

@@ -1,5 +1,5 @@
 // The repositories at the top of the page (SPEC R5.q), as one drop-down. Closed: how many there are, and a light. Open:
-// a row for each with its light, one sentence that says why it is not green, what repairs it, and Remove.
+// a row for each with its light, one sentence that says why it is not green, a line for each red run on main, what repairs it, and Remove.
 // The list itself and what a light means come from the cockpit; this file draws them.
 'use strict';
 
@@ -19,11 +19,12 @@ function repoName(text) {
   return m && REPO_RE.test(m[1]) ? m[1] : '';
 }
 
-// p: { $, el, repos(), status(repo) -> { state, why, fix: { text, href } or { text, run } }, label(repo), remove(repo), add(), opened() }
+// p: { $, el, repos(), status(repo) -> { state, why, fix: { text, href } or { text, run }, runs: [{ name, href, says, task }], note }, label(repo), remove(repo), add(), opened() }
 function repoList(p) {
   const { $, el } = p;
   const box = $('#where'), rows = $('#where .conns'), head = box.querySelector('summary');
   let drawn = '';
+  const link = (text, href) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
   const button = (attrs, f) => { const b = el('button', Object.assign({ type: 'button' }, attrs)); b.addEventListener('click', f); return b; };
   function draw() {
     const all = p.repos().map((repo) => Object.assign({ repo, label: p.label(repo) }, p.status(repo)));
@@ -37,10 +38,11 @@ function repoList(p) {
     const n = (one, many) => all.length + ' ' + (all.length === 1 ? one : many);
     head.replaceChildren(n('repo', 'repos'), ...loud.map((s) => el('span', { class: 'light', 'data-dot': s, text: LIGHT[s][0] + (s === 'ok' ? '' : ' ' + count(s)) })));
     head.setAttribute('aria-label', n('repository', 'repositories') + (states.length ? ': ' + states.map((s) => count(s) + ' ' + LIGHT[s][1]).join(', ') : ''));
-    rows.replaceChildren(...all.map(({ repo, label, state, why, fix }) => el('li', { class: 'conn', 'data-repo': repo, 'data-state': state },
+    rows.replaceChildren(...all.map(({ repo, label, state, why, fix, runs = [], note }) => el('li', { class: 'conn', 'data-repo': repo, 'data-state': state },
       el('span', { class: 'light', 'data-dot': state, role: 'img', 'aria-label': LIGHT[state][1], text: LIGHT[state][0] }),
       el('div', {}, el('b', { text: label }), el('span', { class: 'why', text: why }),
-        !fix ? null : fix.href ? el('a', { href: fix.href, target: '_blank', rel: 'noopener noreferrer', text: fix.text })
+        ...runs.map((x) => el('p', { class: 'run' }, link(x.name, x.href), `: ${x.says}${x.task ? ` ${x.task}` : ''}`)), note ? el('p', { class: 'run', text: note }) : null,
+        !fix ? null : fix.href ? link(fix.text, fix.href)
           : button({ 'data-act': 'fix', text: fix.text }, () => { box.open = false; fix.run(); })),
       button({ 'data-remove': repo, 'aria-label': 'Remove ' + repo + ' from the list', text: 'Remove' }, () => {
         p.remove(repo);

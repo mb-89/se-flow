@@ -135,6 +135,8 @@ package flow
 	work?: {[string]: int}
 	// For the person's queue: its first three cards, for an answer in words.
 	first?: [...{ref: #Ref, title: string}]
+	// For the person's queue: a line for each workflow that is red on main, with its reason, what only the owner can repair, and the link.
+	red?: [...string]
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}

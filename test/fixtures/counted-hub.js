@@ -40,6 +40,7 @@ function hub() {
       const newest = [...issues.keys()].sort((a, b) => b - a).map(shown);
       return page(newest.filter((i) => i.state === 'open' && i.labels.some((l) => l.name === url.searchParams.get('labels'))), url);
     }
+    if (p.endsWith('/actions/workflows')) return { workflows: [] };
     const [, repo, number, what] = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)(?:\/(?:dependencies\/)?(\w+))?$/.exec(p);
     const n = Number(number);
     const here = repo.toLowerCase() === recorded.repo.toLowerCase() && issues.has(n);
