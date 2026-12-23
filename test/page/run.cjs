@@ -4689,9 +4689,9 @@ test('R5.s: "the filters that are in a small menu": the values of each field wit
 
 test('R5.s: "Filter table" reads the filter language; a text that cannot be read keeps the last filter and says why', async (b, fake) => {
   const { page, errors } = await inTable(b, fake, { viewport: { width: 360, height: 780 } });
-  fake.issues.get(5).labels.push('se:parked');
+  fake.change(5, (i) => { i.labels.push('se:parked'); });
   await page.reload();
-  await ready(page);
+  await until(async () => (await parkedIn(page)).includes(5), 5000, 'the mark is read: the reload draws the saved state first');
   await page.click('[data-item="2"] > summary button[data-act="comment"]');
   await page.fill('[data-item="2"] .bubble textarea', 'My words');
   await menuOpen(page, 'Filter');
