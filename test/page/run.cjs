@@ -5111,7 +5111,7 @@ const sideways = (page) => page.evaluate(() => {
     if (!r.width || !r.height) continue;
     const where = (e.parentElement.closest('[id],[class]') ? name(e.parentElement.closest('[id],[class]')) + ' > ' : '') + name(e);
     if (e.scrollWidth > e.clientWidth + 1 && cs.overflowX !== 'visible' && cs.textOverflow !== 'ellipsis') say(e, where + ': ' + e.scrollWidth + ' px in ' + e.clientWidth);
-    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row, .stacked tr:not([data-open])')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
   }
   return out;
 });
@@ -5142,6 +5142,9 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await ready(page);
   await until(() => page.$('#sw-body .ticket'), 5000, 'the card is read');
   await look(page, 'MVP');
+  const unfold = () => page.evaluate(() => { for (const x of document.querySelectorAll('.row-sign[aria-expanded="false"]')) x.click(); });
+  await unfold();
+  await look(page, 'MVP with each row open');
   await page.click('#sw-acts [data-act="comment"]');
   await look(page, 'MVP with the comment open');
   await page.click('#tabs [data-tab="queues"]');
@@ -5150,6 +5153,8 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
     await page.waitForSelector('#panel-' + n + '[data-loaded="1"]', { timeout: 5000 });
   }
   await look(page, 'List with open issues');
+  await unfold();
+  await look(page, 'List with each row open');
   // The same table with every column, grouped, filtered and sorted, and each panel of its menu.
   for (const key of ['step', 'repo', 'held', 'issue', 'time', 'buffer', 'depends', 'changed', 'status']) await pill(page, 'Properties', key);
   await pill(page, 'Group / Sort', 'group-repo');
