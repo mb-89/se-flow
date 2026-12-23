@@ -54,7 +54,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - d. The page's diagrams, `help` and `how <role>` are drawn from the definition. Nobody writes them by hand. (UC8)
 
 **R2 Putting work in.** The tool shall check work before it exists:
-- a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
+- a. `template <kind>` gives the template before any writing, with every rule of its check at the top, drawn from the data that the check reads; `new` and the page form check against it and refuse
   with every missing field at once. Nothing of the front matter is dropped in silence: `new` links the card to each
   issue that `blocked_by` names, here or in another repository, and refuses a name that is no issue, a key that does
   nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. In a checkout of the
