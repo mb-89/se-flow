@@ -269,7 +269,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   when its rows are green and no open point asks them, whatever it changes but the tool's own file and the workflows. The mark with-person, a send back by the person and `by_rule` hold it all the same,
   and its merge names nobody who blessed it. Where each row that is not green ends with `In the way: <why>`, it waits for
   them at once, with that sentence: a worker could do no more. What is `Missing:` alone is no reason, and neither is the text of the
-  template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. Where the tool asks for no try is left, a bless gives it one more. At most `max_workers` cards wait for a rework at once, the one that most
+  template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. Where it asks because no rework is left, a bless runs a red check once more, and gives a conflict to a worker once more. At most `max_workers` cards wait for a rework at once, the one that most
   others wait for first.
   A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
   or the tool on the base, or a repository variable `FLOW_<NAME>`; and each

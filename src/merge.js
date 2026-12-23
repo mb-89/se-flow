@@ -19,8 +19,8 @@ const { TESTS } = require('./test-files.js');
 const TRIES = 2;
 // How a comment of the tool starts that asks the person for a word: one sentence follows, then the detail.
 const WAITS = 'Waits for you: ';
-// What the question promises once no rework is left (tries).
-const ONCE_MORE = 'bless it to let the tool try once more';
+// What the question promises where no rework is left and only a worker can help (tries). After a red check the tool itself tries once more.
+const ONCE_MORE = 'bless it to let a worker try once more';
 
 const byTool = (r) => r.by === 'tool';
 const ofPerson = (r) => !r.bad && !r.integrator && !byTool(r);
@@ -174,7 +174,7 @@ const isAsked = (c) => def.github.bots.includes((c.user || {}).login) && String(
 // How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
 // a plain comment asks for nothing, and a session writes with the token of the person. A conflict over which their yes stood
 // counts no more, for the next one is of another change of the base. A red check counts still: it may be red for good. Where the tool asked
-// them because no try was left, their bless gives it one more.
+// them because no rework was left, and promised one more, their bless gives it.
 function tries(comments) {
   let n = 0;
   let last = null;

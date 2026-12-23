@@ -3541,6 +3541,9 @@ test('R5.l: a fault of GitHub keeps the answer: it goes out by itself, once, als
   await until(() => page.$('#sw-body .ticket'), 5000, 'its text');
   await swBless(page);
   await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'the other one goes out');
+  await until(async () => (await swCard(page)) === 3 && (await stored(page, 'se-flow.outbox')).length === 1, 5000, 'only the first one is on its way');
+  const n0 = await polls(page);
+  await until(async () => (await polls(page)) > n0 + 6, 8000, 'the page has kept what it knows');
   await page.reload();
   await ready(page);
   eq((await stored(page, 'se-flow.outbox')).length, 1, 'kept over a restart');

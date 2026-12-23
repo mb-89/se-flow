@@ -198,7 +198,8 @@ function shared(repo, { base, branch }) {
         const back = [...new Set(came(tip).filter((j) => j.out && repo.holds(head, j.work) && !S.of(j.number).length).map((j) => j.number))].flatMap(S.last).filter((j) => !repo.holds(head, j.out));
         const with_ = S.on(tip, back);
         const m = with_.conflicts ? with_ : repo.merge(with_.commit, head, `Take in ${base}`);
-        if (m.conflicts) return m;
+        // These files alone: whose work it was is no answer to what is tied to it (without).
+        if (m.conflicts) return { conflicts: m.conflicts };
         tip = repo.commit(repo.tree(m.commit), [tip, head], `Take in ${base}`);
         got.push(base);
         return null;
