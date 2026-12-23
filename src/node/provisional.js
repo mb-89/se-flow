@@ -3,8 +3,9 @@
 //
 //   here(full, settings)                  the shared branch of the checkout at hand, with the rights of its `origin`
 //   start(S, card, waits, dry)            a claim: the branch is there and has the newest base; a rework gets its work back
-//   handIn(S, card, body, branch, built)  a hand-in: the work joins; answers the issues that must go into the base first
-//   sync(S, { request, repo, name, dry }) everything else, by one command of the integrator: { did, live, loose }
+//   handIn(S, card, body, branch, built)  a hand-in: the work joins; answers { first, lacks }: the issues that must go into the base first, and what a merge left out
+//   needsOf(card)                         the issues that its text waits for
+//   sync(S, { request, repo, name, dry, on }) everything else, by one command of the integrator: { did, live, loose }
 'use strict';
 const def = require('../definition.js');
 const acts = require('../acts.js');
@@ -17,7 +18,7 @@ const checks = require('../template/checks.js');
 const R = require('../ref.js');
 const { repository } = require('./repository.js');
 const { shared, change } = require('./shared.js');
-const { uncovered, inWords } = require('./covered.js');
+const { uncovered, solvedAway, inWords } = require('./covered.js');
 const { ofCheckout } = require('./github-write.js');
 const { paged } = require('./github.js');
 
@@ -31,8 +32,12 @@ const list = (files) => files.slice(0, 10).join(', ') + (files.length > 10 ? ` a
 const short = (commit) => commit.slice(0, 7);
 const refs = (numbers) => numbers.map((n) => `#${n}`).join(', ');
 const needsOf = (card) => blockers.named(card.body, card.repo).refs.filter((r) => R.repoOf(r) === card.repo).map(R.numberOf);
-// The base conflicts with what is on the branch: work goes on without it, and somebody joins the two by hand.
-const stuck = (S, t) => `${S.base} conflicts with ${S.branch} in ${list(t.conflicts)}, so ${S.branch} goes on without it; remedy: merge origin/${S.base} into a checkout of ${S.branch}, and push it (work there: ${refs([...new Set(S.live().filter((j) => S.files(j).some((f) => t.conflicts.includes(f))).map((j) => j.number))]) || 'none in these files'})`;
+// The base conflicts with what is on the branch: work goes on without it, until a worker has solved it in the issue that it is of. A merge by hand
+// here would be the work of nobody, and no yes covers it.
+const stuck = (S, t) => {
+  const its = refs([...new Set(S.live().filter((j) => S.files(j).some((f) => t.conflicts.includes(f))).map((j) => j.number))]);
+  return `${S.base} conflicts with ${S.branch} in ${list(t.conflicts)}, so ${S.branch} goes on without it${its ? `: the work of ${its} is in these files, and its merge sends it back to a worker, who solves it; nothing to do here` : `; remedy: merge origin/${S.base} into a checkout of ${S.branch}, push it, and say whose it is (node flow.html provisional)`}`;
+};
 
 async function start(S, card, waits, dry) {
   const { repo } = S;
@@ -41,6 +46,8 @@ async function start(S, card, waits, dry) {
   if (dry) await S.open(); else await change(S, work);
   const on = waits.filter((c) => S.of(c.number).length);
   const off = waits.filter((c) => !on.includes(c)).map((c) => `#${c.number}`);
+  const alone = waits.filter((c) => { const at = !on.includes(c) && repo.tip(acts.branchOf(c)); return at && repo.merge(S.tip, at, c.title).conflicts; });
+  if (alone.length) throw new Error(`#${card.number} waits for ${refs(alone.map((c) => c.number))}, which does not fit on ${S.branch}, so nothing can be built on it yet; expected the work it stands on there; remedy: take another issue: this one goes on once that work is in ${S.base}`);
   if (off.length) throw new Error(`#${card.number} waits for ${off.join(', ')}, handed in and not on ${S.branch}; expected the work it stands on there; remedy: node flow.html provisional joins it, then claim again`);
   if (card.state !== 'sent-back' || dry) return { on, note };
   // The branch of a rework goes on from the shared branch, with its own work in it.
@@ -63,30 +70,39 @@ function join(S, card, id, branch, work, body) {
   const { from = j.onto, to } = S.own(j);
   // What the base brings needs no yes, and what is there of it already comes in no second time.
   const more = [...(to ? [[S.repo.run(['merge-base', from, to]), to]] : []), ...S.of(card.number).slice(0, -1).map((x) => [x.commit, S.from(x)])];
-  const bare = uncovered(S.repo, { from, tip: j.commit, base: S.main, more, shared: j.commit, issues: [{ number: card.number, head: work }] });
+  const bare = uncovered(S.repo, { from, tip: j.commit, base: S.main, more, shared: j.commit, issues: [{ number: card.number, head: work }] })
+    // What stands there hides it for as long: the two go into the base together.
+    .filter((x) => !(x.under || []).length);
   if (!bare.length) return got;
   S.back(got.was);
-  return { why: `its branch ${branch} changes what no commit of it says: ${inWords(bare)}; expected its own work alone; remedy: take that back in ${branch}, or write it there in a commit of its own` };
+  return { why: `its branch ${branch} changes what no commit of it says: ${inWords(bare)}; expected its own work alone; remedy: git merge origin/${S.branch} into ${branch}, and take back there what is still not its own, or write it in a commit of its own` };
 }
 const noJoin = (S, id, branch, { others, missed }) => (others ? `its branch ${branch} holds the work of ${refs(others)}, which is not on ${S.branch}; expected its own work and what is there; remedy: node flow.html provisional brings it there, or make the branch again without it`
   : missed ? `${S.branch} has work of it that ${branch} does not hold (${missed.map((j) => `${short(j.commit)} "${j.subject}"`).join(', ')}); expected all of it, for the person reads it as one; remedy: git merge origin/${S.branch} into ${branch}, name its decisions, and hand it in again` : '');
 
 async function handIn(S, card, body, branch, built) {
   const { repo } = S;
-  let first = [];
+  let first = [], lacks = [], refused;
   await change(S, () => {
+    refused = '';
     const work = repo.tip(branch);
     const mine = built && built.local(branch);
     // The steps of the hand-in say what is wrong with either.
     if (!work || (mine && mine !== work)) return;
     S.takeIn();
+    const was = S.tip;
     if (built && !built.nothing && !repo.difference(S.tip, work).length && !S.of(card.number).length) throw acts.noWork(card, branch);
+    const beside = S.beside(work, branch);
+    if (beside.length) throw new Error(`#${card.number}: its branch ${branch} holds the work of ${beside.join(', ')}, which nobody handed in; expected its own work and what is on ${S.branch}; remedy: make the branch again without it, or hand that in first; where nobody builds on that one any more, delete it. Nothing was handed in`);
+    lacks = solvedAway(repo, S.main, was, work);
     const got = join(S, card, acts.idOf(card), branch, work, body);
     if (got.why) throw new Error(`#${card.number}: ${got.why}. Nothing was handed in`);
-    if (got.conflicts) throw new Error(`the work of #${card.number} conflicts with ${S.branch} in ${list(got.conflicts)}; expected work that fits to the provisional work of the others; remedy: git fetch origin ${S.branch}, git merge origin/${S.branch}, solve it, push ${branch}, and hand it in again. Nothing was handed in`);
+    // What it conflicts with may have come from the base just now: the branch gets it all the same, or the worker finds nothing to solve.
+    if (got.conflicts) { S.back(was); refused = `the work of #${card.number} conflicts with ${S.branch} in ${list(got.conflicts)}; expected work that fits to the provisional work of the others; remedy: git fetch origin ${S.branch}, git merge origin/${S.branch}, solve it, push ${branch}, and hand it in again. Nothing was handed in`; return; }
     first = S.first(card.number, needsOf(card)).issues;
   });
-  return first;
+  if (refused) throw new Error(refused);
+  return { first, lacks };
 }
 
 // ---------- the command ----------
@@ -100,8 +116,9 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Brings the branch and the issues together: the base comes in, the hand-ins that wait for the person join, what they said no to goes out,
 // and the decisions of a commit that somebody made by hand go to its issue, which then waits for them. Run it as often as you like.
-// `name`: { commit, card }, a commit there that names no issue, and the issue it is the work of.
-async function sync(S, { request, repo: full, name, dry, now = () => new Date().toISOString() }) {
+// `name`: { commit, card }, a commit there that names no issue, and the issue it is the work of. `on`: whether the setting lets work be built ahead; off, it ends
+// what was begun, and touches no other issue.
+async function sync(S, { request, repo: full, name, dry, on = true, now = () => new Date().toISOString() }) {
   const { repo } = S;
   const cards = async (of) => (await paged(request, `issues?state=open&labels=${encodeURIComponent(`${def.github.card},${labelOf(of)}`)}`)).filter((i) => !i.pull_request).map(acts.cardOf);
   const waiting = (await Promise.all(['wait-output', 'done'].map(cards))).flat().sort((a, b) => a.number - b.number);
@@ -111,20 +128,24 @@ async function sync(S, { request, repo: full, name, dry, now = () => new Date().
     return known.get(n);
   };
   const saidOf = async (n) => { const c = await cardOf(n); c.comments = c.comments || await require('./act.js').comments(request, n); return c.comments; };
+  const ours = async (c) => on || c.marks.provisional || (await saidOf(c.number), provisional.is(c));
   // The person dropped it: they closed it, or their newest answer put it back.
   const isDropped = async (c) => c.dropped || (c.state === 'backlog' && (answers.newest(await saidOf(c.number)) || {}).act === 'drop');
   // Whether its newest commit there is from before it was sent back: a newer one is the rework.
   const old = async (c, j, no) => { const r = c.state === 'sent-back' && no(await saidOf(c.number)); return !!r && Date.parse(r.c.created_at) >= j.at * 1000; };
-  let did, toRead, lost;
+  // `back`: those that only a worker can bring on, by number: { why, text }.
+  let did, toRead, back;
 
   const work = async () => {
-    did = []; toRead = []; lost = new Map();
+    did = []; toRead = []; back = new Map();
+    if (!on && S.began && !S.goesOn) throw new Error('the setting provisional is off, so nothing is built ahead; expected on, or the paths and groups where it is; remedy: write provisional: on in the project\'s settings');
     if (S.goesOn) did.push(`${S.branch} was gone: it goes on from ${short(S.goesOn)}, the newest commit of it that a branch holds.`);
     const t = S.takeIn();
     for (const x of new Set(t.got)) did.push(`${x} came into ${S.branch}.`);
     if (t.conflicts) did.push(`${stuck(S, t)}.`);
     if (name) {
       const c = await cardOf(name.card);
+      if (!c.open) throw new Error(`#${c.number} is closed, so nobody would read the commit; expected an open issue; remedy: open it again, or give the issue that needs this work`);
       const j = S.loose().find((x) => x.commit.startsWith(name.commit));
       if (!j) throw new Error(`${name.commit} is no commit of ${S.branch} without an issue; expected one of ${S.loose().map((x) => short(x.commit)).join(', ') || 'them, and there is none'}; remedy: node flow.html provisional lists them`);
       S.name(c.number, acts.idOf(c), j.commit);
@@ -134,11 +155,17 @@ async function sync(S, { request, repo: full, name, dry, now = () => new Date().
       const mine = S.of(n);
       if (!mine.length) continue;
       const c = await cardOf(n);
+      if (!(await ours(c))) continue;
       const dropped = await isDropped(c);
       if (!c.open && !dropped) { S.settle(n, 'its issue is closed'); continue; }
-      if (!dropped && !(await old(c, mine[mine.length - 1], noOf))) {
-        const tip = repo.tip(acts.branchOf(c));
-        if ((READS.includes(c.state) && !(await old(c, mine[mine.length - 1], (x) => noOf(x, true)))) || (c.state === 'wait-output' && !S.worksIn(tip).length && mine.some((j) => !tip || !repo.holds(tip, j.work)))) toRead.push(n);
+      const last = mine[mine.length - 1];
+      if (!dropped && !(await old(c, last, noOf))) {
+        const branch = acts.branchOf(c);
+        const tip = repo.tip(branch);
+        // What a commit by hand brought, the person reads in it, and so too what they gave to an issue that they know already.
+        const other = c.state === 'wait-output' && !S.worksIn(tip).length && (!tip || S.unread(n, tip).length > 0);
+        if (other && tip && !repo.holds(last.commit, tip)) back.set(n, { why: `${branch} and ${S.branch} hold different work of it`, text: `\`${S.branch}\` has work of it that \`${branch}\` does not hold: ${mine.map((j) => `${short(j.commit)} "${j.subject}"`).join(', ')}. Merge \`origin/${S.branch}\` into it, keep what is right, name its decisions, and hand it in again: the person reads one version.` });
+        else if (other || (name && n === name.card && ['wait-output', 'done'].includes(c.state)) || (READS.includes(c.state) && !(await old(c, last, (x) => noOf(x, true))))) toRead.push(n);
         continue;
       }
       const after = S.after(n);
@@ -155,7 +182,7 @@ async function sync(S, { request, repo: full, name, dry, now = () => new Date().
       return !!tip && !S.worksIn(tip).length && (!mine.length || (!mine.some((j) => [j.work, j.commit].includes(tip)) && handedHead(await saidOf(c.number)) === tip));
     };
     let left = [];
-    for (const c of waiting) if (await wants(c)) left.push(c);
+    for (const c of waiting) if (!back.has(c.number) && (await ours(c) || S.foreign(S.main, repo.tip(acts.branchOf(c)), c.number).length) && await wants(c)) left.push(c);
     const says = new Map();
     for (let more = true; more;) {
       more = false;
@@ -163,27 +190,34 @@ async function sync(S, { request, repo: full, name, dry, now = () => new Date().
         const branch = acts.branchOf(c);
         const tip = repo.tip(branch);
         const outs = S.outs(c.number);
-        if (outs.some((j) => [j.work, j.commit].includes(tip))) { lost.set(c.number, outs[outs.length - 1]); continue; }
+        if (outs.some((j) => [j.work, j.commit].includes(tip))) {
+          const [, by] = OUT_WHY.exec(outs[outs.length - 1].why) || [];
+          back.set(c.number, { why: by ? `it changed the lines of #${by}, which went out` : `its work went out of ${S.branch}`, text: `Its work went out of \`${S.branch}\`${by ? `: #${by} was dropped, and this output changed the same lines` : ''}. Build it again without what is gone, and hand it in again.` });
+          continue;
+        }
         try {
           const got = join(S, c, acts.idOf(c), branch, tip, c.body);
-          if (got.commit) { did.push(`#${c.number} joined ${S.branch}.`); says.delete(c.number); more = true; } else if (got.conflicts) says.set(c.number, `it is handed in and does not fit on ${S.branch} (${list(got.conflicts)}): nothing can be built on it before its merge`); else if (got.why) says.set(c.number, got.why);
-        } catch (e) { if (e.fault) throw e; says.set(c.number, `it did not join ${S.branch}: ${e.message}`); }
+          if (got.commit) { did.push(`#${c.number} joined ${S.branch}.`); says.delete(c.number); more = true; } else if (got.conflicts) says.set(c.number, { why: `it is handed in and does not fit on ${S.branch} (${list(got.conflicts)})`, back: S.mixed(tip, c.number), then: ': nothing can be built on it before its merge' }); else if (got.why) says.set(c.number, { why: got.why, back: true });
+        } catch (e) { if (e.fault) throw e; says.set(c.number, { why: `it did not join ${S.branch}: ${e.message}` }); }
       }
-      left = left.filter((c) => !S.of(c.number).some((j) => j.work === repo.tip(acts.branchOf(c))));
+      left = left.filter((c) => !back.has(c.number) && !S.of(c.number).some((j) => j.work === repo.tip(acts.branchOf(c))));
     }
-    for (const [n, why] of says) did.push(`#${n}: ${why}.`);
+    // One that holds its own work alone goes into the base without this branch. For any other this is the only way, and a worker makes it fit.
+    for (const [n, { why, back: again, then = '' }] of says) {
+      if (again) back.set(n, { why, text: `Its work cannot go on as it is: ${why}. Merge \`origin/${S.branch}\` into \`${acts.branchOf(await cardOf(n))}\`, solve what conflicts, and hand it in again.` });
+      else did.push(`#${n}: ${why}${then}.`);
+    }
   };
   if (dry) { await S.open(); await work(); } else await change(S, work);
 
   const io = { repo: { full, owner: full.split('/')[0], name: full.split('/')[1] } };
   const state = {};
-  for (const [n, j] of lost) {
+  for (const [n, { why, text }] of back) {
     const card = await cardOf(n);
-    const why = OUT_WHY.exec(j.why) || [];
-    const text = `Its work went out of \`${S.branch}\`${why[1] ? `: #${why[1]} was dropped, and this output changed the same lines` : ''}. Build it again without what is gone, and hand it in again.`;
+    if (card.marks.parked) { did.push(`#${n}: ${why}. It is parked, so no worker gets it.`); continue; }
     if (!dry) await acts.perform(acts.steps(card, 'merge fails', { text, comments: await saidOf(n) }).steps, request, io);
     state[n] = 'sent-back';
-    did.push(`#${n} ${dry ? 'would go' : 'goes'} back to a worker: ${why[1] ? `it changed the lines of #${why[1]}, which went out` : `its work went out of ${S.branch}`}.`);
+    did.push(`#${n} ${dry ? 'would go' : 'goes'} back to a worker: ${why}.`);
   }
   for (const n of toRead) {
     try {
@@ -235,4 +269,4 @@ async function readIn(S, card, comments, { request, io, dry, now }) {
   return `#${n} ${dry ? 'would wait' : 'waits'} for the person, provisional, with ${plural(all.decisions.length, 'decision')} from ${plural(mine.length, 'commit')}.${first.length ? ` ${refs(first)} must go first.` : ''}`;
 }
 
-module.exports = { here, start, handIn, sync };
+module.exports = { here, needsOf, start, handIn, sync };

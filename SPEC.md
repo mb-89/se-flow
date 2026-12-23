@@ -289,20 +289,23 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that is handed in and not merged. Its worker decides each open point of the design itself, as a row of Choices that names it (`OP1: ...`); a hand-in that leaves one
   out is refused. The issue has the mark `se:provisional`. This is no bless, and no page and no record says so: no rule accepts it, and nothing brings it into the base
   or closes it before the person's yes. They review one thing: the design, the decisions and the result, with the word "provisional" on it. Each decision has Keep and
-  Change, one tap each; Change without a word takes the other option. One Bless takes all of it, as it stands: where the work, the decisions or the design change after
+  Change, one tap each; Change without a word takes the other option, and asks for the word where none is named. One Bless takes all of it, as it stands: where the work, the decisions or the design change after
   it, or the merge does not go, the next Bless is for all of it again. A send back carries the decisions that they changed, and names the issues that
   are built on it. A design for a human (`se:with-person`) and a parked one are never built ahead. `review_ceiling` holds no provisional build, and no run of the API
   makes one. (UC3, UC4, UC5, UC6, UC7)
 - w. Provisional work has one shared branch (22 Dec: "a provisional main, and then like a provisional dev, and then everyone goes on that ... and then we can later move stuff from
   there to our dev. Just make sure we're not blocking ourselves, or we're not having to redo stuff"): the setting `provisional_branch` (`provisional/dev`). Each hand-in is one merge
   commit there, `Provisional <ID> #<issue>`, with its decisions as lines under "Provisional decisions:". Handed-in work with a blessed design joins too. A provisional build starts from
-  this branch, and the branch takes in the base whenever that moves. The bless of an issue moves its own work, and nothing it stands next to, to the base, as one commit, once the check is
-  green on it. Where Git cannot move it alone, or its check is red alone, the tool names the issues that must go first, and the page shows them as one group. A no takes the merge commit
-  out again and names what stands on it; the rework starts with that work back in place. Only a no of the person, or their close of the issue as not planned, takes work out. Where later work changed the same lines, it stays, and the rework goes on top. One command of the
+  this branch, and the branch takes in the base whenever that moves. The bless of an issue moves its own work, and nothing it stands next to, to the base, once the check is
+  green on it: a branch that holds its own work alone goes in as Git merges it, like every other issue; from any other the own work goes alone, as one commit. Where Git cannot move it alone, or its check is red alone, the tool names the issues that must go first, and the page shows them as one group. A no takes the merge commit
+  out again and names what stands on it; the rework starts with that work back in place. Only a no of the person, or their close of the issue as not planned, takes work out. Where later work changed the same lines, it stays, and the rework goes on top; where the two no longer fit, a worker gets the one that stands on the other. One command of the
   integrator, `provisional`, does all of this that is due, and gives the decisions of the commits that somebody merged by hand to their issue, for the same review; what somebody
-  wrote there stays. It lists each commit that names no issue, and `--commit <commit> --card <n>` names it. No push to the branch is forced. Right before anything goes into the base, one last
+  wrote there stays. It lists each commit that names no issue, and `--commit <commit> --card <n>` names it: that issue is read once more, also after a yes. So is an issue whose work somebody
+  joined there by hand otherwise than Git merges it. Where the base conflicts with the branch, nobody solves it there: the merge of the issue sends it to a worker. With the setting off again, the command ends what was begun
+  and touches no other issue, and the merge of any other issue looks at this branch only where its commit holds the work of others. No push to the branch is forced. Right before anything goes into the base, one last
   look asks Git and the answers alone, and no note of the tool: each line, file and mode of the change is in the own commits of an issue whose newest answer is a yes to exactly
-  that state. Else nothing goes in, the issue stays blessed, and the tool names the lines and whose they are. A hand-in is asked the same, before anybody reads it. (UC4, UC5, UC6)
+  that state; whose commit it is, Git says, and no words of a worker. A rebase or a squash makes no work of another issue its own. And each line of those commits is in the change, and no line that their branch does not show; what another issue hides or brings there too goes in with that one. Else nothing goes in, the issue stays blessed, and the tool names the lines and whose they are. A hand-in is asked the same, before anybody reads it; it also brings no branch that nobody handed
+  in, and it names the new lines of the base that a merge in it left out. (UC4, UC5, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

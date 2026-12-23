@@ -7,10 +7,14 @@ const { git, withToken, BOT, BOT_EMAIL } = require('./runner/git.js');
 // More changed files than this are not judged one by one.
 const MOST_FILES = 300;
 
+// Who makes the commits of the tool (src/node/shared.js tells a join by the tool from one by hand by it).
+const OWN = ['se-flow', 'se-flow@users.noreply.github.com'];
+
 function repository(ctx) {
   const env = ctx.token ? withToken(ctx.token) : process.env;
   const target = ctx.token ? `https://github.com/${ctx.repo}.git` : 'origin';
-  const who = ctx.token ? ['-c', `user.name=${BOT}`, '-c', `user.email=${BOT_EMAIL}`] : ['-c', 'user.name=se-flow', '-c', 'user.email=se-flow@users.noreply.github.com'];
+  const [name, email] = ctx.token ? [BOT, BOT_EMAIL] : OWN;
+  const as = { ...process.env, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
   const run = (args, more = {}) => git(args, { cwd: ctx.tree, ...more });
   // A call to GitHub; what GitHub refuses is an answer, anything else the platform's fault.
   const remote = (args) => again(async () => {
@@ -20,7 +24,7 @@ function repository(ctx) {
   // The tree of a commit never changes, so git is asked once.
   const known = new Map();
   const treeOf = (c) => { if (!known.has(c)) known.set(c, run(['rev-parse', `${c}^{tree}`])); return known.get(c); };
-  const commit = (tree, parents, message) => { const c = run([...who, 'commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]); known.set(c, tree); return c; };
+  const commit = (tree, parents, message) => { const c = run(['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message], { env: as }); known.set(c, tree); return c; };
   // `favour`: 'ours' or 'theirs' decides each conflict of lines; one of whole files stays.
   const trees = (args, favour) => {
     try { return { tree: run(['merge-tree', '--write-tree', '--name-only', '--no-messages', ...(favour ? ['-X', favour] : []), ...args]) }; } catch (e) {
@@ -75,4 +79,4 @@ function repository(ctx) {
   };
 }
 
-module.exports = { repository, MOST_FILES };
+module.exports = { repository, MOST_FILES, TOOLS: [OWN[1], BOT_EMAIL] };

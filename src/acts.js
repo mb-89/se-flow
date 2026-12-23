@@ -19,7 +19,8 @@
 //                 provisional: the setting; branch: the shared branch, where the build starts; on: the blockers it stands on
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; branch, first: the shared branch and
-//                 the issues that must go into the base first, for a provisional one; read: the tool took the work from that branch
+//                 the issues that must go into the base first, for a provisional one; lacks: the lines of the base that a merge in its branch left out;
+//                 read: the tool took the work from that branch
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
 //   send back   { role, text, lines?, notes?, built? }                            needs a reason; built: the issues built on it
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
@@ -303,7 +304,8 @@ const ACTS = {
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (o.read) said.push(`It was built outside the flow: the tool took its work and its decisions from the commit ${o.read} on ${o.branch}.`);
     if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
-    else if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    if ((o.lacks || []).length) said.push(`Its branch took \`${o.base || 'main'}\` in, and left out what had come there: ${o.lacks.slice(0, 5).join('; ')}${o.lacks.length > 5 ? `; and ${o.lacks.length - 5} more` : ''}. With the yes it is gone from there.`);
+    if (!(ahead && branch) && card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
     steps.push(comment(n, branch ? [said.join('\n\n'), new Text([`${ahead ? provisional.mark(o.first || []) : ''}${merge.HEAD_OPEN}`, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };

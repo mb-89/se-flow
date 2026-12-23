@@ -17,6 +17,7 @@ const { repository } = require('../src/node/repository.js');
 const { shared } = require('../src/node/shared.js');
 const { sync } = require('../src/node/provisional.js');
 const { headMark } = require('../src/merge.js');
+const provisional = require('../src/provisional.js');
 const { fromIssue } = require('../src/card.js');
 const { issue, body } = require('./fixtures/acts/github.js');
 
@@ -92,6 +93,21 @@ async function start(cards, { setting = 'on' } = {}) {
   };
   // An output that waits, whose branch somebody made without a claim.
   w.waits = (n) => { w.issues[n].notes.push({ id: 1, body: `Handed in (wait-output).${headMark(w.tip(`work/ER1.${n}`))}`, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() }); w.pulls.push(`work/ER1.${n}`); };
+  // A build that is handed in and that the command has not joined: `provisional` as the mark says.
+  w.handed = (n, mark = true) => {
+    Object.assign(issues[n], { body: bodyOf(n), labels: ['se:package', ...(mark ? ['se:provisional'] : []), 'se:wait-output'].map((name) => ({ name })) });
+    w.waits(n);
+    if (mark) { const c = issues[n].notes[issues[n].notes.length - 1]; c.body = c.body.replace('\n\n<!-- flow:head', `${provisional.mark([])}\n\n<!-- flow:head`); }
+  };
+  // The branch of an issue as a checkout, and back again.
+  w.send = (m, ...more) => sh(['push', '-q', 'origin', 'HEAD', ...more], m);
+  // A merge that somebody solves by hand: these files as they say, in one commit with these words.
+  w.solve = (branch, from, files, message) => {
+    const m = w.clone(branch);
+    try { sh(['merge', '-q', '--no-ff', '--no-commit', `origin/${from}`], m); } catch { /* it conflicts: the files say how it goes on */ }
+    w.put(m, files, message);
+    w.send(m);
+  };
   w.files = (ref) => sh(['ls-tree', '-r', '--name-only', ref], w.git).split('\n').filter((f) => /\.txt$/.test(f));
   w.show = (ref, f) => sh(['show', `${ref}:${f}`], w.git);
   w.at = (n) => (issues[n].state === 'closed' ? 'closed' : names(issues[n]).filter((l) => l !== 'se:package').sort().join(' '));
@@ -101,6 +117,6 @@ async function start(cards, { setting = 'on' } = {}) {
 }
 
 // `run` gets a world with these issues, and the world goes afterwards.
-const within = (cards, run) => async () => { const w = await start(cards); try { await run(w); } finally { await w.close(); } };
+const within = (cards, run, how) => async () => { const w = await start(cards, how); try { await run(w); } finally { await w.close(); } };
 
 module.exports = { DEV, PLAIN, DESIGN, bodyOf, deciding, start, within };

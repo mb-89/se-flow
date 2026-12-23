@@ -317,7 +317,8 @@
         "wait-input",
         "input-blessed",
         "sent-back",
-        "wait-output"
+        "wait-output",
+        "done"
       ],
       "to": "wait-output",
       "act": "read in",

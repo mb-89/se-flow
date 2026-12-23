@@ -141,7 +141,7 @@ async function run(number, act, opts, how = {}) {
     // The work of a provisional build joins the shared branch first: where it does not fit there, nothing is handed in.
     if (act === 'push' && plan.branch && card.marks.provisional && !opts.dry) {
       const S = open();
-      plan = acts.steps(card, act, { ...asked, branch: S.branch, first: await require('./provisional.js').handIn(S, card, opts.body, plan.branch, opts.built) });
+      plan = acts.steps(card, act, { ...asked, branch: S.branch, ...await require('./provisional.js').handIn(S, card, opts.body, plan.branch, opts.built) });
     }
   } catch (e) {
     // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).

@@ -1,20 +1,23 @@
 // The last look at a change before it goes into the base (SPEC R5.w). It trusts nothing that the tool noted on the way, and asks two sources alone: git,
 // and the answers on the issues. Each line, file and mode that the change adds or takes away must be in the own commits of an issue
-// whose newest answer is a yes to exactly the commit that holds them. What fails here goes nowhere, and the issue stays blessed.
+// whose newest answer is a yes to exactly the commit that holds them; and what those commits add or take away must be in the change. What fails here
+// goes nowhere, and the issue stays blessed.
 //
-//   yesOf(card)   { head }: the commit that the newest answer says yes to, or { why } it says none
+//   yesOf(card)   { head, at }: the commit that the newest answer says yes to, and when, or { why } it says none
 //   uncovered(repo, { from, tip, shared, issues, base, more })
-//                 the lines of from..tip that no such yes covers: [{ file, line, of }], [] where all are. shared: the tip of the shared branch, or '';
-//                 issues: [{ number, head }]; of: the issue that has it, 0 for none. The hand-in asks the same of a branch, before anybody reads
+//                 the lines of from..tip that no such yes covers: [{ file, line, of }], [] where all are, and the lines that it lacks (`lacks`). shared: the
+//                 tip of the shared branch, or ''; issues: [{ number, head, at }]; of: the issue that has it, 0 for none. The hand-in asks the same of a branch, before anybody reads
 //                 it (src/node/provisional.js), with base: what holds no work of the issues (else it is from), and more: [[a, b]], changes that
 //                 need no yes, as those of the base
+//                 `under`: a line of their own that they did not read, for the work of these other issues hides it in the commit.
+//   solvedAway(repo, main, from, work)  the lines that the base had got, and that a merge of it on the branch `work` (from `from` on) left out, in words
 //   inWords(lines) the same in words
 'use strict';
 const answers = require('../answers.js');
 const bless = require('../template/bless.js');
 const merge = require('../merge.js');
 const provisional = require('../provisional.js');
-const { commitsOf, joinsOf, ENDS } = require('./shared.js');
+const { commitsOf, joinsOf, outOf } = require('./shared.js');
 
 function yesOf(card) {
   const yes = answers.newest(card.comments);
@@ -23,12 +26,14 @@ function yesOf(card) {
   if (provisional.unblessed(card, yes)) return { why: 'the yes leaves its design out' };
   if (yes.design && !bless.standsFor(card.body, answers.records(card.comments).filter((r) => r.tab === 'input' && !r.bad).pop())) return { why: 'its design has changed since the yes' };
   const head = merge.blessedHead(card.comments);
-  return head ? { head } : { why: 'its hand-in names no commit' };
+  return head ? { head, at: Date.parse(yes.c.created_at) || Infinity } : { why: 'its hand-in names no commit' };
 }
 
 // ---------- what a change holds ----------
 
-const DIFF = ['-U0', '--no-renames', '--full-index', '--no-ext-diff', '--no-textconv', '--no-color'];
+const DIFF = ['-U0', '--no-renames', '--full-index', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=none'];
+// No file of the project says how its lines are read: git reads such words from an empty tree.
+const PLAINLY = ['-c', 'core.quotePath=false', '--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904'];
 // How often a change adds each line of each file, less how often it takes it away, by file and line. A file that comes or goes, its mode,
 // and the whole of a file that is no text count as lines too.
 function lines(text, into = new Map()) {
@@ -40,65 +45,129 @@ function lines(text, into = new Map()) {
     const mode = /^(new|deleted|old) (file )?mode (\d+)/.exec(l);
     if (hunk) left = Number(hunk[1] || 1) + Number(hunk[2] || 1);
     else if (l.startsWith('diff --git ')) file = l.slice(11);
-    else if (mode) add(mode[2] ? 'the file itself' : `the mode ${mode[3]}`, mode[1] === 'new' ? 1 : -1);
+    else if (mode) { const n = mode[1] === 'new' ? 1 : -1; if (mode[2]) add('the file itself', n); if (!mode[2] || mode[3] !== '100644') add(`the mode ${mode[3]}`, n); }
     else if (l.startsWith('index ')) index = l.slice(6).split(' ')[0].split('..');
     else if (l.startsWith('Binary files ')) index.forEach((b, i) => { if (/[1-9a-f]/.test(b)) add(`the content ${b.slice(0, 7)}`, i ? 1 : -1); });
   }
   return into;
 }
-const nameOf = (key) => { const f = key.split('\0')[0]; return f.slice(0, (f.length - 1) / 2).replace(/^"?a\//, '').replace(/"$/, ''); };
+const nameOf = (key) => { const f = key.split('\0')[0], a = f.slice(0, (f.length - 1) / 2); try { return (a[0] === '"' ? JSON.parse(a) : a).slice(2); } catch (e) { return a; } };
+
+const isText = (key) => key.split('\0')[1].startsWith(' ');
+const isWord = (key) => /\w/.test(key.split('\0')[1]);
+const patchOf = (repo, args) => repo.run([...PLAINLY, ...args], { whole: true });
+const between = (repo, a, b, into) => lines(patchOf(repo, ['diff', ...DIFF, a, b]), into);
+const SHOW = ['log', '--no-walk=unsorted', '--remerge-diff', '-p', ...DIFF];
 
 function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) {
   const { run } = repo;
-  const diff = (args) => run(args, { whole: true });
   const heads = issues.map((i) => ({ ...i, head: repo.at(i.head) }));
   const lost = heads.find((i) => !i.head);
   if (lost) return [{ file: '', line: `the commit that the yes to #${lost.number} was for is gone`, of: lost.number }];
-  const tos = [...new Set([shared, ...heads.map((i) => i.head)].filter(Boolean))];
-  const c = commitsOf(run, base, tos);
-  const { joins } = joinsOf(c, tos);
-  const { line } = joinsOf(c, shared ? [shared] : []);
-  // The commits of a branch that others share are the work of nobody, and a join is its issue's.
-  const common = new Set([...line, ...joins.map((j) => j.commit), ...c.all.filter((x) => /^Take in /.test(x.message) || ENDS.some((re) => re.test(x.message))).map((x) => x.commit)]);
+  const c = commitsOf(run, base, [...new Set([shared, ...heads.map((i) => i.head)].filter(Boolean))]);
+  const line = c.line(shared);
+  // `out`: when the tool took it out last.
+  const joins = joinsOf(c, line).map((j) => ({ ...j, out: Math.max(0, ...c.all.filter((x) => line.has(x.commit) && outOf(x) === j.number && c.inside(x.commit).has(j.commit)).map((x) => x.at)) }));
+  // The commits of a branch that others share are the work of nobody, and a join is its issue's. No words of another commit make it so: a worker may write the same.
+  const common = new Set([...line, ...joins.map((j) => j.commit)]);
   const range = (j) => { const before = c.inside(j.onto); return [...c.inside(j.work)].filter((x) => !before.has(x)).concat(j.commit); };
-  const patch = (commits, into) => (commits.length ? lines(diff(['log', '--no-walk=unsorted', '--remerge-diff', '-p', ...DIFF, '--format=', ...commits]), into) : into);
+  // The lines of each of these commits.
+  const patches = (commits, files = []) => (commits.length ? patchOf(repo, [...SHOW, '--format=%x1e%H', ...commits, ...(files.length ? ['--', ...files.map((f) => `:(literal)${f}`)] : [])]).split(/^\x1e/m).slice(1).map((t) => ({ ...c.by.get(t.slice(0, 40)), map: lines(t) })) : []);
+  // Those of these commits that change no other file.
+  const within = (commits, files) => (commits.length ? run(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x1e%H', ...commits], { whole: true }).split('\x1e').slice(1).map((t) => t.split('\n').filter(Boolean)).filter(([, ...all]) => all.length && all.every((f) => files.has(f))).map(([x]) => x) : []);
+  const add = (into, map, sign = 1) => { for (const [key, n] of map) into.set(key, (into.get(key) || 0) + sign * n); };
+  const holds = (map, part) => { const words = [...part].filter(([key, n]) => n && isWord(key) && isText(key)); return words.length > 0 && words.every(([key, n]) => Math.sign(map.get(key) || 0) === Math.sign(n) && Math.abs(map.get(key)) >= Math.abs(n)); };
 
-  const own = new Map();
-  for (const [a, b] of more) lines(diff(['diff', ...DIFF, a, b]), own);
-  for (const { number, head } of heads) {
+  // `own`: what may go in; `read`: what must.
+  const [own, read] = [new Map(), new Map()];
+  // The work of others that these commits hold: whose it is, 0 where it went out.
+  const beneath = new Map();
+  for (const [a, b] of more) between(repo, a, b, own);
+  for (const { number, head, at = Infinity } of heads) {
     const all = c.inside(head);
-    const its = joins.filter((j) => j.number === number);
+    // What somebody gave to an issue after the yes was not read as its work.
+    const [its, foreign] = [joins.filter((j) => j.number === number && j.named * 1000 <= at), joins.filter((j) => j.number !== number || j.named * 1000 > at)];
     const shut = new Set([...common].filter((x) => all.has(x)).flatMap((x) => [...c.inside(x)]));
-    const others = new Set(joins.filter((j) => j.number !== number).flatMap(range));
-    const mine = [...all].filter((x) => !others.has(x) && (its.some((j) => j.commit === x) || (!common.has(x) && (!shut.has(x) || its.some((j) => range(j).includes(x))))));
-    // Where the branch holds nothing else, git says the rest: its commit and the base, and no more.
-    if (heads.length === 1 && mine.length === all.size) {
+    const others = new Set(foreign.flatMap(range));
+    for (const j of foreign) for (const x of range(j)) if (all.has(x)) beneath.set(x, j.out ? 0 : j.number);
+    const mine = new Set([...all].filter((x) => !others.has(x) && (its.some((j) => j.commit === x) || (!common.has(x) && (!shut.has(x) || its.some((j) => range(j).includes(x)))))));
+    const copied = [...others].filter((x) => !all.has(x) && c.by.get(x).parents.length < 2);
+    // Where the branch holds nothing of others, git says the rest: its commit and the base, and no more.
+    if (heads.length === 1 && !copied.length && [...all].every((x) => mine.has(x) || (line.has(x) && c.by.get(x).tool && !others.has(x)))) {
       const m = repo.merge(from, head, 'The base and the branch');
       if (repo.onlyBase(tip, head, from) || (m.commit && repo.tree(m.commit) === repo.tree(tip))) return [];
     }
-    patch(mine, own);
+    const each = patches([...mine]);
+    for (const x of each) for (const map of [own, read]) add(map, x.map);
+    // A rebase or a squash makes the commit of another issue anew, and it stays theirs: it is whole in what was written here before theirs went out. Only a
+    // rebase keeps its words and the time of writing. Else both may have written the same: then the change may lack it no more than it may bring it alone.
+    const files = new Set([...read.keys()].map(nameOf));
+    for (const x of patches(within(copied, files))) {
+      const went = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).out || Infinity;
+      const before = new Map();
+      for (const y of each) if (y.written <= went) add(before, y.map);
+      const same = each.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map));
+      if (!same && !holds(before, x.map)) continue;
+      const theirs = new Map([...x.map].filter(([key, n]) => !each.some((y) => y.written > went && Math.sign(y.map.get(key) || 0) === Math.sign(n))));
+      add(own, theirs, -1);
+      if (same) add(read, theirs, -1);
+    }
   }
   const out = [];
+  const say = (key, n, more = {}) => out.push({ key, n, more, file: nameOf(key), line: key.split('\0')[1].trim(), of: 0 });
   // Who may add a line of a file may add the file that holds it.
-  const has = new Set([...own].filter(([key, n]) => n > 0 && key.split('\0')[1].startsWith(' ')).map(([key]) => nameOf(key)));
-  for (const [key, n] of lines(diff(['diff', ...DIFF, from, tip]))) {
+  const has = new Set([...own].filter(([key, n]) => n > 0 && isText(key)).map(([key]) => nameOf(key)));
+  const texts = new Map();
+  const text = (commit, file) => {
+    const at = `${commit}:${file}`;
+    if (!texts.has(at)) { try { texts.set(at, run(['show', at], { whole: true }).split('\n')); } catch (e) { if (e.fault) throw e; texts.set(at, []); } }
+    return texts.get(at);
+  };
+  const count = (commit, key) => text(commit, nameOf(key)).filter((l) => l === key.split('\0')[1].slice(1)).length;
+  const stands = (key) => heads.some((i) => count(i.head, key));
+  const takes = new Map();
+  const taken = (key) => { const f = nameOf(key); if (!takes.has(f)) takes.set(f, patches([...beneath.keys()], [f])); return takes.get(f).filter((x) => x.map.get(key) < 0).map((x) => beneath.get(x.commit)); };
+  const got = between(repo, from, tip);
+  for (const [key, n] of got) {
     const mine = own.get(key) || 0;
     // A line that only moved, and holds no word, is a brace that the comparison took for another.
-    const fine = n > 0 ? n <= mine || (key.endsWith('\0the file itself') && has.has(nameOf(key))) : n < 0 ? n >= mine : own.has(key) || !/\w/.test(key.split('\0')[1]);
-    if (!fine) out.push({ key, n, file: nameOf(key), line: key.split('\0')[1].trim(), of: 0 });
+    if (!(n > 0 ? n <= mine || (key.endsWith('\0the file itself') && has.has(nameOf(key))) : n < 0 ? n >= mine : own.has(key) || !isWord(key))) say(key, n);
+    // A line that they read stands in a commit that they read.
+    else if (n > 0 && isText(key) && !stands(key)) say(key, n, { under: [...new Set(taken(key))].filter(Boolean) });
+  }
+  // What they read and the change lacks: the last of these commits has it so. A line that the base changed as well may stand there already. A hand-in lacks what others brought before.
+  const short = [...read].filter(([key, n]) => isText(key) && isWord(key) && (n > 0 ? (got.get(key) || 0) < n && !count(tip, key) && stands(key) : n < 0 && (got.get(key) || 0) > n && count(from, key) && count(tip, key) >= count(from, key) && !stands(key)));
+  if (short.length && base === from) {
+    const moved = new Map();
+    for (const { head } of heads) for (const b of run(['merge-base', '--all', from, head]).split('\n')) between(repo, b, from, moved);
+    for (const [key, n] of short) if (!moved.get(key)) say(key, n, { lacks: true });
   }
   if (out.length) {
     // Whose it is: of another issue, or of a blessed one whose yes was for another state.
     const mine = issues.map((i) => i.number);
     for (const number of new Set([...joins.map((j) => j.number).filter((x) => !mine.includes(x)), ...mine])) {
-      const theirs = patch([...new Set(joins.filter((j) => j.number === number).flatMap(range))], new Map());
-      for (const x of out) if (!x.of && theirs.has(x.key)) x.of = number;
+      const theirs = patches([...new Set(joins.filter((j) => j.number === number).flatMap(range))], [...new Set(out.map((x) => x.file))]);
+      for (const x of out) if (!x.of && theirs.some((y) => y.map.has(x.key))) x.of = number;
     }
   }
-  return out.map(({ file, line: l, of, n }) => ({ file, line: `${n < 0 ? '-' : '+'} ${l}`, of }));
+  return out.map(({ file, line: l, of, n, more: m }) => ({ file, line: `${n < 0 ? '-' : '+'} ${l}`, of, ...m }));
+}
+
+function solvedAway(repo, main, from, work) {
+  const { run } = repo;
+  const out = new Map();
+  const c = commitsOf(run, from, [work]);
+  for (const commit of c.line(work)) {
+    const { parents } = c.by.get(commit);
+    const at = parents.length === 2 ? parents.findIndex((p) => repo.holds(main, p)) : -1;
+    if (at < 0) continue;
+    const news = between(repo, run(['merge-base', ...parents]), parents[at]);
+    for (const [key, n] of between(repo, parents[at], commit)) if (n < 0 && isWord(key) && isText(key) && news.get(key) > 0) out.set(key, { file: nameOf(key), line: key.split('\0')[1].trim() });
+  }
+  return [...out.values()].map((x) => `${plain(x.file)} "${plain(x.line)}"`);
 }
 
 const plain = (x) => x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ').slice(0, 80);
-const inWords = (bare) => `${bare.slice(0, 5).map((x) => `${plain(x.file)} "${plain(x.line)}"${x.of ? ` of #${x.of}` : ', of no issue'}`).join('; ')}${bare.length > 5 ? `; and ${bare.length - 5} more` : ''}`;
+const inWords = (bare) => `${bare.slice(0, 5).map((x) => `${plain(x.file)} "${x.lacks ? 'lacks ' : ''}${plain(x.line)}"${x.of ? ` of #${x.of}` : ', of no issue'}`).join('; ')}${bare.length > 5 ? `; and ${bare.length - 5} more` : ''}`;
 
-module.exports = { yesOf, uncovered, inWords };
+module.exports = { yesOf, uncovered, solvedAway, inWords };

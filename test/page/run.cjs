@@ -155,6 +155,10 @@ test('R5.v, R5.w: a provisional issue is reviewed once: design, decisions and re
   fake.add({ number: 1, title: 'The first', labels, body: card, comments: [{ body: 'Handed in (wait-output).' }] });
   fake.add({ number: 2, title: 'On top of it', labels, body: card.replace('ER1.4', 'ER1.5'), comments: [{ body: 'Handed in (wait-output).' + P.mark([1]) }] });
   fake.add({ number: 3, title: 'Beside it', labels, body: card.replace('ER1.4', 'ER1.6'), comments: [{ body: 'Handed in (wait-output).' + P.mark([]) }] });
+  // #5 goes after #6, which has its yes, and after #7; its decision names no other option.
+  fake.add({ number: 5, title: 'The last', labels, body: card.replace('ER1.4', 'ER1.8').replace('| OP1: count | tally |', `| OP1: count | ${P.NOT_SAID} |`), comments: [{ body: 'Handed in (wait-output).' + P.mark([6, 7]) }] });
+  fake.add({ number: 6, title: 'Has its yes', labels: ['se:package', 'se:iter-2', 'se:output-blessed'], body: card.replace('ER1.4', 'ER1.9') });
+  fake.add({ number: 7, title: 'Has none', labels: ['se:package', 'se:iter-2', 'se:build'], body: card.replace('ER1.4', 'ER1.10') });
   fake.add({ number: 4, title: 'By a link', labels, body: card.replace('ER1.4', 'ER1.7'), blockedBy: [1], comments: [{ body: 'Handed in (wait-output).' + P.mark([]) }] });
   const { page } = await open(b, fake, { view: 'mvp' });
   await ready(page);
@@ -177,6 +181,24 @@ test('R5.v, R5.w: a provisional issue is reviewed once: design, decisions and re
   await page.click('#sw-acts [data-act="bless"]');
   await until(() => { const l = fake.issues.get(2).labels; return l.includes('se:output-blessed') && !l.includes('se:provisional') && !l.includes('se:wait-output'); }, 5000, 'blessed, and provisional no more');
   assert(/"design":"[0-9a-f]{64}"/.test(fake.issues.get(2).comments.pop().body), 'one yes, for the design too');
+  for (let i = 0; i < 4 && (await page.getAttribute('#sw-card', 'data-card')) !== '5'; i += 1) {
+    const on = await page.getAttribute('#sw-card', 'data-card');
+    await until(async () => (await page.getAttribute('#sw-acts [data-act="bless"]', 'aria-disabled')) !== 'true', 5000, 'Bless');
+    await page.click('#sw-acts [data-act="bless"]');
+    await until(async () => (await page.getAttribute('#sw-card', 'data-card')) !== on, 5000, 'the card after #' + on);
+  }
+  await until(async () => /bless with #7/.test(await page.textContent('#sw-meta')), 5000, 'the one that has no yes');
+  assert(!/#6/.test(await page.textContent('#sw-meta')), 'who has a yes needs none: ' + await page.textContent('#sw-meta'));
+  await page.click('#sw-body .ln[data-line="CH1"] > summary [data-act="send-back"]');
+  eq(await page.evaluate(() => document.activeElement.closest('.ln') && document.activeElement.tagName + document.activeElement.closest('.ln').dataset.line), 'TEXTAREACH1', 'Change asks for the word');
+  await page.click('#sw-acts [data-act="bless"]', { force: true });
+  eq(await page.textContent('#sw-msg'), 'You change CH1: press Send back for the whole issue, or keep it.', 'the grey Bless says what to do');
+  await page.click('#sw-acts [data-act="send-back"]');
+  await until(async () => /CH1 names no other option: say what you want in its place/.test(await page.textContent('#sw-msg')), 5000, 'no send back without a word');
+  await page.fill('#sw-body .ln[data-line="CH1"] textarea', 'sum');
+  await page.click('#sw-acts [data-act="send-back"]');
+  const last = await until(() => fake.issues.get(5).comments.find((c) => /se:answer/.test(c.body)), 5000, 'the answer');
+  assert(/"CH1":"sum"/.test(last.body) && !/not said/.test(last.body), 'the word of the person: ' + last.body);
 });
 
 test('T2 first use shows a short box, and the help one tap away; menu reopens the help; forget token', async (b, fake) => {
