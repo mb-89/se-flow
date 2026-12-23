@@ -224,7 +224,8 @@ function createFake(opts = {}) {
     }
     const tok = (rec.auth || '').replace(/^(Bearer|token)\s+/i, '');
     const login = tokens[tok];
-    if (!login) return send(res, rec, 401, { message: 'Bad credentials' });
+    // A public repository (fake.open) answers a question without a token, too.
+    if (!login && !(fake.open && !rec.auth && req.method === 'GET')) return send(res, rec, 401, { message: 'Bad credentials' });
     // A token that covers some repositories only (fake.tokenRepos: { token: [owner/name] }): another one answers as
     // GitHub does for a fine-grained token, 404, or fake.tokenRefusal (such as 403).
     const inRepo = /^\/repos\/([^/]+\/[^/]+)/.exec(u.pathname);
@@ -286,7 +287,7 @@ function createFake(opts = {}) {
       if (run[3]) return sendGet(req, res, rec, { jobs: (all.find((r) => r.id === Number(run[3])) || { jobs: [] }).jobs });
       if (run[2] && !all.some((r) => r.workflow_id === Number(run[2]))) return send(res, rec, 404, { message: 'Not Found' });
       const since = (q.get('created') || '').replace(/^>=/, '');
-      const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === 'main' && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
+      const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === ((fake.graph || {}).main || 'main') && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
       return sendGet(req, res, rec, { total_count: some.length, workflow_runs: some.slice(0, Number(q.get('per_page'))).map(({ jobs, ...r }) => r) });
     }
     // The whole list of the files of a commit.
@@ -294,7 +295,7 @@ function createFake(opts = {}) {
     if (whole && fake.git && u.searchParams.get('recursive') === '1') {
       const under = (oid, at) => fake.git.folder(oid).flatMap((x) => (x.text == null ? [{ path: at + x.name, type: 'tree', sha: x.oid }, ...under(x.oid, at + x.name + '/')] : [{ path: at + x.name, type: 'blob', sha: x.oid, size: x.text.length }]));
       const c = fake.git.commits.find((x) => x.sha === whole[1]) || fake.git.commits[0];
-      return sendGet(req, res, rec, { sha: whole[1], truncated: false, tree: under(c.top, '') });
+      return sendGet(req, res, rec, { sha: whole[1], truncated: !!fake.cut, tree: under(c.top, '') });
     }
     const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
     if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));

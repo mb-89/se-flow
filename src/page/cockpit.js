@@ -2586,7 +2586,7 @@ function startCockpit() {
     }
     return out;
   }
-  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => $('#tabs [data-tab="queues"]').click() });
+  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => openView('queues') });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
@@ -2598,6 +2598,12 @@ function startCockpit() {
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     renderPlan();
+  }
+  // The person opens a view. MVP and Statistics read the comments of two cards at most: the list and Plan read the rest now, with ETags.
+  function openView(name) {
+    const was = readsFew();
+    showView(name);
+    if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2810,11 +2816,7 @@ function startCockpit() {
   // Tabs: both views show the same data; switching reads nothing.
   $('#tabs').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tab]');
-    if (!b) return;
-    const was = readsFew();
-    showView(b.dataset.tab);
-    // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
-    if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    if (b) openView(b.dataset.tab);
   });
   $('#plan-filters').addEventListener('change', () => renderPlan());
 

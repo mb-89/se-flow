@@ -5583,6 +5583,33 @@ test('R5.e: a tap on "Waiting for you" opens the list as its tab does, and the l
   await until(() => /2\/comments/.test(reads()) && /2\/dependencies/.test(reads()), 5000, 'the comments and the blockers');
 });
 
+test('R5.e: the runs of a public repository come without the token where it may not read them; a list of files that is cut off is asked once', async (b, fake) => {
+  seedPace(fake);
+  inGit(fake, growing(2));
+  fake.runs = runsOf([[0, 4], [1, 3]]);
+  fake.open = true;
+  fake.graph = { main: 'a-very-long-name-of-a-branch-without-a-place-to-break-it-anywhere' };
+  fake.failFn = (r) => (/actions/.test(r.path) && r.auth ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', viewport: { width: 320, height: 740 } });
+  await ready(page);
+  await updated(page);
+  assert(/^Last updated/.test(await whenOf(page)), await whenOf(page));
+  assert((await rowsOf(page)).includes('Check time 4 min'), await rowsOf(page));
+  fake.cut = true;
+  const size = page.locator('#statistics summary', { hasText: 'Size' }), lists = () => ofStatistics(fake).filter((x) => x === 'whole list').length;
+  let go; const held = new Promise((ok) => { go = ok; });
+  fake.delayFn = (r) => (/git\/trees/.test(r.path) ? held : 0);
+  await size.click();
+  await until(() => lists() === 1, 5000, 'it is asked');
+  await updated(page);
+  go();
+  await drawn(page);
+  eq(JSON.stringify(await sideways(page)), '[]', 'a long name of the branch breaks');
+  await until(() => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('se-flow-statistics', 1); r.onsuccess = () => { const q = r.result.transaction('state').objectStore('state').get('acme/proj'); q.onsuccess = () => ok(!!(q.result.heavy || {}).cut); }; })), 5000, 'kept for the commit, also where an update ended first');
+  for (let i = 0; i < 2; i += 1) { await size.click(); await drawn(page); }
+  eq(lists() + ' ' + await page.locator('#statistics details[open] li').count(), '1 1', 'and not again');
+});
+
 test('R5.e, R5.a: a token that may not read Actions keeps its place and all other numbers; the old check time stays, and one that is found anew comes back', async (b, fake) => {
   seedPace(fake);
   inGit(fake, growing(2));

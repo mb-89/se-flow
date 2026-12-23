@@ -92,7 +92,7 @@ function statistics(p) {
     const byGraph = async () => {
       const out = start();
       let since = '';
-      await list('the issues', (args) => `${since ? '' : 'diskUsage last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason labels(first:50){nodes{name}}}}`,
+      await list('the issues', (args) => `${since ? '' : 'diskUsage last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason labels(first:100){nodes{name}}}}`,
         (x) => { if (x.diskUsage != null) size = x.diskUsage; if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; return x.issues; },
         (nodes) => { for (const i of nodes) put(out, i.number, ((i.labels || {}).nodes || []).filter(Boolean).map((l) => l.name), i.createdAt, i.closedAt, i.stateReason); });
       return { ...out, since };
@@ -101,7 +101,7 @@ function statistics(p) {
       const out = start();
       for (let path = at + '/issues?state=all&sort=created&direction=asc&per_page=100' + (fresh ? '&labels=' + encodeURIComponent(PACKAGE) : '&since=' + encodeURIComponent(out.since)); path;) {
         more(1);
-        const a = await ask(path);
+        const a = await ask(path, { any: true, of: r }); // the link to the next page may name the repository by its number
         for (const i of a.data) {
           put(out, i.number, i.pull_request ? [] : i.labels.map((l) => l.name || l), i.created_at, i.closed_at, i.state_reason);
           if (i.updated_at > out.since) out.since = i.updated_at;
@@ -123,14 +123,23 @@ function statistics(p) {
     const check = { ...(was && was.check) }, broken = [];
     let ends = false;
     try { await count(code, check, { ask, more, graph, list, at }); } catch (e) { ends = true; broken.push(['Lines and tests', because(e, 'Contents')]); }
-    try { await runs(check, { ask, more, at }); } catch (e) { broken.push(['Check time', because(e, 'Actions')]); }
+    try { await runs(check, { ask, more, at, of: r }); } catch (e) { broken.push(['Check time', because(e, 'Actions')]); }
     const why = broken.length > 1 ? `Lines, tests and check time not updated: ${broken[0][1]}` : broken.length ? `${broken[0][0]} not updated: ${broken[0][1]}` : long ? `Issues read whole: ${because(long, 'Issues')}` : '';
     return { shape: SHAPE, at: Date.now(), ...got, anew: fresh ? Date.now() : was.anew, ...code, check, sizes, heavy: (was && was.heavy) || null, ends, why, turn: p.turn(r) || (was && was.turn) || null };
   }
 
   // The runs of the check into `check`: { branch, workflow, at: when they were read, runs: [N.runOf], jobs: { run, list: [[name, minutes, link]] } }.
-  async function runs(check, { ask, more, at }) {
-    const get = (path) => { more(1); return ask(path, { any: true }, CALLS + 20); }; // some are left for it, whatever the count took
+  async function runs(check, { ask, more, at, of: r }) {
+    // Some questions are left for it, whatever the count took. A public repository shows its runs to anybody: where the token may not read them, the page asks without it.
+    let open = false;
+    const get = async (path) => {
+      const one = (o) => { more(1); return ask(path, o, CALLS + 20); };
+      if (open) return one({ anon: true });
+      try { return await one({ any: true, of: r }); } catch (e) {
+        if (e.status !== 403 || /rate limit/i.test(e.message)) throw e;
+        try { const a = await one({ anon: true }); open = true; return a; } catch (x) { throw e; }
+      }
+    };
     if (!check.branch) check.branch = (await get(at)).data.default_branch;
     const of = `?branch=${encodeURIComponent(check.branch)}&event=push&status=completed&per_page=`;
     const newest = () => check.runs[check.runs.length - 1];
@@ -338,7 +347,7 @@ function statistics(p) {
     const d = row({
       name: 'Size', value: N.sizeText(s.sizes[s.sizes.length - 1].size), line: spark(sizes.slice(-CHART_DAYS), 'mb'),
       fig: s.sizes.length > 1 ? figure({ title: 'Size', series: [{ key: 'mb', name: 'MB' }], points: sizes.map((x) => ({ ...x, mb: Math.round(x.mb * 10) / 10 })) }) : null,
-      more: [[el('span', { text: 'Files on ' + (s.check.branch || 'main') }), now ? N.sizeText(now.all) : '–'], ...(now ? [...now.folders.map(([path, n]) => [link('tree', path), N.sizeText(n)]), ...now.files.map(([path, n]) => [link('blob', path), N.sizeText(n)])] : [])],
+      more: [[el('span', { text: 'Files on ' + (s.check.branch || 'main') }), now && !now.cut ? N.sizeText(now.all) : '–'], ...(now && !now.cut ? [...now.folders.map(([path, n]) => [link('tree', path), N.sizeText(n)]), ...now.files.map(([path, n]) => [link('blob', path), N.sizeText(n)])] : [])],
     });
     d.addEventListener('toggle', () => { if (d.open && !now) weigh(r); });
     return d;
@@ -349,12 +358,14 @@ function statistics(p) {
     if (!s || weighing.has(keyOf(r))) return;
     weighing.add(keyOf(r));
     let heavy = null;
-    // No answer: the row keeps its number, and the next tap asks again.
-    try { const { tree, truncated } = (await gh(`${p.repoPath(r)}/git/trees/${s.last || 'HEAD'}?recursive=1`, { any: true })).data; if (!truncated) heavy = { of: s.last, ...N.heaviest(tree) }; } catch (e) { /* as above */ }
+    // No answer: the row keeps its number, and the next tap asks again. A list that GitHub cuts off is none, and it is not asked again for this commit.
+    try { const { tree, truncated } = (await gh(`${p.repoPath(r)}/git/trees/${s.last || 'HEAD'}?recursive=1`, { any: true })).data; heavy = { of: s.last, ...(truncated ? { cut: true } : N.heaviest(tree)) }; } catch (e) { /* as above */ }
     weighing.delete(keyOf(r));
-    if (!heavy || time !== times || kept.get(keyOf(r)) !== s) return;
-    s.heavy = heavy;
-    try { await db.stateDo('readwrite', (st) => st.put(s, keyOf(r))); } catch (e) { /* it is asked again after a restart */ }
+    // An update may have ended in between.
+    const now = kept.get(keyOf(r));
+    if (!heavy || time !== times || !now) return;
+    if (heavy.of === now.last) now.heavy = heavy;
+    try { await db.stateDo('readwrite', (st) => st.put(now, keyOf(r))); } catch (e) { /* it is asked again after a restart */ }
     if (repo === r && !root.hidden) draw();
   }
   const overdue = (s) => N.cleanUp(N.checkDays(s.check.runs || []));

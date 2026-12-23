@@ -20,7 +20,7 @@ function answer(query, git, how = {}, issues = []) {
   const history = /history\(([^)]*)\)/.exec(query);
   if (history) {
     if (!git.commits.length) return { data: { repository: { defaultBranchRef: null } } };
-    return { data: { repository: { defaultBranchRef: { name: 'main', target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
+    return { data: { repository: { defaultBranchRef: { name: how.main || 'main', target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
   }
   const repository = {}, errors = [];
   [...query.matchAll(/(o\d+):object\(oid:"(\w+)"\)\{\.\.\. on (Commit|Tree|Blob)/g)].forEach(([, alias, oid, kind], i, all) => {

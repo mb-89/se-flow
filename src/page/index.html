@@ -797,7 +797,8 @@ button.t-box { cursor: pointer; }
 .stats .chart figcaption { display: none; }
 .stats .more { margin: 0 0 14px; padding: 0; list-style: none; font-size: 14px; }
 .stats .more li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; }
-.stats .more a { color: var(--accent); min-width: 0; overflow-wrap: anywhere; }
+.stats .more li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.stats .more a { color: var(--accent); }
 .stats .more span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>
 <!--LOADER-->
