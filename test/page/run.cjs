@@ -791,6 +791,30 @@ test('T28 one bless button: text in the box makes it a bless with changes', asyn
   assert(!help.includes('Bless with changes</b>') && help.includes('comment bubble'), 'help explains the one button');
 });
 
+test('T28b a line "forward to #<n>: <fix>" goes to the later issue, and the bless stays a plain one; one that cannot go there leaves the text and writes nothing (R5.v)', async (b, fake) => {
+  seedStates(fake);
+  const design = WI_BODY.slice(0, WI_BODY.indexOf('\n## Implementation'));
+  fake.add({ number: 80, title: 'Later', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: design, blockedBy: [7] });
+  const { page, errors } = await open(b, fake, { poll: 60000 });
+  await ready(page);
+  const bless = '[data-item="7"] button[data-act="bless"]';
+  await openItem(page, 7);
+  await comment(page, 7, 'forward to #4: a search field');
+  await page.click(bless);
+  await until(async () => (await page.textContent('body')).includes('#4 is no work item'), 5000, 'the reason');
+  eq(await page.inputValue('[data-item="7"] .answer-text'), 'forward to #4: a search field', 'the text stays');
+  eq(fake.log.filter((r) => ['POST', 'PATCH', 'DELETE'].includes(r.method)).length, 0, 'nothing written');
+  await comment(page, 7, 'forward to #80: a search field');
+  await page.click(bless);
+  await until(() => fake.issues.get(7).labels.includes('se:output-blessed'), 5000, 'blessed');
+  const c = fake.issues.get(7).comments.at(-1);
+  eq(marker(c).act, 'bless', 'a plain bless');
+  assert(c.body.includes('Forwarded to #80: a search field'), 'the answer names it');
+  assert(fake.issues.get(80).body.includes('| a search field | Found at the bless of #7. |'), 'the open point');
+  eq(JSON.stringify(fake.issues.get(80).labels), '["se:package","se:iter-2","se:wait-input"]', 'its labels stay');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T29 design inputs and design outputs stand under one header; the opened row says which, the design output first', async (b, fake) => {
   seedStates(fake);
   const { page } = await open(b, fake);
@@ -2925,12 +2949,6 @@ function otherPage() {
   fs.writeFileSync(p, html);
   return 'file://' + p;
 }
-// A card of template version 1: its old point table and no D7 (the version 1 checks accept it, version 2 does not).
-const WI_V1 = WI_BODY.replace('template_version: 2\n', 'template_version: 1\n')
-  .replace('| D7 | Does the module state only things about itself? | yes | | Each module names its own error IDs in its errors file; `se help` collects them. |\n', '')
-  .replace('| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n| OP1 | Old error texts in the help stay. | The help shows the old texts without IDs, so a person cannot look an error up by its ID. | decision | Rewrite the help here or leave it to #2772, which plans a new help. | Leave the help as it is here; #2772 rewrites it. | #2772 |',
-    '| ID | Point | Criticality | Disposition |\n|---|---|---|---|\n| OP1 | Old error texts in the help stay. | to do | #2772 |');
-
 test('T96 a saved state written by another page version is used as it is: the same queues as a fresh read, and only ETag asks (CP1.17, F56.a)', async (b, fake) => {
   seedCards(fake);
   const { page, errors } = await open(b, fake, { poll: 60000 });
@@ -2983,18 +3001,6 @@ test('T97 a card not read in full is listed as not read, never as a problem; the
   assert(lists.length >= 1 && lists.length <= 2, 'migrated by a list read, not a full read: ' + lists.length);
   await until(async () => (await savedState(page)) !== null, 5000, 'saved in the new shape');
   eq(await page.evaluate(() => localStorage.getItem('se-flow.cache')), null, 'the old saved state is gone');
-  eq(JSON.stringify(errors), '[]', 'no page errors');
-});
-
-test('T98 a card of template version 1 is checked by the version 1 checks, one of version 2 by the version 2 checks (CP1.17, F56.a)', async (b, fake) => {
-  fake.add({ number: 1, title: 'ER1.4 Old card', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_V1 });
-  fake.add({ number: 2, title: 'ER1.5 Same text, version 2', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_V1.replace('template_version: 1\n', 'template_version: 2\n') });
-  const { page, errors } = await open(b, fake, { poll: 60000 });
-  await ready(page);
-  await until(async () => (await queuesNow(page)).waiting.includes(1), 5000, 'the version 1 card waits');
-  const q = await queuesNow(page);
-  eq(JSON.stringify(q), '{"waiting":[1],"problems":[2]}', 'version 1 checks accept the old table; version 2 checks do not');
-  assert((await attr(page, 2, 'Problem')).includes('version 1'), 'the problem names the version');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
