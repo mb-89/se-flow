@@ -26,7 +26,7 @@ card.
 
 - The definition: `require('./definition.js')` (it is `flow.json`). Never copy a value of it into code.
 - A card (made by `src/card.js`, card A2): `{ number, title, body, labels: [..], open, state, marks: { parked,
-  urgent, withPerson }, blockedBy: [refs], blocking: [refs], milestone, updatedAt, repo, ref }`. `state` is a state id
+  urgent, withPerson }, blockedBy: [refs], blocking: [refs], milestone, updatedAt, createdAt, repo, ref }`. `state` is a state id
   of `flow.json`, read from the labels by the mapping in `flow.json`. A ref is `owner/name#n` in lower case
   (`src/ref.js`): blockers and milestones may be in other repositories.
 - The text of a card's body: `src/body.js` reads its headings, chapters, front matter and tables. No other module matches

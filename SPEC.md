@@ -218,7 +218,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
   proof that the base holds the work is another: merging the branch once more changes nothing, each file of the branch stood in the base as
   the branch left it, or GitHub says that its pull request was merged at that commit. Held means now: work that was taken out again is not held.
-  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, and only while each file that
+  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, or the file that such a one was moved to since the card was made, as Git tells, and only while each file that
   the card's own commits added is in the base, or a later commit took it out on purpose. A merge that left it out is no purpose: the tool names what
   is missing and that merge, and a person looks. And also with that proof the yes of the person closes nothing by itself; the integrator closes the card with that proof (`close`: a commit of the base and its files, after the yes). What nothing proves
   is named apart, "not proven, look by hand", and goes back to no worker by itself.
