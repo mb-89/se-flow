@@ -28,7 +28,8 @@ async function count(api, repo, { days = 14, now = Date.now() } = {}) {
     pages(api, `repos/${repo}/issues?state=all&since=${since}&labels=${encodeURIComponent(def.github.card)}`),
   ]);
   const said = answers.records(comments.filter((c) => /\/issues\/\d+$/.test(c.issue_url || ''))).filter((r) => !r.bad).map((r) => ({ ...r, card: numberOf(r.c), at: Date.parse(r.c.created_at) }));
-  const passes = said.filter((r) => r.by === 'tool' && r.act === 'bless' && r.at >= from).map((r) => ({ card: r.card, went: r.tab === 'input' ? 'design' : 'build', at: r.at }));
+  // A yes of the person that stood over a join is no word of the rule.
+  const passes = said.filter((r) => r.by === 'tool' && r.act === 'bless' && !r.stands && r.at >= from).map((r) => ({ card: r.card, went: r.tab === 'input' ? 'design' : 'build', at: r.at }));
   // A card that went in twice counts for each; what came after belongs to the newest one before it.
   const before = (card, at) => passes.filter((p) => p.card === card && p.at < at).pop();
   const changed = [];

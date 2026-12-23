@@ -4,13 +4,16 @@
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
 //   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
-//     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }] }
+//     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
+//     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
+//     conflicts with the base; stands?: of a yes by the tool: the id
+//     of the comment with the yes of the person that it goes on with }
 // The marker keeps SE's name, so the records SE's cards hold today stay readable. src/answers.js reads it.
 'use strict';
 const B = require('../body.js');
 const sha256 = require('../sha256.js');
 const template = require('./index.js');
-const { isWorkItem, TEMPLATE } = require('./checks.js');
+const { isWorkItem, sayings, TEMPLATE } = require('./checks.js');
 const { MARK } = require('../answers.js');
 
 const CLOSE = '--' + '>';
@@ -40,12 +43,20 @@ const PART = { input: 'design input', output: 'design output' };
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
 const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool' };
 
-// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by? }. `by`: 'tool' for the tool's own.
+// What a text says, as short hashes: each row and point by its ID, and under `design` the part that a bless of the input covers.
+// A later text is compared with it, for GitHub gives no old text of an issue.
+const short = (t) => sha256(t).slice(0, 16);
+const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...Object.fromEntries(Object.entries(sayings(body)).filter(([id]) => /^\w+$/.test(id)).map(([id, t]) => [id, short(t)])) });
+
+// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands? }. `by`: 'tool' for the tool's own.
 function record(a) {
   const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
+  if (a.rows) rec.rows = a.rows;
+  if (a.conflict) rec.conflict = true;
+  if (a.stands) rec.stands = a.stands;
   if (a.forwards && a.forwards.length) rec.forwards = a.forwards;
   const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
   return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
@@ -67,4 +78,4 @@ function standsFor(body, rec) {
   return !!rec.part_sha256 && rec.part_sha256 === sha256(blessedPart(b, rec.tab || 'input'));
 }
 
-module.exports = { TAB, blessedPart, record, standsFor };
+module.exports = { TAB, blessedPart, rowsOf, record, standsFor };

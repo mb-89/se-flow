@@ -248,3 +248,57 @@ test('R5.p: an output that went back after its yes asks for a second one, with w
   const both = say('se:wait-output', [...once, { ...BOT, ...at(3), body: `${merge.WAITS}Send it back.` }]);
   assert.strictEqual(both, 'Send it back.', 'what the tool asked last comes first');
 });
+
+// ---------- a yes that outlives a join ----------
+const S52 = { ...require('../src/settings.js').defaults(), merge: 'on', visible: LOOK };
+// An output with its yes, sent back by the tool for a conflict, and handed in again as `now`.
+const failed = (body, n, conflict = true) => ({ ...BOT, ...at(n), body: acts.steps(c('se:output-blessed', body, []), 'merge fails', { text: 'It conflicts.', conflict }).steps[0].body.body });
+const joined = (now = PLAIN, o = {}) => c('se:wait-output', now, [yes('input', PLAIN, 1), head(SHA, 2), yes('output', PLAIN, 3, o.yes), o.back || failed(PLAIN, 4), head('b'.repeat(40), 5), ...(o.more || [])], o.labels);
+const hand = (file, text, same = false) => ({ ...diff(file, text), same });
+const look52 = (now, files, o = {}) => { const x = joined(now, o); const b = merge.yesBefore(x, S52); return b && merge.standing(x, b, files, { visible: LOOK, base: 'main', ...o }); };
+
+test('R5.o: after a join the yes stands where the worker changed nothing by hand that the person sees, and decided nothing new', () => {
+  assert.deepStrictEqual(look52(PLAIN, []), { asks: false, text: 'Your yes stands: the join with main changed nothing by hand.' });
+  assert.strictEqual(look52(PLAIN, [hand('se/count_test.go')]).text, 'Your yes stands: the join with main changed only `se/count_test.go` by hand, and nobody sees that.');
+  assert.match(look52(PLAIN, [hand('README.md', '+a', true)]).text, /^Your yes stands: .*the issue changes the same lines there as before\.$/);
+  assert.match(look52(PLAIN, [hand('se/count.go')]).text, /^Your yes stands/, 'code with no text of it changed');
+  const says = (x) => { assert.strictEqual(x.asks, true, x.text); return x.text; };
+  assert.match(says(look52(PLAIN, [hand('se/count_test.go'), hand('README.md')])), /^Bless it again: the join with main changed `README\.md` by hand, and you may see that\.$/);
+  assert.match(says(look52(PLAIN, null)), /^Bless it again: the tool cannot say what changed/);
+  assert.match(says(look52(PLAIN, [hand('se/a_test.go')], { narrow: () => 'the setting by_rule is off' })), /`se\/a_test\.go` by hand, and the setting by_rule is off/);
+  // The text: the words around the rows may change, the rows of the person's concern may not.
+  const list = (p, text) => PLAIN.replace(/(## Implementation[\s\S]*?)(### Deviations)/, `$1### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| ${p} | ${text} | b | c |\n\n$2`);
+  assert.match(says(look52(list('CH9', 'Take <!-- a -->.'), [])), /the worker decided something new, CH9: Take\s+!-- a --\s+\.$/, 'no mark of a worker comes into the sentence');
+  assert.match(says(look52(PLAIN.replace('| yes | | Met:', '| partly | | Met:'), [])), /M1 is not green any more/);
+  assert.match(says(look52(PLAIN.replace(/^serves: .*$/m, 'serves: [R9.a]'), [])), /its Design is not the one that you blessed/);
+  assert.strictEqual(look52(PLAIN.replace(/(\| M1 \|.*?)Met:/, '$1Ran after the join. Met:'), []).asks, false);
+});
+
+test('R5.o: a yes with changes, a mark with-person, a send back that holds no rows and a project with no word on what is seen ask as before', () => {
+  assert.ok(merge.yesBefore(joined(), S52));
+  assert.strictEqual(merge.yesBefore(joined(PLAIN, { yes: { act: 'bless-with-changes', text: 'Shorter.' } }), S52), null);
+  assert.strictEqual(merge.yesBefore(joined(PLAIN, { labels: ['se:with-person'] }), S52), null);
+  assert.strictEqual(merge.yesBefore(joined(PLAIN, { back: { ...BOT, ...at(4), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: PLAIN, text: 'x' }) } }), S52), null);
+  assert.strictEqual(merge.yesBefore(joined(), { ...S52, visible: '' }), null);
+  assert.strictEqual(merge.yesBefore(joined(PLAIN, { more: [{ ...BOT, ...at(6), body: `${merge.WAITS}x` }] }), S52), null, 'asked once');
+  // The rule's own yes is none of the person.
+  const rule = { ...BOT, ...at(3), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: PLAIN }) };
+  assert.strictEqual(merge.yesBefore(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), rule, failed(PLAIN, 4)]), S52), null);
+});
+
+test('R5.o: after a second join the yes of the tool leads to that of the person; a conflict it stood over counts no more, a red check does', () => {
+  const stood = (n) => ({ ...BOT, ...at(n), body: acts.steps(joined(), 'pass', { text: 'Your yes stands.', stands: 3 }).steps[0].body.body });
+  const twice = joined(PLAIN, { more: [stood(6), failed(PLAIN, 7), head('c'.repeat(40), 8)] });
+  assert.deepStrictEqual([merge.yesBefore(twice, S52).yes.id, merge.yesBefore(twice, S52).head], [3, 'b'.repeat(40)]);
+  assert.strictEqual(merge.tries(twice.comments), 1);
+  const red = [yes('output', PLAIN, 3), failed(PLAIN, 4, false), stood(5), failed(PLAIN, 6, false), stood(7)];
+  assert.strictEqual(merge.tries(red), 2, 'a check that is red for good ends with the person');
+});
+
+test('R5.p: `stands` asks for no second yes before the merge has looked, and the look counts as work', () => {
+  const { stands } = require('../src/stands.js');
+  assert.strictEqual(stands(joined(), S52), '');
+  assert.match(stands(joined(), { ...S52, merge: 'off' }), /^Bless it again/);
+  assert.strictEqual(merge.moves(joined(), S52), true);
+  assert.strictEqual(stands(joined(PLAIN, { more: [{ ...BOT, ...at(6), body: `${merge.WAITS}Bless it again: x.` }] }), S52), 'Bless it again: x.');
+});
