@@ -197,7 +197,11 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
   A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
   `!` marks an important row; leave it empty otherwise. The Field report has the header
-  `| ID | Question | ! | Answer |`, and every row has an answer.
+  `| ID | Question | ! | Answer |`, and every row has an answer. At its end stands `### Run`: the tool writes there where the time
+  went, in shares of the run. No worker writes that part, and no row names minutes.
+- **Records** (`### Records` in Design, only where the project's setting `records` names its decision records), with the
+  header `| ID | Record | Kept or replaced | Why |`: each record that applies to the design, `kept` or `replaced`, with why.
+  One row may name several kept ones. Replace one only together with its text in the file of the records. The ID is `RC1`, `RC2` and so on.
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
   the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
   deviation; it goes in the chapter's text.
@@ -236,7 +240,7 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
 The Bottom line lists, for the review that waits (the Design review: Overview and Design; the Implementation
 review: Implementation and Field report), every open point, choice and deviation, every question that is not green and
 every row marked `!`. The questions to the person come first, then the most critical. Colours: Met `yes` green,
-`partly` yellow, `no` red, `n/a` grey (not counted). A fact (D2, D4, D5) is grey. A deviation is grey. A choice is
+`partly` yellow, `no` red, `n/a` grey (not counted). A kept record is grey, a replaced one yellow, one that the list leaves out red. A fact (D2, D4, D5) is grey. A deviation is grey. A choice is
 yellow: Bless does not wait for it. An open point is yellow with an issue, red while its disposition is empty or
 `person`: the design review has no integrator, so its open points always come to the person. `!` makes a row
 red. The person blesses or sends back each line; a red line not blessed, or a line sent
@@ -703,6 +707,7 @@ tr:has(.row-sign) { cursor: pointer; }
 .ticket details.ln > .detail { padding: 0 8px 6px 26px; }
 .ticket details.ln > .detail .parts-head { margin: 4px 0 0; font-weight: 600; }
 .ticket details.ln > .detail ul.parts { margin: 2px 0 4px; padding-left: 20px; }
+.ticket details.ln > .detail ul.record li { white-space: pre-line; overflow-wrap: anywhere; }
 .ticket details.ln > .detail ul.parts.missing li::marker { color: var(--bad); }
 .ticket details.ln .row-acts button[data-act="bless"] { background: var(--bg); color: var(--ok); border-color: var(--ok); }
 .ticket details.ln .row-acts button[data-act="bless"][aria-pressed="true"] { background: var(--ok); color: #fff; }

@@ -4,8 +4,8 @@
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
 // Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not,
-//   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
-//   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
+//   records, metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape, generated?: [{ name, head }],
+//   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape, setting? }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
 
 const ALL = ['backlog', 'ready', 'design', 'wait-input', 'input-blessed', 'build', 'wait-output', 'sent-back', 'done'];
@@ -22,9 +22,12 @@ module.exports = {
     'field report': ['ID', 'Question', '!', 'Answer'],
     choices: ['ID', 'Choice', 'Instead of', 'Why'],
     deviations: ['ID', 'Deviation', 'Why'],
+    records: ['ID', 'Record', 'Kept or replaced', 'Why'],
     'open points': ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'],
   },
   met: ['yes', 'partly', 'no', 'n/a'],
+  // What a design does with a decision record of the project (records.js).
+  records: ['kept', 'replaced'],
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
   // Starts the last sentence of a row whose check is not green and cannot be made green now: the reason, for the person.
@@ -88,6 +91,8 @@ module.exports = {
       ],
       points: [
         { name: 'Choices', prefix: 'CH', shape: 'choices' },
+        // Only where the project names its records: the setting of this name.
+        { name: 'Records', prefix: 'RC', shape: 'records', setting: 'records' },
         { name: 'Open points', prefix: 'OP', shape: 'open points' },
       ],
     },
@@ -112,12 +117,14 @@ module.exports = {
       review: 'implementation',
       due: BUILT,
       shape: 'field report',
+      // What the tool writes at the hand-in (src/template/run-part.js): the check knows the table there and nowhere else, and no worker writes it.
+      generated: [{ name: 'Run', head: ['#', 'At', 'Share', 'Step', 'For'] }],
       questions: [
-        { id: 'F1', question: 'Where did your time go?', evidence: 'work, overhead and lost minutes, each loss named' },
+        { id: 'F1', question: 'Where did your time go?', evidence: 'what was lost and why, each loss by its row of ### Run where one shows it; no minutes: the tool writes the shares' },
         { id: 'F2', question: 'What did you decide without a person, and how sure are you?', evidence: 'each row of Choices and Deviations by its ID, with high, medium or low' },
         { id: 'F3', question: 'Was the autonomy right for this package?', evidence: 'yes or no, and why' },
         { id: 'F4', question: 'What went badly, each with its moment in the log?', evidence: 'each problem and its moment' },
-        { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause' },
+        { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause; no minutes' },
         { id: 'F6', question: 'Which tool did you wish for, and where does it belong?', evidence: 'the tool and its place' },
         { id: 'F7', question: 'Which rule, prompt or tool made a bad output, and what change stops it?', evidence: 'the cause and the change' },
         { id: 'F8', question: 'Start, stop, keep, more, less.', evidence: 'one line each, or none' },

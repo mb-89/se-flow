@@ -10,7 +10,7 @@ const answers = require('../src/answers.js');
 const bless = require('../src/template/bless.js');
 const edited = require('../src/template/edited.js');
 const versions = require('../src/template/versions.js');
-const { fake, issue, body: BODY } = require('./fixtures/acts/github.js');
+const { fake, issue, handedIn: BODY } = require('./fixtures/acts/github.js');
 
 const L = acts.labelOf;
 const DESIGNED = BODY.slice(0, BODY.indexOf('\n## Implementation'));

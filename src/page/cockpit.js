@@ -29,6 +29,7 @@ const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const TRACE = require('./trace.js');
+const RECORDS = require('../template/records.js');
 const CALLS = require('../calls.js');
 const RUNS = require('../red-runs.js');
 const { LABEL_COLOR } = require('../parts.js');
@@ -1402,15 +1403,26 @@ function startCockpit() {
     return ls;
   }
   // The lines of an issue's review and the lines that keep Bless greyed out.
-  function wiLines(issue) {
-    return SEChecks.bottomLine(SEChecks.workItem(issue.body), reviewOf(labelsOf(issue))).lines;
+  function reviewed(repo, issue) {
+    const review = reviewOf(labelsOf(issue));
+    return SEChecks.bottomLine(SEChecks.workItem(issue.body), review, review === 'implementation' ? [] : RECORDS.missing(issue, issue.body, recordsOf(repo)));
   }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k, issue).ans); }
-  function lineDetail(l) {
+  const wiLines = (k, issue) => reviewed(repoOfKey(k), issue).lines;
+  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(k, issue), linesOf(k, issue).ans); }
+  // A decision record as the project wrote it: its heading, then its bullets.
+  function recordText(r) {
+    const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
+    return [el('p', { class: 'parts-head', text: head.replace(/^\S+ /, '') }), el('ul', { class: 'parts record' }, ...rest.map((x) => el('li', { text: x.replace(/^- /, '') })))];
+  }
+  function lineDetail(l, repo) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'records') {
+        box.append(el('p', { class: 'parts-head', text: l.missing ? 'It applies to:' : 'Why:' }), el('p', { text: l.missing || l.why || '' }));
+        const all = (recordsOf(repo) || { records: [] }).records;
+        for (const id of RECORDS.idsOf(l.missing ? l.id : l.text)) box.append(...all.filter((r) => r.id === id).flatMap(recordText));
       } else if (l.shape === 'choices') {
         for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), el('p', { text: p.text }), el('p', { text: p.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
@@ -1442,7 +1454,7 @@ function startCockpit() {
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': String(ln.open), 'aria-controls': 'ln-' + id },
       el('span', { class: 'dot ' + l.colour, role: 'img', 'aria-label': COLOUR_WORD[l.colour] }), el('span', { class: 'lid', text: l.id }),
-      el('span', { class: 'ltext', text: l.kind === 'point' ? l.text : l.question }));
+      el('span', { class: 'ltext', text: l.kind !== 'point' ? l.question : l.fate ? l.text + ': ' + l.fate : l.text }));
     const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
     ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
@@ -1488,7 +1500,7 @@ function startCockpit() {
       if (e.target.closest('.fold-btn')) ln.open = !ln.open;
     });
     ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); if (ln.open) st.open.add(l.id); else st.open.delete(l.id); });
-    const det = lineDetail(l);
+    const det = lineDetail(l, d.dataset.repo);
     det.id = 'ln-' + id;
     ln.append(sm, det);
     return ln;
@@ -1497,7 +1509,7 @@ function startCockpit() {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
     const review = reviewOf(labelsOf(issue));
-    const b = SEChecks.bottomLine(w, review);
+    const b = reviewed(d.dataset.repo, issue);
     const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     const ticket = el('div', { class: 'ticket work-item' });
@@ -1826,7 +1838,7 @@ function startCockpit() {
     if ((st !== LABEL['wait-input'] && st !== LABEL['wait-output']) || !SEChecks.isWorkItem(i.body)) return null;
     const w = SEChecks.workItem(i.body);
     if (!w.order.length) return null;
-    i._shares = SEChecks.bottomLine(w, reviewOf(labelsOf(i))).shares;
+    i._shares = reviewed(i._repo, i).shares;
     return i._shares;
   }
   const flowOf = (i) => links.flow(i._key);
@@ -1924,6 +1936,9 @@ function startCockpit() {
   // The file of its streams is read with it; `noStreams` says why there is none.
   const traces = new Map();        // repo -> { files: { path: {etag, text} }, values, trace, why, streams, noStreams }
   const traceOf = (repo) => (traces.get(repo) || {}).trace || null;
+  // The decision records of a repository (the setting `records`), read with its trace: { files, records }, or null.
+  const recordsOf = (repo) => (traces.get(repo) || {}).records || null;
+  const repoOfKey = (k) => (opened.get(k) || {}).repo || (issues.get(k) || {})._repo;
   async function readTrace(repo) {
     const old = traces.get(repo) || { files: {}, trace: null, why: '' };
     const now = { files: {}, trace: null, why: '' };
@@ -1942,14 +1957,29 @@ function startCockpit() {
         const text = await read(s.values.streams);
         try { now.streams = old.streams && now.files[path] === old.files[path] ? old.streams : text && YAML.parse(text); } catch (e) { now.noStreams = path + ' could not be read (' + e.message + '). Remedy: fix the file.'; }
       }
-      if (s.values.trace && !now.trace) now.why = s.values.trace + ', which the setting trace names, is not there. Remedy: add the file, or fix the setting.';
+      const gone = (id) => { now.why = path + ', which the setting ' + id + ' names, is not there. Remedy: add the file, or fix the setting.'; };
+      if (s.values.trace && !now.trace) gone('trace');
+      const names = SETTINGS.filesOf(s.values.records), texts = [];
+      for (const p of names) { texts.push(await read(p)); if (texts[texts.length - 1] == null) gone('records'); }
+      if (names.length && !texts.includes(null)) {
+        const same = old.records && old.records.files.join() === names.join() && names.every((p) => now.files[p] === old.files[p]);
+        now.records = same ? old.records : { files: names, records: texts.flatMap(RECORDS.recordsOf) };
+      }
     } catch (e) {
       if (e instanceof HttpError && !repoError(e)) throw e;
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
     if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values) renderSoon();
+    if (now.records !== old.records) drawRecords(repo);
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
+  }
+  // Other records: a design that has the list may have other red lines.
+  function drawRecords(repo) {
+    for (const i of issues.values()) if (i._repo === repo && readInFull(i) && RECORDS.listed(i.body)) delete i._shares;
+    for (const [k, o] of opened) if (o.repo === repo && RECORDS.listed(o.issue.body || '')) { const d = itemEls.get(k); if (d && $('.panel', d).dataset.loaded) drawPanel(k); }
+    swDrawn = '';
+    renderSoon();
   }
   async function readCalibration(repo) {
     await readTrace(repo);
@@ -2243,7 +2273,7 @@ function startCockpit() {
   // names each line (D2, D3). waits: the lines that keep a bless back.
   function lineOpts(k, issue, act) {
     if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
-    const all = wiLines(issue);
+    const all = wiLines(k, issue);
     const ls = linesOf(k, issue);
     if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
     const lines = {}, notes = {};

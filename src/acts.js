@@ -40,8 +40,10 @@ const R = require('./ref.js');
 const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const runPart = require('./template/run-part.js');
 const kept = require('./template/kept.js');
 const edited = require('./template/edited.js');
+const records = require('./template/records.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
@@ -138,13 +140,19 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 // What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
 // person blessed (src/template/bless.js). opts:
 // { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : [],
   to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 
+// The records that a design does not name. Only the hand-in of the design asks: one that waits already is not sent back for it.
+const ofRecords = (card, body, to) => { const given = bless.TAB[to] === 'input' && template.records(); return given ? records.gaps(card, body, given) : []; };
+
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
-const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body)));
+const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body), card.state === 'build' ? minutes(body) : []));
+
+// The rows of the Field report that say where the time went, with a measured time in them: the part Run has the shares, and no issue holds minutes.
+const minutes = (body) => runPart.timedRows(body).map((r) => `row ${r.id} names a measured time ("${r.time}"): an issue holds none; remedy: name the step and why; the tool writes the shares into ### ${runPart.PART.name}`);
 
 // What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
 // blockers, for the links on GitHub are made with the card, and a push makes none; and of a step who does it and whether it needs a bless.
@@ -182,6 +190,9 @@ function unpushed(card, branch, there, o) {
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
 }
 
+// GitHub gives a file as base64; one that is too large for it comes empty, and one that is not there is null.
+const textIn = (x) => (x ? new TextDecoder().decode(Uint8Array.from(atob(x.content || ''), (c) => c.charCodeAt(0))) : null);
+
 // The reads that a build is judged by (SPEC R4.f), after the comparison that is saved as `work`, and what they say of it:
 // { reads, judge(results), files(results) }. A contract is read only where it changed.
 function judged(card, body, branch, to, o) {
@@ -191,11 +202,9 @@ function judged(card, body, branch, to, o) {
   const same = (c) => (r) => !files(r).some((f) => f.filename === c || f.previous_filename === c);
   const reads = tests.testsOf(card.body).map((t) => at(t.path, enc(branch), `after ${t.path}`))
     .concat(contracts.flatMap((c) => [at(c, '{work.merge_base_commit.sha}', `before ${c}`, same(c)), at(c, enc(branch), `after ${c}`, same(c))]));
-  // GitHub gives a file as base64; one that is too large for it comes empty.
-  const text = (x) => (x ? new TextDecoder().decode(Uint8Array.from(atob(x.content || ''), (c) => c.charCodeAt(0))) : null);
   const judge = (r) => {
     const texts = {};
-    for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: text(r[k]) }; }
+    for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: textIn(r[k]) }; }
     mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
   };
   return { reads, judge, files };
@@ -221,6 +230,19 @@ function opens({ branch, base, title }, of, more = '') {
 const handedIn = (n, said, mark = '') => comment(n, [said, new Text([mark + merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])]);
 // The issues whose work goes into the base before that of a provisional one: one group for the person.
 const firstText = (first, base) => `Its work cannot go into ${base} alone. Bless it together with ${first.map((n) => `#${n}`).join(', ')}, which must go in first.`;
+
+// A build whose design replaces a record brings the new text of the record: the files are read on its branch.
+function recordsChanged(card, body, branch) {
+  const given = records.replaced(body).length ? template.records() : null;
+  if (!given) return [];
+  return given.files.map((f, i) => ({
+    method: 'GET', path: `contents/${f.split('/').map(enc).join('/')}?ref=${enc(branch)}`, save: `records${i}`, ok404: true,
+    stop: (r) => {
+      const why = i === given.files.length - 1 && records.unchanged(card, body, given, given.files.map((x, j) => textIn(r[`records${j}`]) || '').join('\n\n'), branch);
+      return why ? new Error(why) : null;
+    },
+  }));
+}
 
 // What the rule judged is the text that stands on the card.
 function unchanged(card, o) {
@@ -358,7 +380,7 @@ const ACTS = {
       if (!o.read) text = new Made((r) => built.withChanges(body, files(r)));
       const [open, make] = opens({ branch, base, title: card.title || idOf(card) }, ['Work package: #', n], ahead ? ' It is provisional: it was built before the person said yes to all that it stands on, and its branch may hold the work of others too.' : '');
       // Work that is on the shared branch already is no hand-in that could be refused.
-      if (o.read) steps.push(open, make); else steps.push(...reads, { ...open, stop: judge }, make);
+      if (o.read) steps.push(open, make); else steps.push(...recordsChanged(card, body, branch), ...reads, { ...open, stop: judge }, make);
     }
     if (branch || body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body: text }, unless: (r) => fill(text, r) === card.body });
     steps.push(...relabel(n, [labelOf(t.to), o.read ? labelOf('provisional') : null], [card.state === t.to ? null : labelOf(card.state), ...claimLabels(card)]));
@@ -578,4 +600,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { noWork, firstText, steps, perform, handInGaps, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { noWork, firstText, steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

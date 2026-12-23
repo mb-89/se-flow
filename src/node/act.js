@@ -143,6 +143,8 @@ async function run(number, act, opts, how = {}) {
   if (fix.lines.length) opts = { ...opts, text: fix.text, forwards: fix.lines };
   // A result that goes back names what waits for it (src/travel.js).
   if (act === 'send back' && card.state === 'wait-output') opts = { ...opts, waiting: await travel.waiting(request, card) };
+  // A build in a session gets the part of its Field report that says where the time went; the runner's has it from its own run.
+  if (act === 'push' && opts.measured && card.state === 'build') opts = { ...opts, body: opts.measured(opts.body, { number, repo: repo.full, notes, dry: opts.dry }) };
   // The tests of a design run before anything is written (SPEC R4.e).
   if (opts.prove) opts = { ...opts, red: await opts.prove(card) };
   if (act === 'create') opts = { ...opts, after: await processSteps.before(opts.body, request) };

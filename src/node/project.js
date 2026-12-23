@@ -6,6 +6,7 @@ const path = require('path');
 const settings = require('../settings.js');
 const { FILE } = require('../manifest.js');
 const yaml = require('../yaml.js');
+const { recordsOf } = require('../template/records.js');
 
 const NAMES = ['se.yaml', 'flow.yaml'];
 
@@ -93,6 +94,20 @@ const trace = (dir) => named(dir, 'trace', JSON.parse, 'a JSON file with facets'
 // The file of its streams: { streams }.
 const streams = (dir) => named(dir, 'streams', yaml.parse, 'a YAML file with streams');
 
+// The project's decision records (the setting `records`): { files, records } or null where none is named. A file that cannot be read is
+// refused, as a trace is.
+function records(dir) {
+  const s = load(dir);
+  const files = settings.filesOf(s.values.records);
+  if (!files.length) return null;
+  const read = (rel) => {
+    try { return fs.readFileSync(path.join(s.root, rel), 'utf8'); } catch (e) {
+      throw new Error(`the records ${rel} (the setting records, ${s.source.records}) cannot be read: ${e.message}; expected a Markdown file with a heading ### DEC-<id> for each record; remedy: write the file, or fix the setting`);
+    }
+  };
+  return { files, records: files.flatMap((f) => recordsOf(read(f))) };
+}
+
 // Writes one setting into the project's section, as a line of its own, where the section does not name it yet: { file } or null.
 // It writes nothing where the text with the line does not read as the same settings and this one more: then a person writes it.
 function add(dir, id, value) {
@@ -114,4 +129,4 @@ function add(dir, id, value) {
   return { file };
 }
 
-module.exports = { ofFile, NAMES, add, find, load, effective, trace, streams };
+module.exports = { ofFile, NAMES, add, find, load, effective, trace, streams, records };

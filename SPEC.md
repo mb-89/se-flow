@@ -172,6 +172,20 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and the Field report are free. The person's text of a bless with changes stands in the first commit of the build; the design
   itself stays, and the Implementation says where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
   longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
+- h. The tool writes into the Field report of each build where the time of its run went, as the part `### Run`: one line with the split of
+  work and waiting and the tokens, and a table with a row for each step (when it started, its share, what ran, and what it was for). It
+  makes the part from the record of the run: the stream of the runner's agent, or the transcript of the session since its claim.
+  Everything stands in shares of the run. No issue holds a measured time, so a hand-in with one in F1 or F5 is refused. The minutes
+  stay on the machine beside the saved copies, or in the log of the job. A command shows its program, its sub-commands, its
+  flags and the paths of the project, and nothing else. Nobody else writes the part: one that stands there is replaced. Where
+  nothing can be measured, the part says why, and the hand-in goes on. (UC4, UC5)
+- i. No design departs from a decision of the project unseen. The setting `records` names the files of the decision records; a
+  record is a heading `### DEC-<id>` whose bullet `Applies to` (or `Element`) names issues, groups, ranges, elements, paths or
+  "every issue". The hand-in of a design is refused for each record that applies and that its list `### Records` does not name as
+  `kept` or `replaced`, with why; the refusal has the ID of the record and the words that matched. A build whose design
+  replaces a record is refused until the file on its branch says so. A design that waits already is not sent back for this,
+  and without the setting nothing is asked. The page shows a kept record grey, a replaced one yellow, and one that the list
+  leaves out red, and an opened line has the text of the record; a design with no list shows nothing of it. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
@@ -467,7 +481,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   result. It never raises the card's model and never marks it for the person. Every call to GitHub and to the Claude
   API goes through one door, with one time limit and one retry; a call that makes something goes again only where it is
   sure that the first one made nothing. Only a second run in a row that ends on the same card with no hand-in at all
-  marks the card for the person: the card may be what ends the run. (UC7)
+  marks the card for the person: the card may be what ends the run. No step has a time limit: the log of the job says each minute which step
+  still runs. GitHub ends each job after six hours, so the tool ends a run before that (`work_minutes`). That is no fault of the
+  card: its commits stay, and after two such runs a session takes it. (UC7)
 - f. What the tool assumes about its platforms (Claude Code, the Claude API, GitHub) stands in one table
   (`src/node/platform.js`): the assumption, who leans on it, the page that says it, a probe, and what to do when it is
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
