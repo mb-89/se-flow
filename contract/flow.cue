@@ -133,6 +133,9 @@ package flow
 	// For the person's queue: the repositories with work for a round, each with the cards an agent may take now and those a worker
 	// holds; where there are none, with the first outputs found whose merge a round starts. So it is 1 or more, and no count of them all.
 	work?: {[string]: int}
+	// For the person's queue: why `work` is less than the cards that are ready: for each repository looked at, how many of these wait,
+	// in words. Only where some do; the broken ones are in `broken`.
+	ready?: {[string]: string}
 	// For the person's queue: its first three cards, for an answer in words.
 	first?: [...{ref: #Ref, title: string}]
 	// The steps of the process that are ready and done with the person: no agent starts one by itself. Not there where there are none.

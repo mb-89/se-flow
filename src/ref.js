@@ -23,11 +23,12 @@ function make(repo, number) {
 const repoOf = (r) => r.slice(0, r.indexOf('#')) || null;
 const numberOf = (r) => Number(r.slice(r.indexOf('#') + 1));
 
-// The repository of an issue object of GitHub's REST API, from its repository_url.
-function repoOfIssue(issue) {
+// The repository of an issue object of GitHub's REST API, from its repository_url: as GitHub writes it, and as a ref has it.
+function nameOfIssue(issue) {
   const m = /\/repos\/([^/]+\/[^/]+)$/.exec((issue && issue.repository_url) || '');
-  return m ? m[1].toLowerCase() : null;
+  return m ? m[1] : null;
 }
+const repoOfIssue = (issue) => (nameOfIssue(issue) || '').toLowerCase() || null;
 
 // The ref as text: `#n` in the home repository, else `owner/name#n`.
 function short(r, home) {
@@ -35,4 +36,4 @@ function short(r, home) {
   return !repo || (home && repo === String(home).toLowerCase()) ? '#' + numberOf(r) : r;
 }
 
-module.exports = { ref, make, repoOf, numberOf, repoOfIssue, short };
+module.exports = { ref, make, repoOf, numberOf, nameOfIssue, repoOfIssue, short };

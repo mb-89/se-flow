@@ -98,6 +98,16 @@ test('R6.e: waiting looks into the other repositories that the person named; one
   assert.deepStrictEqual(Object.keys(a.unseen), ['o/secret']);
 });
 
+test('R6.e: waiting says for each repository why fewer issues are work than are ready: how many wait, and which have a broken form', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const some = [issue(1, []), issue(2, [], { body: 'nothing' }), issue(3, ['se:parked'])];
+  const p = project({ hub: { issues: some.slice(0, 2), comments: {}, others: { 'o/two': { issues: some } } } });
+  const a = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', { repos: 'two' })]).by[1]));
+  assert.deepStrictEqual(a.work, { 'o/r': 1, 'o/two': 1 });
+  assert.deepStrictEqual(a.ready, { 'o/two': '1 of 3 ready issues wait for another issue or for the person' });
+  assert.deepStrictEqual(a.broken.map((b) => b.card), ['o/r#2', 'o/two#2']);
+});
+
 test('R8.f: how sets the role of the server; a tool of another role is refused, with whose it is', () => {
   const p = project();
   const list = (id) => ({ jsonrpc: '2.0', id, method: 'tools/list' });
