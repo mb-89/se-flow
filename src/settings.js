@@ -21,6 +21,9 @@ const RUNNER = [
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
   { id: 'visible', value: '', does: `What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. Tests are never seen, whatever a path here says: ${TESTS.join(' ')}. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.` },
+  { id: 'red_tests', value: 'off', does: 'on: a design brings its new tests as code blocks, and the tool runs them before anything is built: each must fail at its own check. off: a design needs no tests.' },
+  { id: 'contracts', value: '', does: 'The files that hold the contracts of the project: a list, or a text with commas between them. A build that changes one names what it changes in D2 of its Design, or in a deviation. Empty: none.' },
+  { id: 'shared_files', value: '', does: 'Files in which parts only register themselves, a list or a text with commas: two builds that both change one of them are no news. Empty: none.' },
   { id: 'after_merge', value: '', does: 'Workflows the tool starts on the base after each merge, separated by spaces, like pages.yml: a push by the tool starts none by itself. Empty: none.' },
   { id: 'day_budget_usd', value: 50, does: 'The most the runs may cost in any 24 hours, in US dollars, before the round starts no more: sessions take the cards then, until the oldest cost is a day old. A run it starts gets at most what is left. A run by hand is not held back. 0: no ceiling.' },
   { id: 'batch_rounds', value: 3, does: 'Rounds per batch request: the first round and the retry rounds of the refused answers.' },
@@ -52,7 +55,7 @@ function defaults() {
 }
 
 // The settings of text that may be a list of texts.
-const LISTS = ['runner_check_jobs'];
+const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {

@@ -9,6 +9,7 @@ const { listTable } = require('./list.js');
 const LINKS = require('./links.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
+const FORWARD = require('../forward.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -1291,7 +1292,6 @@ function startCockpit() {
         box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
-      else box.append(el('p', { text: (l.list || 'Point') + ' · criticality: ' + l.crit + ' · disposition: ' + (l.disp || 'none') }));
     } else {
       box.append(el('p', { class: 'meta', text: l.question + (l.kind === 'question' ? ' · Met: ' + (MET_WORD[l.met] || l.met) : '') + (l.important ? ' · important (!)' : '') }));
       const parts = l.met === 'partly' ? SEChecks.partsOf(l.evidence) : null;
@@ -1446,7 +1446,14 @@ function startCockpit() {
       }
       const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
       if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
-      for (const n of sec.nodes) body.append(clean(inert(n)));
+      // The tests that a design brings are code: closed, up to the next heading or the bottom line (R4.e).
+      let tests = null;
+      for (const n of sec.nodes) {
+        const h = headingOf(n);
+        if (h ? h.level <= 3 : /^bottom line:/i.test((n.textContent || '').trim())) tests = null;
+        if (h && h.level === 3 && h.text === 'tests' && def.name === 'Design') { tests = render1({ label: 'Tests', nodes: [] }, false); body.append(tests); continue; }
+        (tests ? tests.lastChild : body).append(clean(inert(n)));
+      }
     }
     return ticket;
   }
@@ -2113,7 +2120,9 @@ function startCockpit() {
     const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
     const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
     const lineSent = Object.values(ls.ans).includes('send-back');
-    if (act === 'bless' && (text || notes.length)) act = 'bless-with-changes';
+    let changes = text;
+    if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
+    if (act === 'bless' && (changes || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
       msg.textContent = '';
@@ -2488,13 +2497,19 @@ function startCockpit() {
         return back(here ? CHANGED : '', { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
-      for (const s of ACTS.steps(ACTS.cardOf(issue), p.act, Object.assign({ role: 'person' }, p.opts)).steps) {
+      const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body })).data;
+      const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
+      if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
+      const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
+      // The fixes for later issues go first: a refusal stops the bless with nothing written.
+      if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
+      for (const s of steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
         // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
         if (record && now.comments > e.had && await isWritten(path, e.seen, s.body.body)) { outbox.note(e, { sent: true }); continue; }
         outbox.note(e, record ? { had: now.comments, seen: now.updated_at } : { sent: true });
-        await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
+        await ACTS.perform([s], ask);
       }
       mayWrite(e.repo, true);
       return done();

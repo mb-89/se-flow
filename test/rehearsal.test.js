@@ -20,7 +20,7 @@ const ASKS = body.replace('| partly | | Met:', '| yes | | Met:');
 
 // A card: its number, the cards it waits on, and whether its output goes to plan. The files of the agent are named as unseen.
 const cardOf = (n, { blockedBy = [], plain = false, labels = [] } = {}) => ({
-  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : ASKS).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
+  ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : ASKS).replace(/ER1\.4/g, `ER1.${n}`).replace(/^where: .*$/m, `where: [ER1.${n}.txt]`), blockedBy }), notes: [],
 });
 // The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both,
 // and then does what `joins` says.
@@ -34,6 +34,7 @@ case "$(git branch --show-current)" in work/*)
 esac`;
 
 async function rehearsal(cards, { shared = [], joins = '', settings = '', files = {} } = {}) {
+  for (const c of cards) if (shared.includes(`ER1.${c.number}`)) c.body = c.body.replace(/^where: .*$/m, 'where: [shared.txt]');
   const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nvisible: "README.md !ER*.txt"\n${settings}`, 'shared.txt': 'base\n', ...files } });
   world.plumbing = true;
   world.log = [];

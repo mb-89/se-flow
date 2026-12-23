@@ -3,7 +3,7 @@
 // Ported from SE's se/process/templates/work-item/work-item.cue (version 2). se-flow has no CUE: this is the data.
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
-// Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not, legacy,
+// Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not,
 //   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
 //   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
@@ -38,9 +38,6 @@ module.exports = {
     access: { says: 'what the run was refused, quoted; a tool you can install, you install', example: '"403 Resource not accessible by integration" on the release upload: the run token cannot write releases' },
     design: { says: 'the row of this issue that is wrong, such as `D3`, or the other issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
   },
-  // The point table of version 1 (| ID | Point | Criticality | Disposition |), accepted on a card that declares
-  // `template_version: 1`. A missing version is the latest.
-  legacy: { version: 1, criticality: ['to do', 'risk', 'breaking'], added: ['D7'] },
   metadata: [
     { key: 'kind', label: 'Kind', required: true },
     { key: 'element', label: 'Element', required: true },

@@ -188,7 +188,7 @@ async function runnerPart(v, inputs) {
     ctx.say('No card was claimed: nothing to do.');
     return print(ctx, v, 0);
   }
-  if (!part) return print(ctx, v, runner.pack(ctx));
+  if (!part) return print(ctx, v, await runner.pack(ctx));
   if (v.step === 'work') ctx.spawnImpl = event.withDeadline(ctx.settings.work_minutes);
   let end;
   try {

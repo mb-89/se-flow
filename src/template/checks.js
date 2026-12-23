@@ -81,16 +81,12 @@ function isWorkItem(body) {
   return templateOf(B.front(body).fields) === TEMPLATE.name || !!B.chapter(body, TEMPLATE.chapters[0].name);
 }
 const norm = (s) => String(s || '').trim().toLowerCase();
-// The shape of a table by its header: one the template names, or the point table of template version 1 (PS2.11; it
-// goes with PS2.12).
+// The shape of a table by its header: one the template names, or null.
 function shapeOf(head) {
   const h = head.map(norm);
-  const known = Object.keys(TEMPLATE.heads).find((s) => norm(TEMPLATE.heads[s].join('|')) === h.join('|'));
-  if (known) return known;
-  if (TEMPLATE.legacy && h.length === 4 && h[0] === 'id' && h[2] === 'criticality' && h[3] === 'disposition') return 'legacy points';
-  return null;
+  return Object.keys(TEMPLATE.heads).find((s) => norm(TEMPLATE.heads[s].join('|')) === h.join('|')) || null;
 }
-const POINT_SHAPES = ['choices', 'deviations', 'open points', 'legacy points'];
+const POINT_SHAPES = ['choices', 'deviations', 'open points'];
 const HEADS = Object.fromEntries(Object.entries(TEMPLATE.heads).map(([s, h]) => [s, h.join(' | ')]));
 // The work item of a body: its metadata, its chapters with rows, points and bottom lines, its other sections, and the
 // loose text under its point lists: { chapter, list, text } per line that is no row.
@@ -144,8 +140,7 @@ function workItem(body) {
           const x = { kind: 'point', shape, id: c[0] || '', text: c[1] || '', cells: c, list: sub, chapter: ch.name, seq: seq++ };
           if (shape === 'deviations') x.why = c[2] || '';
           else if (shape === 'choices') { x.instead = c[2] || ''; x.why = c[3] || ''; }
-          else if (shape === 'open points') { x.problem = c[2] || ''; x.needs = norm(c[3]); x.whyNot = c[4] || ''; x.proposal = c[5] || ''; x.disp = (c[6] || '').trim(); }
-          else { x.crit = norm(c[2]); x.disp = (c[3] || '').trim(); }
+          else { x.problem = c[2] || ''; x.needs = norm(c[3]); x.whyNot = c[4] || ''; x.proposal = c[5] || ''; x.disp = (c[6] || '').trim(); }
           ch.points.push(x);
         }
       }
@@ -171,16 +166,8 @@ function sayings(body) {
   return Object.fromEntries(all.map((x) => [x.id, JSON.stringify([x.cells, x.kind === 'point' && (deviationOf(w, x) || {}).cells])]));
 }
 const questionsOf = (def, kind) => def.questions.filter((q) => !q.kinds || q.kinds.includes(kind));
-const DISPOSITION = /^(#\d+|[\w.-]+\/[\w.-]+#\d+|none)$/;
 // The disposition of an open point (PS2.11): empty from the worker; an issue or person from the integrator.
 const ISSUE = /^(#\d+|[\w.-]+\/[\w.-]+#\d+)$/;
-// A card of template version 1 keeps the point table of version 1 and needs no row the template added since
-// (PS2.11) until PS2.12. A missing version is the latest (TR1).
-const isLegacy = (front) => {
-  const v = String((front || {}).template_version == null ? '' : front.template_version).trim();
-  return !!TEMPLATE.legacy && v !== '' && Number(v) < Number(TEMPLATE.version);
-};
-const ADDED_IN_2 = ['D7'];
 // The two lists of a row answered partly (20 Dec): what is met and what is missing, or null where the evidence does
 // not have both parts in order.
 function partsOf(text) {
@@ -270,7 +257,6 @@ function workItemProblems(body, st) {
   const w = workItem(body);
   const out = [];
   const kind = w.front.kind;
-  const legacy = isLegacy(w.front);
   if (templateOf(w.front) !== TEMPLATE.name) out.push('metadata template is missing: write `template: ' + TEMPLATE.name + '` in the front matter');
   for (const f of TEMPLATE.metadata) {
     // estimate_min has its own problem line, for every item (DEC-U68).
@@ -286,28 +272,26 @@ function workItemProblems(body, st) {
     if (!/^Bottom line:\s*\S/.test(String(ch.last).trim())) out.push(def.name + ' does not end with its "Bottom line:" line');
     for (const t of w.tables.filter((x) => x.chapter === def.name)) {
       const known = [HEADS[def.shape], ...(def.points || []).map((l) => HEADS[l.shape] + ' (### ' + l.name + ')')];
-      if (!t.shape) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '"; the template knows ' + known.join(', '));
-      else if (t.shape === 'legacy points' && !legacy) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '" of template version 1; this issue is version ' + TEMPLATE.version + ': write ' + known.slice(1).join(', '));
+      if (!t.shape) out.push('a table in ' + def.name + ' has the header "' + t.head.join(' | ') + '"; the template knows ' + known.join(', ') + (norm(t.head[2]) === 'criticality' ? '; remedy: write the open point table' : ''));
       else if (!POINT_SHAPES.includes(t.shape) && t.shape !== def.shape) out.push('a ' + t.shape + ' table in ' + def.name + '; this chapter has a ' + def.shape);
     }
-    const want = questionsOf(def, kind).filter((q) => !(legacy && ADDED_IN_2.includes(q.id)));
+    const want = questionsOf(def, kind);
     for (const q of want) if (!ch.rows.some((r) => r.id === q.id)) out.push('row ' + q.id + ' ("' + q.question + '") is missing in ' + def.name);
     for (const r of ch.rows) {
       if (!def.questions.some((q) => q.id === r.id)) { out.push('row ' + (r.id || '(no ID)') + ' in ' + def.name + ' is not a question of the template'); continue; }
-      // A card of version 1 may answer a question added since; it need not.
-      if (!want.some((q) => q.id === r.id) && !(legacy && ADDED_IN_2.includes(r.id))) out.push('row ' + r.id + ' in ' + def.name + ' is only for ' + (def.questions.find((q) => q.id === r.id).kinds || []).join(', '));
+      if (!want.some((q) => q.id === r.id)) out.push('row ' + r.id + ' in ' + def.name + ' is only for ' + (def.questions.find((q) => q.id === r.id).kinds || []).join(', '));
       if (r.mark !== '' && r.mark !== '!') out.push('row ' + r.id + ': the ! column holds "' + r.mark + '"; write ! or nothing');
       if (r.kind === 'question') {
         if (!r.met) out.push('row ' + r.id + ' has no Met (' + TEMPLATE.met.join(', ') + ')');
         else if (!TEMPLATE.met.includes(r.met)) out.push('row ' + r.id + ': Met "' + r.met + '" is not one of ' + TEMPLATE.met.join(', '));
         else if (r.met !== TEMPLATE.met[0] && !r.evidence.trim()) out.push('row ' + r.id + ': Met ' + r.met + ' needs an explanation in its evidence');
-        else if (r.met === 'partly' && !legacy && !partsOf(r.evidence)) out.push('row ' + r.id + ': Met partly needs its evidence as "' + TEMPLATE.partly[0] + ' <what is met>. ' + TEMPLATE.partly[1] + ' <what is missing>." with the items of each separated by semicolons');
+        else if (r.met === 'partly' && !partsOf(r.evidence)) out.push('row ' + r.id + ': Met partly needs its evidence as "' + TEMPLATE.partly[0] + ' <what is met>. ' + TEMPLATE.partly[1] + ' <what is missing>." with the items of each separated by semicolons');
         const q = def.questions.find((x) => x.id === r.id);
-        if (!legacy && q.fact && TEMPLATE.met.includes(r.met)) {
+        if (q.fact && TEMPLATE.met.includes(r.met)) {
           if (r.met !== 'yes' && r.met !== 'no') out.push('row ' + r.id + ' states a fact: Met is yes or no, not ' + r.met);
           else if (q.flag && w.front[q.flag] != null && w.front[q.flag] !== '' && (r.met === 'yes') !== TRUE(w.front[q.flag])) out.push('row ' + r.id + ' says ' + r.met + ', but the front matter has ' + q.flag + ': ' + w.front[q.flag] + '; make them agree');
         }
-        // O2 holds for every card, version 1 too (21 Dec): the exemption hid 133 untied rows from the person.
+        // O2 holds for every card (21 Dec): an exemption hid 133 untied rows from the person.
         if (r.id === 'O2' && r.met !== 'n/a' && r.evidence.trim() && (!(UNIT.test(r.evidence) || listOf(w.front.serves).some((u) => r.evidence.includes(u))) || NEW_SENTENCE.test(r.evidence))) out.push(O2_UNTIED);
       } else if (!r.evidence.trim()) out.push('row ' + r.id + ' has no answer');
     }
@@ -316,30 +300,26 @@ function workItemProblems(body, st) {
       const list = lists.find((l) => norm(l.name) === norm(p.list));
       if (!list) { out.push('point ' + (p.id || '(no ID)') + ' in ' + def.name + ' stands under "' + (p.list || def.name) + '"; ' + (lists.length ? 'the lists are ' + lists.map((l) => '### ' + l.name).join(', ') : 'this chapter has no point list')); continue; }
       if (!new RegExp('^' + list.prefix + '\\d+$').test(p.id)) out.push('point ' + (p.id || '(no ID)') + ' in ' + list.name + ': its ID is ' + list.prefix + ' and a number');
-      if (p.shape !== 'legacy points' && p.shape !== list.shape) { out.push('point ' + p.id + ' stands under ### ' + list.name + ' in a table "' + HEADS[p.shape] + '"; write ' + HEADS[list.shape]); continue; }
+      if (p.shape !== list.shape) { out.push('point ' + p.id + ' stands under ### ' + list.name + ' in a table "' + HEADS[p.shape] + '"; write ' + HEADS[list.shape]); continue; }
       if (!p.text.trim()) out.push('point ' + p.id + ' says nothing');
       if (p.shape === 'deviations') {
         if (!p.why.trim()) out.push('deviation ' + p.id + ' has no why');
       } else if (p.shape === 'choices') {
         if (!p.instead.trim()) out.push('choice ' + p.id + ' names no other option: say in "Instead of" what the person can have in its place');
         if (!p.why.trim()) out.push('choice ' + p.id + ' has no why');
-      } else if (p.shape === 'open points') {
+      } else {
         if (!p.problem.trim() && p.needs !== 'decision') out.push('open point ' + p.id + ' has no problem: say why it is a problem');
         if (!p.proposal.trim()) out.push('open point ' + p.id + ' has no proposal: say what is done when the person blesses it');
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
-        if (!legacy) out.push(...whyNotProblems(p, w));
+        out.push(...whyNotProblems(p, w));
         if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this issue');
-      } else {
-        if (!TEMPLATE.legacy.criticality.includes(p.crit)) out.push('point ' + p.id + ': criticality "' + p.crit + '" is not one of ' + TEMPLATE.legacy.criticality.join(', '));
-        if (!p.disp) out.push('point ' + p.id + ' has no disposition: an issue such as #12, or none');
-        else if (!DISPOSITION.test(p.disp)) out.push('point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or none');
       }
     }
   }
   // The run flag implementation_trivial: true holds only by the template's rule (20 Dec).
   const design = w.chapters.Design;
-  if (!legacy && design && TRUE(w.front.implementation_trivial)) {
+  if (design && TRUE(w.front.implementation_trivial)) {
     const why = [];
     if (design.points.some((p) => p.shape === 'open points')) why.push('the Design has open points');
     const d2 = design.rows.find((r) => r.id === 'D2');
@@ -363,10 +343,7 @@ function colourOf(x) {
     if (x.shape === 'deviations') return 'n';
     // A choice the worker made is yellow: the person sees it and may overturn it; Bless does not wait for it.
     if (x.shape === 'choices') return 'y';
-    if (x.shape === 'open points') return ISSUE.test(x.disp || '') ? 'y' : 'r';
-    const c = TEMPLATE.legacy ? TEMPLATE.legacy.criticality : [];
-    if (!x.disp || norm(x.disp) === 'none' || x.crit === c[c.length - 1]) return 'r';
-    return x.crit === c[0] ? 'g' : 'y';
+    return ISSUE.test(x.disp || '') ? 'y' : 'r';
   }
   if (x.important) return 'r';
   if (x.kind === 'field' || x.fact) return 'n';
@@ -375,13 +352,12 @@ function colourOf(x) {
 const RANK = { r: 0, y: 1, g: 2, n: 3 };
 // A question that waits for the person.
 const isQuestion = (x) => x.kind === 'point' && x.needs === 'decision' && colourOf(x) === 'r';
-// How much a point matters by its own words: "criticality: high", "impact high, likelihood low", or the criticality of the
-// old point table. Criticality counts as impact and likelihood at once; 0 where the point states none of them.
+// How much a point matters by its own words: "criticality: high", or "impact high, likelihood low". Criticality counts as
+// impact and likelihood at once; 0 where the point states none of them.
 const LEVELS = ['low', 'medium', 'high', 'critical'];
 const STATES_A = /\b(criticality|impact|likelihood)\b[\s:=*_]*(low|medium|high|critical)\b/gi;
 const STATES_B = /\b(low|medium|high|critical)\s+(criticality|impact|likelihood)\b/gi;
-function weightOf(text, crit) {
-  if (crit) return (TEMPLATE.legacy.criticality.indexOf(crit) + 1) ** 2;
+function weightOf(text) {
   const t = String(text || ''), said = {};
   for (const m of t.matchAll(STATES_B)) said[m[2].toLowerCase()] = LEVELS.indexOf(m[1].toLowerCase()) + 1;
   for (const m of t.matchAll(STATES_A)) said[m[1].toLowerCase()] = LEVELS.indexOf(m[2].toLowerCase()) + 1;
@@ -390,7 +366,7 @@ function weightOf(text, crit) {
 }
 // The order of the lines (CP1.15, PS2.13): red, then yellow; inside a colour what states its weight, the highest first; then
 // what the person decides; then the order of the card.
-const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' '), l.crit) : 0);
+const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' ')) : 0);
 const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
 // The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.

@@ -4,7 +4,7 @@
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
 //   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
-//     lines?: { <row id>: act }, notes?: { <row id>: text },
+//     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
 //     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
 //     conflicts with the base; stands?: of a yes by the tool: the id
 //     of the comment with the yes of the person that it goes on with }
@@ -48,7 +48,7 @@ const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool'
 const short = (t) => sha256(t).slice(0, 16);
 const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...Object.fromEntries(Object.entries(sayings(body)).filter(([id]) => /^\w+$/.test(id)).map(([id, t]) => [id, short(t)])) });
 
-// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, by?, rows?, conflict?, stands? }. `by`: 'tool' for the tool's own.
+// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands? }. `by`: 'tool' for the tool's own.
 function record(a) {
   const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
@@ -57,7 +57,8 @@ function record(a) {
   if (a.rows) rec.rows = a.rows;
   if (a.conflict) rec.conflict = true;
   if (a.stands) rec.stands = a.stands;
-  const text = String(a.text || '').trim();
+  if (a.forwards && a.forwards.length) rec.forwards = a.forwards;
+  const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
   return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
 }
 

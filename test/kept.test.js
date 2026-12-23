@@ -213,3 +213,21 @@ test('R4.d: check --was names what the hand-in dropped, so a worker without GitH
   } finally { console.log = log; }
   assert.match(said.join('\n'), /^point OP1 .* is gone/);
 });
+
+test('R4.d, R5.v: a hand-in that drops a forwarded fix, or a design that does not answer an inherited one, is refused', () => {
+  const inherits = (list) => (b) => b.replace(/^---\n/, `---\ninherited: ${list}\n`);
+  const both = inherits('["#31: a search field", "#31: a wider column", "OP3 of the old plan"]');
+  const card = { ...acts.cardOf(issue(12, [L('design')], { body: both(top) })) };
+  const at = (lists, front = both) => kept.gaps(card, front(design(lists)));
+  const row = (n, t) => `| CH${n} | ${t} | Leave it. | The person asked. |\n`;
+  // Carried along is no answer.
+  assert.match(at('').join('\n'), /answers 0 of the 2 fix\(es\) that #31 forwarded.*names #31/);
+  assert.match(at(CHS + row(1, '#31: the list gets the field.')).join('\n'), /answers 1 of the 2/);
+  assert.deepStrictEqual(at(CHS + row(1, '#31: the list gets the field.') + row(2, '#31: the column is wider.')), []);
+  // Taken out needs a word of its own.
+  const gone = at(CHS + row(1, 'x'), inherits('[]'));
+  assert.strictEqual(gone.filter((g) => /`inherited` held/.test(g)).length, 3, gone.join('\n'));
+  // The open point of a design that a worker holds at that moment.
+  const held = acts.cardOf(issue(12, [L('design')], { body: design(OPS + '| OP1 | a search field | Found at the bless of #31. | design | #31 is done; the fix belongs to this design. | Take the fix into this design. | |\n') }));
+  assert.match(kept.gaps(held, design('')).join('\n'), /point OP1 \("a search field"\) was on the card and is gone/);
+});
