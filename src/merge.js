@@ -115,8 +115,8 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (!step && !String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
-  // The project said that the step decides nothing, so what it changes asks nobody.
-  const seen = step ? [] : visible(files, setting);
+  // The project said that the step decides nothing, so what it changes asks nobody, but for what runs with the rights of the tool.
+  const seen = visible(files, step ? '!**' : setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
   return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : 'person' };
 }

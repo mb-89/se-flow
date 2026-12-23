@@ -224,7 +224,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
   second time it waits for them, with the reason. A step of the process (R2.e) waits for the person, but for one that says `bless: no`: that one goes in
-  when its rows are green and no open point asks them, whatever it changes. The mark with-person, a send back by the person and `by_rule` hold it all the same,
+  when its rows are green and no open point asks them, whatever it changes but the tool's own file and the workflows. The mark with-person, a send back by the person and `by_rule` hold it all the same,
   and its merge names nobody who blessed it. Where each row that is not green ends with `In the way: <why>`, it waits for
   them at once, with that sentence: a worker could do no more. What is `Missing:` alone is no reason, and neither is the text of the
   template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. At most `max_workers` cards wait for a rework at once, the one that most

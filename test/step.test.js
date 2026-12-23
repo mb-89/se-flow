@@ -200,6 +200,7 @@ test('R5.o: a step that says bless: no goes in with green checks; the mark, a qu
   const to = (card, o) => { const j = merge.judge(card, { files, visible: 'ch5/', branch: true, settings: defaults, ...o }); return `${j.to}: ${j.why}`; };
   assert.strictEqual(to(at(free)), 'accept: ');
   assert.strictEqual(to(at(free), { visible: '' }), 'accept: ', 'what it changes asks nobody');
+  for (const file of ['.flow/flow.html', '.github/workflows/check.yml']) assert.match(to(at(free), { files: [{ file, text: '+x', whole: 'x' }] }), /^wait: a person may see what it changes/, 'what runs with the rights of the tool waits always');
   assert.match(to(at(free.replace('\nbless: no', ''))), /^wait: .*the person blesses its result/);
   assert.match(to(at(free, [], ['se:with-person']), { marked: 'tool' }), /^wait: .*with-person/);
   assert.match(to(at(free.replace('step: gate-5', 'step: gate-4'))), /^wait: .*with-person/, 'the first four chapters');
