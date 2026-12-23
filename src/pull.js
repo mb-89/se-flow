@@ -48,7 +48,7 @@ const forPerson = new Set(def.states.filter((s) => s.person).map((s) => s.id));
 // A design that adds to the person's queue and that nobody asked to have now: no correction, and not urgent.
 const newDesign = (c, ctx, move) => move.act === 'pull' && move.to === 'design' && !move.rework && !ctx.plan.urgent(keyOf(c, ctx));
 
-// A provisional build (SPEC R5.x): its design has no yes, or it stands on work that is not merged yet.
+// A provisional build (SPEC R5.y): its design has no yes, or it stands on work that is not merged yet.
 const ahead = (c, ctx, move) => move.to === 'build' && (move.from === 'wait-input' || c.marks.provisional || ctx.plan.openDeps(keyOf(c, ctx)).length > 0);
 
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.

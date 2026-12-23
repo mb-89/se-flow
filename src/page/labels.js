@@ -23,7 +23,7 @@ module.exports = {
   URGENT: card.labelOf('urgent'),
   // The next phase needs the person while it runs.
   WITH_PERSON: card.labelOf('with-person'),
-  // Built ahead of the bless of its design, or on work that is not merged (SPEC R5.x).
+  // Built ahead of the bless of its design, or on work that is not merged (SPEC R5.y).
   PROVISIONAL: card.labelOf('provisional'),
   // The iteration: ITER + a number (SE's).
   ITER: 'se:iter-',

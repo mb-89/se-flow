@@ -161,7 +161,7 @@ test('T1 opens from disk, one file, no other host', async (b, fake) => {
   eq(errors.length, 0, 'page errors ' + errors.join(' '));
 });
 
-test('R5.x, R5.y: a provisional issue is reviewed once: design, decisions and result; Change takes the other option, and names what is built on it', async (b, fake) => {
+test('R5.y, R5.z: a provisional issue is reviewed once: design, decisions and result; Change takes the other option, and names what is built on it', async (b, fake) => {
   const P = require('../../src/provisional.js');
   const card = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'acts', 'card.md'), 'utf8').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:').replace('| no | ! |', '| no | |').replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '')
     .replace(/(### Open points\n\n\|[^\n]*\n\|[^\n]*\n)/, '$1| OP1 | Which name does it get? | Two fit. | decision | count or tally | count | |\n')

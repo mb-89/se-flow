@@ -743,8 +743,8 @@ function startCockpit() {
   // integrator takes it, else the person (20 Dec).
   let nextKey = null;
   const HUMAN_WORDS = 'for a human: in a session';
-  // Built ahead of the bless of its design (SPEC R5.x): one review takes design, decisions and result. `goesAfter`: the issues whose work must
-  // go into the base first (R5.y). `builtOn`: the issues that stand on one, as far as links and comments are read: a change of it may change them.
+  // Built ahead of the bless of its design (SPEC R5.y): one review takes design, decisions and result. `goesAfter`: the issues whose work must
+  // go into the base first (R5.z). `builtOn`: the issues that stand on one, as far as links and comments are read: a change of it may change them.
   const isProvisional = (i) => labelsOf(i).includes(PROVISIONAL);
   const goesAfter = (i) => (isProvisional(i) ? firstOf((ccache.get(i._key) || {}).comments) : []).map((n) => keyOf(i._repo, n)).filter((k) => (issues.get(k) || {}).state === 'open');
   const builtOn = (k) => [...issues.values()].filter((i) => i.state === 'open' && (isProvisional(i) || labelsOf(i).includes(LABEL.done)) && (openBlockers.get(i._key) || []).concat(goesAfter(i)).includes(k)).map((i) => (k.startsWith(keyOf(i._repo, '')) ? '' : i._repo) + '#' + i.number).sort();

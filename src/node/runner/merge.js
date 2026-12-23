@@ -242,7 +242,7 @@ async function one(ctx, n) {
   const said = (yes.stands && answers.records(card.comments).find((r) => r.c.id === yes.stands)) || yes;
   let start = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
-  // Provisional work (SPEC R5.y): its branch may hold the work of others, so its own goes alone, as the shared branch has it.
+  // Provisional work (SPEC R5.z): its branch may hold the work of others, so its own goes alone, as the shared branch has it.
   const S = shared(repo, { base, branch: settings.provisional_branch });
   const alone = repo.tip(S.branch) ? (await S.open(), S.of(n)) : [];
   const was = start;

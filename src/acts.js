@@ -261,7 +261,7 @@ const ACTS = {
     }
     const t = transition(card.state, 'pull', o.role, to);
     const n = card.number;
-    // A build ahead of a yes, its own or that of the work it stands on (SPEC R5.x).
+    // A build ahead of a yes, its own or that of the work it stands on (SPEC R5.y).
     const ahead = card.state === 'wait-input';
     const on = (t.to === 'build' && o.on) || [];
     const isAhead = t.to === 'build' && (ahead || on.length > 0 || !!(card.marks && card.marks.provisional));

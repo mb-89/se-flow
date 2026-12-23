@@ -1,4 +1,4 @@
-// Provisional work (SPEC R5.x, R5.y), rehearsed with real git: sessions claim and hand in, the integrator runs its one command, the person
+// Provisional work (SPEC R5.y, R5.z), rehearsed with real git: sessions claim and hand in, the integrator runs its one command, the person
 // answers, and the job of flow-merge, with the workflow text that setup writes, moves each issue's own work to main.
 'use strict';
 const test = require('node:test');
@@ -78,7 +78,7 @@ async function start(cards, { setting = 'on' } = {}) {
   return w;
 }
 
-test('R5.x, R5.y: a design that waits is built on the shared branch, its worker decides the open points, others build on it, and main gets each issue\'s own work after its bless', async () => {
+test('R5.y, R5.z: a design that waits is built on the shared branch, its worker decides the open points, others build on it, and main gets each issue\'s own work after its bless', async () => {
   const w = await start([{ n: 1, asks: true }, { n: 2, blockedBy: [1] }, { n: 3 }]);
   try {
     const got = await w.claim(1);
@@ -130,7 +130,7 @@ test('R5.x, R5.y: a design that waits is built on the shared branch, its worker 
   } finally { await w.close(); }
 });
 
-test('R5.y: a no takes the work out of the shared branch and names what stands on it; the rework gets its work back, and nothing is built twice', async () => {
+test('R5.z: a no takes the work out of the shared branch and names what stands on it; the rework gets its work back, and nothing is built twice', async () => {
   const w = await start([{ n: 1, asks: true }, { n: 2, blockedBy: [1] }]);
   try {
     await w.build(1, { 'a.txt': 'a\n', 'shared.txt': 'ONE\ntwo\nthree\n' }, deciding(bodyOf(1, true)));
@@ -157,7 +157,7 @@ test('R5.y: a no takes the work out of the shared branch and names what stands o
   } finally { await w.close(); }
 });
 
-test('R4.f, R5.y: a provisional build is held to its design before its work joins; what others did on the shared branch is no change of its own', async () => {
+test('R4.f, R5.z: a provisional build is held to its design before its work joins; what others did on the shared branch is no change of its own', async () => {
   const w = await start([{ n: 1 }, { n: 2 }]);
   try {
     await w.build(1, { 'a.txt': 'a\n' });
@@ -174,7 +174,7 @@ test('R4.f, R5.y: a provisional build is held to its design before its work join
   } finally { await w.close(); }
 });
 
-test('R5.o, R5.y: a blessed work that conflicts with main and is reworked asks for a second yes, and main gets the rework, not the work of before', async () => {
+test('R5.o, R5.z: a blessed work that conflicts with main and is reworked asks for a second yes, and main gets the rework, not the work of before', async () => {
   const w = await start([{ n: 1 }]);
   try {
     await w.build(1, { 'shared.txt': 'ONE\ntwo\nthree\n' });
@@ -200,7 +200,7 @@ test('R5.o, R5.y: a blessed work that conflicts with main and is reworked asks f
   } finally { await w.close(); }
 });
 
-test('R5.y: work that a later issue changed stays when it is sent back, and its rework goes on top', async () => {
+test('R5.z: work that a later issue changed stays when it is sent back, and its rework goes on top', async () => {
   const w = await start([{ n: 1 }, { n: 2, blockedBy: [1] }]);
   try {
     await w.build(1, { 'a.txt': 'a\n' });
@@ -218,7 +218,7 @@ test('R5.y: work that a later issue changed stays when it is sent back, and its 
   } finally { await w.close(); }
 });
 
-test('R5.y: work whose check is red without the others waits for them as one group, and is not checked again until they are in', async () => {
+test('R5.z: work whose check is red without the others waits for them as one group, and is not checked again until they are in', async () => {
   const w = await start([{ n: 1 }, { n: 2 }]);
   try {
     await w.build(1, { 'a.txt': 'a\n' });
@@ -238,7 +238,7 @@ test('R5.y: work whose check is red without the others waits for them as one gro
   } finally { await w.close(); }
 });
 
-test('R5.y: work that somebody merged there by hand goes to its issue: its decisions, for one review; then its own work goes to main', async () => {
+test('R5.z: work that somebody merged there by hand goes to its issue: its decisions, for one review; then its own work goes to main', async () => {
   const w = await start([{ n: 1, state: 'se:backlog' }, { n: 2 }]);
   try {
     await w.sync();
@@ -267,7 +267,7 @@ test('R5.y: work that somebody merged there by hand goes to its issue: its decis
   } finally { await w.close(); }
 });
 
-test('R5.y: a handed-in build with a blessed design joins too, so that others go on; main moves in the meantime', async () => {
+test('R5.z: a handed-in build with a blessed design joins too, so that others go on; main moves in the meantime', async () => {
   const w = await start([{ n: 1, state: 'se:wait-output', text: bodyOf(1) }, { n: 2, blockedBy: [1] }]);
   try {
     sh(['branch', 'work/ER1.1', 'main'], w.git);
@@ -285,7 +285,7 @@ test('R5.y: a handed-in build with a blessed design joins too, so that others go
   } finally { await w.close(); }
 });
 
-test('R5.x: a branch that holds the provisional work of another issue does not go into main', async () => {
+test('R5.y: a branch that holds the provisional work of another issue does not go into main', async () => {
   const w = await start([{ n: 1 }, { n: 2, state: 'se:wait-output', text: bodyOf(2) }]);
   try {
     await w.build(1, { 'a.txt': 'a\n' });
@@ -304,7 +304,7 @@ test('R5.x: a branch that holds the provisional work of another issue does not g
   } finally { await w.close(); }
 });
 
-test('R5.x: a decision is read however its writer set the stops, and its message reads back as it was', () => {
+test('R5.y: a decision is read however its writer set the stops, and its message reads back as it was', () => {
   const said = provisional.read('Title\n\nWhat the person sees: a word;\na line.\n\nProvisional decisions:\n- A stays. Instead of: B, which goes.\n  Why: "one form", and C. With a no: D.\n- The names pag-007; instead of the names form/... of the design. The register is newer. If no: nothing.\n- E; instead of F. If no: G.\n\nCo-Authored-By: X\n');
   assert.deepStrictEqual(said, { sees: 'a word; a line', decisions: [
     { choice: 'A stays', instead: 'B, which goes', why: '"one form", and C. If no: D' },
@@ -316,7 +316,7 @@ test('R5.x: a decision is read however its writer set the stops, and its message
   assert.deepStrictEqual(provisional.read('Title\n\nNo word of it.').decisions, []);
 });
 
-test('R5.x: nothing but the bless of the person takes provisional work on: no rule, no close, and an end of the claim puts the design back', async () => {
+test('R5.y: nothing but the bless of the person takes provisional work on: no rule, no close, and an end of the claim puts the design back', async () => {
   const yes = { id: 1, body: require('../src/template/bless.js').record({ tab: 'output', act: 'bless', body: bodyOf(1) }), author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-22T10:00:00Z' };
   const card = (state, notes = []) => fromIssue(issue(1, [state, 'se:provisional'], { body: bodyOf(1) }), { comments: notes });
   assert.throws(() => acts.steps(card('se:wait-output'), 'pass', { role: 'tool', text: 'x' }), /is provisional: .*yes of the person/);
@@ -329,7 +329,7 @@ test('R5.x: nothing but the bless of the person takes provisional work on: no ru
   assert.ok(back.steps.some((s) => s.method === 'DELETE' && /provisional/.test(s.path)));
 });
 
-test('R3.b, R5.x: the setting lets a session build a design that waits, never a run of the API box, and never a design for a human or a parked one', () => {
+test('R3.b, R5.y: the setting lets a session build a design that waits, never a run of the API box, and never a design for a human or a parked one', () => {
   const on = { provisional: 'on' };
   const cards = [mk(1, ['se:wait-input']), mk(2, ['se:wait-input', 'se:with-person']), mk(3, ['se:wait-input', 'se:parked']), mk(4, ['se:wait-output']), mk(5, ['se:wait-input'], { blockedBy: [4] }), mk(6, ['se:wait-input'], { blockedBy: [1] })];
   const of = (role, section) => pull.order(Object.assign({ role }, plans(cards, section))).order.map((x) => x.card.number).sort();

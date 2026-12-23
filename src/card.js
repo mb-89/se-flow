@@ -128,7 +128,7 @@ function fromIssue(issue, more) {
 const forHuman = (labels) => stateOf(labels, true) === 'wait-input' && labels.includes(labelOf('with-person'));
 
 // What a review of a card that waits covers (src/template/checks.js bottomLine): its design, its implementation, or both at once,
-// where the build did not wait for the bless of the design (SPEC R5.x).
+// where the build did not wait for the bless of the design (SPEC R5.y).
 const reviewOf = (labels) => (stateOf(labels, true) !== 'wait-output' ? 'design' : labels.includes(labelOf('provisional')) ? 'both' : 'implementation');
 
 module.exports = {

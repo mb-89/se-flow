@@ -1,4 +1,4 @@
-// The shared branch of provisional work (SPEC R5.y; the person, 22 Dec: "a provisional main, and then like a provisional dev, and then everyone
+// The shared branch of provisional work (SPEC R5.z; the person, 22 Dec: "a provisional main, and then like a provisional dev, and then everyone
 // goes on that ... and then we can later move stuff from there to our dev. Just make sure we're not blocking ourselves, or we're not
 // having to redo stuff"). It holds the base and, on top, one merge commit for each hand-in; no push to it is forced. An issue's own
 // work is what its merge commit changed there, so git can apply it elsewhere, or take it out, without the work it stands next to.

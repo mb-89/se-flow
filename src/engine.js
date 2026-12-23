@@ -23,7 +23,7 @@ function reworkPhase(c) {
 // The phase that a worker does next: a step has no design.
 const phaseOf = (c) => ({ ready: steps.isStep(c.body) ? 'build' : 'design', 'input-blessed': 'build', 'sent-back': reworkPhase(c) }[c.state] || null);
 // Whether a claimed card was sent back before its claim. A design that was sent back and repaired waits again, and a build ahead of its
-// yes (SPEC R5.x) came from there.
+// yes (SPEC R5.y) came from there.
 const sentBack = (c) => !!c.answer && c.answer.act === 'send-back' && (c.state !== 'build' || c.answer.tab === 'output');
 
 // Whether a card is linked into a plan: a milestone or another card depends on it.
@@ -60,7 +60,7 @@ const guards = {
   // A claim that ends puts the card back where it was claimed from: the newest answer says so.
   'it was sent back': (c) => (sentBack(c) ? null : 'the newest answer is no send back'),
   'nobody has blessed its design': (c) => (c.marks.provisional && c.comments && !/^bless/.test((c.answer || {}).act) ? null : 'its design has a yes'),
-  // A build that does not wait for the yes to its design (SPEC R5.x).
+  // A build that does not wait for the yes to its design (SPEC R5.y).
   'the setting provisional lets it': (c, ctx) => provisional.off(c, ctx && ctx.settings && ctx.settings.provisional) || null,
   // Git knows it, and no card does.
   'its work was merged by hand': () => 'only node flow.html provisional finds such work',

@@ -1,4 +1,4 @@
-// Provisional work on its shared branch, and the issues it belongs to (SPEC R5.x, R5.y). The git is in src/node/shared.js, the texts in
+// Provisional work on its shared branch, and the issues it belongs to (SPEC R5.y, R5.z). The git is in src/node/shared.js, the texts in
 // src/provisional.js.
 //
 //   here(full, settings)                  the shared branch of the checkout at hand, with the rights of its `origin`

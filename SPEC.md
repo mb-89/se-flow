@@ -356,7 +356,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - b. While fewer than `review_floor` cards wait for the person, a design may run one step further ahead. (UC3, UC6)
 - c. No number splits designers from builders: the order decides. (UC6)
 - d. The person is the only bottleneck. While more than `review_ceiling` cards wait for the person (parked ones too) or
-  are under way to them, no new design starts (a provisional build does, see R5.x): `pull` gives none to an agent or the runner, `propose` proposes none,
+  are under way to them, no new design starts (a provisional build does, see R5.y): `pull` gives none to an agent or the runner, `propose` proposes none,
   and a run or a sweep that was started for one does not take it. Below the mark, only as many designs start as it
   leaves places for. The answer says why and what to do instead. Builds of blessed inputs, cards the person sent back
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)

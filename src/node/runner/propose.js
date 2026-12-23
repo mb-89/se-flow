@@ -3,7 +3,7 @@
 //   - a card that may need a person: a cloud session, told which card to claim. "May need a person" is the
 //     runner's box filter (box_may_take): the mark with-person, a run that stopped on it, sent back
 //     sent_back_limit times in its phase, a build of a workflow file, a card of another repository;
-//   - a provisional build (SPEC R5.x): a session too;
+//   - a provisional build (SPEC R5.y): a session too;
 //   - a design that is not urgent, when batch is on: one sweep (the batch, half the price);
 //   - any other card: `either`. The integrator splits those evenly: it counts its live sessions and its running
 //     runner workflows, and starts each in the box that has fewer (`how integrator`).

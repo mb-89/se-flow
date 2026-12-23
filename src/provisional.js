@@ -1,4 +1,4 @@
-// Provisional work (SPEC R5.x; the person, 22 Dec: "make decisions yourself and mark them as provisional. And then provisionals also end up
+// Provisional work (SPEC R5.y; the person, 22 Dec: "make decisions yourself and mark them as provisional. And then provisionals also end up
 // for me to review. But you can continue to work"). A build that did not wait: its design has no yes of the person, or it stands on
 // handed-in work that is not merged yet. It has the mark `provisional`, and with it nothing merges it and no rule accepts it. The bless of its
 // output takes the design, the decisions and the result at once (src/acts.js), and takes the mark off. Its work joins the shared branch

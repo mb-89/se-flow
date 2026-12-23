@@ -1,4 +1,4 @@
-// `provisional` (SPEC R5.y): the integrator's one command for the shared branch of provisional work (src/node/provisional.js).
+// `provisional` (SPEC R5.z): the integrator's one command for the shared branch of provisional work (src/node/provisional.js).
 const act = require('../node/act.js');
 const project = require('../node/project.js');
 const { client } = require('../node/github-write.js');

@@ -105,7 +105,7 @@ function mayGoOut(...texts) {
   if (found.length) throw new Error(`the text holds private data; expected one that everybody may read: ${found.join('; ')}`);
 }
 
-// What an act must know of the cards around its own (SPEC R5.x): a build, the handed-in work of its open blockers that it stands on; an
+// What an act must know of the cards around its own (SPEC R5.y): a build, the handed-in work of its open blockers that it stands on; an
 // output that is sent back, the provisional issues that stand on it.
 async function around(card, act, opts, notes, request, open) {
   const read = async (end) => (await request('GET', `issues/${card.number}/dependencies/${end}?per_page=100`)).map(acts.cardOf).filter((c) => c.open && c.kind === 'card');

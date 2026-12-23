@@ -381,7 +381,7 @@ function decided(w) {
   return of('design', 'open points').filter((p) => colourOf(p) === 'r').map((p) => [p, of('implementation', 'choices').find((x) => naming(p.id).test(x.text)) || null]);
 }
 const undecided = (w) => decided(w).filter(([, by]) => !by).map(([p]) => p);
-// The generated Bottom line of a review (design, implementation, or both, SPEC R5.x): the lines to answer, most critical first, the
+// The generated Bottom line of a review (design, implementation, or both, SPEC R5.y): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
   const all = [];
