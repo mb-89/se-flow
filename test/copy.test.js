@@ -166,6 +166,13 @@ test('R3.g: the runner reads the cards of now, and a claim reads its card, howev
   assert.ok(w.h.counted.includes(String(card)), 'the claim asked GitHub');
 });
 
+test('R3.a: pull with a number names the way to that issue, and a claim names where its text stands', async () => {
+  const w = begin();
+  await assert.rejects(w.run(['pull', '15', '--as', 'agent']), /takes no number: 15; .*remedy: node flow\.html pull --as agent --card 15$/);
+  const card = ready(w.h)[5].number;
+  assert.match(await w.run(['claim', String(card), '--as', 'agent']), new RegExp(`the chapters to deliver: node flow\\.html pull --as agent --card ${card}`));
+});
+
 test('R3.g: after a write from this machine the next command asks GitHub', async () => {
   const w = begin();
   await w.run(COMMANDS.pull);

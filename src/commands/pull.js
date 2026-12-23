@@ -147,6 +147,7 @@ module.exports = {
   async run(argv) {
     const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift', 'now']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
+    if (o._.length) throw new Error(`pull gives the next issue of the queue, and takes no number: ${o._.join(' ')}; expected --card for one issue; remedy: node flow.html pull --as ${o.as} --card ${o._[0]}`);
     if (o.card) return one(o);
     const started = Date.now();
     const { values } = project.load(o.dir);
