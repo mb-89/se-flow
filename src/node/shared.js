@@ -236,8 +236,27 @@ function shared(repo, { base, branch }) {
       let got = S.takeOut(n, why);
       for (const x of got.conflicts ? S.after(n).reverse() : []) if (S.takeOut(x, `#${n} goes out, and it changed the same lines`).commit) also.push(x);
       if (also.length) got = S.takeOut(n, why);
-      if (got.conflicts) tip = was;
-      return got.conflicts ? got : { ...got, also };
+      if (!got.conflicts) return { ...got, also };
+      tip = was;
+      return S.anew(n, why) || got;
+    },
+    // The branch without the work of `n`, put together once more from the base that it has and what else is there. What no longer fits goes out with it, by
+    // its issue; null where that is the work of nobody.
+    anew(n, why) {
+      const [live, loose] = [S.live(), S.loose()];
+      const all = came(tip).filter((j) => (live.includes(j) || loose.includes(j)) && keyOf(j) !== n);
+      const ids = new Map(live.map((j) => [j.number, j.id]));
+      const also = [];
+      for (;;) {
+        const t = S.on(run(['merge-base', main(), tip]), all.filter((j) => !also.includes(keyOf(j))));
+        if (!t.conflicts) {
+          for (const x of also) tip = repo.commit(repo.tree(tip), [tip], `Take out ${ids.get(x)} #${x}: #${n} goes out, and it changed the same lines`);
+          tip = repo.commit(t.tree, [tip], `Take out ${ids.get(n)} #${n}: ${why}`);
+          return { commit: tip, also };
+        }
+        if (typeof keyOf(t.at) !== 'number') return null;
+        also.push(keyOf(t.at));
+      }
     },
     // It needs no way to the base any more.
     settle(n, why) { tip = repo.commit(repo.tree(tip), [tip], `Take in #${n}: ${why}`); },

@@ -174,12 +174,19 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
       did.push(got.conflicts ? `#${n} was ${why} and stays on ${S.branch}: ${refs(after) || 'later work'} changed the same lines (${list(got.conflicts)}); its next hand-in goes on top.`
         : `#${n} went out of ${S.branch}, for it was ${why}.${(got.also || []).length ? ` With it went ${refs(got.also)}, for ${got.also.length > 1 ? 'they' : 'it'} changed the same lines.` : after.length ? ` Look at what stands on it: ${refs(after)}.` : ''}`);
     }
+    // The commit that was handed in: a merge that did not go through may have left the tool's own on the branch.
+    const works = new Map();
+    const workOf = async (c) => {
+      const tip = repo.tip(acts.branchOf(c));
+      return !tip || !S.worksIn(tip).length ? tip : repo.at(handedHead(await saidOf(c.number)));
+    };
     // What waits and is not there: it joins, and first what others stand on.
     const wants = async (c) => {
-      const tip = repo.tip(acts.branchOf(c));
+      const tip = await workOf(c);
+      works.set(c.number, tip);
       const mine = S.of(c.number);
       // A newer hand-in than the one that is there, for the branch was gone.
-      return !!tip && !S.worksIn(tip).length && (!mine.length || (!mine.some((j) => [j.work, j.commit].includes(tip)) && handedHead(await saidOf(c.number)) === tip));
+      return !!tip && (!mine.length || (!mine.some((j) => [j.work, j.commit].includes(tip)) && handedHead(await saidOf(c.number)) === tip));
     };
     let left = [];
     for (const c of waiting) if (!back.has(c.number) && (await ours(c) || S.foreign(S.main, repo.tip(acts.branchOf(c)), c.number).length) && await wants(c)) left.push(c);
@@ -188,7 +195,7 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
       more = false;
       for (const c of left) {
         const branch = acts.branchOf(c);
-        const tip = repo.tip(branch);
+        const tip = works.get(c.number);
         const outs = S.outs(c.number);
         if (outs.some((j) => [j.work, j.commit].includes(tip))) {
           const [, by] = OUT_WHY.exec(outs[outs.length - 1].why) || [];
@@ -200,7 +207,7 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
           if (got.commit) { did.push(`#${c.number} joined ${S.branch}.`); says.delete(c.number); more = true; } else if (got.conflicts) says.set(c.number, { why: `it is handed in and does not fit on ${S.branch} (${list(got.conflicts)})`, back: S.mixed(tip, c.number), then: ': nothing can be built on it before its merge' }); else if (got.why) says.set(c.number, { why: got.why, back: true });
         } catch (e) { if (e.fault) throw e; says.set(c.number, { why: `it did not join ${S.branch}: ${e.message}` }); }
       }
-      left = left.filter((c) => !back.has(c.number) && !S.of(c.number).some((j) => j.work === repo.tip(acts.branchOf(c))));
+      left = left.filter((c) => !back.has(c.number) && !S.of(c.number).some((j) => j.work === works.get(c.number)));
     }
     // One that holds its own work alone goes into the base without this branch. For any other this is the only way, and a worker makes it fit.
     for (const [n, { why, back: again, then = '' }] of says) {

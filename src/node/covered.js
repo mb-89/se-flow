@@ -71,18 +71,22 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   // The commits of a branch that others share are the work of nobody, and a join is its issue's. No words of another commit make it so: a worker may write the same.
   const common = new Set([...line, ...joins.map((j) => j.commit)]);
   const range = (j) => { const before = c.inside(j.onto); return [...c.inside(j.work)].filter((x) => !before.has(x)).concat(j.commit); };
-  // The lines of each of these commits.
-  const patches = (commits, files = []) => (commits.length ? patchOf(repo, [...SHOW, '--format=%x1e%H', ...commits, ...(files.length ? ['--', ...files.map((f) => `:(literal)${f}`)] : [])]).split(/^\x1e/m).slice(1).map((t) => ({ ...c.by.get(t.slice(0, 40)), map: lines(t) })) : []);
+  // The lines of each of these commits, the newest first: git forgets the parents of a commit that it has shown, and a merge that comes after one of its
+  // parents would then be compared with a merge that has no common start.
+  const newest = new Map(c.all.map((x, i) => [x.commit, -i]));
+  const patches = (commits, files = []) => (commits.length ? patchOf(repo, [...SHOW, '--format=%x1e%H', ...[...commits].sort((a, b) => newest.get(a) - newest.get(b)), ...(files.length ? ['--', ...files.map((f) => `:(literal)${f}`)] : [])]).split(/^\x1e/m).slice(1).map((t) => ({ ...c.by.get(t.slice(0, 40)), map: lines(t) })) : []);
   // Those of these commits that change no other file.
   const within = (commits, files) => (commits.length ? run(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x1e%H', ...commits], { whole: true }).split('\x1e').slice(1).map((t) => t.split('\n').filter(Boolean)).filter(([, ...all]) => all.length && all.every((f) => files.has(f))).map(([x]) => x) : []);
   const add = (into, map, sign = 1) => { for (const [key, n] of map) into.set(key, (into.get(key) || 0) + sign * n); };
   const holds = (map, part) => { const words = [...part].filter(([key, n]) => n && isWord(key) && isText(key)); return words.length > 0 && words.every(([key, n]) => Math.sign(map.get(key) || 0) === Math.sign(n) && Math.abs(map.get(key)) >= Math.abs(n)); };
 
-  // `own`: what may go in; `read`: what must.
-  const [own, read] = [new Map(), new Map()];
+  // By the commit that was read: `own`, what may go in, and `read`, what must; `last`: whether its last own commit with a line adds it (1) or takes it away (-1).
+  // `free`: what needs no yes.
+  const parts = [];
+  const free = new Map();
   // The work of others that these commits hold: whose it is, 0 where it went out.
   const beneath = new Map();
-  for (const [a, b] of more) between(repo, a, b, own);
+  for (const [a, b] of more) between(repo, a, b, free);
   for (const { number, head, at = Infinity } of heads) {
     const all = c.inside(head);
     // What somebody gave to an issue after the yes was not read as its work.
@@ -98,7 +102,12 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
       if (repo.onlyBase(tip, head, from) || (m.commit && repo.tree(m.commit) === repo.tree(tip))) return [];
     }
     const each = patches([...mine]);
-    for (const x of each) for (const map of [own, read]) add(map, x.map);
+    const [own, read, last] = [new Map(), new Map(), new Map()];
+    parts.push({ head, own, read, last });
+    for (const x of each) {
+      for (const map of [own, read]) add(map, x.map);
+      for (const [key, n] of x.map) if (n && isText(key) && !last.has(key)) last.set(key, Math.sign(n));
+    }
     // A rebase or a squash makes the commit of another issue anew, and it stays theirs: it is whole in what was written here before theirs went out. Only a
     // rebase keeps its words and the time of writing. Else both may have written the same: then the change may lack it no more than it may bring it alone.
     const files = new Set([...read.keys()].map(nameOf));
@@ -110,13 +119,14 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
       if (!same && !holds(before, x.map)) continue;
       const theirs = new Map([...x.map].filter(([key, n]) => !each.some((y) => y.written > went && Math.sign(y.map.get(key) || 0) === Math.sign(n))));
       add(own, theirs, -1);
+      for (const key of theirs.keys()) last.delete(key);
       if (same) add(read, theirs, -1);
     }
   }
   const out = [];
   const say = (key, n, more = {}) => out.push({ key, n, more, file: nameOf(key), line: key.split('\0')[1].trim(), of: 0 });
   // Who may add a line of a file may add the file that holds it.
-  const has = new Set([...own].filter(([key, n]) => n > 0 && isText(key)).map(([key]) => nameOf(key)));
+  const has = new Set([free, ...parts.map((p) => p.own)].flatMap((map) => [...map]).filter(([key, n]) => n > 0 && isText(key)).map(([key]) => nameOf(key)));
   const texts = new Map();
   const text = (commit, file) => {
     const at = `${commit}:${file}`;
@@ -125,18 +135,27 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   };
   const count = (commit, key) => text(commit, nameOf(key)).filter((l) => l === key.split('\0')[1].slice(1)).length;
   const stands = (key) => heads.some((i) => count(i.head, key));
+  // How often they all add a line (`sign` 1) or take it away (-1). What one of them did against that counts only where its commit still shows it so: a line
+  // that it took away and got back with a later merge was read there.
+  const shows = (p, key, sign) => (sign > 0) === count(p.head, key) > 0;
+  // Where it took the line away and wrote it once more, that is its last word: it adds the line.
+  const does = (p, which, key) => p[which].get(key) || (p.last.get(key) > 0 && shows(p, key, 1) ? 1 : 0);
+  const sum = (which, key, sign) => parts.map((p) => [p, does(p, which, key)]).filter(([p, n]) => n * sign > 0 || !isText(key) || shows(p, key, n)).reduce((all, [, n]) => all + n, 0);
   const takes = new Map();
   const taken = (key) => { const f = nameOf(key); if (!takes.has(f)) takes.set(f, patches([...beneath.keys()], [f])); return takes.get(f).filter((x) => x.map.get(key) < 0).map((x) => beneath.get(x.commit)); };
   const got = between(repo, from, tip);
   for (const [key, n] of got) {
-    const mine = own.get(key) || 0;
+    const mine = (free.get(key) || 0) + sum('own', key, n < 0 ? -1 : 1);
     // A line that only moved, and holds no word, is a brace that the comparison took for another.
-    if (!(n > 0 ? n <= mine || (key.endsWith('\0the file itself') && has.has(nameOf(key))) : n < 0 ? n >= mine : own.has(key) || !isWord(key))) say(key, n);
+    if (!(n > 0 ? n <= mine || (key.endsWith('\0the file itself') && has.has(nameOf(key))) : n < 0 ? n >= mine : free.has(key) || parts.some((p) => p.own.has(key)) || !isWord(key))) say(key, n);
     // A line that they read stands in a commit that they read.
     else if (n > 0 && isText(key) && !stands(key)) say(key, n, { under: [...new Set(taken(key))].filter(Boolean) });
   }
   // What they read and the change lacks: the last of these commits has it so. A line that the base changed as well may stand there already. A hand-in lacks what others brought before.
-  const short = [...read].filter(([key, n]) => isText(key) && isWord(key) && (n > 0 ? (got.get(key) || 0) < n && !count(tip, key) && stands(key) : n < 0 && (got.get(key) || 0) > n && count(from, key) && count(tip, key) >= count(from, key) && !stands(key)));
+  // An older branch of another issue may still show what the newest one of its own does not.
+  const inIts = (key, sign) => parts.some((p) => does(p, 'read', key) * sign > 0 && shows(p, key, sign));
+  const short = [...new Set(parts.flatMap((p) => [...p.read.keys()]))].filter((key) => isText(key) && isWord(key)).flatMap((key) => [1, -1].map((sign) => [key, sum('read', key, sign), sign]))
+    .filter(([key, n, sign]) => n * sign > 0 && (got.get(key) || 0) * sign < n * sign && inIts(key, sign) && (sign > 0 ? !count(tip, key) : count(from, key) && count(tip, key) >= count(from, key)));
   if (short.length && base === from) {
     const moved = new Map();
     for (const { head } of heads) for (const b of run(['merge-base', '--all', from, head]).split('\n')) between(repo, b, from, moved);

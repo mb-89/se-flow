@@ -669,6 +669,8 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   await page.click('#tabs [data-tab="plan"]');
   eq(JSON.stringify(await page.$$eval('#plan [data-plan-repo]', (g) => g.map((x) => x.dataset.planRepo))), '["acme/proj","acme/obs","acme/gone","acme/locked"]', 'plan groups');
   eq(await page.$$eval('[data-plan-repo="acme/obs"] [data-plan-item]', (r) => r.length), 2, 'obs rows');
+  // The Plan reads the finished issues of each once: that is paid for too.
+  await until(() => ['proj', 'obs'].every((x) => fake.log.some((r) => r.query.state === 'closed' && r.path === `/repos/acme/${x}/issues` && r.status)), 5000, 'the finished issues of both');
   // Each repository polls with its own ETag; unchanged polls cost nothing.
   const rate0 = fake.rateUsed; const n0 = fake.log.length;
   await until(async () => fake.log.slice(n0).filter((r) => isListPoll(r) && r.path.includes('/acme/obs/')).length >= 3, 5000, 'obs polls');

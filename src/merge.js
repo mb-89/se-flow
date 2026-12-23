@@ -166,17 +166,23 @@ function handedHead(comments) {
 
 // ---------- what comes after a merge that did not go ----------
 
+// A question of the tool to the person.
+const isAsked = (c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS);
+
 // How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
 // a plain comment asks for nothing, and a session writes with the token of the person. A conflict over which their yes stood
-// counts no more, for the next one is of another change of the base. A red check counts still: it may be red for good.
+// counts no more, for the next one is of another change of the base. A red check counts still: it may be red for good. Where the tool asked
+// them because no try was left, their bless gives it one more.
 function tries(comments) {
   let n = 0;
   let last = null;
+  let asked = false;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
+    if (isAsked(c)) asked = true;
     if (r && byTool(r) && r.stands) n -= last && last.conflict ? 1 : 0;
     else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output') { n += 1; last = r; }
-    else if (r && ofPerson(r) && r.act !== 'bless') n = 0;
+    else if (r && ofPerson(r)) { n = r.act !== 'bless' ? 0 : asked ? Math.min(n, TRIES - 1) : n; asked = false; }
   }
   return n;
 }
@@ -184,7 +190,7 @@ function tries(comments) {
 // The sentence the tool asks the person with, or '' where it asks nothing, or an answer or a new hand-in came since.
 function waitsFor(comments) {
   const all = (comments || []).filter(answers.trusted);
-  const i = all.findLastIndex((c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS));
+  const i = all.findLastIndex(isAsked);
   if (i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c))) return '';
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }

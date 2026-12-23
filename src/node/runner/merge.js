@@ -355,15 +355,17 @@ async function one(ctx, n) {
       m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
       works = m.works;
       const bare = m.conflicts ? [] : bareOf(m.commit, cards.map((x) => yesOf(x.card)));
-      // What only another issue brings, for both add it, comes with that one; and so does what another issue hides in the branch that they read.
-      const by = (x) => (x.under || (x.lacks ? [x.of] : [])).filter((y) => S.of(y).length && !cards.some((z) => z.card.number === y));
-      if (bare.length && bare.every((x) => by(x).length)) {
+      // What another issue brings, takes away or hides in the branch that they read comes with that one.
+      const by = (x) => (x.under || [x.of]).filter((y) => S.of(y).length && !cards.some((z) => z.card.number === y));
+      if (bare.some((x) => by(x).length)) {
         for (const x of bare.flatMap(by)) tied.add(x);
         why = `alone it is not what you read: ${inWords(bare)}`;
         i -= 1;
         continue;
       }
       if (bare.length && bare.every((x) => x.under)) return failed('is not what its branch shows', `Work that its branch holds is no longer on \`${S.branch}\`, and hid these lines of it: ${inWords(bare)}. Merge \`origin/${S.branch}\` into it.`);
+      // No other open issue brings the rest, so waiting helps nobody.
+      if (bare.length) return failed('is not what the yes was for', `These lines differ: ${inWords(bare)}. Take back what is not its own; what is its own, and what it lacks, write in a commit of its own.`);
     }
     if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`, true);
     if (m.commit !== tip && !ctx.dryRun) {

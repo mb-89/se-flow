@@ -1,0 +1,131 @@
+// No yes waits for good (SPEC R5.z): what the person blessed goes into main, or back to a worker, or to them with a question; here in the cases
+// in which the tool once said the same refusal in each look. Found by the stories of provisional-random.test.js with more issues and steps.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { sh } = require('./actions.js');
+const { DEV, DESIGN, bodyOf, within } = require('./provisional-world.js');
+const { uncovered } = require('../src/node/covered.js');
+const { repository } = require('../src/node/repository.js');
+
+const issues = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1 }));
+// #2 waits for #1 in its text.
+const AFTER = bodyOf(2).replace('blocked_by: []', 'blocked_by: [1]');
+
+test('R5.z: the shared branch is gone, and the branch of a blessed issue is at the tool\'s own commit: its work joins again from the commit that was read', within(issues(2), async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'b.txt': 'b\n' });
+  await w.answer(2, 'bless');
+  // A check without a verdict leaves the branch at the own work of #2 alone.
+  w.check = () => 'cancelled';
+  await w.look();
+  w.check = () => 'success';
+  sh(['branch', '-D', DEV], w.git);
+  assert.match((await w.sync()).did.join('\n'), /#2 joined provisional\/dev/);
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.at(2)], [['b.txt', 'shared.txt'], 'closed']);
+}));
+
+test('R5.z: a dropped issue goes out also where another one stands between its two hand-ins: that one goes back to a worker, and stands on nothing closed', within(issues(3), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo A B\nthree\n' });
+  await w.build(3, { 'c.txt': 'c\n' });
+  await w.answer(1, 'send back', { text: 'And C.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
+  await w.answer(2, 'bless');
+  Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
+  assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\. With it went #2, for it changed the same lines\.\n#2 goes back to a worker/);
+  assert.deepStrictEqual([w.show(DEV, 'shared.txt'), w.show(DEV, 'c.txt')], ['one\ntwo\nthree', 'c']);
+  await w.claim(2);
+  w.solve('work/ER1.2', DEV, { 'shared.txt': 'one\ntwo B\nthree\n' }, 'Take in the shared branch');
+  await w.push(2, bodyOf(2));
+  await w.answer(2, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(2)], ['one\ntwo B\nthree', 'closed']);
+}));
+
+// #1 goes out after a no, and does not fit any more, so its worker merges the shared branch: what went out does not come back by itself.
+const reworked = async (w, files) => {
+  await w.answer(1, 'send back', { text: 'No.' });
+  await w.sync();
+  await w.build(3, { 'c.txt': 'c 3\n' });
+  await w.claim(1);
+  w.solve('work/ER1.1', DEV, { 'c.txt': 'c 3\nc 1\n', ...files }, 'Take in the shared branch');
+  await w.push(1, bodyOf(1));
+};
+
+test('R5.z: a line that the newest work of an issue has no more is asked of nobody, though the older branch of another one still shows it', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER) }, { n: 3 }], async (w) => {
+  await w.build(1, { 'a.txt': 'the first try\n', 'c.txt': 'c 1\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo B\nthree\n' }, AFTER);
+  await reworked(w, { 'shared.txt': 'one\ntwo B A\nthree\n' });
+  assert.ok(!w.files('work/ER1.1').includes('a.txt') && w.files('work/ER1.2').includes('a.txt'));
+  for (const n of [1, 2, 3]) await w.answer(n, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt'), [1, 2, 3].map(w.at)], [['c.txt', 'shared.txt'], 'one\ntwo B A\nthree', ['closed', 'closed', 'closed']]);
+}));
+
+test('R5.z: a line that an issue took away once, and that stands in its newest work again, is the line of who wrote it', within(issues(3), async (w) => {
+  await w.build(2, { 'b.txt': 'b\n', 'shared.txt': 'one\ntwo B\nthree\n' });
+  await w.build(1, { 'b.txt': null, 'c.txt': 'c 1\n' });
+  await reworked(w, { 'shared.txt': 'one\ntwo B A\nthree\n' });
+  assert.ok(w.files('work/ER1.1').includes('b.txt'));
+  // Neither goes without the other.
+  await w.answer(2, 'send back', { text: 'And more.' });
+  await w.build(2, { 'shared.txt': 'one\ntwo B A B\nthree\n' });
+  for (const n of [1, 2, 3]) await w.answer(n, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), [1, 2, 3].map(w.at)], [['b.txt', 'c.txt', 'shared.txt'], ['closed', 'closed', 'closed']]);
+}));
+
+// Both take the same line away; #1 gets a no, so the line comes back on the shared branch, and #1 writes that it stays.
+const both = async (w) => {
+  await w.claim(1); await w.claim(2);
+  w.write(2, { 'shared.txt': 'two\nthree\n', 'b.txt': 'b\n' }); await w.push(2, bodyOf(2));
+  w.write(1, { 'shared.txt': 'two\nthree\n' }); await w.push(1, bodyOf(1));
+  await w.answer(1, 'send back', { text: 'Leave it.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo\nthree\n', 'a.txt': 'a\n' });
+};
+
+test('R5.z: one takes a line away, and another one takes it away and writes it again after the no: the last word stays, and both go in', within(issues(2), async (w) => {
+  await both(w);
+  for (const n of [1, 2]) await w.answer(n, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt'), w.at(1), w.at(2)], [['a.txt', 'b.txt', 'shared.txt'], 'one\ntwo\nthree', 'closed', 'closed']);
+}));
+
+test('R5.z: where the change is not what was read, and no other open issue brings the rest, a worker gets the lines: the yes does not wait for good', within(issues(2), async (w) => {
+  await both(w);
+  Object.assign(w.issues[1], { state: 'closed', state_reason: 'completed' });
+  await w.sync();
+  await w.answer(2, 'bless');
+  assert.match(await w.look(), /#2: is not what the yes was for; back for rework/);
+  assert.match(w.words(2), /it is not what the yes was for\.[^]*These lines differ: shared\.txt "- one" of #1\. Take back.*write in a commit of its own\./);
+  assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:provisional se:sent-back']);
+}));
+
+test('R5.z: what main took away and brought back is no removal of the worker who merged main in between, wherever git comes to that merge', within(issues(1), async (w) => {
+  await w.claim(1);
+  w.write(1, { 'a.txt': 'a\n' });
+  const m = w.clone('work/ER1.1');
+  const first = sh(['rev-parse', 'HEAD'], m);
+  w.main({ 'shared.txt': 'one\nthree\n' });
+  // The worker takes main in, and then the shared branch, where its first commit stands already: git comes to that one first.
+  sh(['pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main'], m);
+  sh(['checkout', '-q', '-b', 'dev', first + '~1'], m);
+  sh(['merge', '-q', '--no-ff', '-m', 'Provisional ER1.1 #1', first], m);
+  w.put(m, { 'other.txt': 'o\n' }, 'Of nobody');
+  sh(['checkout', '-q', 'work/ER1.1'], m);
+  sh(['merge', '-q', '--no-edit', 'dev'], m);
+  w.main({ 'shared.txt': 'one\ntwo\nthree\n' });
+  sh(['fetch', '-q'], m);
+  const [head, dev, main] = ['HEAD', 'dev', 'origin/main'].map((x) => sh(['rev-parse', x], m));
+  sh(['checkout', '-q', '-B', 'alone', main], m);
+  w.put(m, { 'a.txt': 'a\n' }, 'Its own work alone');
+  const repo = repository({ tree: m, repo: 'o/r' });
+  const ask = (tip) => uncovered(repo, { from: main, tip: sh(['rev-parse', tip], m), shared: dev, issues: [{ number: 1, head }] }).map((x) => x.line);
+  assert.deepStrictEqual(ask('alone'), []);
+  w.put(m, { 'shared.txt': 'one\nthree\n' }, 'And more');
+  assert.deepStrictEqual(ask('alone'), ['- two']);
+}));

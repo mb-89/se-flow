@@ -50,22 +50,32 @@ async function play(seed) {
   const merge = (n, branch) => {
     const m = w.clone(`work/ER1.${n}`);
     const [mine, theirs, both] = [`work/ER1.${n}`, branch, sh(['merge-base', `work/ER1.${n}`, branch], w.git)].map(lines);
-    try { sh(['merge', '-q', '--no-edit', '-X', 'ours', `origin/${branch}`], m); } catch (x) { sh(['checkout', '-q', '--ours', '.'], m); sh(['add', '-A'], m); sh(['commit', '-q', '--no-edit'], m); }
+    try { sh(['merge', '-q', '--no-edit', '-X', 'ours', `origin/${branch}`], m); } catch (x) {
+      // Where its side has no such file, the file goes.
+      for (const f of FILES) try { sh(['checkout', '-q', '--ours', f], m); } catch (y) { if (/does not have our version/.test(y.message)) sh(['rm', '-q', f], m); }
+      sh(['add', '-A'], m); sh(['commit', '-q', '--no-edit'], m); }
     sh(['push', '-q', 'origin', `work/ER1.${n}`], m);
     // What its hand took away: a line of one side that the other side did not take away.
     const now = lines(`work/ER1.${n}`);
     for (const [a, b] of [[mine, theirs], [theirs, mine]]) takes[n].push(...a.filter((l) => !now.includes(l) && !(both.includes(l) && !b.includes(l))));
+    // And what git shows as taken away in the merge itself.
+    takes[n].push(...sh(['show', '--remerge-diff', '-U0', '--format=', 'HEAD'], m).split('\n').filter((l) => /^-(?!--|<<<|===|>>>|\|\|\|)/.test(l)).map((l) => l.slice(1)));
   };
   // It takes the lines out that the refusal names, and puts back what is missing.
   const mend = (n, words) => {
-    const bad = [...words.matchAll(/(\w+\.txt) "([+-]) ([^"]*)"/g)];
+    // What it lacks goes the other way.
+    const bad = [...words.matchAll(/(\w+\.txt) "(lacks )?([+-]) ([^"]*)"/g)].map(([, f, lacks, sign, l]) => ['', f, lacks ? { '+': '-', '-': '+' }[sign] : sign, l]);
     log.push(`mend #${n}: ${words}`);
-    w.write(n, Object.fromEntries(FILES.filter((f) => bad.some((b) => b[1] === f)).map((f) => [f, `${text(`work/ER1.${n}`, f).filter((l) => !bad.some((b) => b[1] === f && b[2] === '+' && b[3] === l)).concat(bad.filter((b) => b[1] === f && b[2] === '-').map((b) => b[3])).join('\n')}\n`])));
+    const to = FILES.map((f) => [f, text(`work/ER1.${n}`, f), text(`work/ER1.${n}`, f).filter((l) => !bad.some((b) => b[1] === f && b[2] === '+' && b[3] === l)).concat(bad.filter((b) => b[1] === f && b[2] === '-').map((b) => b[3]))]).filter(([, a, b]) => String(a) !== String(b));
+    if (to.length) w.write(n, Object.fromEntries(to.map(([f, , b]) => [f, `${b.join('\n')}\n`])));
   };
   const build = async (n) => {
     const again = state(n) === 'sent-back';
     await w.claim(n);
     if (again) merge(n, 'main');
+    // The words of the tool say which lines are not what was read.
+    const why = again && w.issues[n].notes.map((c) => c.body).filter((t) => t.includes('se:answer')).pop();
+    if (why && why.includes('is not what the yes was for')) mend(n, why.replace(/<!--[^]*?-->/g, ''));
     w.write(n, edit(n, (f) => text(`work/ER1.${n}`, f)));
     const push = () => w.push(n, bodyOf(n));
     try { await push(); } catch (e) {
@@ -73,7 +83,8 @@ async function play(seed) {
       else if (/which is not on provisional\/dev/.test(e.message)) await w.sync();
       else if (/conflicts with provisional\/dev/.test(e.message)) merge(n, DEV);
       else throw e;
-      try { await push(); } catch (x) { if (!/changes what no commit of it says/.test(x.message)) throw x; mend(n, x.message); await push(); }
+      // The refusal names a few lines at a time.
+      for (let i = 0; ; i += 1) try { await push(); break; } catch (x) { if (i > 4 || !/changes what no commit of it says/.test(x.message)) throw x; mend(n, x.message); }
     }
   };
   const state = (n) => w.at(n).replace(/se:|provisional ?/g, '');
@@ -109,7 +120,7 @@ async function play(seed) {
       else if (kind === 'red') { w.check = () => 'failure'; log.push(await w.look()); w.check = () => 'success'; }
       else if (kind === 'look') log.push(await w.look());
       if (kind === 'sync' || d.under(0.3)) log.push((await w.sync()).did.join('\n'));
-      if (process.env.FLOW_SHOW) log.push(sh(['log', '--graph', '--format=%h %s', DEV, '^main'], w.git), ...FILES.map((f) => `${f}: ${text(DEV, f)} | ${text('main', f)}`));
+      if (process.env.FLOW_SHOW) log.push(sh(['log', '--graph', '--format=%h %s', '--branches', '^main'], w.git), ...FILES.map((f) => `${f}: ${text(DEV, f)} | ${text('main', f)}`));
       safe(step);
     }
     // The person reads all that is left, and workers do what they get back.
