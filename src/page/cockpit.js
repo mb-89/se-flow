@@ -2586,7 +2586,7 @@ function startCockpit() {
     }
     return out;
   }
-  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => showView('queues') });
+  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => $('#tabs [data-tab="queues"]').click() });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));

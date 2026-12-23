@@ -5570,6 +5570,19 @@ test('R5.e: Size is what GitHub says the repository takes; its row asks once for
   eq(await row.locator('summary b').textContent(), '700 KB', 'the number of today');
 });
 
+test('R5.e: a tap on "Waiting for you" opens the list as its tab does, and the list reads what its rows need', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 First' });
+  fake.add({ number: 2, title: 'AA2 Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, blockedBy: [1], comments: [{ body: answer('input', 'bless', INPUT_BODY) }] });
+  inGit(fake, growing(1));
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const reads = () => fake.log.map((r) => r.path.split('/issues/')[1]).filter(Boolean).join();
+  eq(reads(), '', 'nothing is read beside Statistics');
+  await page.click('#statistics .row:has-text("Waiting for you")');
+  await until(() => /2\/comments/.test(reads()) && /2\/dependencies/.test(reads()), 5000, 'the comments and the blockers');
+});
+
 test('R5.e, R5.a: a token that may not read Actions keeps its place and all other numbers; the old check time stays, and one that is found anew comes back', async (b, fake) => {
   seedPace(fake);
   inGit(fake, growing(2));
