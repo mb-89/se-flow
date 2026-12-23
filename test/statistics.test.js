@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { tmp } = require('./tmp.js');
 const { update } = require('../src/node/statistics.js');
 const N = require('../src/statistics.js');
@@ -130,4 +130,18 @@ test('R5.e: a clone whose history does not come writes nothing; a history that w
   o.git(o.work, 'checkout', '-q', '--orphan', 'new'); o.git(o.work, 'branch', '-D', 'main'); o.git(o.work, 'branch', '-m', 'main');
   o.day(3, 'a.js', 9);
   assert.deepStrictEqual(update(o.clone(), 'main').points.map((p) => [p.day, p.lines]), [['2026-12-01', 3], ['2026-12-02', 4], ['2026-12-03', 9]]);
+});
+
+test('R5.e: where the branch does not take the count, the command says so in one line, ends well, and the next run counts', () => {
+  const o = origin();
+  o.day(1, 'a.js', 3);
+  const one = o.clone(), refs = o.refs();
+  const hook = path.join(o.bare, 'hooks', 'update');
+  fs.writeFileSync(hook, '#!/bin/sh\necho "not here" >&2\nexit 1\n', { mode: 0o755 });
+  const run = () => spawnSync(process.execPath, [require('./built.js'), 'statistics'], { cwd: one, encoding: 'utf8' });
+  const r = run();
+  assert.deepStrictEqual([r.status, r.stdout.trim().split('\n').length, o.refs()], [0, 1, refs], r.stdout + r.stderr);
+  assert.match(r.stdout, /^Nothing is written: the branch flow\/statistics did not take the count \(.*\)\. The next run counts these days; go on without it\.$/m);
+  fs.rmSync(hook);
+  assert.match(run().stdout, /^Counted 1 day\(s\): 3 lines of code/);
 });

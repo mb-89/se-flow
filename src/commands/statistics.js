@@ -10,9 +10,10 @@ module.exports = {
   run(argv) {
     const o = args.parse(argv, ['dir', 'json'], ['json']);
     const { root } = project.load(o.dir);
-    const { days, points, wrote } = update(root, project.effective(o.dir).values.runner_base);
+    const { days, points, wrote, why } = update(root, project.effective(o.dir).values.runner_base);
     const last = points[points.length - 1];
-    if (o.json) console.log(JSON.stringify({ wrote, days, last }, null, 2));
+    if (o.json) console.log(JSON.stringify({ wrote, days, last: last || null, ...(why ? { why } : {}) }, null, 2));
+    else if (why) console.log(`Nothing is written: ${why}. The next run counts these days; go on without it.`);
     else console.log(`${wrote ? `Counted ${days.length} day(s)` : 'Nothing is new'}: ${last.lines} lines of code and ${last.tests} tests on ${last.day}.`);
     return 0;
   },

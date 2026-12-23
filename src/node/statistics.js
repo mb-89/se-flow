@@ -45,7 +45,8 @@ function update(dir, base) {
   const tree = git(['mktree'], { cwd: dir, input: `100644 blob ${blob}\t${N.FILE}\n` });
   const commit = run('-c', `user.name=${BOT}`, '-c', `user.email=${BOT_EMAIL}`, 'commit-tree', tree, ...(tip ? ['-p', tip] : []), '-m', `Statistics up to ${points[points.length - 1].day} [skip ci]`);
   try { run('-c', 'core.hooksPath=/dev/null', 'push', '-q', 'origin', `${commit}:refs/heads/${N.BRANCH}`); } catch (e) {
-    throw refuse(`the branch ${N.BRANCH} did not take the count (${e.message})`, 'a push that Git takes', 'run it again: another session may have counted in this moment');
+    // The count is no reason to hold anybody up: the next run counts the same days.
+    return { days: [], points: was ? was.points : [], wrote: false, why: `the branch ${N.BRANCH} did not take the count (${e.message.split('\n')[0].trim()})` };
   }
   return { days: points, points: now.points, wrote: true };
 }

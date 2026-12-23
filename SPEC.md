@@ -149,7 +149,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   are left out, and tests have their own number. It asks GitHub only when the person clicks Update, says when that was last, and keeps
   the numbers on the device. A click costs little: the lines and the tests of each day stand in one file, which the command `statistics`
   counts from a clone and keeps on the branch `flow/statistics`; the integrator runs it at its first round and after a merge. It counts
-  only new days, and a clone without the history it needs changes nothing. What came after the file the page takes from one comparison,
+  only new days, and a clone without the history it needs changes nothing. Where Git does not take the file, it says so in one line, and
+  the round goes on. What came after the file the page takes from one comparison,
   where GitHub gives that whole; else these charts end at the day of the file and say so. With no file, the burn-down is there. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
   person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
