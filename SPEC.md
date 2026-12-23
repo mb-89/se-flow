@@ -66,6 +66,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   iteration is one milestone. (UC2)
 - d. An agent attaches a find to an open card that it fits (`new --attach`): one comment, which the next worker of the card and the
   person read. A card that no worker starts again takes none. (UC1)
+- e. A step of the process is a small card (`new step`): it names its step, and its one chapter is the result. The work is on the branch
+  `work/<id>` before the card is there, so there is no design to bless: the card waits for the bless of its output at once, with its pull request.
+  A send back, a yes with changes and the merge are those of every output. No rule lets a step in without the person. (UC1, UC4, UC5)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
@@ -310,7 +313,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   an open point of the Design of that issue, or an entry of its `inherited` where it has no Design yet, and says which issue it came from. Nothing
   else of the plan changes, and a bless with only such lines is a plain bless. The named issue is an open work item that waits for the blessed
   one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
-  line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue. (UC5)
+  line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue.
+  A step (R2.e) forwards to every open work item whose design is not blessed: no link says what comes after a step of the process. (UC5)
+- w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and `SE-Blessed: <login> <time>`, beside the
+  note of a release; for a step also `SE-Step: <step>` with the evidence that was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest
+  checkpoint of the step on the branch. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines.
+  A squash drops the commits of the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output` and,
+  where it has one, `SE-Review`), oldest first and before `SE-Issue`. (UC4, UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

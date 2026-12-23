@@ -1386,7 +1386,7 @@ function startCockpit() {
     const s = b.shares;
     const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
     for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
-    top.append(el('p', { class: 'meta', text: (tab === 'output' ? 'Implementation' : 'Design') + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
+    top.append(el('p', { class: 'meta', text: (tab !== 'output' ? 'Design' : w.template.name === 'step' ? 'Result' : 'Implementation') + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
@@ -1414,11 +1414,11 @@ function startCockpit() {
     }
     top.append(ul);
     // The four chapters, folded. The Overview starts with the metadata of the front matter.
-    for (const def of SEChecks.TEMPLATE.chapters) {
+    for (const def of w.template.chapters) {
       const body = chapter(def.name, false);
-      if (def === SEChecks.TEMPLATE.chapters[0]) {
+      if (def === w.template.chapters[0]) {
         const dl = el('dl', { class: 'meta-list' });
-        for (const f of SEChecks.TEMPLATE.metadata) {
+        for (const f of w.template.metadata) {
           const v = w.front[f.key];
           if (v == null || v === '') continue;
           // An issue (#12, owner/repo#12) links to GitHub: everything that links is metadata.

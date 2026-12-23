@@ -14,7 +14,8 @@
 // text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
 // The acts and their opts:
-//   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
+//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built? }   a new card: backlog, or ready when planned;
+//                 a step waits for its output's bless at once, with its branch and its pull request
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; tests: whether a design brings
@@ -186,6 +187,25 @@ function judged(card, body, branch, to, o) {
   return { reads, judge, files };
 }
 
+// What a hand-in of a build asks of its branch: it is on GitHub, at the commit of the checkout, and it holds work. A new step has no
+// card yet: then its work is asked for always.
+function hasWork({ branch, base }, { given = true, nothing = false, local = () => '', comments, card = { number: '<the new step>' } }) {
+  const o = { built: { nothing, local }, comments };
+  // The claim makes the branch, so a branch that is there says nothing of the work.
+  return [{ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => (given ? unpushed(card, branch, r.branch, o) : null) },
+    { method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (given && !nothing && !(r.work.files || []).length ? noWork(card, branch) : null) }];
+}
+// The pull request of a branch; one that is open already stays. `of`: the words that name the issue, and its number.
+function opens({ branch, base, title }, of) {
+  return [{ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' }, {
+    method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
+    or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
+    body: { title, head: branch, base, body: new Text([...of, '.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.']) },
+  }];
+}
+// The comment of a hand-in, with the commit that waits now: a yes is for this one (src/merge.js).
+const handedIn = (n, said) => comment(n, [said, new Text([merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])]);
+
 // What the rule judged is the text that stands on the card.
 function unchanged(card, o) {
   if (o.bodySha && o.bodySha !== sha256(card.body)) throw refuse(`the text of #${card.number} has changed since it was judged`, 'the text that the rule was asked about', 'the next round asks again');
@@ -198,7 +218,8 @@ const ACTS = {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = issuesOf(o.plan)[0];
     // A trivial find of an agent needs no plan of the person.
-    const t = transition(null, 'create', o.role, plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
+    const step = kind === 'step';
+    const t = transition(null, 'create', o.role, step ? 'wait-output' : plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
     mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role)), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
@@ -206,10 +227,15 @@ const ACTS = {
     // is read first: a name that leads nowhere writes no card.
     const { refs } = blockers.named(o.body);
     const steps = [...refs.map(pathOf), ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
+    // A step comes with its result: the branch is looked at before the issue is written, and its pull request opens after it.
+    const branch = step ? branchOf({ body: o.body, title: title.trim(), number: '' }) : null;
+    if (step && branch === 'work/') throw refuse('the step has no id, and the id names its branch', 'an id with a number at the start of the title, such as gate-5, or `id:` in the front matter', 'write it, and push the result to work/<id>');
+    if (step) steps.push(...hasWork({ branch, base: o.base || 'main' }, o.built || {}));
     steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to) }, save: 'new' });
     refs.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
     if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
-    return { from: 'new', to: t.to, steps, behind: refs };
+    if (step) steps.push(...opens({ branch, base: o.base || 'main', title: title.trim() }, ['Step: #', from('new.number')]), handedIn('{new.number}', `Handed in (${t.to}).`));
+    return { from: 'new', to: t.to, steps, behind: refs, branch };
   },
 
   pull(card, o) {
@@ -298,17 +324,11 @@ const ACTS = {
       // Pushing the build opens its pull request; one that is open already stays.
       branch = branchOf(card);
       const base = o.base || 'main';
-      steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => o.built && unpushed(card, branch, r.branch, o) });
-      // The claim makes the branch, so a branch that is there says nothing of the work.
-      steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (o.built && !o.built.nothing && !(r.work.files || []).length ? noWork(card, branch) : null) });
+      steps.push(...hasWork({ branch, base }, { ...o.built, given: !!o.built, comments: o.comments, card }));
       const { reads, judge, files } = judged(card, body, branch, t.to, o);
       text = new Made((r) => built.withChanges(body, files(r)));
-      steps.push(...reads, { method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open', stop: judge });
-      steps.push({
-        method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
-        or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
-        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
-      });
+      const [open, make] = opens({ branch, base, title: card.title || idOf(card) }, ['Work package: #', n]);
+      steps.push(...reads, { ...open, stop: judge }, make);
     }
     if (branch || body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body: text }, unless: (r) => fill(text, r) === card.body });
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
@@ -317,8 +337,7 @@ const ACTS = {
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
-    // The commit of the build that waits now: a yes is for this one (src/merge.js).
-    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
+    steps.push(branch ? handedIn(n, said.join('\n\n')) : comment(n, said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
 

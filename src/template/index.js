@@ -12,6 +12,7 @@ const { front } = require('../body.js');
 const KINDS = {
   'work-item': [require('./work-item.js')],
   milestone: [require('./milestone.js')],
+  step: [require('./step.js')],
 };
 
 const kinds = () => Object.keys(KINDS);

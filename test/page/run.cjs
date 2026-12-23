@@ -2058,6 +2058,28 @@ const CHAIN = {
 const boxes = (page, n) => page.$$eval('[data-item="' + n + '"] .trace .t-box', (bs) => bs.map((b) => (b.matches('.t-none') ? '[' + b.getAttribute('aria-label') + ']' : b.textContent)));
 const openOverview = async (page, n) => { await openItem(page, n); await page.$eval('[data-item="' + n + '"] details[data-chapter="Overview"]', (d) => { d.open = true; }); };
 
+// The text of a gate, as SE writes it (test/fixtures/step.md).
+const STEP_BODY = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'step.md'), 'utf8');
+test('T72s a step is read and blessed on a phone: its result, its choice, and its question, which Bless waits for (R2.e)', async (b, fake) => {
+  fake.add({ number: 1, title: 'gate-1 The gate of the chapter', labels: ['se:package', 'se:wait-output'], body: STEP_BODY });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 390, height: 844 }, touch: true });
+  await ready(page);
+  eq(JSON.stringify(await items(page, 'waiting')), '[1]', 'it waits for the person, and is no problem');
+  await openItem(page, 1);
+  eq(JSON.stringify(await lineIds(page, 1)), '["OP1:r","CH1:y"]', 'the question first, then the choice');
+  eq(JSON.stringify(await page.$$eval('[data-item="1"] details.chapter', (ds) => ds.map((d) => d.dataset.chapter))), '["Bottom line","Result"]', 'the bottom line of the page, and one chapter');
+  assert(await page.isDisabled(rowBless(1)), 'Bless waits for the question');
+  assert((await page.innerText('[data-item="1"] .bottom-line')).includes('bless with the line "forward to #12: the fix"'), 'it says how a fix goes to a later issue');
+  const shot = process.env.FLOW_SHOTS && process.env.FLOW_SHOTS + '/step-phone.png';
+  if (shot) await page.screenshot({ path: shot, fullPage: true });
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls to the side');
+  await page.click(lineBtn(1, 'OP1', 'bless'));
+  await page.click(rowBless(1));
+  const said = await until(() => (fake.issues.get(1).comments || []).find((c) => /se:answer/.test(c.body)), 5000, 'the answer');
+  eq(JSON.stringify([marker(said).act, marker(said).tab, marker(said).lines]), '["bless","output",{"OP1":"bless","CH1":"bless"}]', 'a bless of the output, and of each line');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T72d the Overview draws what the card is for, beside the metadata, with an empty box for a missing step; hover, focus and Escape work the details (R5.u)', async (b, fake) => {
   fake.files.set('acme/proj@:se.yaml', 'components:\n  flow:\n    trace: plan/trace.json\n');
   fake.files.set('acme/proj@:plan/trace.json', JSON.stringify(CHAIN));
