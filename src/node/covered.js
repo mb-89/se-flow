@@ -71,10 +71,23 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   // The commits of a branch that others share are the work of nobody, and a join is its issue's. No words of another commit make it so: a worker may write the same.
   const common = new Set([...line, ...joins.map((j) => j.commit)]);
   const range = (j) => { const before = c.inside(j.onto); return [...c.inside(j.work)].filter((x) => !before.has(x)).concat(j.commit); };
+  const texts = new Map();
+  const text = (commit, file) => {
+    const at = `${commit}:${file}`;
+    if (!texts.has(at)) { try { texts.set(at, run(['show', at], { whole: true }).split('\n')); } catch (e) { if (e.fault) throw e; texts.set(at, []); } }
+    return texts.get(at);
+  };
+  const count = (commit, key) => text(commit, nameOf(key)).filter((l) => l === key.split('\0')[1].slice(1)).length;
+  // Where the two sides of a merge conflict, git writes a line that both have twice, and takes one of the two for taken away. It is gone where the merge
+  // holds it less often than a side did.
+  const real = (x, map) => {
+    if (x.parents.length === 2) for (const [key, n] of map) if (n < 0 && isText(key)) map.set(key, Math.max(n, Math.min(0, count(x.commit, key) - Math.max(...x.parents.map((p) => count(p, key))))));
+    return map;
+  };
   // The lines of each of these commits, the newest first: git forgets the parents of a commit that it has shown, and a merge that comes after one of its
   // parents would then be compared with a merge that has no common start.
   const newest = new Map(c.all.map((x, i) => [x.commit, -i]));
-  const patches = (commits, files = []) => (commits.length ? patchOf(repo, [...SHOW, '--format=%x1e%H', ...[...commits].sort((a, b) => newest.get(a) - newest.get(b)), ...(files.length ? ['--', ...files.map((f) => `:(literal)${f}`)] : [])]).split(/^\x1e/m).slice(1).map((t) => ({ ...c.by.get(t.slice(0, 40)), map: lines(t) })) : []);
+  const patches = (commits, files = []) => (commits.length ? patchOf(repo, [...SHOW, '--format=%x1e%H', ...[...commits].sort((a, b) => newest.get(a) - newest.get(b)), ...(files.length ? ['--', ...files.map((f) => `:(literal)${f}`)] : [])]).split(/^\x1e/m).slice(1).map((t) => ({ ...c.by.get(t.slice(0, 40)), map: real(c.by.get(t.slice(0, 40)), lines(t)) })) : []);
   // Those of these commits that change no other file.
   const within = (commits, files) => (commits.length ? run(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x1e%H', ...commits], { whole: true }).split('\x1e').slice(1).map((t) => t.split('\n').filter(Boolean)).filter(([, ...all]) => all.length && all.every((f) => files.has(f))).map(([x]) => x) : []);
   const add = (into, map, sign = 1) => { for (const [key, n] of map) into.set(key, (into.get(key) || 0) + sign * n); };
@@ -127,13 +140,6 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   const say = (key, n, more = {}) => out.push({ key, n, more, file: nameOf(key), line: key.split('\0')[1].trim(), of: 0 });
   // Who may add a line of a file may add the file that holds it.
   const has = new Set([free, ...parts.map((p) => p.own)].flatMap((map) => [...map]).filter(([key, n]) => n > 0 && isText(key)).map(([key]) => nameOf(key)));
-  const texts = new Map();
-  const text = (commit, file) => {
-    const at = `${commit}:${file}`;
-    if (!texts.has(at)) { try { texts.set(at, run(['show', at], { whole: true }).split('\n')); } catch (e) { if (e.fault) throw e; texts.set(at, []); } }
-    return texts.get(at);
-  };
-  const count = (commit, key) => text(commit, nameOf(key)).filter((l) => l === key.split('\0')[1].slice(1)).length;
   const stands = (key) => heads.some((i) => count(i.head, key));
   // How often they all add a line (`sign` 1) or take it away (-1). What one of them did against that counts only where its commit still shows it so: a line
   // that it took away and got back with a later merge was read there.

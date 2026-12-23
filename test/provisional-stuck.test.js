@@ -195,3 +195,19 @@ for (const [to, say, begin] of [['se:sent-back', 'a send-back', async (w) => { w
     assert.ok(w.at(1).includes(to) && !w.at(1).includes('output-blessed'), w.at(1));
   }));
 }
+
+test('R5.z: a line that both sides of a conflict hold, and that the worker kept, is no line taken away', within(issues(2), async (w) => {
+  await w.claim(1); await w.claim(2);
+  w.write(2, { 'g.txt': 'p\nq\n' }); await w.push(2, bodyOf(2));
+  // Its own line stands first there, and somebody brought it to the shared branch at the end.
+  w.write(1, { 'g.txt': 'p\nmine\n' });
+  const m = w.clone(DEV);
+  w.put(m, { 'g.txt': 'mine\np\nq\n' }, 'By hand');
+  w.send(m);
+  w.solve('work/ER1.1', DEV, { 'g.txt': 'p\nq\nmine\n' }, 'Take the shared branch in');
+  const repo = repository({ tree: w.tree, repo: 'o/r' });
+  await repo.fetch();
+  const [from, head] = [w.tip('work/ER1.2'), w.tip('work/ER1.1')];
+  const lines = uncovered(repo, { from, tip: head, base: w.tip('main'), shared: w.tip(DEV), issues: [{ number: 1, head }] }).map((x) => x.line);
+  assert.ok(!lines.includes('+ mine'), lines.join('; '));
+}));
