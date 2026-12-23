@@ -202,20 +202,20 @@ function startCockpit() {
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/, or with `once`) needs a permission the cockpit's token need not have: it is read with the repository's token (or
   // the first one) alone, and its refusal never changes which token serves the repository. With `any` the other tokens are asked too, and
-  // still none is remembered.
+  // still none is remembered; `of` names the repository where the path does not (GraphQL), and `good` throws where the answer is a refusal.
   const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
     if (o.anon) return ghWith(path, o, null);
     const list = tokens();
     const m = /^\/repos\/([^/]+\/[^/?]+)/.exec(path);
-    const repo = m ? decodeURIComponent(m[1]) : null;
+    const repo = m ? decodeURIComponent(m[1]) : o.of || null;
     const map = tokenMap();
     const known = repo && list.includes(map[repo]) ? map[repo] : null;
     if (repo && o.any) {
       let last = null;
       for (const t of [...new Set([known, ...list])].filter(Boolean)) {
-        try { return await ghWith(path, o, t); } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
+        try { const a = await ghWith(path, o, t); if (o.good) o.good(a.data); return a; } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
       }
       throw last || new HttpError(401, 'this browser has no token');
     }

@@ -1,15 +1,9 @@
-// The numbers of a repository over time (SPEC R5.e): open and finished issues, lines of code, tests, one point for each day. Shared: runs
-// in node and in the browser.
+// The numbers of a repository over time (SPEC R5.e): open and finished issues, lines of code, tests, one point for each day. The page
+// takes them from GitHub (src/page/statistics.js): the issues, and from Git the files at the last commit of each day. Shared: runs in node
+// and in the browser. A day is one of UTC.
 //
-// The issues come from GitHub. Lines and tests come from Git: the command `statistics` counts them from a clone, the diff of one day after
-// the other, into one file on a branch of its own (src/node/statistics.js), and the page reads this file. What came after it the page
-// takes from GitHub's comparison, where that is whole. So both count the same way: the files of a day are those of the day before with a diff.
-// A day is one of UTC, in each place the same.
+// A text never changes under its ID, so each is counted once: { <id>: [lines, tests] }, null for a part that nobody asked for.
 'use strict';
-
-const BRANCH = 'flow/statistics', FILE = 'statistics.json';
-// Counts of another version do not go on: a new way to count begins anew.
-const VERSION = 1;
 
 const LANGUAGE = /\.(go|[cm]?js|jsx|[cm]?ts|tsx|vue|svelte|py|rb|php|pl|lua|r|jl|ex|exs|erl|hs|ml|clj|scala|kt|kts|java|cs|fs|swift|dart|rs|zig|c|h|cc|cpp|hpp|m|mm|s|asm|sh|bash|ps1|cmd|bat|sql|css|scss|less|cue|proto|tf)$/i;
 // What a tool wrote or somebody else did; and what tests only read. HTML is left out as a language: pages are texts, or are built.
@@ -21,10 +15,17 @@ const BEGINS = [[/\.go$/i, /^func (?:Test|Fuzz)\w*\(/], [/\.([cm]?[jt]sx?|vue|sv
 
 // 'code', 'test' or null for the path of a file.
 const kindOf = (path) => (!LANGUAGE.test(path) || NOT_OURS.test(path) ? null : TEST.test(path) ? 'test' : 'code');
-const beginOf = (path) => (kindOf(path) === 'test' ? (BEGINS.find(([file]) => file.test(path)) || [])[1] : null) || null;
 
 // The day of a time: 2026-12-23.
 const dayOf = (time) => new Date(time).toISOString().slice(0, 10);
+// The lines of a text; a last one without an end is one too. And the tests in it, by the language of its file.
+const linesOf = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
+const beginOf = (path) => (BEGINS.find(([file]) => file.test(path)) || [])[1];
+function testsOf(path, text) {
+  const begin = beginOf(path);
+  return begin ? text.split('\n').filter((l) => begin.test(l)).length : 0;
+}
+
 // The end of a day in ms.
 const endOf = (day) => Date.parse(day) + 86400000;
 // Each day from one to the other.
@@ -34,8 +35,16 @@ function daysBetween(from, to) {
   return out;
 }
 
-// The state at the end of each day: [{ day, sha }], oldest first. way: the commits of the main branch along their first parents, newest
-// first, as { sha, date }; the others are those of a branch that was merged. A clock that ran ahead on an older commit moves no day back,
+// The way of the main branch back from its newest commit along the first parents: the others are the commits of a branch that was merged.
+// commits: [{ sha, date, parent }], newest first; until: the commit that ends it. { way, met: whether it ended there, whole: whether it ended }.
+function mainWay(commits, until) {
+  const by = new Map(commits.map((c) => [c.sha, c]));
+  const way = [];
+  let sha = commits.length ? commits[0].sha : null;
+  for (; sha && sha !== until && by.has(sha); sha = by.get(sha).parent) way.push(by.get(sha));
+  return { way, met: !!until && sha === until, whole: !sha };
+}
+// The state at the end of each day: [{ day, sha }], oldest first. A clock that ran ahead on an older commit moves no day back,
 // and one that says a day before `floor` (else the day of the oldest commit) says nothing.
 function daysOf(way, floor = way.length ? dayOf(way[way.length - 1].date) : '') {
   const out = [];
@@ -49,103 +58,40 @@ function daysOf(way, floor = way.length ? dayOf(way[way.length - 1].date) : '') 
   return out.length || !way.length ? out : [{ day: floor, sha: way[0].sha }];
 }
 
-// Git writes a path with other signs than ASCII in quotes, its bytes as \ooo.
-function pathOf(text) {
-  if (!text.startsWith('"')) return text.replace(/\t$/, '');
-  const bytes = [];
-  text.slice(1, text.lastIndexOf('"')).replace(/\\([0-7]{3})|\\(.)|([^\\])/g, (m, octal, sign, plain) => { bytes.push(octal ? parseInt(octal, 8) : (sign ? { n: '\n', t: '\t' }[sign] || sign : plain).charCodeAt(0)); });
-  return new TextDecoder().decode(new Uint8Array(bytes));
-}
-// What a diff changes: { from, to, copied, lines, tests } for each file, from and to null where there is none. A line of a text may look
-// like a head of the diff, so the numbers of each hunk say where its lines end.
-function changesOf(diff) {
-  const out = [];
-  let from = null, to = null, lines = 0, tests = 0, begins = [null, null], copied = false, open = false;
-  const close = () => {
-    if (open) out.push({ from, to, copied, lines, tests });
-  };
-  let oldLeft = 0, newLeft = 0;
-  for (let at = 0; at < diff.length;) {
-    let end = diff.indexOf('\n', at);
-    if (end < 0) end = diff.length;
-    const sign = diff[at];
-    if (oldLeft > 0 || newLeft > 0) {
-      if (sign === '+' || sign === '-') {
-        const by = sign === '+' ? 1 : -1, begin = begins[by > 0 ? 1 : 0];
-        lines += by;
-        if (by > 0) newLeft -= 1; else oldLeft -= 1;
-        if (begin && begin.test(diff.slice(at + 1, end))) tests += by;
-      } else if (sign !== '\\') { oldLeft -= 1; newLeft -= 1; }
-    } else {
-      const line = diff.slice(at, end);
-      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
-      if (hunk) [oldLeft, newLeft] = [hunk[1], hunk[2]].map((n) => (n === undefined ? 1 : Number(n)));
-      else if (line.startsWith('diff --git ')) { close(); [from, to, lines, tests, begins, copied, open] = [null, null, 0, 0, [null, null], false, false]; }
-      else {
-        const head = /^(---|\+\+\+|rename from|rename to|copy from|copy to) (.*)$/.exec(line);
-        if (head) {
-          const [, what, text] = head, side = what === '---' || what.endsWith('from') ? 'from' : 'to';
-          let path = pathOf(text);
-          if (what === '---' || what === '+++') path = path === '/dev/null' ? null : path.slice(2);
-          if (side === 'from') { from = path; begins[0] = path && beginOf(path); } else { to = path; begins[1] = path && beginOf(path); }
-          if (what.startsWith('copy')) copied = true;
-          open = true;
-        }
-      }
-    }
-    at = end + 1;
-  }
-  close();
-  return out;
-}
-// The files after the changes: { path: [lines, tests] }. before: the same before them.
-function apply(before, changes) {
-  const files = new Map(Object.entries(before));
-  for (const c of changes) if (c.from && !c.copied) files.delete(c.from);
-  for (const { from, to, lines, tests } of changes) {
-    const [was, had] = (from && before[from]) || [0, 0];
-    // A file that changes its name may become another kind: its tests count only where the new name is one of tests.
-    if (to) files.set(to, [was + lines, beginOf(to) ? had + tests : 0]);
-  }
-  return Object.fromEntries(files);
-}
-// The same from GitHub's comparison as JSON (its `files`), or null where that is not whole: it ends at 300 files, and has no lines for
-// big ones.
-const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
-function changesIn(files) {
-  if (files.length >= 300) return null;
-  const out = [];
-  for (const f of files) {
-    const to = f.status === 'removed' ? null : f.filename, from = f.status === 'added' ? null : f.previous_filename || f.filename;
-    const counts = [from, to].some((p) => p && kindOf(p));
-    if (counts && !f.changes && f.sha !== EMPTY && !['renamed', 'copied'].includes(f.status)) return null;
-    let tests = 0;
-    if ([from, to].some((p) => p && beginOf(p)) && f.changes) {
-      const [read] = f.patch ? changesOf(`diff --git \n${from ? `rename from ${from}\n` : ''}${to ? `rename to ${to}\n` : ''}${f.patch}\n`) : [];
-      if (!read || read.lines !== f.additions - f.deletions) return null;
-      tests = read.tests;
-    }
-    out.push({ from, to, copied: f.status === 'copied', lines: f.additions - f.deletions, tests });
-  }
-  return out;
-}
-// The lines of code and the tests of these files.
-function sumOf(files) {
-  const all = Object.entries(files), sum = (list, n) => list.reduce((x, [, f]) => x + f[n], 0);
-  return { lines: sum(all.filter(([path]) => kindOf(path) === 'code'), 0), tests: sum(all, 1) };
-}
+// At most `max` of them, evenly spread, and always the last one.
+const spread = (list, max) => (list.length <= max ? list : Array.from({ length: max }, (_, i) => list[Math.round((i + 1) * list.length / max) - 1]));
 
-// The file of the counts: { points: [{ day, lines, tests }], last: the commit it ends at, files: those of that commit }. A row and a
-// file have a line each, so that Git keeps little of each new version.
-const rows = (list) => (list.length ? `\n${list.join(',\n')}\n` : '');
-const write = ({ points, last, files }) => `{"version":${VERSION},"last":${JSON.stringify(last)},"points":[${rows(points.map((p) => JSON.stringify([p.day, p.lines, p.tests])))}],"files":{${rows(Object.keys(files).filter((f) => files[f][0] || files[f][1]).sort().map((f) => `${JSON.stringify(f)}:${JSON.stringify(files[f])}`))}}}\n`;
-// What such a text holds; null for one of an older version. It throws where a newer tool wrote it (`newer`), and where it cannot be read.
-function read(text) {
-  let x = null;
-  try { x = JSON.parse(text); } catch (e) { /* said below */ }
-  if (x && x.version > VERSION) throw Object.assign(new Error(`a newer se-flow wrote ${FILE} on ${BRANCH}`), { newer: true });
-  if (!x || !x.version || !x.last || !x.files || !Array.isArray(x.points)) throw new Error(`${FILE} on ${BRANCH} cannot be read`);
-  return x.version !== VERSION ? null : { last: x.last, files: x.files, points: x.points.map(([day, lines, tests]) => ({ day, lines, tests })) };
+// The empty text has no line, whoever counts.
+const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+// What counts of an entry of a tree: 'code', 'test' or ''.
+function countOf(f) {
+  const kind = f.type === 'blob' && f.sha !== EMPTY && kindOf(f.path);
+  return kind === 'test' && !beginOf(f.path) ? '' : kind || '';
+}
+// What the files of a tree (GitHub's list, each with its path, type and sha) still need: { lines: [files], tests: [files] }, each text once.
+function needs(tree, counts) {
+  const out = { lines: new Map(), tests: new Map() };
+  for (const f of tree) {
+    const kind = countOf(f);
+    if (kind && (counts[f.sha] || [null, null])[kind === 'code' ? 0 : 1] == null) out[kind === 'code' ? 'lines' : 'tests'].set(f.sha, f);
+  }
+  return { lines: [...out.lines.values()], tests: [...out.tests.values()] };
+}
+// The numbers of a tree whose texts are all counted.
+function sumOf(tree, counts) {
+  const sum = { lines: 0, tests: 0 };
+  for (const f of tree) {
+    const kind = countOf(f);
+    if (kind === 'code') sum.lines += counts[f.sha][0]; else if (kind) sum.tests += counts[f.sha][1];
+  }
+  return sum;
+}
+// GitHub's lineCount may count one more line in a text that ends with a line end. How much, the texts that were read tell: seen: [[lineCount,
+// text]]. null where none tells it; it throws where they do not agree, for then the count means something else.
+function surplus(seen) {
+  const by = new Set(seen.filter(([, text]) => text.endsWith('\n')).map(([count, text]) => count - linesOf(text)));
+  if (by.size > 1 || [...by].some((n) => n !== 0 && n !== 1)) throw new Error(`GitHub counts lines in another way (${[...by].slice(0, 4).join(', ')} more than there are)`);
+  return by.size ? [...by][0] : null;
 }
 
 // What is kept of an issue: [created, closed or null, whether it is finished]. One that was dropped is neither open nor finished.
@@ -159,16 +105,12 @@ function burnDown(issues, today) {
     return { day, open: there.length - shut.length, finished: shut.filter(([, , done]) => done).length };
   });
 }
-// A point for each day: one with no commit has the numbers of the day before, up to the last point, and up to `today` where nothing came
-// after it. head: the point of now, where commits came after the last one; what the days between them had is not known.
-function everyDay(points, head, today) {
+// A point for each day: one with no commit has the numbers of the day before, up to `today`, or up to the last point without it.
+function everyDay(points, today) {
   if (!points.length) return [];
   const by = new Map(points.map((p) => [p.day, p])), end = points[points.length - 1].day;
   let last = null;
-  const out = daysBetween(points[0].day, today && !head && today > end ? today : end).map((day) => { last = by.get(day) || last; return { ...last, day }; });
-  if (!head) return out;
-  if (head.day <= end) return [...out.slice(0, -1), { ...head, day: end }];
-  return [...out, ...daysBetween(end, head.day).slice(1, -1).map((day) => ({ day })), head];
+  return daysBetween(points[0].day, today && today > end ? today : end).map((day) => { last = by.get(day) || last; return { ...last, day }; });
 }
 // The lists with the same days, from the first to the last one of all: a day that a list does not have has no number there. An empty one
 // stays empty.
@@ -179,4 +121,4 @@ function sameDays(...lists) {
   return lists.map((l) => { const by = new Map(l.map((p) => [p.day, p])); return l.length ? daysBetween(from, to).map((day) => by.get(day) || { day }) : l; });
 }
 
-module.exports = { BRANCH, FILE, sameDays, kindOf, dayOf, daysOf, changesOf, changesIn, apply, sumOf, write, read, issueOf, burnDown, everyDay };
+module.exports = { EMPTY, kindOf, linesOf, testsOf, dayOf, mainWay, daysOf, spread, needs, sumOf, surplus, issueOf, burnDown, everyDay, sameDays };
