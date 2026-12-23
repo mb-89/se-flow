@@ -149,6 +149,7 @@ function createFake(opts = {}) {
   };
 
   function send(res, rec, status, body, extra = {}) {
+    if (rec.fails) { status = rec.fails.status; body = rec.fails.body; }
     rec.status = status;
     const h = Object.assign({}, CORS, {
       'X-RateLimit-Limit': '5000', 'X-RateLimit-Used': String(fake.rateUsed),
@@ -205,12 +206,13 @@ function createFake(opts = {}) {
     // A hold (fake.hold()): every request waits until the test lets them go.
     if (fake.held) await fake.held;
     // Per request: a delay (ms, or a promise the test resolves to let the answer go) and a failure ({status, body,
-    // headers}), both chosen by the test from the request.
+    // headers}), both chosen by the test from the request. `after`: GitHub does what was asked, and its answer is the failure.
     const d = fake.delayFn && fake.delayFn(rec);
     if (d && typeof d.then === 'function') await d;
     else if (d) await new Promise((r) => setTimeout(r, d));
     const fl = fake.failFn && fake.failFn(rec);
-    if (fl) return send(res, rec, fl.status, fl.body || { message: 'fail' }, fl.headers || {});
+    if (fl && fl.after) rec.fails = fl;
+    else if (fl) return send(res, rec, fl.status, fl.body || { message: 'fail' }, fl.headers || {});
     if (fake.failWrite && req.method !== 'GET') {
       const f = fake.failWrite; fake.failWrite = null;
       return send(res, rec, f.status, f.body || { message: 'write failed' }, f.headers || {});

@@ -2279,19 +2279,20 @@ function startCockpit() {
     if (cb) { cb.setAttribute('aria-expanded', 'false'); if (focusBack) cb.focus(); }
   }
   // A button on a folded row reads the issue first, if it is not read yet: the answer needs the body and its ETag.
+  // While GitHub cannot be asked: the text of the list is the card's whole text too, and the outbox reads the card before it writes. Else null.
+  const asListed = (i) => (i && readInFull(i) && SEChecks.isWorkItem(i.body) ? { etag: null, issue: i, repo: i._repo } : null);
   async function ensureRead(k, msg) {
     if (opened.has(k)) return opened.get(k);
     const i = issues.get(k);
     if (!i) return null;
-    // GitHub cannot be asked: the text of the list is the card's whole text too, and the outbox reads the card before it writes.
-    const asListed = { etag: null, issue: i, repo: i._repo }, enough = readInFull(i) && SEChecks.isWorkItem(i.body);
-    if (enough && Date.now() < pausedUntil) return asListed;
+    const listed = asListed(i);
+    if (listed && Date.now() < pausedUntil) return listed;
     msg.textContent = 'Reading the issue…';
     let r;
     try { r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }); } catch (e) {
-      if (!enough || !(e.status === -1 || rateLimited(e))) throw e;
+      if (!listed || !(e.status === -1 || rateLimited(e))) throw e;
       handleError(e);
-      return asListed;
+      return listed;
     }
     const o = { etag: r.etag, issue: r.data, repo: i._repo };
     opened.set(k, o);
@@ -2508,7 +2509,8 @@ function startCockpit() {
     $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
     // A card that waits no more, for it was answered elsewhere, stands as it was drawn.
     const stays = !!swTop && !order.includes(swTop);
-    if (!stays) swNow = { i: issues.get(swTop), o: opened.get(swTop) };
+    const mute = Date.now() < pausedUntil || statusEl.dataset.conn === 'offline';
+    if (!stays) swNow = { i: issues.get(swTop), o: opened.get(swTop) || (mute ? asListed(issues.get(swTop)) : null) };
     const { i, o } = swNow;
     const parked = !!i && labelsOf(i).includes(PARKED);
     swEl.card.hidden = !i;
@@ -2527,7 +2529,8 @@ function startCockpit() {
       const group = blessWith(i);
       $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : '');
     }
-    const sig = [swTop, o ? o.etag + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
+    // A work item is drawn from its text alone, which has no other state at the same moment of change.
+    const sig = [swTop, o ? (wi ? '' : o.etag) + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
     if (!stays && sig !== swDrawn) {
       swDrawn = sig;
       const d = itemEls.get(swTop);
@@ -2548,12 +2551,13 @@ function startCockpit() {
     const read = ready ? keys : [swTop];
     if (read.join() !== swReadFor) { swReadFor = read.join(); swRead(read); }
   }
-  // Bless is greyed out while a line waits, as the row's Bless is (PS2.10).
+  // Bless is greyed out while a line waits, as the row's Bless is (PS2.10), and until the text of the card is there.
+  const UNSEEN = 'Its text is not here yet: bless it once you see it.';
   function swActs() {
     const o = swTop && swNow.o;
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
     const b = $('[data-act="bless"]', swEl.acts);
-    if (waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = waitText(swTop, o.issue, waits); }
+    if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? waitText(swTop, o.issue, waits) : UNSEEN; }
     else { b.removeAttribute('aria-disabled'); b.title = ''; }
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
   }
@@ -2610,6 +2614,7 @@ function startCockpit() {
     swEl.msg.textContent = '';
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
+      if (!o) { swEl.msg.textContent = UNSEEN; return; }
       if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue), o.issue); return; }
     }
     if (act === 'comment') {
@@ -2659,6 +2664,8 @@ function startCockpit() {
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   // The acts that write a label and no record.
   const NO_RECORD = ['later', 'unpark'];
+  // An answer that met a fault of GitHub: the top of the page says so until it is over.
+  function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
   const outbox = OUTBOX.makeOutbox({
     // An earlier page wrote acts that this one has no more.
     read: () => loadJson(KEY.outbox, []).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
@@ -2669,7 +2676,7 @@ function startCockpit() {
       store(KEY.outbox, JSON.stringify(l.filter((e) => had.has(e.id))));
       return false;
     },
-    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
+    now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
     over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
   // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
@@ -2781,6 +2788,12 @@ function startCockpit() {
       if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return { wait: true }; }
       if (e.sent && !NO_RECORD.includes(e.act)) {
         setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
+        return { later: true };
+      }
+      // A fault of GitHub: the next try looks first whether the record stands already.
+      if (x.status >= 500) {
+        outbox.note(e, { late: true });
+        setBanner(e.title + ': GitHub answered ' + x.status + ', so your answer is kept, and goes out by itself.', 'late');
         return { later: true };
       }
       handleError(x);

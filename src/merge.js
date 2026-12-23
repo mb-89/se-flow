@@ -19,6 +19,8 @@ const { TESTS } = require('./test-files.js');
 const TRIES = 2;
 // How a comment of the tool starts that asks the person for a word: one sentence follows, then the detail.
 const WAITS = 'Waits for you: ';
+// What the question promises once no rework is left (tries).
+const ONCE_MORE = 'bless it to let the tool try once more';
 
 const byTool = (r) => r.by === 'tool';
 const ofPerson = (r) => !r.bad && !r.integrator && !byTool(r);
@@ -179,7 +181,7 @@ function tries(comments) {
   let asked = false;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
-    if (isAsked(c)) asked = true;
+    if (isAsked(c)) asked = c.body.includes(ONCE_MORE);
     if (r && byTool(r) && r.stands) n -= last && last.conflict ? 1 : 0;
     else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output') { n += 1; last = r; }
     else if (r && ofPerson(r)) { n = r.act !== 'bless' ? 0 : asked ? Math.min(n, TRIES - 1) : n; asked = false; }
@@ -256,4 +258,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

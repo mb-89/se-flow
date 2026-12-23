@@ -171,8 +171,9 @@ test('R5.o: two reworks of the tool, then the person; an answer of the person st
   assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'send-back', text: 'Do it the other way.' }), note(4)]), 0);
   assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'bless-with-changes', text: 'Shorter.' }), back(4)]), 1, 'changes the person asks for are a word of theirs');
   // The question of the tool says that a bless lets it try once more.
-  const asks = (n) => ({ ...BOT, ...at(n), body: `${merge.WAITS}Bless it to let the tool try once more.` });
+  const asks = (n) => ({ ...BOT, ...at(n), body: `${merge.WAITS}Send it back, or ${merge.ONCE_MORE}.` });
   assert.strictEqual(merge.tries([back(1), back(2), asks(3), yes('output', BODY, 4)]), merge.TRIES - 1, 'one rework more');
+  assert.strictEqual(merge.tries([back(1), back(2), { ...asks(3), body: `${merge.WAITS}Read it once more.` }, yes('output', BODY, 4)]), merge.TRIES, 'another question promises nothing');
   assert.strictEqual(merge.tries([back(1), back(2), asks(3), yes('output', BODY, 4), back(5), yes('output', BODY, 6)]), merge.TRIES, 'and then they are asked again');
   const g = engine.guards['a rework is left'];
   assert.strictEqual(g(c('se:output-blessed', BODY, [back(1)])), null);

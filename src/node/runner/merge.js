@@ -315,7 +315,7 @@ async function one(ctx, n) {
   let tip = was;
   // A merge that did not go: rework while one is left, else the person.
   const failed = async (what, detail, conflict) => {
-    if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
+    if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or ${merge.ONCE_MORE}.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
     const rest = S.of(n).length ? 'The yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.'
       : 'Write the join into the table Versions. A row of Deviations is only for what the result now does in another way. The yes of the person stands where the join changes nothing that they see and brings no new choice; else they read the output once more.';

@@ -767,7 +767,7 @@ test('T24 an answer moves the item at once, before any poll; a failed write puts
   await page.click('#menu [data-action="refresh"]');
   await until(async () => (await items(page, 'waiting')).includes(40), 5000, 'new item shown');
   await openItem(page, 40);
-  fake.failWrite = { status: 500, body: { message: 'Server Error' } };
+  fake.failWrite = { status: 422, body: { message: 'Server Error' } };
   await comment(page, 40, 'Not like this.');
   await page.click('[data-item="40"] button[data-act="send-back"]');
   await until(async () => (await items(page, 'waiting')).includes(40) && (await page.textContent('[data-item="40"] .msg')).includes('Server Error'), 5000, 'back in waiting with the error');
@@ -3339,7 +3339,7 @@ test('R5.g: Park in MVP keeps the typed comment for the card, and gives it to no
 test('R5.g: a write that fails puts the card back with the reason and the note', async (b, fake) => {
   const { page } = await inList(b, fake, {}, [1]);
   await comment(page, 1, 'My note.');
-  fake.failWrite = { status: 500, body: { message: 'boom' } };
+  fake.failWrite = { status: 422, body: { message: 'boom' } };
   await page.click(act(1, 'bless'));
   await until(async () => (await page.textContent('[data-item="1"] .msg')).includes('Not written: boom'), 5000, 'the reason');
   eq(await page.inputValue('[data-item="1"] .answer-text'), 'My note.', 'the note stays');
@@ -3439,7 +3439,7 @@ test('R3.e: a design for a human says so on its card and comes last, in MVP and 
 test('R5.l: the top of the page says no more that an answer is not written once it is', async (b, fake) => {
   fake.add(card(1)); fake.add(card(2));
   let refuse = true;
-  fake.failFn = (r) => (refuse && r.method === 'POST' ? { status: 502, body: { message: 'Bad Gateway' } } : null);
+  fake.failFn = (r) => (refuse && r.method === 'POST' ? { status: 422, body: { message: 'Bad Gateway' } } : null);
   const { page } = await inSwipe(b, fake, { viewport: PHONE, touch: true });
   await page.tap('#sw-acts [data-act="bless"]');
   await until(async () => /Not written: Bad Gateway/.test(await page.textContent('#banner')), 5000, 'the page says it');
@@ -3488,7 +3488,7 @@ test('R5.l: with no network the answers wait on the phone, also over a restart, 
   await page.click('#sw-acts [data-act="send-back"]');
   await until(async () => (await swCard(page)) === 3, 3000, 'the third');
   await until(async () => (await page.textContent('#banner')).includes('No connection to GitHub'), 5000, 'the reason');
-  eq((await page.textContent('#sw-body')).trim(), 'Not read yet', 'its text was never read');
+  assert(await page.$('#sw-body .ticket'), 'its text is the one of the list: ' + await page.textContent('#sw-body'));
   if (!(await page.isVisible('#sw-text'))) await page.click('#sw-acts [data-act="comment"]');
   await page.fill('#sw-text', 'Half a thought');
   eq((await stored(page, 'se-flow.outbox')).length, 2, 'kept');
@@ -3507,23 +3507,74 @@ test('R5.l: with no network the answers wait on the phone, also over a restart, 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
-for (const [how, again] of [['no network, and a restart', true], ['no network', false], ['a fault of GitHub', false]]) {
+for (const [how, again] of [['a fault of GitHub, and a restart', true], ['a fault of GitHub', false]]) {
   test('R5.l, R5.m: the text of a card that could not be read comes by itself once GitHub answers again: ' + how, async (b, fake) => {
     for (const n of [1, 2, 3, 4]) fake.add(card(n));
-    const { page, ctx, errors } = await inSwipe(b, fake, { poll: 200, site: await hosted() });
-    await until(() => kept(page), 5000, 'the page is kept');
+    const { page, errors } = await inSwipe(b, fake, { poll: 200 });
     await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
-    if (how.startsWith('no network')) await ctx.setOffline(true); else fake.failFn = (r) => (/\/issues\/3$/.test(r.path) && r.method === 'GET' ? { status: 502, body: { message: 'boom' } } : null);
+    fake.failFn = (r) => (/\/issues\/3$/.test(r.path) && r.method === 'GET' ? { status: 502, body: { message: 'boom' } } : null);
     for (const n of [1, 2]) { eq(await swCard(page), n, 'the card'); await page.evaluate(() => document.querySelector('#sw-acts [data-act="park"]').click()); await until(async () => (await swCard(page)) !== n, 5000, 'the next one'); }
     eq(await swCard(page) + ' ' + await page.$$eval('#sw-body .ticket', (l) => l.length), '3 0', 'its text is not there');
     await page.waitForTimeout(500);
     if (again) { await page.reload(); await ready(page); }
-    await ctx.setOffline(false);
     fake.failFn = null;
     await until(async () => (await swCard(page)) === 3 && !!(await page.$('#sw-body .ticket')), 6000, 'the text comes: ' + await page.textContent('#sw-body'));
     eq(JSON.stringify(errors), '[]', 'no page errors');
   });
 }
+
+test('R5.l: a fault of GitHub keeps the answer: it goes out by itself, once, also where the fault came after the record; and it holds back no other', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n));
+  const { page, errors } = await inSwipe(b, fake, { poll: 200 });
+  const banner = async () => (await page.textContent('#banner')).trim(), said = (n) => fake.issues.get(n).comments.filter((c) => /se:answer/.test(c.body)).length;
+  // The record of #1 is written, and its reply is a 502; no look at #1 works after that.
+  let down = true, wrote = false;
+  fake.failFn = (r) => {
+    if (!down || !r.path.includes('/issues/1')) return null;
+    if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) { wrote = true; return { status: 502, body: { message: 'Bad Gateway' }, after: true }; }
+    return wrote ? { status: 502, body: { message: 'Bad Gateway' } } : null;
+  };
+  await swBless(page);
+  await until(async () => (await banner()) === 'TPL1.1 Card: GitHub answered 502, so your answer is kept, and goes out by itself.', 5000, 'the page says it');
+  eq(said(1), 1, 'GitHub had taken the record');
+  await until(async () => (await swCard(page)) === 2, 5000, 'the next card');
+  await until(() => page.$('#sw-body .ticket'), 5000, 'its text');
+  await swBless(page);
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'the other one goes out');
+  await page.reload();
+  await ready(page);
+  eq((await stored(page, 'se-flow.outbox')).length, 1, 'kept over a restart');
+  await until(async () => (await swCard(page)) === 3, 5000, 'its card stays away');
+  down = false;
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 8000, 'it goes out by itself');
+  await until(async () => (await banner()) === '', 5000, 'the notice goes');
+  await page.waitForTimeout(600);
+  eq([1, 2].map(said).join(), '1,1', 'one record each');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.m: Bless waits until the text of the card is there', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n));
+  let go;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/\/issues\/2$/.test(r.path) ? held : 0);
+  const { page } = await inSwipe(b, fake, { viewport: PHONE });
+  const bless = '#sw-acts [data-act="bless"]';
+  await swBless(page);
+  await until(async () => (await swCard(page)) === 2, 5000, 'the next card');
+  eq((await page.textContent('#sw-body')).trim(), 'Reading…', 'its text is on its way');
+  eq(await page.getAttribute(bless, 'aria-disabled'), 'true', 'Bless is grey');
+  await page.click(bless, { force: true });
+  eq(await page.textContent('#sw-msg'), 'Its text is not here yet: bless it once you see it.', 'and says why');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(400);
+  eq((await swCard(page)) + ' ' + writes(fake).filter((r) => r.path.includes('/issues/2')).length, '2 0', 'nothing goes out');
+  go();
+  await until(async () => (await page.getAttribute(bless, 'aria-disabled')) !== 'true', 5000, 'Bless is back');
+  assert(await page.$('#sw-body .ticket'), 'with the text');
+  await swBless(page);
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'blessed');
+});
 
 test('R5.l: the network goes after the record and before the label: the label follows', async (b, fake) => {
   const { page, ctx } = await inList(b, fake, {}, [1]);
@@ -3644,7 +3695,7 @@ async function twoTabs(b, fake, text) {
 }
 
 test('R5.l: an answer that another tab sends and GitHub refuses comes back in each tab, with the reason, and after a reload', async (b, fake) => {
-  for (const status of [422, 403, 500]) {
+  for (const status of [422, 403]) {
     fake.issues.clear(); fake.failFn = null;
     const says = status === 403 ? 'Not written: ' : 'No comment today';  // for a 403 the page speaks of the token
     const { one, two, ctx, look, url } = await twoTabs(b, fake, 'Use the short name.');
@@ -4027,7 +4078,7 @@ test('R5.m, R5.g: an answer that could not be written takes away neither the nex
   let go;
   const held = new Promise((r) => { go = r; });
   fake.delayFn = (r) => (r.method === 'POST' ? held : 0);
-  fake.failFn = (r) => (r.method === 'POST' ? { status: 500, body: { message: 'boom' } } : null);
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'boom' } } : null);
   await swBless(page);
   await until(async () => (await swCard(page)) === 2, 5000, 'the next card');
   await page.click('#sw-acts [data-act="comment"]');
