@@ -1,16 +1,18 @@
 // The order of the cards that wait for the person (SPEC R3.e), for the page, `waiting` and `pull --as person`: the keys of
 // flow.json's `order.review`, one after the other, then the plan order. The work has its own order (src/pull.js). Each key is one function in a table by its name (R1.c). A caller gives
 // the facts of a card, from an issue (`ofIssue`) or from a card of the plan (`ofCard`):
-//   { parked, urgent, waits: open blockers, opens: open cards that wait on it, estimate, changed, plan: { place, id, number } }
+//   { parked, human: a design for a session with the person, urgent, waits: open blockers, opens: open cards that wait on it, estimate, changed, plan: { place, id, number } }
 // The links are GitHub's own, as its lists count them: the `blocked_by` line in a card's text is incomplete. Shared: runs in
 // node and in the browser.
 'use strict';
 const def = require('./definition.js');
 const B = require('./body.js');
 const C = require('./template/checks.js');
+const { forHuman } = require('./card.js');
 
 const KEYS = {
   unparked: (f) => (f.parked ? 0 : 1),
+  phone: (f) => (f.human ? 0 : 1),
   urgent: (f) => (f.urgent ? 1 : 0),
   front: (f) => (f.waits > 0 ? 0 : 1),
   opens: (f) => f.opens,
@@ -78,12 +80,12 @@ const facts = (i, place, more) => ({ estimate: C.estimateOf(i.body), plan: planO
 // parked(i), urgent(i): on the path to an urgent card }.
 const ofIssue = (i, ctx) => {
   const links = i.issue_dependencies_summary || {};
-  return facts(i, ctx.repos.indexOf(i._repo), { parked: !!ctx.parked && ctx.parked(i), urgent: !!ctx.urgent && ctx.urgent(i), waits: links.blocked_by || 0, opens: links.blocking || 0, changed: i.updated_at || null });
+  return facts(i, ctx.repos.indexOf(i._repo), { parked: !!ctx.parked && ctx.parked(i), human: forHuman((i.labels || []).map((l) => l.name || l)), urgent: !!ctx.urgent && ctx.urgent(i), waits: links.blocked_by || 0, opens: links.blocking || 0, changed: i.updated_at || null });
 };
 // Of a card of the plan (src/plan.js).
 const ofCard = (c, plan) => {
   const ref = c.ref || plan.key(c.number);
-  return facts(c, plan.places.indexOf(c.repo || plan.home), { parked: c.marks.parked, urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt });
+  return facts(c, plan.places.indexOf(c.repo || plan.home), { parked: c.marks.parked, human: forHuman(c.labels), urgent: plan.urgent(ref), waits: c.blockedBy.length, opens: c.opens == null ? c.blocking.length : c.opens, changed: c.updatedAt });
 };
 
 // ---------- The rank (SPEC R5.s) ----------

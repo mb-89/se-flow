@@ -3208,6 +3208,27 @@ test('R5.h: a row opened before the page has read the comments of all cards wait
   go();
 });
 
+test('R3.e: a design for a human says so on its card and comes last, in MVP and in the list, and can be blessed; a result does not', async (b, fake) => {
+  const mark = (i) => Object.assign(i, { labels: i.labels.concat('se:with-person') });
+  fake.add(mark(card(1))); fake.add(card(2));
+  fake.add(mark(Object.assign(card(3, OUTPUT_BODY), { labels: ['se:package', 'se:iter-2', 'se:wait-output'] })));
+  const { page } = await inSwipe(b, fake, { viewport: PHONE, touch: true });
+  const words = 'for a human: in a session', meta = () => page.textContent('#sw-meta');
+  await until(async () => (await page.getAttribute('#swipe', 'data-deck')).endsWith(',1'), 3000, 'the last one');
+  for (let n = 0; n < 2; n++) {
+    assert(!(await meta()).includes(words), 'neither the result nor the other design: ' + await meta());
+    const was = await meta();
+    await page.click('#sw-acts [data-act="bless"]');
+    await until(async () => (await meta()) !== was, 3000, 'the next card');
+  }
+  eq(await meta(), 'acme/proj #1 · Design: bless the plan · ' + words, 'the card says it');
+  await page.click('#tabs [data-tab="queues"]');
+  assert((await attr(page, 1, 'State')).includes(words), 'the row says it');
+  await page.click('#tabs [data-tab="mvp"]');
+  await page.click('#sw-acts [data-act="bless"]');
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 3000, 'blessed');
+});
+
 test('R5.l: the top of the page says no more that an answer is not written once it is', async (b, fake) => {
   fake.add(card(1)); fake.add(card(2));
   let refuse = true;

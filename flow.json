@@ -517,6 +517,11 @@
           "best": "high"
         },
         {
+          "id": "phone",
+          "label": "not a design for a human, which is done in a session (with-person)",
+          "best": "high"
+        },
+        {
           "id": "urgent",
           "label": "urgent, or on the path to an urgent issue",
           "best": "high"

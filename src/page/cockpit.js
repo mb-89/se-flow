@@ -19,6 +19,7 @@ const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
+const { forHuman } = require('../card.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -737,12 +738,14 @@ function startCockpit() {
   // the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud session or the
   // integrator takes it, else the person (20 Dec).
   let nextKey = null;
+  const HUMAN_WORDS = 'for a human: in a session';
   const STATE_WORD = { [LABEL['wait-input']]: 'design input', [LABEL['wait-output']]: 'design output', [LABEL['input-blessed']]: 'blessed' };
   function drawAttrs(d) {
     const i = issues.get(d.dataset.key);
     if (!i) return;
     const c = classify(i), pr = proof.get(i._key), m = rowMin(i), f = flowOf(i);
     const state = [STATE_WORD[stateOf(i)[0]] || planState(i)[1]];
+    if (forHuman(labelsOf(i))) state.push(HUMAN_WORDS);
     if (i._key === nextKey) state.push('next');
     // The state of a card with no answer says it by itself.
     if (c.q === 'blocked' && ANSWERED[stateOf(i)[0]]) { const n = i.issue_dependencies_summary.blocked_by; state.push(n + ' open ' + (n === 1 ? 'blocker' : 'blockers')); }
@@ -2263,7 +2266,7 @@ function startCockpit() {
       const d = itemEls.get(swTop);
       const tab = tabOf(o ? o.issue : i);
       const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
-      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (parked ? ' · parked' : '');
+      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '');
       $('#sw-title').textContent = i.title;
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
