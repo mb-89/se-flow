@@ -264,3 +264,24 @@ test('R5.z: a blessed ring that conflicts with main goes on: the one whose turn 
   await w.look();
   assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1), w.at(2)], ['one\ntwo of main 2 1\nthree', 'closed', 'closed']);
 }));
+
+test('R5.z: a dropped issue takes nothing out that is in main and not yet on the shared branch, where the two conflict', within(issues(4), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
+  // Its branch holds the work of #1 too, so its own goes into main as a commit of the tool.
+  await w.build(3, { 'c.txt': 'c\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo A B\nthree\n' });
+  await w.answer(1, 'send back', { text: 'And C.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
+  w.main({ 'shared.txt': 'one\ntwo of main\nthree\n' });
+  await w.answer(3, 'bless');
+  await w.look();
+  Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
+  assert.match((await w.sync()).did.join('\n'), /main conflicts with provisional\/dev in shared\.txt[^]*#1 went out of provisional\/dev/);
+  assert.deepStrictEqual([w.files('main'), w.files(DEV)], [['c.txt', 'shared.txt'], ['c.txt', 'shared.txt']]);
+  await w.sync();
+  await w.build(4, { 'x.txt': 'x\n' });
+  await w.answer(4, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt')], [['c.txt', 'shared.txt', 'x.txt'], 'one\ntwo of main\nthree']);
+}));

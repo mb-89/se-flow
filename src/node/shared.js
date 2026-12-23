@@ -242,12 +242,11 @@ function shared(repo, { base, branch }) {
       tip = was;
       return S.anew(n, why) || got;
     },
-    // The branch without the work of `n`, put together once more from the base that it has and what else is there. What no longer fits goes out with it, by
-    // its issue; null where that is the work of nobody.
+    // The branch without the work of `n`, put together once more from the base that it has and all else that came in: also what is in the newest base by now,
+    // for that is not here yet. What no longer fits goes out with it, by its issue; null where that is the work of nobody, or in the base.
     anew(n, why) {
-      const [live, loose] = [S.live(), S.loose()];
-      const all = came(tip).filter((j) => (live.includes(j) || loose.includes(j)) && keyOf(j) !== n);
-      const ids = new Map(live.map((j) => [j.number, j.id]));
+      const all = came(tip).filter((j) => !j.out && keyOf(j) !== n);
+      const ids = new Map(came(tip).map((j) => [j.number, j.id]));
       const also = [];
       for (;;) {
         const t = S.on(run(['merge-base', main(), tip]), all.filter((j) => !also.includes(keyOf(j))));
@@ -256,7 +255,7 @@ function shared(repo, { base, branch }) {
           tip = repo.commit(t.tree, [tip], `Take out ${ids.get(n)} #${n}: ${why}`);
           return { commit: tip, also };
         }
-        if (typeof keyOf(t.at) !== 'number') return null;
+        if (t.at.there || typeof keyOf(t.at) !== 'number') return null;
         also.push(keyOf(t.at));
       }
     },
