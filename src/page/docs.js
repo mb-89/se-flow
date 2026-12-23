@@ -255,7 +255,7 @@ function drawAll() {
   let last = 'dz';
   F.transitions.filter((t) => t.git).forEach((t, i) => {
     const a = 'g' + i, b = 'h' + i;
-    gn.push({id: a, text: [[t.act + ' · ' + by(t.by), 28]], sub: [[t.from + ' → ' + t.to, 28]], person: t.reserved});
+    gn.push({id: a, text: [[t.act + ' · ' + by(t.by), 28]], sub: [[[].concat(t.from).join(', ') + ' → ' + t.to, 28]], person: t.reserved});
     gn.push({id: b, text: t.git.split('; ').map((x) => [x, 30])});
     ge.push({from: last, to: a, reserved: t.reserved}, {from: a, to: b, text: [['git', 24]]});
     last = a;
