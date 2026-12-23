@@ -737,7 +737,7 @@ button.t-box { cursor: pointer; }
   #menu .menu-body { min-width: 0; width: min(300px, calc(100vw - 24px)); }
 }
 #statistics { max-width: 720px; margin: 0 auto; }
-#statistics .names { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; }
+#statistics .names:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; }
 #statistics button { font: inherit; font-size: 14px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; overflow-wrap: anywhere; }
 #statistics .names button[aria-pressed="true"] { border-color: var(--accent); }
 #statistics button:disabled { opacity: .5; cursor: default; }

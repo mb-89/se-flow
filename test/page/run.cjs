@@ -5113,7 +5113,7 @@ const MORE = [{ filename: 'src/a.js', status: 'modified', sha: 'x', additions: 5
 const UPDATE = '#statistics [data-act="update-statistics"]';
 const updated = async (page) => { await page.click(UPDATE); await page.waitForSelector(UPDATE + ':not([disabled])'); };
 const chartsOf = (page) => page.$$eval('.chart', (l) => l.map((f) => f.querySelector('figcaption').textContent + ': ' + f.querySelector('.chart-read').textContent.replace(/\s+/g, ' ').trim()));
-const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b|statistics\.json$/.test(r.path) || (r.query.labels && r.query.state === 'all' && r.query.direction === 'asc'));
+const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b|statistics\.json$/.test(r.path) || (r.query.sort === 'created' && r.query.state === 'all'));
 const pathsOf = (fake, from) => ofStatistics(fake).slice(from).map((r) => r.path.replace('/repos/acme/proj', '') + (r.status === 304 ? ' 304' : '')).sort().join();
 const DAY = (n = 0) => { const [y, m, d] = daysAgo(n).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); };
 
@@ -5172,8 +5172,66 @@ test('R5.e: an update that fails says why and keeps the numbers', async (b, fake
   await updated(page);
   fake.failFn = (r) => (/statistics\.json$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
   await updated(page);
-  assert(/^Not updated: .*boom/.test(await page.textContent('#statistics .when')), await page.textContent('#statistics .when'));
+  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: boom.', 'why');
   eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the numbers of before');
+  // A label that went takes its issue out of the burn-down; an answer that fails for the issues changes nothing.
+  const at = Number(/Open (\d+)/.exec((await chartsOf(page))[0])[1]);
+  fake.failFn = null;
+  fake.change(1, (i) => { i.labels = ['other']; });
+  await updated(page);
+  assert((await chartsOf(page))[0].includes('Open ' + (at - 1) + 'Finished'), 'one less than ' + at + ': ' + (await chartsOf(page))[0]);
+  fake.failFn = (r) => (r.query.sort === 'created' ? { status: 502, body: { message: 'Bad gateway..' } } : null);
+  await updated(page);
+  eq(await page.textContent('#statistics .when'), 'Not updated: Bad gateway.', 'one full stop');
+});
+
+test('R5.e, R5.a: Update never changes which token writes an answer, and says which right a token lacks', async (b, fake) => {
+  fake.add(card(1));
+  counted(fake, 3);
+  fake.tokens['tok-b'] = 'other-person';
+  fake.tokens['tok-a'] = 'person';
+  const contents = (r) => /\/(commits|compare|contents)\b/.test(r.path);
+  fake.failFn = (r) => (contents(r) && /tok-a/.test(r.auth || '') ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.token': '', 'se-flow.tokens': '["tok-a","tok-b"]' } });
+  await ready(page);
+  const serves = () => page.evaluate(() => localStorage.getItem('se-flow.token-for'));
+  const was = await serves();
+  assert(/tok-a/.test(was), 'the first one serves: ' + was);
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the second token reads the file');
+  eq(await serves(), was, 'and serves nothing else');
+  fake.failFn = (r) => (contents(r) ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  await updated(page);
+  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: the token may not read Contents.', 'which right');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the answer');
+  eq(writes(fake).every((r) => /tok-a/.test(r.auth)), true, 'with the first token');
+});
+
+test('R5.e: Clear cache during an update brings nothing back; another repository shows its own state; a removed one goes', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
+  fake.add({ number: 1, title: 'AA1 Mine' });
+  counted(fake, 3);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
+  await ready(page);
+  let go; const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/statistics\.json$/.test(r.path) ? held : 0);
+  await page.click(UPDATE);
+  await until(() => ofStatistics(fake).length === 2, 5000, 'on its way');
+  await page.click('#statistics .names button:nth-child(2)');
+  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'the other one is not read');
+  await page.click('#statistics .names button:nth-child(1)');
+  assert(/^Reading 1 of 3/.test(await page.textContent('#statistics .when')), 'this one is');
+  await page.evaluate(() => document.getElementById('s-clear').click());
+  go();
+  await page.waitForSelector(UPDATE + ':not([disabled])');
+  eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'nothing came back');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/proj"]');
+  await until(async () => await page.isHidden('#statistics .names'), 5000, 'one repository is left');
+  await updated(page);
+  assert(ofStatistics(fake).slice(-1)[0].path.startsWith('/repos/acme/obs/'), 'and it is the one that is asked');
 });
 
 test('R5.e: each repository has its own numbers, and one with no count shows its burn-down; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {

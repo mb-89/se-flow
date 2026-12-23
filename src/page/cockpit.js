@@ -201,7 +201,8 @@ function startCockpit() {
   // a token cannot see, so while searching, a 404 tries the next token too. No token fits: the last refusal, with
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/, or with `once`) needs a permission the cockpit's token need not have: it is read with the repository's token (or
-  // the first one) alone, and its refusal never changes which token serves the repository.
+  // the first one) alone, and its refusal never changes which token serves the repository. With `any` the other tokens are asked too, and
+  // still none is remembered.
   const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
@@ -211,6 +212,13 @@ function startCockpit() {
     const repo = m ? decodeURIComponent(m[1]) : null;
     const map = tokenMap();
     const known = repo && list.includes(map[repo]) ? map[repo] : null;
+    if (repo && o.any) {
+      let last = null;
+      for (const t of [...new Set([known, ...list])].filter(Boolean)) {
+        try { return await ghWith(path, o, t); } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
+      }
+      throw last || new HttpError(401, 'this browser has no token');
+    }
     if (repo && (o.once || /^\/repos\/[^/]+\/[^/]+\/contents\//.test(path))) return ghWith(path, o, known || list[0] || null);
     if (known) {
       try { return await ghWith(path, o, known); } catch (e) {
@@ -845,6 +853,7 @@ function startCockpit() {
     drawSwipe();
     drawDone();
     info();
+    if (view === 'statistics') stats.listed();
   }
   // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
   // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
