@@ -4,8 +4,8 @@
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
 // Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not,
-//   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
-//   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
+//   records, metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
+//   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape, setting? }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
 
 const ALL = ['backlog', 'ready', 'design', 'wait-input', 'input-blessed', 'build', 'wait-output', 'sent-back', 'done'];
@@ -22,9 +22,12 @@ module.exports = {
     'field report': ['ID', 'Question', '!', 'Answer'],
     choices: ['ID', 'Choice', 'Instead of', 'Why'],
     deviations: ['ID', 'Deviation', 'Why'],
+    records: ['ID', 'Record', 'Kept or replaced', 'Why'],
     'open points': ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'],
   },
   met: ['yes', 'partly', 'no', 'n/a'],
+  // What a design does with a decision record of the project (records.js).
+  records: ['kept', 'replaced'],
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
   // Starts the last sentence of a row whose check is not green and cannot be made green now: the reason, for the person.
@@ -88,6 +91,8 @@ module.exports = {
       ],
       points: [
         { name: 'Choices', prefix: 'CH', shape: 'choices' },
+        // Only where the project names its records: the setting of this name.
+        { name: 'Records', prefix: 'RC', shape: 'records', setting: 'records' },
         { name: 'Open points', prefix: 'OP', shape: 'open points' },
       ],
     },
