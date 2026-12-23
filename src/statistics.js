@@ -1,8 +1,6 @@
 // The numbers of a repository over time (SPEC R5.e): open and finished issues, lines of code, tests, one point for each day. The page
-// takes them from GitHub (src/page/statistics.js): the issues, and from Git the files at the last commit of each day. Shared: runs in node
+// takes them from GitHub (src/page/statistics.js): the issues, and from Git the folders at the last commit of each day. Shared: runs in node
 // and in the browser. A day is one of UTC.
-//
-// A text never changes under its ID, so each is counted once: { <id>: [lines, tests] }, null for a part that nobody asked for.
 'use strict';
 
 const LANGUAGE = /\.(go|[cm]?js|jsx|[cm]?ts|tsx|vue|svelte|py|rb|php|pl|lua|r|jl|ex|exs|erl|hs|ml|clj|scala|kt|kts|java|cs|fs|swift|dart|rs|zig|c|h|cc|cpp|hpp|m|mm|s|asm|sh|bash|ps1|cmd|bat|sql|css|scss|less|cue|proto|tf)$/i;
@@ -63,28 +61,68 @@ const spread = (list, max) => (list.length <= max ? list : Array.from({ length: 
 
 // The empty text has no line, whoever counts.
 const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
-// What counts of an entry of a tree: 'code', 'test' or ''.
-function countOf(f) {
-  const kind = f.type === 'blob' && f.sha !== EMPTY && kindOf(f.path);
-  return kind === 'test' && !beginOf(f.path) ? '' : kind || '';
+// Whether a text of this file is read for the number of its tests.
+const hasTests = (path) => kindOf(path) === 'test' && !!beginOf(path);
+const under = (path, name) => (path ? `${path}/${name}` : name);
+// What a folder or a text counts hangs on its content and its place.
+const keyOf = (path, sha) => `${sha} ${path}`;
+
+// A folder as GitHub gives it: entries, a Map of its ID -> [{ name, type, oid, size, lineCount }]. The folders in one that can hold code: [[path, id]].
+const foldersIn = (path, list) => list.filter((e) => e.type === 'tree' && kindOf(under(path, e.name) + '/a.js')).map((e) => [under(path, e.name), e.oid]);
+const filesIn = (path, list) => list.filter((e) => e.type === 'blob' && e.oid !== EMPTY && kindOf(under(path, e.name))).map((e) => ({ ...e, path: under(path, e.name) }));
+// The texts to read, for the folders at the top of the days: { tests: those of the newest day that known.tests does not have, blank: files
+// that hold something and have no number of lines, some: five of the code of the newest day }.
+function needs(tops, newest, entries, known) {
+  const out = { tests: [], blank: [], some: [] }, seen = new Set();
+  const walk = (path, sha, isNewest) => {
+    const key = keyOf(path, sha);
+    if (known.folders[key] || seen.has(key)) return;
+    seen.add(key);
+    for (const f of filesIn(path, entries.get(sha))) {
+      if (!f.lineCount && f.size !== 0) out.blank.push(f);
+      if (isNewest && hasTests(f.path) && known.tests[keyOf(f.path, f.oid)] == null) out.tests.push(f);
+      if (isNewest && f.lineCount && !hasTests(f.path) && out.some.length < 5) out.some.push(f);
+    }
+    for (const [p, id] of foldersIn(path, entries.get(sha))) walk(p, id, isNewest);
+  };
+  walk('', newest, true);
+  for (const top of tops) walk('', top, false);
+  return out;
 }
-// What the files of a tree (GitHub's list, each with its path, type and sha) still need: { lines: [files], tests: [files] }, each text once.
-function needs(tree, counts) {
-  const out = { lines: new Map(), tests: new Map() };
-  for (const f of tree) {
-    const kind = countOf(f);
-    if (kind && (counts[f.sha] || [null, null])[kind === 'code' ? 0 : 1] == null) out[kind === 'code' ? 'lines' : 'tests'].set(f.sha, f);
+// The sums of folders: of(path, id) gives { lines, testLines, tests }, `tests` only where all its texts were read. o: { known: the sums of folders from before, by
+// keyOf, tests: the numbers of the texts, by keyOf too, own: Map of the lines of the texts without a lineCount, extra }. kept(top) gives what the next click needs.
+function sums(entries, { known, tests, own, extra }) {
+  const made = new Map();
+  const linesIn = (f) => (f.lineCount ? Math.max(0, f.lineCount - extra) : own.get(f.oid) || 0);
+  function of(path, sha) {
+    const key = keyOf(path, sha);
+    if (!made.has(key) && known[key]) made.set(key, known[key]);
+    if (!made.has(key)) {
+      const sum = [0, 0, 0];
+      for (const f of filesIn(path, entries.get(sha))) { const test = kindOf(f.path) === 'test'; sum[test ? 1 : 0] += linesIn(f); if (hasTests(f.path)) sum[2] += tests[keyOf(f.path, f.oid)]; }
+      for (const [p, id] of foldersIn(path, entries.get(sha))) { const { lines, testLines, tests: n } = of(p, id); sum[0] += lines; sum[1] += testLines; sum[2] += n; }
+      made.set(key, sum);
+    }
+    const [lines, testLines, n] = made.get(key);
+    return { lines, testLines, tests: n };
   }
-  return { lines: [...out.lines.values()], tests: [...out.tests.values()] };
-}
-// The numbers of a tree whose texts are all counted.
-function sumOf(tree, counts) {
-  const sum = { lines: 0, tests: 0 };
-  for (const f of tree) {
-    const kind = countOf(f);
-    if (kind === 'code') sum.lines += counts[f.sha][0]; else if (kind) sum.tests += counts[f.sha][1];
+  function kept(top) {
+    const out = { folders: {}, tests: {} };
+    // What stood below a folder that is as it was stands there still.
+    const same = (from, to, path) => { for (const [key, v] of Object.entries(from)) if (key.startsWith(path && path + '/', key.indexOf(' ') + 1)) to[key] = v; };
+    const walk = (path, sha) => {
+      const key = keyOf(path, sha);
+      of(path, sha);
+      out.folders[key] = made.get(key);
+      const list = entries.get(sha);
+      if (!list) { same(known, out.folders, path); same(tests, out.tests, path); return; }
+      for (const f of filesIn(path, list)) if (hasTests(f.path)) out.tests[keyOf(f.path, f.oid)] = tests[keyOf(f.path, f.oid)];
+      for (const [p, id] of foldersIn(path, list)) walk(p, id);
+    };
+    walk('', top);
+    return out;
   }
-  return sum;
+  return { of, kept };
 }
 // GitHub's lineCount may count one more line in a text that ends with a line end. How much, most of the texts that were read tell: seen:
 // [[lineCount, text]]. null where none tells it; it throws where most tell anything else, for then the count means something else.
@@ -98,7 +136,7 @@ function surplus(seen) {
 }
 
 // What is kept of an issue: [created, closed or null, whether it is finished]. One that was dropped is neither open nor finished.
-const issueOf = (i) => [Date.parse(i.created_at), i.closed_at ? Date.parse(i.closed_at) : null, i.state === 'closed' && !['not_planned', 'duplicate'].includes(i.state_reason)];
+const issueOf = (created, closed, reason) => [Date.parse(created), closed ? Date.parse(closed) : null, !!closed && !/^(not_planned|duplicate)$/i.test(reason || '')];
 // The open and the finished ones at the end of each day.
 function burnDown(issues, today) {
   const all = Object.values(issues);
@@ -124,4 +162,4 @@ function sameDays(...lists) {
   return lists.map((l) => { const by = new Map(l.map((p) => [p.day, p])); return l.length ? daysBetween(from, to).map((day) => by.get(day) || { day }) : l; });
 }
 
-module.exports = { EMPTY, kindOf, linesOf, testsOf, dayOf, mainWay, daysOf, spread, needs, sumOf, surplus, issueOf, burnDown, everyDay, sameDays };
+module.exports = { EMPTY, kindOf, linesOf, testsOf, dayOf, mainWay, daysOf, spread, hasTests, keyOf, foldersIn, needs, sums, surplus, issueOf, burnDown, everyDay, sameDays };

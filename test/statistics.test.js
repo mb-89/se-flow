@@ -1,5 +1,5 @@
-// The numbers of the tab Statistics (SPEC R5.e): what counts as code and as a test, the way of the main branch, and what of a tree is
-// still to be counted.
+// The numbers of the tab Statistics (SPEC R5.e): what counts as code and as a test, the way of the main branch, and what of the folders
+// is still to be read.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -44,13 +44,28 @@ test('R5.e: a clock that ran ahead moves no day back, and one that says a day be
   assert.deepStrictEqual(days([]), []);
 });
 
-test('R5.e: each text is counted once, and only the part that its place asks for', () => {
-  const f = (path, sha, type = 'blob') => ({ path, sha, type });
-  const tree = [f('src', 't1', 'tree'), f('src/a.js', '1'), f('src/b.js', '1'), f('src/empty.js', N.EMPTY), f('test/a.js', '2'), f('test/a.sh', '3'), f('README.md', '4'), f('sub.js', '5', 'commit')];
-  const need = N.needs(tree, {});
-  assert.deepStrictEqual([need.lines.map((x) => x.path), need.tests.map((x) => x.path)], [['src/b.js'], ['test/a.js']]);
-  assert.deepStrictEqual(N.needs(tree, { 1: [4, null], 2: [9, null] }).tests.map((x) => x.sha), ['2'], 'its lines alone say nothing of its tests');
-  assert.deepStrictEqual(N.sumOf(tree, { 1: [4, null], 2: [9, 3] }), { lines: 8, tests: 3 });
+test('R5.e: a folder is asked and summed once by its content and its place; no text is read but for the tests of the newest day', () => {
+  const f = (name, oid, lineCount, size = 9) => ({ name, type: 'blob', oid, size, lineCount }), d = (name, oid) => ({ name, type: 'tree', oid });
+  // Two days: b.js is new in src, and sub below it and test are as they were.
+  const entries = new Map(Object.entries({
+    top1: [d('src', 's1'), d('test', 't'), d('vendor', 'v'), f('README.md', 'r', 5), { name: 'mod.js', type: 'commit', oid: 'm' }],
+    top2: [d('src', 's2'), d('test', 't'), d('vendor', 'v'), f('blind.js', 'x', null), f('empty.js', N.EMPTY, 0, 0)],
+    s1: [d('sub', 'u'), f('a.js', '1', 3)], s2: [d('sub', 'u'), f('a.js', '1', 3), f('b.js', '2', 6)], u: [f('c.js', '3', 11), f('c.test.js', '4', 5)], t: [f('t.js', '5', 8), f('t.sh', '6', 2)],
+  }));
+  assert.deepStrictEqual(N.foldersIn('', entries.get('top1')), [['src', 's1'], ['test', 't']], 'a foreign folder is not asked');
+  const none = { folders: {}, tests: {} }, need = N.needs(['top1', 'top2'], 'top2', entries, none);
+  assert.deepStrictEqual([need.tests, need.blank, need.some].map((l) => l.map((x) => x.path)), [['src/sub/c.test.js', 'test/t.js'], ['blind.js'], ['src/a.js', 'src/b.js', 'src/sub/c.js', 'test/t.sh']]);
+  const tests = { [N.keyOf('src/sub/c.test.js', '4')]: 2, [N.keyOf('test/t.js', '5')]: 3 };
+  const sums = N.sums(entries, { known: {}, tests, own: new Map([['x', 4]]), extra: 1 });
+  assert.deepStrictEqual([sums.of('', 'top1').lines, sums.of('', 'top1').testLines], [12, 12]);
+  assert.deepStrictEqual(sums.of('', 'top2'), { lines: 21, testLines: 12, tests: 5 });
+  // The next click: src is new, and neither sub nor test are asked again; then src is as it was, and what is below it stays known.
+  const kept = sums.kept('top2'), next = new Map([['top3', [d('src', 's3'), d('test', 't')]], ['s3', [d('sub', 'u'), f('a.js', '1', 3)]]]);
+  assert.deepStrictEqual(N.needs(['top3'], 'top3', next, kept), { tests: [], blank: [], some: [{ ...f('a.js', '1', 3), path: 'src/a.js' }] });
+  const then = N.sums(next, { known: kept.folders, tests: kept.tests, own: new Map(), extra: 1 });
+  assert.deepStrictEqual(then.of('', 'top3'), { lines: 12, testLines: 12, tests: 5 });
+  const last = N.sums(new Map([['top4', [d('src', 's3')]]]), { known: then.kept('top3').folders, tests: then.kept('top3').tests, own: new Map(), extra: 1 }).kept('top4');
+  assert.deepStrictEqual([Object.keys(last.folders).sort(), Object.keys(last.tests)], [[' src', ' src/sub', ' '].map((x, i) => ['s3', 'u', 'top4'][i] + x).sort(), ['4 src/sub/c.test.js']]);
 });
 
 test('R5.e: the texts that were read tell whether GitHub counts one line more', () => {
@@ -62,8 +77,8 @@ test('R5.e: the texts that were read tell whether GitHub counts one line more', 
 });
 
 test('R5.e: the burn-down counts the open and the finished issues at the end of each day; a dropped one is neither', () => {
-  const i = (created, closed, reason) => N.issueOf({ created_at: created, closed_at: closed || null, state: closed ? 'closed' : 'open', state_reason: reason || null });
-  const all = { 1: i(at(1, 9)), 2: i(at(1, 9), at(2, 9), 'completed'), 3: i(at(2, 9), at(3, 9), 'not_planned') };
+  const i = (...times) => N.issueOf(...times);
+  const all = { 1: i(at(1, 9)), 2: i(at(1, 9), at(2, 9), 'completed'), 3: i(at(2, 9), at(3, 9), 'NOT_PLANNED') };
   const burn = N.burnDown(all, '2026-12-03');
   assert.deepStrictEqual(burn, [{ day: '2026-12-01', open: 2, finished: 0 }, { day: '2026-12-02', open: 2, finished: 1 }, { day: '2026-12-03', open: 1, finished: 1 }]);
   const points = [{ day: '2026-11-30', lines: 5, tests: 1 }, { day: '2026-12-02', lines: 7, tests: 2 }];

@@ -272,15 +272,15 @@ function createFake(opts = {}) {
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
     }
-    // Git (fake.git, as fake-graphql.cjs has it, with tree(id): the whole list of a commit or of its folder; its sha is the ID that was asked for, as GitHub says it), and how GraphQL answers (fake.graph).
+    // Git (fake.git, as fake-graphql.cjs has it), and how GraphQL answers (fake.graph).
     if (u.pathname === '/graphql' && fake.git) {
       const { query } = await readBody(req);
       Object.assign(rec, { query: { graphql: query }, write: false });
       const said = (fake.graph || {}).says && fake.graph.says(rec);
-      return send(res, rec, 200, said || graphql(query, fake.git, fake.graph));
+      return send(res, rec, 200, said || graphql(query, fake.git, fake.graph, [...fake.repos.get(JSON.parse(`[${/owner:("[^"]*"),name:("[^"]*")/.exec(query).slice(1)}]`).join('/')).values()].map((i) => ({ ...i, created_at: i.created_at || BORN }))));
     }
-    const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/(trees|blobs)\/(\w+)$/.exec(u.pathname);
-    if (inGit && req.method === 'GET' && fake.git) return inGit[1] === 'trees' ? sendGet(req, res, rec, fake.git.tree(inGit[2])) : sendRaw(req, res, rec, fake.git.text(inGit[2]).toString('utf8'));
+    const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
+    if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
     // GitHub's names are case-blind (fake.caseBlind); its answers have its own case.

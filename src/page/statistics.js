@@ -1,17 +1,18 @@
 // The tab Statistics (SPEC R5.e): the burn-down, the lines of code and the tests of a repository over time (src/statistics.js). It
 // asks GitHub only when the person clicks Update, and keeps the last numbers on the device.
 //
-// A click asks: the issues (100 a call; later only those that changed, for some days); the commits of the main branch back to the last known
-// one; the list of files at the last commit of each new day; and of the texts that no click has counted yet, the lines (GraphQL's lineCount,
-// by folder) and, for tests, the text itself. Only numbers are kept, by the ID of each text. GraphQL answers many objects at once, in ten
-// seconds or not at all, and at times in part: what does not come is asked again in smaller parts.
+// A click asks GraphQL for what the charts need and nothing else: of the issues the times (later only of those that changed, for some days);
+// the commits of the main branch back to the last known one; for the last commit of each new day the folders that no other day and no
+// click before had, each file with its number of lines; and the texts of the tests of the newest day that were not counted yet, for only a
+// text tells how many tests it has. Only numbers are kept. GraphQL answers many objects at once, in ten seconds or not at all, and at times in
+// part: what does not come is asked again in smaller parts.
 'use strict';
 const N = require('../statistics.js');
 const STORE = require('./store.js');
 const { chart } = require('./chart.js');
 const { PACKAGE } = require('./labels.js');
 
-const SHAPE = 3;                  // of what is kept
+const SHAPE = 4;                  // of what is kept
 const ANEW_MS = 3 * 86400000;     // after so long the issues are read as a whole again
 const WAIT_MS = 60000;            // for one answer
 const DAYS = 40;                  // the most days that one click counts
@@ -47,7 +48,6 @@ function statistics(p) {
 
   // ---------- The read ----------
   async function read(r, was) {
-    const at = p.repoPath(r);
     const said = going;
     const ask = async (path, o) => {
       let timer = null;
@@ -55,39 +55,67 @@ function statistics(p) {
       try { return await Promise.race([gh(path, o), late]); } finally { clearTimeout(timer); said.done += 1; tell(); }
     };
     const more = (n) => { said.all += n; tell(); };
-    const lastPage = (link) => { const m = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link || ''); return m ? Number(m[1]) : 1; };
-    // The issues: those of the flow, or, since the last click, each that changed, for one may have lost its label.
-    const fresh = !was || !was.since || Date.now() - was.anew > ANEW_MS;
-    const issues = fresh ? {} : { ...was.issues };
-    let since = fresh ? '' : was.since;
-    more(1);
-    for (let path = at + '/issues?state=all&sort=created&direction=asc&per_page=100' + (fresh ? '&labels=' + encodeURIComponent(PACKAGE) : '&since=' + encodeURIComponent(since)), first = true; path; first = false) {
-      const a = await ask(path);
-      if (first) more(lastPage(a.link) - 1);
-      for (const i of a.data) {
-        if (!i.pull_request && i.labels.some((l) => (l.name || l) === PACKAGE)) issues[i.number] = N.issueOf(i); else delete issues[i.number];
-        if (i.updated_at > since) since = i.updated_at;
-      }
-      path = p.nextLink(a.link);
-    }
-    const now = { shape: SHAPE, at: Date.now(), issues, since, anew: fresh ? Date.now() : was.anew };
-    // The lines and the tests need more of GitHub than the issues: without them the burn-down stands alone. What was counted stays counted.
-    const code = { points: (was && was.points) || [], last: was && was.last, counts: { ...(was && was.counts) } };
-    try { await count(r, code, ask, more); return { ...now, ...code }; } catch (e) { return { ...now, ...code, ends: true, why: e }; }
-  }
-
-  // Counts the days after code.last into `code`.
-  async function count(r, code, ask, more) {
-    const at = p.repoPath(r), [owner, name] = r.split('/').map((x) => JSON.stringify(x)), { counts } = code;
+    const at = p.repoPath(r), [owner, name] = r.split('/').map((x) => JSON.stringify(x));
     // One question: the answer's repository, with null for each object that did not come, and {} for one of another kind.
     const graph = async (what, inner, whole) => {
       const good = (x) => { if (!(x && x.data && x.data.repository)) throw refusal((x && x.errors) || [{ message: 'an answer without data' }]); };
       try { const x = (await ask('/graphql', { method: 'POST', body: { query: `query{repository(owner:${owner},name:${name}){${inner}}}` }, any: true, of: r, good })).data; if (whole && x.errors) throw refusal(x.errors); return x.data.repository; } catch (e) { e.message = `GraphQL, ${what}: ${e.message}`; throw e; }
     };
-    // Asks for each of these objects, as many at once as come back. take(object, of) gets each; the ones that do not come alone either are the answer.
-    const objects = async (what, list, most, fields, weigh, take) => {
+    // A list by its pages: inner(the arguments) is the question, listOf(repository) its list or null for none. take(nodes, all) says true when it has enough.
+    const list = async (what, inner, listOf, take) => {
+      for (let after = '', n = 0, first = 100; n < PAGES; n += 1) {
+        more(1);
+        let x;
+        try { x = listOf(await graph(what, inner(`first:${first}${after && `,after:${JSON.stringify(after)}`}`), true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); continue; }
+        if (!x || take(x.nodes) || !x.pageInfo.hasNextPage) return;
+        after = x.pageInfo.endCursor;
+      }
+    };
+
+    // The issues: those of the flow, or, since the last click, each that changed, for one may have lost its label.
+    const fresh = !was || !was.since || Date.now() - was.anew > ANEW_MS;
+    const start = () => ({ issues: fresh ? {} : { ...was.issues }, since: fresh ? '' : was.since });
+    const flow = JSON.stringify(PACKAGE);
+    const byGraph = async () => {
+      const out = start();
+      let since = '';
+      await list('the issues', (args) => `${since ? '' : 'last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason${fresh ? '' : ' labels(first:50){nodes{name}}'}}}`,
+        (x) => { if (x.last) since = (x.last.nodes[0] || {}).updatedAt || out.since; return x.issues; },
+        (nodes) => { for (const i of nodes) if (fresh || i.labels.nodes.some((l) => l.name === PACKAGE)) out.issues[i.number] = N.issueOf(i.createdAt, i.closedAt, i.stateReason); else delete out.issues[i.number]; });
+      return { ...out, since };
+    };
+    const byRest = async () => {
+      const out = start();
+      for (let path = at + '/issues?state=all&sort=created&direction=asc&per_page=100' + (fresh ? '&labels=' + encodeURIComponent(PACKAGE) : '&since=' + encodeURIComponent(out.since)); path;) {
+        more(1);
+        const a = await ask(path);
+        for (const i of a.data) {
+          if (!i.pull_request && i.labels.some((l) => (l.name || l) === PACKAGE)) out.issues[i.number] = N.issueOf(i.created_at, i.closed_at, i.state_reason); else delete out.issues[i.number];
+          if (i.updated_at > out.since) out.since = i.updated_at;
+        }
+        path = p.nextLink(a.link);
+      }
+      return out;
+    };
+    // Nobody has seen GraphQL give the issues to this page: until then REST, which sends them whole, stands behind it.
+    let long = null;
+    const got = await byGraph().catch((e) => { long = e; return byRest(); });
+    const now = { shape: SHAPE, at: Date.now(), ...got, anew: fresh ? Date.now() : was.anew };
+    // The lines and the tests need more of GitHub than the issues: without them the burn-down stands alone. What was counted stays counted.
+    const code = { points: [], folders: {}, tests: {}, last: undefined, extra: null };
+    if (was) for (const k of Object.keys(code)) code[k] = was[k];
+    code.tests = { ...code.tests };
+    try { await count(code, { ask, more, graph, list, at }); } catch (e) { return { ...now, ...code, ends: true, why: ['Lines and tests not updated', e] }; }
+    return { ...now, ...code, ...(long && { why: ['Issues read whole', long] }) };
+  }
+
+  // Counts the days after code.last into `code`.
+  async function count(code, { ask, more, graph, list, at }) {
+    // Asks for each of these objects, as many at once as come back. take(object, of) gets each, and says false where it is not whole; the
+    // ones that do not come alone either are the answer.
+    const objects = async (what, wanted, most, fields, weigh, take) => {
       const lost = [];
-      let rest = list, size = most, alone = 0;
+      let rest = wanted, size = most, alone = 0; // lost.why: what GitHub said last
       for (let asked = 0; rest.length;) {
         let n = 1;
         for (let sum = weigh(rest[0]); n < Math.min(size, rest.length) && (sum += weigh(rest[n])) <= BYTES;) n += 1;
@@ -96,13 +124,13 @@ function statistics(p) {
         if (left + 1 > asked) { more(left + 1 - asked); asked = left + 1; }
         asked -= 1;
         let got = {};
-        try { got = await graph(what, part.map((x, i) => `o${i}:object(oid:"${x.sha}"){${fields}}`).join(' ')); } catch (e) { if (!tooMuch(e) || alone > 3) throw e; }
-        const missing = part.filter((x, i) => { if (!Object.keys(got[`o${i}`] || {}).length) return true; take(got[`o${i}`], x); return false; });
+        try { got = await graph(what, part.map((x, i) => `o${i}:object(oid:"${x.sha}"){${fields}}`).join(' ')); } catch (e) { if (!tooMuch(e) || alone > 3) throw e; lost.why = e; }
+        const missing = part.filter((x, i) => { const o = got[`o${i}`]; return !Object.keys(o || {}).length || take(o, x) === false; });
         // One by one, and still none comes: then GitHub is down, and the question is not too big.
         alone = missing.length && n === 1 ? alone + 1 : 0;
         if (alone) lost.push(...missing);
         rest = (n === 1 ? [] : missing).concat(rest.slice(n));
-        if (lost.length >= SINGLE) return lost.concat(rest);
+        if (lost.length >= SINGLE) { lost.push(...rest); return lost; }
         size = missing.length ? Math.max(1, Math.floor(n / 2)) : Math.min(most, size * 2);
       }
       return lost;
@@ -111,78 +139,72 @@ function statistics(p) {
     // The commits.
     const commits = [];
     let way = { way: [], met: false, whole: true };
-    more(1);
-    for (let after = '', n = 0, first = 100; n < PAGES; n += 1) {
-      let ref = null;
-      try { ({ defaultBranchRef: ref } = await graph('the commits', `defaultBranchRef{target{... on Commit{history(first:${first}${after && `,after:${JSON.stringify(after)}`}){totalCount pageInfo{hasNextPage endCursor} nodes{oid committedDate tree{oid} parents(first:1){nodes{oid}}}}}}}`, true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); more(1); continue; }
-      if (!ref) return;
-      const h = (ref.target || {}).history;
+    await list('the commits', (args) => `defaultBranchRef{target{... on Commit{history(${args}){pageInfo{hasNextPage endCursor} nodes{oid committedDate parents(first:1){nodes{oid}}}}}}}`, (x) => {
+      if (!x.defaultBranchRef) return null;
+      const h = (x.defaultBranchRef.target || {}).history;
       if (!h) throw new Error('GraphQL, the commits: the main branch came without its history');
-      if (!n && !code.last) more(Math.min(PAGES, Math.ceil(h.totalCount / 100)) - 1); else if (n && code.last) more(1);
-      commits.push(...h.nodes.map((c) => ({ sha: c.oid, date: c.committedDate, top: c.tree.oid, parent: (c.parents.nodes[0] || {}).oid })));
+      return h;
+    }, (nodes) => {
+      commits.push(...nodes.map((c) => ({ sha: c.oid, date: c.committedDate, parent: (c.parents.nodes[0] || {}).oid })));
       way = N.mainWay(commits, code.last);
-      if (way.met || !h.pageInfo.hasNextPage) break;
-      after = h.pageInfo.endCursor;
-    }
+      return way.met;
+    });
+    if (!commits.length) return;
     // A history that was written anew begins again.
     if (!way.met) {
       if (!way.whole) throw new Error(`the main branch has more than ${PAGES * 100} commits, and this page reads no more`);
       code.points = [];
     }
-    const { points } = code, top = new Map(commits.map((c) => [c.sha, c.top])), days = N.spread(N.daysOf(way.way, points.length ? points[points.length - 1].day : undefined), DAYS);
+    const { points } = code, days = N.spread(N.daysOf(way.way, points.length ? points[points.length - 1].day : undefined), DAYS);
     if (!days.length) return;
 
-    // The files of each day. The list is asked by the ID of the folder at the top: asked by the commit, GitHub names it by the commit.
-    more(days.length);
-    const queue = days.slice();
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      for (let d; (d = queue.shift());) {
-        try { d.tree = (await ask(`${at}/git/trees/${top.get(d.sha)}?recursive=1`, { any: true })).data; } catch (e) { queue.length = 0; throw e; }
-        if (d.tree.truncated) throw new Error('GitHub gives no whole list of so many files');
-      }
-    }));
-    const all = days.flatMap((d) => d.tree.tree);
-    const need = N.needs(all, counts);
-    // The lines come by folder: only an entry of a folder has them.
-    const folders = new Map(), wanted = new Set(need.lines.concat(need.tests).map((f) => f.sha));
-    for (const d of days) {
-      const by = new Map([['', top.get(d.sha)]].concat(d.tree.tree.filter((f) => f.type === 'tree').map((f) => [f.path, f.sha])));
-      for (const f of d.tree.tree) if (N.kindOf(f.path) === 'code' && wanted.has(f.sha)) { const sha = by.get(f.path.slice(0, Math.max(0, f.path.lastIndexOf('/')))); folders.set(sha, { sha }); }
-    }
-    const said = new Map(), seen = [];
-    let single = 0;
-    // What a text says: its lines, and its tests by the name of the file.
-    const take = (text, f) => {
-      counts[f.sha] = [N.linesOf(text), N.testsOf(f.path, text)];
-      if (said.get(f.sha)) seen.push([said.get(f.sha), text]);
+    // The folders, from the top down. One that is known already, from another day or from the last click, is not asked, nor what is below it.
+    const entries = new Map(), ENTRIES = 'oid entries{name type oid size lineCount}';
+    const come = async (what, wanted, fields, of) => {
+      const lost = await objects(what, wanted, AT_ONCE.folders, fields, () => 0, (o, x) => { const tree = of(o); if (!tree || !tree.entries) return false; x.top = tree.oid; entries.set(tree.oid, tree.entries); return true; });
+      if (lost.length) throw lost.why || new Error(`GraphQL, ${what}: ${lost.length} of the folders did not come`);
     };
-    const texts = async (list) => {
-      const odd = [];
-      const lost = await objects('the texts', list, AT_ONCE.texts, '... on Blob{isBinary isTruncated text}', (f) => f.size || 0, (o, f) => {
-        if (o.isBinary) counts[f.sha] = [0, 0]; else if (o.text == null || o.isTruncated) odd.push(f); else take(o.text, f);
+    await come('the lines', days, `... on Commit{tree{${ENTRIES}}}`, (o) => o.tree);
+    const newest = days[days.length - 1], seenAt = new Set();
+    for (let next = days.map((d) => ['', d.top]); next.length;) {
+      const ask_ = new Map(next.filter(([, sha]) => !entries.has(sha)).map(([, sha]) => [sha, { sha }]));
+      await come('the lines', [...ask_.values()], `... on Tree{${ENTRIES}}`, (o) => o);
+      next = next.flatMap(([path, sha]) => N.foldersIn(path, entries.get(sha))).filter(([path, sha]) => { const k = N.keyOf(path, sha); if (code.folders[k] || seenAt.has(k)) return false; seenAt.add(k); return true; });
+    }
+
+    // The texts: of the tests of the newest day, and of what holds something and has no line, GitHub says, or no number of them.
+    const need = N.needs(days.map((d) => d.top), newest.top, entries, code);
+    if (need.blank.length > SINGLE) throw new Error(`GitHub does not say how many lines ${need.blank.length} of the files have`);
+    const own = new Map(), seen = [];
+    let single = 0;
+    const take = (text, f) => {
+      own.set(f.oid, N.linesOf(text));
+      if (N.hasTests(f.path)) code.tests[N.keyOf(f.path, f.oid)] = N.testsOf(f.path, text);
+      if (f.lineCount) seen.push([f.lineCount, text]);
+    };
+    const texts = async (files) => {
+      const odd = [], by = files.map((f) => ({ ...f, sha: f.oid }));
+      const lost = await objects('the texts', by, AT_ONCE.texts, '... on Blob{isBinary isTruncated text}', (f) => f.size || 0, (o, f) => {
+        if (o.isBinary) take('', f); else if (o.text == null || o.isTruncated) odd.push(f); else take(o.text, f);
       });
       // A text that is too big for GraphQL comes by itself.
       for (const f of odd.concat(lost)) {
         if (single >= SINGLE) throw new Error(`GraphQL, the texts: more than ${SINGLE} did not come; the next click goes on`);
-        single += 1; more(1); take((await ask(`${at}/git/blobs/${f.sha}`, { raw: true, any: true })).data, f);
+        single += 1; more(1);
+        take((await ask(`${at}/git/blobs/${f.sha}`, { raw: true, any: true })).data, f);
       }
     };
-    await objects('the lines', [...folders.values()], AT_ONCE.folders, '... on Tree{entries{oid lineCount}}', () => 0, (o) => { for (const x of o.entries || []) if (wanted.has(x.oid)) said.set(x.oid, x.lineCount); });
-    await texts(need.tests);
-    // How GitHub counts, some texts of code tell where few tests did, for one may be odd. Those that it does not count are read, too, and those that hold
-    // something and have no line, it says.
-    const by = need.lines.filter((f) => !counts[f.sha]), isBlank = (f) => !said.get(f.sha) && !(said.get(f.sha) === 0 && f.size === 0), blank = by.filter(isBlank);
-    if (by.length > blank.length && seen.length < 5) await texts(by.filter((f) => !isBlank(f)).slice(0, 5));
-    await texts(blank);
-    const rest = by.filter((f) => !counts[f.sha]), extra = (rest.length && N.surplus(seen)) || 0;
-    for (const f of rest) counts[f.sha] = [Math.max(0, said.get(f.sha) - extra), null];
+    await texts(need.tests.concat(need.blank));
+    // How GitHub counts, the texts of the tests tell; where there are few, for one may be odd, some of the code do.
+    if (seen.length < 5 && code.extra == null) await texts(need.some);
+    if (seen.length >= 5 || code.extra == null) code.extra = N.surplus(seen) || 0;
 
-    const now = days.map((d) => ({ day: d.day, ...N.sumOf(d.tree.tree, counts) }));
+    const sums = N.sums(entries, { known: code.folders, tests: code.tests, own, extra: code.extra });
+    const now = days.map((d) => { const { lines, testLines, tests } = sums.of('', d.top); return { day: d.day, lines, testLines, ...(d === newest && { tests }) }; });
     code.points = points.filter((x) => x.day < now[0].day).concat(now);
-    code.last = days[days.length - 1].sha;
-    // Only the texts of the last day may come again.
-    const last = new Set(days[days.length - 1].tree.tree.map((f) => f.sha));
-    code.counts = Object.fromEntries(Object.entries(counts).filter(([id]) => last.has(id)));
+    code.last = newest.sha;
+    // Only what the newest day has may come again.
+    ({ folders: code.folders, tests: code.tests } = sums.kept(newest.top));
   }
 
   async function update() {
@@ -195,7 +217,7 @@ function statistics(p) {
     try {
       await load(r);
       const now = await read(r, kept.get(k));
-      if (now.why) now.why = 'Lines and tests not updated: ' + because(now.why);
+      if (now.why) now.why = now.why[0] + ': ' + because(now.why[1]);
       // "Forget tokens" or "Clear cache" came in between: nothing comes back.
       if (time === times) {
         kept.set(k, now);
@@ -230,7 +252,7 @@ function statistics(p) {
       // The same days in each chart, so that they can be read together.
       const today = N.dayOf(s.at), [burn, code] = N.sameDays(N.burnDown(s.issues, today), N.everyDay(s.points, s.ends ? null : today));
       if (burn.length) figures.push(chart({ el, title: 'Burn-down', series: [{ key: 'open', name: 'Open' }, { key: 'finished', name: 'Finished' }], points: burn }));
-      for (const [title, key] of [['Lines of code', 'lines'], ['Tests', 'tests']]) figures.push(chart({ el, title, series: [{ key }], points: code, none: 'Not counted yet' }));
+      for (const [title, series] of [['Lines of code', [{ key: 'lines', name: 'Code' }, { key: 'testLines', name: 'Tests' }]], ['Number of tests', [{ key: 'tests' }]]]) figures.push(chart({ el, title, series, points: code, none: 'Not counted yet' }));
     }
     charts.replaceChildren(...figures.map((f) => f.fig));
     for (const f of figures) f.draw();
