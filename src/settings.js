@@ -36,6 +36,7 @@ const RUNNER = [
 // The project's own values: files of the project, as paths inside it. Empty: none.
 const PROJECT = [
   { id: 'trace', value: '', does: "The project's trace file (JSON: { facets: { <unit>: <sentence> } }; SE: ch6/i2/trace65.json). Optional: levels, the steps from a requirement up to its value, and items, each { kind, title, text, why, path, up, way, every, quality, implied }: up names the items it serves, way is the one item on each step above a requirement, every marks what holds for every card, quality is the ISO quality of a quality requirement, and implied marks a value that a story serves without naming it; the page draws from them what a card is for. check, new, push, the gate and the runner's hand-in refuse a card that serves a facet the trace lacks." },
+  { id: 'streams', value: '', does: "The project's file of its streams (YAML: streams: { <id>: { title, elements: [..] } }; SE: ch6/i2/streams.yaml). An issue is in the stream that names its element. The command streams says when each one ends. Empty: the group of an issue is its stream." },
   { id: 'requirements', value: '', does: "The project's file of requirements, for a design that starts by the rule (by_rule): it must serve one that exists. Empty: SPEC.md or requirements.md at the root. A project with a trace needs none." },
   { id: 'agent_setup', value: '', does: "A script the runner runs before the agent, as sh <checkout>/<script> <checkout> (SE: tools/cloud-setup.sh). Empty: nothing runs." },
 ];
@@ -118,20 +119,35 @@ function resolve(section, from) {
 }
 
 // The project's section from the texts of its files: se.yaml's `components.flow`, else flow.yaml, else none.
-function fromFiles(files) {
-  if (files['se.yaml'] != null) {
-    const doc = yaml.parse(files['se.yaml']);
-    const sec = doc && doc.components && doc.components.flow;
-    if (sec != null) {
-      // SE names the tool in the same section (PLAN.md, B2): source, channel, version and sha256 are no settings.
-      const own = Object.assign({}, sec);
-      for (const k of ['source', 'channel', 'version', 'sha256']) delete own[k];
-      const inner = own.settings && typeof own.settings === 'object' ? own.settings : own;
-      return resolve(inner, 'se.yaml components.flow');
-    }
+function section(se, files) {
+  const sec = se && se.components && se.components.flow;
+  if (sec != null) {
+    // SE names the tool in the same section (PLAN.md, B2): source, channel, version and sha256 are no settings.
+    const own = Object.assign({}, sec);
+    for (const k of ['source', 'channel', 'version', 'sha256']) delete own[k];
+    const inner = own.settings && typeof own.settings === 'object' ? own.settings : own;
+    return resolve(inner, 'se.yaml components.flow');
   }
   if (files['flow.yaml'] != null) return resolve(yaml.parse(files['flow.yaml']), 'flow.yaml');
   return resolve(null, null);
+}
+
+// The deadline that `se cfg set plan.deadline` wrote, as text, or ''. SE takes the key dotted or nested, and the value plain or beside its why.
+function deadlineOfSE(se) {
+  let v = (((se || {}).components || {}).se || {}).config;
+  v = v && v.work;
+  if (v) v = v['plan.deadline'] !== undefined ? v['plan.deadline'] : (v.plan || {}).deadline;
+  if (v && typeof v === 'object') v = v.value;
+  return v == null ? '' : String(v);
+}
+
+// The settings from the texts of the project's files. The deadline of the section goes before SE's.
+function fromFiles(files) {
+  const se = files['se.yaml'] == null ? null : yaml.parse(files['se.yaml']);
+  const s = section(se, files);
+  const theirs = s.source.deadline === 'default' && deadlineOfSE(se);
+  if (theirs) { s.values.deadline = theirs; s.source.deadline = 'se.yaml plan.deadline'; }
+  return s;
 }
 
 module.exports = { defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };

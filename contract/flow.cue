@@ -137,6 +137,8 @@ package flow
 	first?: [...{ref: #Ref, title: string}]
 	// The steps of the process that are ready and done with the person: no agent starts one by itself. Not there where there are none.
 	with_you?: [...{ref: #Ref, title: string}]
+	// For the person's queue: a line for each workflow that is red on main, with its reason, what only the owner can repair, and the link.
+	red?: [...string]
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}

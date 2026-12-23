@@ -73,6 +73,7 @@ function createFake(opts = {}) {
     failNext: null,      // {status, headers, body} for the next non-OPTIONS request
     appMarkOnWrite: null, // e.g. {slug: 'claude'}: comments written get this mark
     nextCommentId: 1,
+    actions: {},         // by repository: { workflows: [{ id, name, file, state }], runs: { id: [{ conclusion, at, branch, says: [messages] }] }, refused, mute: the annotations are refused to a token }
     files: new Map(),    // 'owner/name@ref:path' -> text, for the contents API (ref '' is the default branch)
   };
   const home = owner + '/' + repo;
@@ -129,7 +130,7 @@ function createFake(opts = {}) {
       labels: iss.labels.map((name, i) => ({ id: i + 1, name })),
       body: iss.body,
       html_url: 'https://github.com/' + iss.repo + '/issues/' + iss.number,
-      closed_at: iss.closed_at || null, state_reason: iss.state_reason || null,
+      created_at: iss.created_at || iss.updated_at, closed_at: iss.closed_at || null, state_reason: iss.state_reason || null,
       updated_at: iss.updated_at, user: { login: 'se-bot' }, author_association: iss.author_association || 'OWNER',
       assignee: iss.assignee ? { login: iss.assignee } : null,
       assignees: iss.assignee ? [{ login: iss.assignee }] : [],
@@ -238,6 +239,23 @@ function createFake(opts = {}) {
 
     if (req.method === 'GET' && u.pathname === '/user') return sendGet(req, res, rec, { login, type: userType(login) });
 
+    // The workflows and their runs, newest first (SPEC R5.q).
+    const ac = /^\/repos\/([^/]+\/[^/]+)\/(actions|check-runs)\/(.+)$/.exec(u.pathname);
+    if (ac && fake.repos.has(ac[1])) {
+      const { workflows = [], runs = {}, refused, mute } = fake.actions[ac[1]] || {}, at = 'https://github.com/' + ac[1];
+      if (refused) return send(res, rec, 403, { message: 'Resource not accessible by personal access token' });
+      const all = workflows.flatMap((w) => (runs[w.id] || []).map((r, i) => ({ id: w.id * 100 + i, workflow_id: w.id, status: 'completed', conclusion: r.conclusion, created_at: r.at, head_branch: r.branch || 'main', html_url: at + '/actions/runs/' + (w.id * 100 + i), says: r.says || [] })));
+      const list = (l) => { const s = u.searchParams.get('status'), b = u.searchParams.get('branch'), n = Number(u.searchParams.get('per_page')); return { workflow_runs: l.filter((r) => (!b || r.head_branch === b) && (s === 'completed' || r.conclusion === s)).slice(0, n) }; };
+      if (ac[3] === 'workflows') return sendGet(req, res, rec, { workflows: workflows.map((w) => ({ id: w.id, name: w.name, path: w.path || '.github/workflows/' + w.file, state: w.state || 'active', html_url: at + '/actions/workflows/' + w.file })) });
+      if (ac[3] === 'runs') return sendGet(req, res, rec, list(all));
+      const [, id, what] = /(\d+)\/(\w+)$/.exec(ac[3]);
+      if (what === 'runs') return sendGet(req, res, rec, list(all.filter((r) => r.workflow_id === Number(id))));
+      const run = all.find((r) => r.id === Number(id));
+      if (what === 'jobs') return sendGet(req, res, rec, { jobs: [{ id: run.id, conclusion: run.conclusion }] });
+      if (mute && (mute === 'all' || req.headers.authorization)) return send(res, rec, 403, { message: 'Resource not accessible by personal access token' });
+      return sendGet(req, res, rec, run.says.map((message) => ({ annotation_level: 'failure', message })));
+    }
+
     // The setup of a repository (SPEC R5.r): complete, unless the test takes something away (fake.lacks, by repository).
     const su = /^\/repos\/([^/]+\/[^/]+)(?:\/(labels|contents\/\.github\/workflows|contents\/\.flow|rules\/branches\/main))?$/.exec(u.pathname);
     if (su && !fake.forbidden.has(su[1]) && (fake.repos.has(su[1]) || fake.lacks[su[1]])) {
@@ -247,7 +265,7 @@ function createFake(opts = {}) {
       if (what === 'labels') return sendGet(req, res, rec, parts.labelsOf().filter((l) => !(no.labels || []).includes(l.name)));
       if (what === 'rules/branches/main') return sendGet(req, res, rec, no.rules ? [] : [{ type: 'pull_request' }, { type: 'required_status_checks' }]);
       if (no.files) return send(res, rec, 404, { message: 'Not Found' });
-      return sendGet(req, res, rec, what === 'contents/.flow' ? [{ name: 'flow.html' }] : Object.values(parts.WORKFLOWS).map((w) => ({ name: w.file })));
+      return sendGet(req, res, rec, what === 'contents/.flow' ? [{ name: 'flow.html' }] : Object.values(parts.WORKFLOWS).map((w) => ({ name: w.file })).concat(((fake.actions[su[1]] || {}).workflows || []).filter((w) => !w.gone && w.file).map((w) => ({ name: w.file }))));
     }
     const cm = /^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/.exec(u.pathname);
     if (cm && req.method === 'GET') {

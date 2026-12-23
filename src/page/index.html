@@ -295,7 +295,8 @@ An answer from any GitHub login counts. The cockpit shows who wrote it, and the 
    version: put the issue back to `se:wait-input` or `se:wait-output` and say so in a comment.
 4. Act on `tab` and `act`:
    - `input` and `bless`: remove `se:input-blessed`, add `se:build`, build.
-   - `input` and `bless-with-changes`: apply the person's text to the design input, then go on as for `bless`.
+   - `input` and `bless-with-changes`: leave the design input as it is blessed. Go on as for `bless`, build by the person's text
+     too, and say in the Implementation where you did.
    - `output` and `bless` or `bless-with-changes`: apply any changes, merge the work; the integrator closes the
      issue.
    - `send-back` (either tab): read the person's text, remove `se:sent-back`, add `se:design` (design input) or
@@ -400,8 +401,10 @@ header .version[data-newer] { color: var(--accent); text-decoration: underline; 
 .conns { list-style: none; margin: 0; padding: 0; }
 .conn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .conn .why { display: block; color: var(--muted); }
+.conn .run { margin: 6px 0 0; }
 .where-body button { font: inherit; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; }
 .where-body .conn a { display: inline-block; padding: 8px 0; color: var(--accent); }
+.where-body .conn .run a { display: inline; }
 .where-body .said { margin: 10px 0; color: var(--muted); }
 .where-body .said:empty { display: none; }
 .conns + .said:empty + button { margin-top: 12px; }
@@ -585,6 +588,39 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
 .plan-row[data-cat="done"] .state { color: var(--ok); }
 .plan-row[data-cat="problem"] .state { color: var(--bad); }
 .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
+.stream-map { margin: 0 0 12px; border: 1px solid var(--line); }
+.stream-map > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 40px; padding: 4px 10px; background: var(--panel); cursor: pointer; list-style: none; }
+.stream-map summary::-webkit-details-marker { display: none; }
+.stream-map > summary::before, .sm-stream .sm-name::before { content: '\25B8' / ''; display: inline-block; width: 16px; color: var(--muted); }
+.stream-map[open] > summary::before, .sm-stream[open] .sm-name::before { content: '\25BE' / ''; }
+.stream-map h4 { margin: 0; font-size: 15px; }
+.sm-head { color: var(--muted); overflow-wrap: anywhere; }
+.sm-row { display: grid; grid-template-columns: minmax(0, 1fr) 3em 6.6em 5.6em; }
+.sm-row > span { padding: 6px 8px; overflow-wrap: anywhere; }
+.sm-row > span + span { border-left: 1px solid var(--line); text-align: center; }
+.sm-names { font-weight: 600; border-top: 1px solid var(--line); background: var(--panel); }
+.sm-names > .sm-name { padding-left: 26px; }
+.sm-stream { border-top: 1px solid var(--line); }
+.sm-stream > summary { cursor: pointer; list-style: none; }
+.sm-stream > summary:hover { background: var(--panel); }
+.stream-map .late, .sm-spare[data-state="red"] { color: var(--bad); }
+.stream-map .fits, .sm-spare[data-state="green"] { color: var(--ok); }
+.sm-bar { display: block; position: relative; height: 10px; margin: 4px 0 2px 18px; }
+.sm-fill { display: flex; height: 10px; overflow: hidden; border-radius: 2px; }
+.sm-fill.open-end { opacity: .5; }
+.sm-fill > span { min-width: 2px; }
+.sm-fill > [data-part="working"] { background: var(--accent); } .sm-fill > [data-part="waiting"] { background: var(--wait); }
+.sm-fill > [data-part="ready"] { background: var(--muted); } .sm-fill > [data-part="blocked"] { background: var(--warn); } .sm-fill > [data-part="problem"] { background: var(--bad); }
+.sm-until { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -2px; background: var(--fg); }
+.sm-words, .sm-note, .sm-needs { margin: 6px 10px 8px 26px; }
+.sm-needs { padding-left: 16px; }
+.sm-stream .plan-list { border-width: 1px 0 0; border-radius: 0; }
+.sm-stream .plan-row .state { white-space: normal; text-align: right; }
+.stream-map a { color: var(--accent); }
+@media (max-width: 640px) { .sm-stream .plan-row { grid-template-columns: max-content minmax(0, 1fr); } }
+.sm-points { margin-top: 12px; }
+.sm-refused { border-top: 1px solid var(--line); padding: 8px 10px; overflow-wrap: anywhere; }
+.sm-refused h5 { margin: 0 0 4px; font-size: 14px; color: var(--bad); } .sm-refused p { margin: 0 0 8px; }
 details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
 details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
 #agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
@@ -852,7 +888,8 @@ button.t-box { cursor: pointer; }
       <li><b>Repository permissions:</b> set <b>Issues</b> to <b>Read and write</b>, and give it no more.
           <b>Metadata</b> is <b>Read-only</b>; GitHub sets it for you. The page reads a repository's files (the
           estimate calibration) only where the repository is public or a token can read them; without them, the
-          times are not calibrated.</li>
+          times are not calibrated. For a private repository, set <b>Contents</b> and <b>Actions</b> to <b>Read-only</b> too:
+          with the second one the page sees the runs that failed on main.</li>
       <li><b>Account permissions:</b> none. "Issue fields" and "Issue types" are not needed.</li>
       <li>Click <b>Generate token</b> and copy it. It starts with <code>github_pat_</code>. GitHub shows it only once.</li>
       <li>Paste it below, with the repository as <code>owner/name</code>, and click <b>Save</b>.</li>
@@ -971,7 +1008,10 @@ button.t-box { cursor: pointer; }
       <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
           the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
       <li><b>Plan</b> (the tab at the top): every open issue of the iteration that is not done, in plan order, with its state.
-          Tick the states you want to see.</li>
+          Tick the states you want to see.
+          <b>Progress map</b> shows the streams of the project: how many issues each has left, about when it ends, and how many days
+          that is before the deadline. Its bar shows what is in work, waits for you, is ready or is blocked. Tap a stream for its issues.
+          The settings <code>streams</code> and <code>deadline</code> of the project name its streams and its day.</li>
     </ul>
     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
        Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
@@ -1064,6 +1104,9 @@ button.t-box { cursor: pointer; }
           changes costs no rate.</li>
       <li>If one repository fails (not found, or no access), a line names that repository and the reason. The
           other repositories still work.</li>
+      <li>A red run on main turns the light of its repository yellow. The row names each red workflow: how long it is red, how
+          many runs in a row, and the reason. The name opens the run on GitHub. Where only you can repair it, the line
+          says what to do. "Reason not read" means that GitHub does not show it to the token.</li>
       <li>Keep test repositories out of the list; they belong in test runs only.</li>
     </ul>
   </section>

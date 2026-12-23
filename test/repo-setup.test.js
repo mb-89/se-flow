@@ -71,6 +71,7 @@ test('R5.r: the page for a new token is filled in with the rights the page needs
   const open = q(tokenUrl('acme/new', false)), hidden = q(tokenUrl('acme/new', true));
   assert.deepStrictEqual([open.target_name, open.issues, open.contents, open.expires_in], ['acme', 'write', undefined, '90']);
   assert.strictEqual(hidden.contents, 'read', 'a private repository shows its files only to a token with this right');
+  assert.deepStrictEqual([open.actions, hidden.actions], [undefined, 'read'], 'R5.r: and its runs');
   assert.ok(q(tokenUrl('acme/' + 'n'.repeat(60), false)).name.length <= 40);
 });
 

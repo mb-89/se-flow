@@ -10,6 +10,7 @@ const LINKS = require('./links.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
+const TRAVEL = require('../travel.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -28,13 +29,18 @@ const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
+const RUNS = require('../red-runs.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
+const STREAMS = require('../streams.js');
+const { streamMap, partOf } = require('./stream-map.js');
+const YAML = require('../yaml.js');
+const { iterationsOf } = STREAMS;
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', runs: 'se-flow.runs' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -284,7 +290,7 @@ function startCockpit() {
     for (const i of issues.values()) {
       if (repo && i._repo !== repo) continue;
       if (live && labelsOf(i).includes(PARKED)) continue;
-      for (const l of labelsOf(i)) { const m = (l.startsWith(ITER) && /^\d+$/.test(l.slice(ITER.length)) ? [l, l.slice(ITER.length)] : null); if (m) set.add(Number(m[1])); }
+      for (const n of iterationsOf(labelsOf(i))) set.add(n);
     }
     return [...set].sort((a, b) => a - b);
   }
@@ -880,9 +886,18 @@ function startCockpit() {
   function renderSoon() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 0); }
   // The connection mark: green when GitHub answered with the token, before any queue is read.
   function connected() { if (statusEl.dataset.conn === 'idle') setConn('live'); }
+  // A repository's row: its light, and a line for each workflow that is red on main, whatever the light says beside it.
+  function repoStatus(repo) {
+    const s = lightOf(repo), { red = [], unread } = runsOf(repo);
+    if (s.state === 'checking') return s;
+    const runs = red.map((x) => ({ name: x.name, href: x.href, says: RUNS.sentence(x), task: x.task }));
+    if (s.state !== 'ok') return Object.assign(s, { runs, note: unread ? RUNS.NOT_READ : '' });
+    if (unread) return { state: 'warn', why: RUNS.NOT_READ };
+    return !red.length ? s : { state: 'warn', why: red.some((x) => !x.off) ? 'A run on main is red.' : 'GitHub has switched a workflow off.', runs };
+  }
   // The light of a repository (SPEC R5.q), one sentence why, and what repairs it. Red: the page cannot read or write it.
   // Yellow: it works, and something is missing or stands still. Grey: not asked yet. The page has no other light (CP1.6).
-  function repoStatus(repo) {
+  function lightOf(repo) {
     const st = rs(repo), page = statusEl.dataset.conn, trace = traces.get(repo) || {};
     const yours = { text: 'Your tokens on GitHub', href: SETUP.TOKENS_URL };
     if (!tokens().length) return { state: 'checking', why: 'Not read yet.' };
@@ -914,17 +929,51 @@ function startCockpit() {
     return f;
   }
   function lookAround(opened) {
+    lookAtRuns();
     for (const repo of repos()) {
       const st = rs(repo), had = setupOf(repo), age = Date.now() - (had.at || 0);
       if (!st.read || st.error || Date.now() - (st.looked || 0) < 60000 || age < (opened && had.missing && had.missing.length ? 60000 : 86400000)) continue;
       lookAt(repo).catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
     }
   }
+  // The red runs on main of each repository (src/red-runs.js), kept on the device with the answers they come from: { at, red, unread, kept }.
+  // Asked every RUNS.LOOK_MS while the page is open, each question with its ETag. It never stops the reading of the cards.
+  const runsOf = (repo) => loadJson(KEY.runs, {})[repo] || {};
+  const setRuns = (repo, x) => store(KEY.runs, JSON.stringify(Object.assign(loadJson(KEY.runs, {}), { [repo]: x })));
+  async function lookRuns(repo) {
+    const was = runsOf(repo).kept || {}, kept = {};
+    const ask = async (path, pick, { done, open } = {}) => {
+      const had = was[path];
+      if (!had || !done) {
+        let r;
+        try { r = await gh(repoPath(repo) + path, { once: true, etag: had && had.etag }); } catch (e) {
+          if (!open || e.status !== 403 || rateLimited(e)) throw e;
+          // The token may not read it; on a public repository everybody may.
+          r = await gh(repoPath(repo) + path, { anon: true }).catch(() => { throw e; });
+        }
+        if (r.status !== 304) { kept[path] = { etag: r.etag, data: pick(r.data) }; return kept[path].data; }
+      }
+      kept[path] = had;
+      return had.data;
+    };
+    setRuns(repo, { at: Date.now(), ...await RUNS.read({ ask, waits: rateLimited }), kept });
+    drawWhere();
+    if (!$('#plan').hidden) renderSoon(); // the green points
+  }
+  function lookAtRuns() {
+    for (const repo of repos()) {
+      const st = rs(repo);
+      if (!st.read || st.error || Date.now() - Math.max(st.runsAt || 0, runsOf(repo).at || 0) < RUNS.LOOK_MS) continue;
+      st.runsAt = Date.now();
+      lookRuns(repo).catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
+    }
+  }
   // Off the list, with its cards; its token stays.
   function removeRepo(repo) {
     setRepos(repos().filter((r) => r !== repo));
     for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (R.repoOf(k) === repo.toLowerCase()) m.delete(k);
-    for (const m of [repoState, calFiles, traces]) m.delete(repo);
+    for (const m of [repoState, calFiles, traces, finished, mapOpen]) m.delete(repo);
+    setRuns(repo, undefined);
     computeFlow();
     calibrate();
     render();
@@ -972,10 +1021,11 @@ function startCockpit() {
   const urgentPath = () => ORDER.path([...issues.values()].filter((i) => i.state === 'open' && labelsOf(i).includes(URGENT)).map((i) => i._key), (k) => (issues.has(k) ? openBlockers.get(k) : openIn(far.get(k))) || []);
   // The keys of the cards in the order in which workers get them (SPEC R3.c), by the settings of the first repository.
   const cardOf = ORDER.cardsOf({ labels: labelsOf, blockers: (i) => openIn(milesOf(i._repo).read[i._key]) || openBlockers.get(i._key), comments: (i) => (ccache.get(i._key) || {}).comments });
-  const inTurn = ORDER.workOrder(), DEFAULTS = SETTINGS.defaults();
+  const planFor = ORDER.planner(), inTurn = ORDER.workOrder(planFor), DEFAULTS = SETTINGS.defaults();
+  const allCards = () => [...issues.values(), ...repos().flatMap((r) => milesOf(r).list)].map(cardOf);
   function workersOrder() {
     const home = repos()[0];
-    return home ? inTurn([...issues.values(), ...repos().flatMap((r) => milesOf(r).list)].map(cardOf), (traces.get(home) || {}).values || DEFAULTS, home) : [];
+    return home ? inTurn(allCards(), (traces.get(home) || {}).values || DEFAULTS, home) : [];
   }
   // The step a card is in, or that a worker takes next.
   function stepOf(i) {
@@ -1017,12 +1067,69 @@ function startCockpit() {
       group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' issue' : ' issues') : 'not read yet') })));
       const box = el('div', { class: 'plan-list' });
       group.append(box);
+      group.insertBefore(drawMap(repo, show), box);
       list.append(group);
       planRows(rows, box, show);
     }
   }
-  function planRows(rows, list, show) {
-    rows.sort((a, b) => {
+  // ---------- The progress map (SPEC R5.v) ----------
+  // The issues of each repository that were finished lately, as GitHub's list gives them, page by page: { at, pages }. In memory only, for
+  // they tell how long the work takes. Asked while the Plan is open, every LIST_MS at most.
+  const finished = new Map(), mapOpen = new Map();
+  function lookFinished(repo) {
+    const st = finished.get(repo) || { at: 0, pages: [] };
+    if (!rs(repo).read || rs(repo).error || Date.now() - st.at < LIST_MS) return;
+    finished.set(repo, { ...st, at: Date.now() });
+    (async () => {
+      const pages = [];
+      const since = new Date(Date.now() - STREAMS.DAYS * 86400000).toISOString().slice(0, 10);
+      for (let p = `${repoPath(repo)}/issues?state=closed&labels=${encodeURIComponent(PACKAGE)}&since=${since}&per_page=100`, n = 0; p; n++) {
+        const was = (st.pages || [])[n], same = was && was.path === p;
+        const r = await gh(p, { etag: same && was.etag });
+        pages.push(r.status === 304 ? was : { path: p, etag: r.etag, next: nextLink(r.link), issues: r.data });
+        p = pages[n].next;
+      }
+      const now = finished.get(repo) || {};
+      finished.set(repo, { at: now.at, pages, read: true });
+      if (!st.read || pages.some((x, n) => x !== st.pages[n])) renderSoon();
+    })().catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
+  }
+  // How the project's check stands on the main branch, for a point that is reached.
+  function checkOf(repo, file) {
+    const { unread, stands } = runsOf(repo);
+    return !stands || unread ? 'not read' : stands[file] || 'not run';
+  }
+  function drawMap(repo, show) {
+    lookFinished(repo);
+    if (!mapOpen.has(repo)) mapOpen.set(repo, new Set());
+    const { values = DEFAULTS, streams: file, noStreams, why } = traces.get(repo) || {};
+    const of = new Map([...issues.values()].filter((i) => i._repo === repo).map((i) => [i._key, i]));
+    const now = Date.now(), done = finished.get(repo) || {}, d = new Date(now);
+    const today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const list = (keys, more) => { const box = el('div', { class: 'plan-list' }); planRows(keys.map((k) => of.get(k)).filter(Boolean).map((i) => ({ i, id: packageId(i) })), box, show, more); return box; };
+    const ctx = {
+      el, today, open: mapOpen.get(repo), rows: list,
+      partOf: (k) => { const i = of.get(k); return i ? partOf(planState(i)[0], ((i.issue_dependencies_summary || {}).blocked_by || 0) > 0) : 'ready'; },
+      short: (k) => k.slice(0, k.indexOf('#')) === repo.toLowerCase() ? k.slice(k.indexOf('#')) : k,
+      title: (k) => (issues.get(k) || {}).title || '', href: (k) => 'https://github.com/' + k.replace('#', '/issues/'),
+    };
+    let result = null, points = [];
+    // The links between the issues come a moment after them: a day before that would be wrong.
+    const links = [...of.values()].every((i) => !needsDeps(i));
+    if (!rs(repo).read || !traces.has(repo) || !done.read || !links) ctx.note = unreadText();
+    else if (values.streams && !file) ctx.note = noStreams || why || `${values.streams} is not there. Remedy: add the file, or fix the setting streams.`;
+    else {
+      try {
+        const plan = planFor(allCards(), repo.toLowerCase());
+        result = STREAMS.project({ plan, file, workers: values.max_workers, finished: STREAMS.finished(done.pages.flatMap((p) => p.issues), now), deadline: values.deadline, now });
+        points = STREAMS.pointsOf({ file, result, cards: [...plan.cards.values()].filter((c) => c.repo === plan.home), check: checkOf(repo, values.runner_check) });
+      } catch (e) { result = null; ctx.note = e.message; }
+    }
+    return streamMap({ result, points, ctx });
+  }
+  // more(key): what stands after the state; with it the rows keep the order in which they come.
+  function planRows(rows, list, show, more) {
+    if (!more) rows.sort((a, b) => {
       if (a.id && b.id) {
         const g = natural(a.id.split('.')[0], b.id.split('.')[0]);
         return g || natural(a.id, b.id) || a.i.number - b.i.number;
@@ -1036,7 +1143,7 @@ function startCockpit() {
       const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-cat': cat },
         el('span', { class: 'pid', text: id || '#' + i.number }),
         el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
-        el('span', { class: 'state', text: word }), fillFlow(el('span', { class: 'flow' }), i));
+        el('span', { class: 'state', text: [word, more && more(i._key)].filter(Boolean).join(' · ') }), fillFlow(el('span', { class: 'flow' }), i));
       row.hidden = !show.has(cat);
       if (!row.hidden) shown += 1;
       list.append(row);
@@ -1796,7 +1903,8 @@ function startCockpit() {
   }
   // The trace of a repository (TR1): the file that the setting `trace` of its settings files names. `why` says that it
   // could not be read: its cards are then not checked against it, and the page says so.
-  const traces = new Map();        // repo -> { files: { path: {etag, text} }, trace, why }
+  // The file of its streams is read with it; `noStreams` says why there is none.
+  const traces = new Map();        // repo -> { files: { path: {etag, text} }, values, trace, why, streams, noStreams }
   const traceOf = (repo) => (traces.get(repo) || {}).trace || null;
   async function readTrace(repo) {
     const old = traces.get(repo) || { files: {}, trace: null, why: '' };
@@ -1812,13 +1920,17 @@ function startCockpit() {
         const text = await read(s.values.trace);
         now.trace = old.trace && now.files[path] === old.files[path] ? old.trace : JSON.parse(text);
       }
-      if (s.values.trace && !now.trace) now.why = path + ', which the setting trace names, is not there. Remedy: add the file, or fix the setting.';
+      if (s.values.streams) {
+        const text = await read(s.values.streams);
+        try { now.streams = old.streams && now.files[path] === old.files[path] ? old.streams : text && YAML.parse(text); } catch (e) { now.noStreams = path + ' could not be read (' + e.message + '). Remedy: fix the file.'; }
+      }
+      if (s.values.trace && !now.trace) now.why = s.values.trace + ', which the setting trace names, is not there. Remedy: add the file, or fix the setting.';
     } catch (e) {
       if (e instanceof HttpError && !repoError(e)) throw e;
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.why !== old.why || !old.values) renderSoon();
+    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values) renderSoon();
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
   async function readCalibration(repo) {
@@ -2523,6 +2635,7 @@ function startCockpit() {
       const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body })).data;
       const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
       if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
+      if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
       const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
       // The fixes for later issues go first: a refusal stops the bless with nothing written.
       if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);

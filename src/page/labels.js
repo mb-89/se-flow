@@ -1,6 +1,6 @@
 // The labels the page reads and writes, from flow.json through src/card.js (card A2): each state's first label is
 // the one the page writes, the others are older names of the same state; each mark has its label; `github.card` marks
-// a card. Only the iteration label is the page's own: flow.json has milestones, not iterations.
+// a card. The iteration label is of src/streams.js: flow.json has milestones, not iterations.
 'use strict';
 const def = require('../definition.js');
 const card = require('../card.js');
@@ -26,5 +26,5 @@ module.exports = {
   // Built ahead of the bless of its design, or on work that is not merged (SPEC R5.y).
   PROVISIONAL: card.labelOf('provisional'),
   // The iteration: ITER + a number (SE's).
-  ITER: 'se:iter-',
+  ITER: require('../streams.js').ITER,
 };

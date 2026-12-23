@@ -11,6 +11,7 @@
 // and the next round tries again.
 const def = require('../../definition.js');
 const acts = require('../../acts.js');
+const travel = require('../../travel.js');
 const merge = require('../../merge.js');
 const answers = require('../../answers.js');
 const bless = require('../../template/bless.js');
@@ -105,7 +106,8 @@ async function check(ctx, branch, commit) {
 const byTheRule = (card) => (isStep(card.body) ? 'the step says that it needs no bless' : 'nothing visible changed');
 
 const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
-const act = (ctx, card, name, o) => acts.perform(acts.steps(card, name, o).steps, ctx.request);
+// A result that goes back names what waits for it (src/travel.js).
+const act = async (ctx, card, name, o) => acts.perform(acts.steps(card, name, name === 'merge fails' ? { ...o, waiting: await travel.waiting(ctx.request, card) } : o).steps, ctx.request);
 
 // The label events of a card, oldest first.
 async function events(ctx, n) {

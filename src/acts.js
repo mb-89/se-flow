@@ -27,7 +27,8 @@
 //                 shared branch and the issues that must go into the base first, for a provisional one; read: the tool took the work
 //                 from that branch
 //   bless       { role, text?, lines?, notes?, forwards? }                        with text: bless-with-changes; forwards: src/forward.js
-//   send back   { role, text, lines?, notes?, built? }                            needs a reason; built: the issues built on it
+//   send back   { role, text, lines?, notes?, built? }                            needs a reason; built: the issues built on it;
+//                 waiting: the open issues that wait for it, as text. `merge fails` takes them too
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
@@ -40,6 +41,7 @@ const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
+const edited = require('./template/edited.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
@@ -133,9 +135,10 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 // agent that does not hold; private data; and a row of Versions that is too long.
 const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`), privateGaps(body), versions.long('', body));
 
-// What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
+// What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
+// person blessed (src/template/bless.js). opts:
 // { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts),
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : [],
   to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 
@@ -281,7 +284,9 @@ const ACTS = {
       // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
-      const message = step ? `${idOf(card)}: step ${B.front(card.body).fields.step} (#${n})\n` : `${idOf(card)}: the ${ahead ? 'provisional' : 'blessed'} design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
+      // The changes that came with the yes are the person's words: the design stays as blessed, and the build follows them.
+      const changes = !step && r && r.act === 'bless-with-changes' && String(r.text || '').trim() ? `\n\nBlessed with these changes:\n\n${r.text.trim()}` : '';
+      const message = step ? `${idOf(card)}: step ${B.front(card.body).fields.step} (#${n})\n` : `${idOf(card)}: the ${ahead ? 'provisional' : 'blessed'} design (#${n})\n\n${bless.blessedPart(card.body, 'input')}${changes}\n`;
       const carries = (r) => Array.isArray(r.history) && r.history.some((c) => c && c.commit && String(c.commit.message).trim() === message.trim());
       steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
       // A new branch from the base.
@@ -364,6 +369,11 @@ const ACTS = {
     if (o.read) said.push(`It was built outside the flow: the tool took its work and its decisions from the commit ${o.read} on ${o.branch}.`);
     if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
     else if (card.state === 'build' && !processSteps.isStep(card.body) && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    // What somebody wrote into the text while the work went on.
+    const { gone: lines, back } = edited.lost(o.comments, body);
+    for (const [ls, says] of [[lines, 'It lacks these lines, which somebody wrote into the text while the work went on'], [back, 'It has these lines again, which somebody took out while the work went on']]) {
+      if (ls.length) said.push(`${says}:\n\n${ls.slice(0, 10).map((l) => `> ${l}`).join('\n')}${ls.length > 10 ? `\n> and ${ls.length - 10} more` : ''}`);
+    }
     steps.push(branch ? handedIn(n, said.join('\n\n'), ahead && o.first ? provisional.mark(o.first) : '') : comment(n, said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
@@ -425,13 +435,19 @@ const ACTS = {
     const t = transition(card.state, 'merge fails', 'tool');
     // After a yes: what the text said then, so that the yes may stand for what comes back (src/merge.js yesBefore).
     const rows = card.state === 'done' ? bless.rowsOf(card.body) : undefined;
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text, { rows, conflict: o.conflict }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', withWaiting(o.text, o.waiting), { rows, conflict: o.conflict }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+  },
+  // Something that a blessed design rests on changed (src/travel.js): it waits for the person again, with the open point in
+  // its text. The label goes first: while it says blessed, the text is frozen.
+  align(card, o) {
+    const t = transition(card.state, 'align', 'tool');
+    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], stateLabels(card)), { method: 'PATCH', path: `issues/${card.number}`, body: { body: o.body } }, comment(card.number, o.text)] };
   },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.
@@ -466,12 +482,15 @@ const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels
 const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
 const byTool = (card, act, text, more = {}) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text, ...more }));
 
+// The reason of a result that goes back, with the open issues that wait for it (F57.i): they stand still until it is done.
+const withWaiting = (text, waiting) => [String(text || '').trim(), waiting && waiting.length ? `Built on it, and waiting: ${waiting.join(', ')}.` : ''].filter(Boolean).join('\n\n');
+
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {
   const tab = bless.TAB[card.state];
   const t = transition(card.state, move, o.role);
   const n = card.number;
-  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes, forwards: o.forwards, both: card.marks && card.marks.provisional, built: act === 'send-back' ? o.built : null }))];
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: act === 'send-back' ? withWaiting(o.text, o.waiting) : o.text, lines: o.lines, notes: o.notes, forwards: o.forwards, both: card.marks && card.marks.provisional, built: act === 'send-back' ? o.built : null }))];
   steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null, card.marks && card.marks.provisional && t.to === 'done' ? labelOf('provisional') : null]));
   return { from: card.state, to: t.to, steps, act };
 }

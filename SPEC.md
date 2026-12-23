@@ -74,6 +74,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   refused. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps `step`, `with_person`, `after` and `bless`.
   A send back, a yes with changes and the merge are those of every output. (UC1, UC4, UC5)
 
+- e. `streams` says for each stream how much is left and when it probably ends. A stream is a line of issues that runs beside the
+  others: the file that the setting `streams` names has the elements of each; without it, the group of an issue is its stream. The open
+  issues of the current iteration stand in rounds of at most `max_workers`, each after its blockers: what a worker has now first, then what
+  is urgent, then what most others wait for. One issue takes as long as one took in the last 14 days, its waiting too; fewer than 3
+  finished ones give no day. The setting `deadline`, else SE's `plan.deadline`, adds the days to spare. An issue that waits for work of
+  another stream is a sync point, and both are named. One that waits, directly or through others, for an open milestone or for another
+  iteration crosses a gate: it is refused, and counts in no stream. What gets no round, such as a parked issue, is named with
+  why. The command only reads, and writes the measured time nowhere. (UC2)
+
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
   and nobody acts as the person by asking (`pull --as person` is its older spelling). `pull --card <n>` gives one card to read, and a claim gives the same:
@@ -158,6 +167,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one: a row of Deviations that names the file in backticks and says why, which the refusal prints ready to fill. At 300 files, the
   most that GitHub names, a deviation says "more than 300 files". Then `push` writes `### Changes` as the first part of the Implementation, a line
   for each file with the lines added and removed. (UC4, UC5)
+- g. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the bless until the issue goes back to
+  its design. A hand-in that changes them is refused, and the gate undoes an edit from outside and says so. Rows of Versions, the Implementation
+  and the Field report are free. The person's text of a bless with changes stands in the first commit of the build; the design
+  itself stays, and the Implementation says where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
+  longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
@@ -267,12 +281,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
   green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence
   why, what repairs it, and Remove. Red: the page cannot read or write it, or GitHub does not answer. Yellow: it works,
-  and something is missing. No light is a colour alone. Remove keeps the token, so adding the repository
+  and something is missing, or a run on its main is red. Then the row names each red workflow, whatever else is wrong: how
+  long, how many runs in a row, the reason, and what only the person can repair. Runs that the token may not read are
+  said, never shown as green. The page asks at most every five minutes. No light is a colour alone. Remove keeps the token, so adding the repository
   again needs none. The link's `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
 - r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
   files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link and a
   sign: done, to do, or not visible to the page. GitHub's page for a new token opens filled in, with "Issues: Read and
-  write" and, for a private repository, "Contents: Read-only". A token that reaches the repository already is named. The
+  write" and, for a private repository, "Contents: Read-only" and "Actions: Read-only". A token that reaches the repository already is named. The
   page makes the labels itself, and gives the text for the agent that does the files. No secret is typed here but the
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 - s. The list is one table with one level of headers, from the start by the state of the card: what waits for the
@@ -305,6 +321,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
+- v. The Plan shows the streams of each repository (R2.e) as a progress map: for each stream how many issues are left, the day it
+  probably ends, and how that stands to the deadline, with a bar of what is in work, waits, is ready or is blocked. It is folded,
+  and its one line says whether all streams are in time. An opened stream lists its issues in the order of the schedule, each with its
+  day. The green points that the file names stand below, and an issue that crosses a gate stands apart, with its reason. The page asks
+  for the finished issues only while the Plan is open, every five minutes at most. No measured time leaves the memory of the page:
+  neither its storage nor a request holds one. (UC5)
 
 - s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
   its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
@@ -332,6 +354,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   checkpoint of the step on the branch. So SE reads the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines.
   A squash drops the commits of the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output` and,
   where it has one, `SE-Review`), oldest first and before `SE-Issue`. (UC4, UC5)
+- x. A change of a requirement, a decision or a test travels to each open issue that rests on it (SE's F57.i): `changed F12 --what "<what it says now>"`.
+  An issue rests on an ID that its `serves`, `in` or `refs` name, or its Overview or Design; F37 finds F37.b. With `--wording` only words changed: the
+  issue gets a row in Versions, and a bless stands. With `--what` it gets one open point, or an entry of `inherited` where it has no Design yet. A design with
+  a yes that nobody builds yet then waits for the person again (the move `align`). An issue in work or sent back gets a comment, and its next hand-in keeps the point or
+  answers it (R4.d). The same change said again adds nothing, and with no option the command only lists the issues. A result that goes back names the open issues that wait for it. They keep
+  their state, for no build starts before what it waits for is done. (UC5, UC6)
 - x. Work does not stop for the review (22 Dec: "make decisions yourself and mark them as provisional. And then provisionals also end up for me to review.
   But you can continue to work"; "I'd rather we do some work and throw it away because it turns out it wasn't correct than waste this allowance"). With the
   setting `provisional` (off; on; or paths and groups, as `by_rule`), a session may build a design that still waits for the person, and a build may stand on work
@@ -386,6 +414,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
   spent the day's money, sessions take its cards. It answers with what only a session can do: the workers to start, each with
   its title, model and prompt and at most `max_workers` at once; the sessions to look at; and what to tell the person, each once.
+  A workflow that is red on main is told once, and again when it was green in between; `waiting` names it as long as it is red.
   A card that a worker gave back in its own words is named with them, and starts again when the integrator says that the cause is
   gone: said once, it holds until a worker claims the card. A card on which two sessions ended with no claim is named the same
   way, and starts no third one until then.
