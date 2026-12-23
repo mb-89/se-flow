@@ -155,7 +155,8 @@ async function newNames({ gh, repo, ref, plan }) {
   const { tree, truncated } = (await gh.api('GET', `repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`)) || {};
   if (!tree || truncated) return out;
   const there = new Set(tree.map((f) => f.path));
-  for (const { path, since } of files) if (!there.has(path) && !out.has(path)) out.set(path, await moved((m, p) => gh.api(m, `repos/${repo}/${p}`), [path], { base: ref, since }));
+  const request = (m, p) => gh.api(m, `repos/${repo}/${p}`);
+  for (const { path, since } of files) if (!there.has(path) && !out.has(path)) out.set(path, await moved(request, [path], { base: ref, since, there: (f) => there.has(f) }));
   for (const [path, names] of out) { const now = names.filter((f) => there.has(f)); if (now.length) out.set(path, now); else out.delete(path); }
   return out;
 }

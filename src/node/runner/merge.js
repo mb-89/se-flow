@@ -140,10 +140,10 @@ async function inBase(ctx, card, branch, commit) {
   const id = acts.idOf(card);
   const named = (where) => held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where });
   let said = named(whereOf(card));
-  // A file that is not in the base any more may have another name today.
+  // A file that is not in the base any more may have another name today. Where no commit names the card, that changes nothing.
   const there = (f) => { try { run(['cat-file', '-e', `${base}:${placed(f)}`]); return true; } catch (e) { if (e.fault) throw e; return false; } };
-  const missing = said && said.held ? [] : whereOf(card).filter((f) => !there(f));
-  const now = missing.length ? await moved(ctx.request, missing, { base: ctx.settings.runner_base, since: card.createdAt }) : [];
+  const missing = !said || said.held ? [] : whereOf(card).filter((f) => !there(f));
+  const now = missing.length ? await moved(ctx.request, missing, { base: ctx.settings.runner_base, since: card.createdAt, there }) : [];
   if (now.length) said = named(whereOf(card).concat(now));
   // While the branch is there it may simply be new work, and the words be about something else.
   if (!gone) return said && said.held ? { ...word(said), held: false, sure: false } : null;

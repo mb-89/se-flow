@@ -567,5 +567,5 @@ test('R6.h: two builds of one file meet also where one names it as it was called
   })(h.gh.api);
   const r = await h.go();
   assert.deepStrictEqual(r.tell.filter((t) => /both change/.test(t)), ['#12 and #15 both change src/new.js, and neither waits for the other. A link between the two issues ends this message.']);
-  assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 3, 'the old name, the new file that is not there yet, and the next name: ' + asked);
+  assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 2, 'the old name, and the new file that is not there yet: ' + asked);
 });
