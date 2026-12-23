@@ -23,6 +23,7 @@ const { isStep } = require('../../steps.js');
 const { in_way: IN_WAY } = require('../../template/work-item.js');
 const held = require('./held.js');
 const provisional = require('../../provisional.js');
+const { moved, plain: placed } = require('../../moved.js');
 const { trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
@@ -137,7 +138,13 @@ async function inBase(ctx, card, branch, commit) {
   const how = (x) => `its pull request #${x.number} was merged on ${String(x.merged_at).slice(0, 10)}`;
   if (same) return word(held.landed(run, base, same.merge_commit_sha, same.number, how(same)), true);
   const id = acts.idOf(card);
-  const said = held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where: whereOf(card) });
+  const named = (where) => held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where });
+  let said = named(whereOf(card));
+  // A file that is not in the base any more may have another name today.
+  const there = (f) => { try { run(['cat-file', '-e', `${base}:${placed(f)}`]); return true; } catch (e) { if (e.fault) throw e; return false; } };
+  const missing = said && said.held ? [] : whereOf(card).filter((f) => !there(f));
+  const now = missing.length ? await moved(ctx.request, missing, { base: ctx.settings.runner_base, since: card.createdAt }) : [];
+  if (now.length) said = named(whereOf(card).concat(now));
   // While the branch is there it may simply be new work, and the words be about something else.
   if (!gone) return said && said.held ? { ...word(said), held: false, sure: false } : null;
   if (said && (said.held || said.out)) return word(said, false);

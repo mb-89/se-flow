@@ -7,12 +7,23 @@ const answers = require('../answers.js');
 const bless = require('../template/bless.js');
 const checks = require('../template/checks.js');
 const project = require('../node/project.js');
+const { moved } = require('../moved.js');
 const { client } = require('../node/github-write.js');
 const { CARD } = require('../node/cli-args.js');
 
 const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
 
+// Refuses where none of the files is the work of the card: in its `where`, or at the place to which such a file was moved since.
+async function mustBeIts(request, card, files, base) {
+  const where = checks.listOf(checks.workItem(card.body).front.where || []).map(String);
+  const its = (places) => files.some((f) => checks.inWhere(f, places));
+  if (!where.length || its(where)) return;
+  const now = await moved(request, where, { base, since: card.createdAt });
+  if (!its(now)) throw refuse(`none of the files is in the card's where (${where.join(', ')})${now.length ? `, which is at ${now.slice(0, 5).join(', ')} today` : ''}`, 'at least one that is', 'look whether it is the work of another card');
+}
+
 module.exports = {
+  mustBeIts,
   name: 'close',
   tool: {
     writes: 'a comment with the proof, and the closing of the card',
@@ -40,8 +51,7 @@ module.exports = {
     const its = (commit.files || []).map((f) => f.filename);
     const not = files.filter((f) => !its.includes(f));
     if (not.length) throw refuse(`${a.commit} does not change ${not.join(', ')}`, `files of ${its.slice(0, 10).join(', ') || 'it, and it changes none'}`, 'name files that it changes');
-    const where = checks.listOf(checks.workItem(card.body).front.where || []).map(String);
-    if (where.length && !files.some((f) => checks.inWhere(f, where))) throw refuse(`none of the files is in the card's where (${where.join(', ')})`, 'at least one that is', 'look whether it is the work of another card');
+    await mustBeIts(request, card, files, base);
     const by = act.ownerHere() || 'hand';
     const text = `Closed by ${by}: its work is in \`${base}\` already. The proof: commit ${commit.sha.slice(0, 7)} changes ${files.map((f) => `\`${f}\``).join(', ')}. The person's yes to the output stands.`;
     const out = await act.run(n, 'merge', { text, dry: a['dry-run'] }, { repoName: a.repo });

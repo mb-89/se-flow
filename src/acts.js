@@ -52,6 +52,7 @@ const trivial = require('./template/trivial.js');
 const processSteps = require('./steps.js');
 const tests = require('./template/tests.js');
 const built = require('./template/built.js');
+const { moved } = require('./moved.js');
 const provisional = require('./provisional.js');
 const { gaps: privateGaps, clean } = require('./private.js');
 const sha256 = require('./sha256.js');
@@ -201,11 +202,12 @@ function judged(card, body, branch, to, o) {
   const at = (path, ref, save, unless) => ({ method: 'GET', path: `contents/${path.split('/').map(enc).join('/')}?ref=${ref}`, save, ok404: true, unless });
   const same = (c) => (r) => !files(r).some((f) => f.filename === c || f.previous_filename === c);
   const reads = tests.testsOf(card.body).map((t) => at(t.path, enc(branch), `after ${t.path}`))
+    .concat({ method: 'GET', path: 'commits', save: 'moved', unless: (r) => built.outside(card, files(r)).length === 0, ask: (request) => moved(request, built.ownPlaces(card), { base: o.base || 'main', since: card.createdAt }) })
     .concat(contracts.flatMap((c) => [at(c, '{work.merge_base_commit.sha}', `before ${c}`, same(c)), at(c, enc(branch), `after ${c}`, same(c))]));
   const judge = (r) => {
     const texts = {};
     for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: textIn(r[k]) }; }
-    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
+    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), moved: r.moved, texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
   };
   return { reads, judge, files };
 }
@@ -575,7 +577,8 @@ function fill(x, results) {
   return x;
 }
 
-// Runs the steps in order. request(method, path, body) answers the parsed JSON, or throws an Error with .status.
+// Runs the steps in order. request(method, path, body) answers the parsed JSON, or throws an Error with .status. A step with `ask` asks
+// more than one question: ask(request) gives its answer.
 // seed: answers known before the first step, such as { repo: { owner, name } }.
 async function perform(list, request, seed) {
   const results = Object.assign({}, seed);
@@ -583,7 +586,7 @@ async function perform(list, request, seed) {
     if (s.unless && s.unless(results)) continue;
     let answer;
     try {
-      answer = await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
+      answer = s.ask ? await s.ask(request) : await request(s.method, fillPath(s.path, results), s.body === undefined ? undefined : fill(s.body, results));
     } catch (e) {
       if (!(s.ok404 && e.status === 404)) {
         // A new card is there from its first step on: written again, it would be there twice.

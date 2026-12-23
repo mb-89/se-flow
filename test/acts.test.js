@@ -667,6 +667,18 @@ test('R4.f: a refused build says all that is wrong at once, and writes no text, 
   assert.strictEqual(bless.blessedPart(text, 'input'), bless.blessedPart(TESTED, 'input'), 'the bless of the design stands');
 });
 
+test('R4.f: a build may change the file to which one of its `where` was moved since the card was made', async () => {
+  const [old] = /^where: \[([^,\]]+)/m.exec(TESTED).slice(1), now = 'se/internal/other/moved.go';
+  const since = `GET commits?sha=main&path=${encodeURIComponent(old.replace(/\/$/, ''))}&since=2026-12-20T10%3A00%3A00Z&per_page=1`;
+  const world = (files) => builtWorld({
+    'GET compare/main...work%2FER1.4': { merge_base_commit: { sha: 'ba5e' }, files: [{ filename: now, additions: 1, deletions: 1 }] },
+    [since]: [{ sha: 'm0ve' }], 'GET commits/m0ve?page=1': { files },
+  });
+  const push = (gh) => run(gh, 7, 'push', { body: TESTED + V, role: 'runner', tests: true, red: [{ test: 'TestID', file: 'se/internal/log/id_test.go', class: 'check', line: '' }] });
+  assert.strictEqual((await push(world([{ status: 'renamed', filename: now, previous_filename: old.replace(/\/$/, '') }]))).to, 'wait-output');
+  await assert.rejects(push(world([{ status: 'renamed', filename: 'se/internal/other/else.go', previous_filename: old.replace(/\/$/, '') }])), /`se\/internal\/other\/moved\.go` changed, and `where` does not name it/);
+});
+
 test('R4.e: a design is handed in only with its tests, where the project asks for them; one that waits already is asked nothing', async () => {
   const world = (state = 'design') => fake({ 'GET issues/7': issue(7, [L(state)]) });
   const push = (gh, body, more) => run(gh, 7, 'push', { body, role: 'agent', ...more });

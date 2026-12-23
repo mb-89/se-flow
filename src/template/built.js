@@ -4,7 +4,9 @@
 //
 //   placeOf(text, repo)  one entry of `where` as { repo, path }: its own repository, or the one of the card
 //   placesOf(card)     every entry of the card's `where`
-//   problemsOf(card, body, { files, texts, contracts, red })  every problem of a build at once. card: the card as it was blessed; body: the
+//   ownPlaces(card)    the paths of them in the card's own repository
+//   outside(card, files, moved)  the changed files that `where` does not name
+//   problemsOf(card, body, { files, moved, texts, contracts, red })  every problem of a build at once. card: the card as it was blessed; body: the
 //                      text handed in; files: the changed files as GitHub compares them; texts: { path: { before, after } } of the tests of
 //                      the Design and of the contracts that changed, null where there is no such file; red: the rows of the red run
 //                      (src/node/red.js), null where they are missing, undefined where no run belongs to it
@@ -59,16 +61,22 @@ function fate(test, now) {
   return gone.length ? `lacks ${gone.length} line(s) of the blessed patch, like "${gone[0].trim()}"` : '';
 }
 
-function problemsOf(card, body, { files = [], texts = {}, contracts = [], red } = {}) {
+const ownPlaces = (card) => placesOf(card).filter((p) => p.repo === card.repo).map((p) => p.path);
+// The changed files that `where` does not name. moved: the names today of those that it names (src/moved.js). A step of the process has no design that names
+// its files.
+function outside(card, files, moved = []) {
+  if (checks.isStep(card.body)) return [];
+  const where = ownPlaces(card).concat(moved);
+  return [...new Set(files.flatMap((x) => [x.filename, x.previous_filename]).filter(Boolean))].filter((f) => !checks.inWhere(f, where));
+}
+
+function problemsOf(card, body, { files = [], moved = [], texts = {}, contracts = [], red } = {}) {
   const own = rowsOf(body);
   const free = freeBy(own);
   const out = [];
   if (files.length >= MOST && !own.some((r) => r.includes(TOO_MANY))) out.push(`the build changes ${files.length} files or more, and GitHub names no more than ${MOST}; expected all of them in sight; remedy: ${row(TOO_MANY, 'what the others are')}`);
-  const where = placesOf(card).filter((p) => p.repo === card.repo).map((p) => p.path);
-  // A step of the process has no design that names its files.
-  if (!checks.isStep(card.body)) for (const f of new Set(files.flatMap((x) => [x.filename, x.previous_filename]).filter(Boolean))) {
-    if (!checks.inWhere(f, where) && !free(f)) out.push(`\`${f}\` changed, and \`where\` does not name it; expected changes inside ${where.map((w) => `\`${w}\``).join(', ') || 'the files that `where` names, and it names none here'}; remedy: take it back, or ${row(`\`${f}\``, 'what changed in it')}`);
-  }
+  const where = ownPlaces(card);
+  for (const f of outside(card, files, moved)) if (!free(f)) out.push(`\`${f}\` changed, and \`where\` does not name it; expected changes inside ${where.map((w) => `\`${w}\``).join(', ') || 'the files that `where` names, and it names none here'}; remedy: take it back, or ${row(`\`${f}\``, 'what changed in it')}`);
   const tests = T.testsOf(card.body);
   for (const t of tests) {
     const is = fate(t, (texts[t.path] || {}).after);
@@ -118,4 +126,4 @@ function withChanges(body, files) {
   return out.join('\n');
 }
 
-module.exports = { placeOf, placesOf, problemsOf, neverRed, changesOf, withChanges };
+module.exports = { placeOf, placesOf, ownPlaces, outside, problemsOf, neverRed, changesOf, withChanges };

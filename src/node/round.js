@@ -33,7 +33,8 @@ const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
 const { idOf } = require('../acts.js');
-const { sameFiles } = require('../same-files.js');
+const { sameFiles, filesOf } = require('../same-files.js');
+const { moved } = require('../moved.js');
 const { listOf } = require('../template/checks.js');
 const red = require('../red-runs.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
@@ -144,6 +145,18 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again }) {
     }
   });
   out.look.sort((a, b) => a.number - b.number);
+  return out;
+}
+
+// The names today of the files that the builds name and that were moved since: a Map. One list of all files says which are not there.
+async function newNames({ gh, repo, ref, plan }) {
+  const out = new Map(), files = filesOf(plan);
+  if (files.length < 2) return out;
+  const { tree, truncated } = (await gh.api('GET', `repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`)) || {};
+  if (!tree || truncated) return out;
+  const there = new Set(tree.map((f) => f.path));
+  for (const { path, since } of files) if (!there.has(path) && !out.has(path)) out.set(path, await moved((m, p) => gh.api(m, `repos/${repo}/${p}`), [path], { base: ref, since }));
+  for (const [path, names] of out) { const now = names.filter((f) => there.has(f)); if (now.length) out.set(path, now); else out.delete(path); }
   return out;
 }
 
@@ -341,7 +354,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is
   // named before both run (src/same-files.js). Nothing holds it longer: the merge takes the newest base.
   const refs = new Set(cards.map((c) => c.ref));
-  const meet = sameFiles(src.plan, listOf(settings.shared_files)).filter((m) => m.pair.some((r) => refs.has(r)));
+  const meet = sameFiles(src.plan, listOf(settings.shared_files), await newNames({ gh, repo, ref: settings.runner_base || ref, plan: src.plan })).filter((m) => m.pair.some((r) => refs.has(r)));
   const [begins, second] = [new Set(), []];
   for (const x of want) {
     const { ref: own } = by.get(x.number);

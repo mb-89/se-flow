@@ -4,6 +4,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const { tmp } = require('./tmp.js');
+const fs = require('node:fs');
+const path = require('node:path');
 const { github, runFlow, sh, names } = require('./actions.js');
 const workflows = require('../src/node/runner/workflows.js');
 const acts = require('../src/acts.js');
@@ -436,6 +439,29 @@ test('R5.o: words alone prove nothing: a commit that names the card counts only 
     for (const n of [1, 2]) await w.answer(n, 'bless');
     assert.match(await w.judged(), /#1: not proven[\s\S]*|#2: the base holds/);
     assert.deepStrictEqual([1, 2].map((n) => w.at(n)), ['se:output-blessed', 'se:output-blessed']);
+  } finally { await w.close(); }
+});
+
+test('R5.o: work in a file that was moved since the card was made is the card\'s work; work in any other file is not', async () => {
+  const w = await held(2);
+  try {
+    const mine = tmp();
+    sh(['clone', '-q', '-b', 'main', `file://${w.git}`, mine]);
+    const put = (words, files) => {
+      for (const [f, text] of Object.entries(files)) { const at = path.join(mine, f); if (text === null) fs.rmSync(at); else { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); } }
+      sh(['add', '-A'], mine); sh(['commit', '-q', '-m', words], mine); sh(['push', '-q', 'origin', 'main'], mine);
+    };
+    const text = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join('');
+    put('The two files', { 'old/one.txt': text, 'old/two.txt': text.toUpperCase(), 'other.txt': 'x\n' });
+    put('Move them', { 'old/one.txt': null, 'old/two.txt': null, 'new/one.txt': text, 'new/two.txt': text.toUpperCase() });
+    put('ER1.1: it counts (#1)', { 'new/one.txt': `${text}more\n` });
+    put('ER1.2: it counts (#2)', { 'other.txt': 'y\n' });
+    where(w, 1, 'old/one.txt');
+    where(w, 2, 'old/two.txt');
+    for (const n of [1, 2]) w.gone(n);
+    const log = await w.judged();
+    assert.match(log, /#1: the base holds its work already: commit \w{7} names the card and changes new\/one\.txt/);
+    assert.match(log, /#2: not proven, look by hand: only words speak for it/);
   } finally { await w.close(); }
 });
 

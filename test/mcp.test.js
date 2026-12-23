@@ -191,7 +191,7 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
     https.fetch = async (url, init) => {
       const p = url.replace(/^.*\/repos\/o\/r\//, '');
       if (init.method !== 'GET') { wrote.push([init.method, p, JSON.parse(init.body)]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' }; }
-      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
+      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
       return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(a) };
     };
     process.env.GH_TOKEN = 't';

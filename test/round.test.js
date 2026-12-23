@@ -531,6 +531,7 @@ test('R6.h: two issues with a blessed design that name the same file, and neithe
   assert.deepStrictEqual(of([mk(1, a), mk(2, b)]).length, 2);
   assert.deepStrictEqual(of([mk(1, a), mk(3, '[x/]', { by: [1] }), mk(2, b, { by: [3] })]), [], 'one waits for the other through a third');
   assert.deepStrictEqual(of([mk(1, a), mk(2, b, { state: 'se:wait-input' })]), [], 'its design has no yes yet');
+  assert.deepStrictEqual(sameFiles(plan.build([mk(1, '[src/old.js]'), mk(2, '[src/new.js]')], { repo: 'o/r' }), [], new Map([['src/old.js', ['src/new.js']]])).map((m) => m.file), ['src/new.js'], 'one names the file as it was called before');
   assert.deepStrictEqual(of([mk(1, '["x/y: src/a.js"]'), mk(2, '[src/a.js]', { repo: 'x/y' }), mk(3, '[src/a.js]')]), ['x/y: src/a.js o/r#1 x/y#2'], 'a file is one of its repository');
 });
 
@@ -548,4 +549,23 @@ test('R6.h, R6.g: a round names two builds that change the same file, once, and 
   const next = await h.go({ started: '12=session_a 16=session_b' });
   assert.deepStrictEqual(next.start.map((x) => x.card), [15]);
   assert.deepStrictEqual(next.tell.filter((t) => /both change/.test(t)), []);
+});
+
+test('R6.h: two builds of one file meet also where one names it as it was called before a move', async () => {
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const bodies = { 12: inFiles('[src/old.js, "src/made.js (new)"]'), 15: inFiles('[src/new.js]') };
+  const yes = (n) => ({ comments: [{ id: 9, ...me, body: bless.record({ tab: 'input', act: 'bless', body: bodies[n] }), created_at: ago(1) }] });
+  const h = hub([[12, [...HARD, 'se:input-blessed'], yes(12)], [15, [...HARD, 'se:input-blessed'], yes(15)]], { settings: { max_workers: 3, bless_frees: 'off' } });
+  for (const n of [12, 15]) h.issues.get(n).body = bodies[n];
+  const asked = [];
+  h.gh.api = ((api) => async (m, p) => {
+    if (/git\/trees|\/commits/.test(p)) asked.push(p.replace(/^repos\/[^/]+\/[^/]+\//, '').replace(/since=[^&]*/, 'since='));
+    if (/git\/trees/.test(p)) return { tree: [{ path: 'src/new.js' }] };
+    if (/commits\?.*old\.js/.test(p)) return [{ sha: 'm0ve' }];
+    if (/commits\/m0ve/.test(p)) return { files: [{ status: 'renamed', filename: 'src/new.js', previous_filename: 'src/old.js' }] };
+    return api(m, p);
+  })(h.gh.api);
+  const r = await h.go();
+  assert.deepStrictEqual(r.tell.filter((t) => /both change/.test(t)), ['#12 and #15 both change src/new.js, and neither waits for the other. A link between the two issues ends this message.']);
+  assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 3, 'the old name, the new file that is not there yet, and the next name: ' + asked);
 });
