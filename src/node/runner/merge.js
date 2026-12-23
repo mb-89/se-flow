@@ -196,6 +196,15 @@ async function one(ctx, n) {
   const base = settings.runner_base;
   const repo = ctx.git;
   let card = await read(ctx, n);
+  // A look that died between two labels ends here what it began.
+  const both = card.open && !card.state ? def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))) : [];
+  const to = both.length > 1 && merge.toolSays(card.comments);
+  if (to && both.some((s) => s.id === to)) {
+    say(`#${n}: a move to ${to} was cut short; ${ctx.dryRun ? 'a real look would end it' : 'it is ended'}.`);
+    if (ctx.dryRun) return false;
+    for (const l of both.filter((s) => s.id !== to).flatMap((s) => s.labels).filter((x) => card.labels.includes(x))) await ctx.request('DELETE', `issues/${n}/labels/${encodeURIComponent(l)}`);
+    return true;
+  }
   const branch = acts.branchOf(card);
   await repo.fetch();
   if (card.state === 'wait-output' && card.marks.parked) return false;

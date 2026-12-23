@@ -7,6 +7,7 @@ const { sh } = require('./actions.js');
 const { DEV, DESIGN, bodyOf, within } = require('./provisional-world.js');
 const { uncovered } = require('../src/node/covered.js');
 const { repository } = require('../src/node/repository.js');
+const { shared } = require('../src/node/shared.js');
 
 const issues = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1 }));
 // #2 waits for #1 in its text.
@@ -163,3 +164,34 @@ test('R5.z: a hand-in brings the shared branch back where somebody took it away'
   await w.push(1, bodyOf(1));
   assert.deepStrictEqual([w.at(1), w.show(DEV, 'a.txt')], ['se:provisional se:wait-output', 'a']);
 }));
+
+test('R5.z: where main itself conflicts with the shared branch, no work is named as tied: whoever asks on would ask without an end', within(issues(3), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
+  sh(['branch', 'first', 'work/ER1.1'], w.git);
+  await w.build(2, { 'shared.txt': 'one\ntwo A B\nthree\n' });
+  await w.answer(1, 'send back', { text: 'And C.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
+  Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
+  await w.sync();
+  await w.build(3, { 'shared.txt': 'one\ntwo X\nthree\n' });
+  // A part of the work that went out is in main all the same, so all of it would come back, and does not fit.
+  w.solve('main', 'first', {}, 'Merge it by hand');
+  const S = shared(repository({ tree: w.tree, repo: 'o/r' }), { base: 'main', branch: DEV });
+  await S.open();
+  assert.deepStrictEqual(S.without([3]), { got: [], conflicts: ['shared.txt'] });
+}));
+
+for (const [to, say, begin] of [['se:sent-back', 'a send-back', async (w) => { w.check = () => 'failure'; await w.look(); w.check = () => 'success'; }],
+  ['se:wait-output', 'a question', async (w) => { await w.look({ runner_check: '' }); }]]) {
+  test(`R5.z: a look that died between the two labels of ${say} is ended by the next one`, within(issues(1), async (w) => {
+    await w.build(1, { 'a.txt': 'a\n' });
+    await w.answer(1, 'bless');
+    await begin(w);
+    assert.ok(w.at(1).includes(to), w.at(1));
+    // The old label is still on the card.
+    w.issues[1].labels.push({ name: 'se:output-blessed' });
+    assert.match(await w.look(), /#1: a move to [a-z-]+ was cut short; it is ended/);
+    assert.ok(w.at(1).includes(to) && !w.at(1).includes('output-blessed'), w.at(1));
+  }));
+}

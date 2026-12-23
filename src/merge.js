@@ -126,13 +126,15 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : 'person' };
 }
 
-// The open cards that the merge looks at: those with the yes, and those that wait and may need none.
-const comes = (card) => card.open && (card.state === 'done' || (card.state === 'wait-output' && !card.marks.parked));
+// A card with the label of the yes and that of another state: a move was cut short.
+const cut = (card) => !card.state && card.labels.includes(def.states.find((s) => s.id === 'done').labels[0]);
+// The open cards that the merge looks at: those with the yes, those that wait and may need none, and those that a look left between two states.
+const comes = (card) => card.open && (card.state === 'done' || cut(card) || (card.state === 'wait-output' && !card.marks.parked));
 // Whether a look of the merge may merge the card with no word of the person: then a round has work with it, though no worker
 // has. What it changes only the merge can see, so an output that hangs on that alone counts.
 function moves(card, settings) {
   if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
-  if (card.state === 'done' || yesBefore(card, settings)) return true;
+  if (card.state === 'done' || cut(card) || yesBefore(card, settings)) return true;
   return judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNSEEN;
 }
 // Whether its comments may still say so: without them an output is not asked about in vain.
@@ -170,6 +172,17 @@ function handedHead(comments) {
 
 // A question of the tool to the person.
 const isAsked = (c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS);
+
+// The state that the newest word of the tool gives an output, '' where the newest word is not the tool's. A card that is in two states was left between
+// them, for the word stands before the labels.
+function toolSays(comments) {
+  for (const c of (comments || []).filter(answers.trusted).reverse()) {
+    if (isAsked(c)) return 'wait-output';
+    const r = answers.parse(c);
+    if (r) return r.tab === 'output' && byTool(r) ? (r.act === 'send-back' ? 'sent-back' : 'done') : '';
+  }
+  return '';
+}
 
 // How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
 // a plain comment asks for nothing, and a session writes with the token of the person. A conflict over which their yes stood
@@ -258,4 +271,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor };
