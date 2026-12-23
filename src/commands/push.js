@@ -1,9 +1,13 @@
 // `push <card> <file>`: hands work back (SPEC R4.a, R4.b). Checks the chapters of the target state and refuses with
-// every gap. A session's build must be on GitHub first: --nothing-changed says that there is no commit. A build's push opens its pull request from the branch work/<id>.
+// every gap. Where the setting red_tests is on, the tests of the Design run first (src/node/red.js). A session's build must be on GitHub first: --nothing-changed says that there is no commit. A build's push opens its pull request from the branch work/<id>.
 const act = require('../node/act.js');
 const { CARD, FILE } = require('../node/cli-args.js');
 const project = require('../node/project.js');
-const { repoOf, localTip } = require('../node/github-write.js');
+const { listOf } = require('../template/checks.js');
+const { red, startOf } = require('../node/red.js');
+const { testsOf } = require('../template/tests.js');
+const { branchOf } = require('../acts.js');
+const { repoOf, localTip, ofCheckout } = require('../node/github-write.js');
 
 module.exports = {
   name: 'push',
@@ -14,7 +18,18 @@ module.exports = {
     const body = act.readFile(a._[1]);
     const role = act.roleOf(a);
     const built = role === 'agent' ? { nothing: !!a['nothing-changed'], local: (branch) => localTip(repoOf(a.repo).full, branch) } : null;
-    const out = await act.run(n, 'push', { body, built, base: a.base || project.effective().values.runner_base, role, dry: a['dry-run'] }, { repoName: a.repo });
+    const { root, values } = project.effective();
+    const base = a.base || values.runner_base;
+    const tests = values.red_tests === 'on';
+    // A design's own tests, and those of the blessed one again for its build, where its branch began.
+    const prove = async (card) => {
+      const text = card.state === 'build' ? card.body : body;
+      const repo = repoOf(a.repo).full;
+      if (!testsOf(text).length || !['design', 'build'].includes(card.state)) return [];
+      if (!ofCheckout(repo, process.env)) throw new Error(`${root} is no checkout of ${repo}, and the tests of the Design run in one; expected the project's checkout; remedy: run push there, or name its folder in FLOW_PROJECT`);
+      return red(text, { dir: root, base: startOf(root, base, card.state === 'build' ? localTip(repo, branchOf(card)) || undefined : undefined) });
+    };
+    const out = await act.run(n, 'push', { body, built, base, role, dry: a['dry-run'], tests, contracts: listOf(values.contracts), ...(tests ? { prove } : {}) }, { repoName: a.repo });
     return act.report(out, a.json, 'Handed in');
   },
 };

@@ -7,6 +7,8 @@
 //   lines(body)          [{ text, inert, level, name, row }] per line. An inert line is front matter, or stands in a code
 //                        fence or in an HTML block: it has no structure. A heading has its level and its name, else 0, ''.
 //                        row: it is a row of a table, with outer pipes or without, as GitHub reads it
+//   fences(body)         [{ info, text }] per code fence: what stands behind its opening signs, and the lines in it, whole. A fence
+//                        in a quote is none, and one that is not closed neither
 //   chapters(body)       [{ name, text, inner }]: each "## " chapter up to the next one; inner is without its heading
 //   chapter(body, name)  the first chapter of that name, or null
 //   same(a, b)           whether two names are the same: case and outer space do not count
@@ -75,17 +77,33 @@ function lines(body) {
   const { raw, rest } = front(body);
   const out = raw ? raw.replace(/\n$/, '').split('\n').map((text) => ({ text, inert: true, level: 0, name: '', row: false })) : [];
   if (raw && !raw.endsWith('\n')) return out;
-  let block = null, table = false;
+  let block = null, table = false, fenced = false;
   const all = rest.split('\n');
   all.forEach((text, i) => {
     const at = block ? block(text) : 'out';
-    if (at === 'out') block = blockOf(text);
+    if (at === 'out') { block = blockOf(text); fenced = !!block && FENCE.test(text); }
     const h = block ? null : HEADING.exec(text);
     // A line with no pipe at its start is a row in a table whose head has its row of dashes, or it is that head.
     table = !block && !h && PIPE.test(text) && (table || headOf(text, all[i + 1]));
-    out.push({ text, inert: !!block, level: h ? h[1].length : 0, name: h ? (h[2] || '').trim() : '', row: table || (!block && /^\s*\|/.test(text)) });
+    out.push({ text, inert: !!block, level: h ? h[1].length : 0, name: h ? (h[2] || '').trim() : '', row: table || (!block && /^\s*\|/.test(text)), ...(fenced && block && at !== 'in' ? { fence: at === 'out' ? 'open' : 'close' } : {}) });
     if (at === 'last') block = null;
   });
+  return out;
+}
+
+function fences(body) {
+  const out = [];
+  let on = null;
+  for (const l of lines(body)) {
+    if (l.fence === 'open') {
+      const [all, pad] = FENCE.exec(l.text);
+      // What stands before the opening signs stands before each line too.
+      on = pad.includes('>') ? null : { info: l.text.slice(all.length).trim(), pad: new RegExp(`^[ \\t]{0,${pad.length}}`), text: [] };
+    } else if (l.fence === 'close') {
+      if (on) out.push({ info: on.info, text: on.text.map((t) => `${t}\n`).join('') });
+      on = null;
+    } else if (on) on.text.push(l.text.replace(on.pad, ''));
+  }
   return out;
 }
 
@@ -115,4 +133,4 @@ function withoutFooter(body) {
   return b;
 }
 
-module.exports = { front, lines, chapters, chapter, same, isRule, cells, withoutFooter };
+module.exports = { front, lines, fences, chapters, chapter, same, isRule, cells, withoutFooter };

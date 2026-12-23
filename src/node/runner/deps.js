@@ -18,6 +18,8 @@ const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
 const { trusted } = require('../../card.js');
 const { WORDS } = require('../../api.js');
+const settingsOf = require('./settings.js');
+const { listOf } = require('../../template/checks.js');
 
 function load(file) {
   try {
@@ -74,6 +76,9 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
   // Settings that cannot be read end the run before it claims a card: the defaults are not what the project asks for.
   const projectValues = () => (mods.project ? mods.project.load().values : {});
 
+  // What the project asks of a hand-in beside the template.
+  const asked = () => { const s = settingsOf.load(env, projectValues()); return { tests: s.red_tests === 'on', contracts: listOf(s.contracts) }; };
+
   function chaptersOf(card, phase) {
     const t = mods.template;
     if (!t) return [];
@@ -126,8 +131,9 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
     // claim goes), then the runner's report.
     // `owner` and `bodySha`: the claim and the text the work was done on (src/acts.js).
-    async push(repo, n, body, { base = 'main', note, owner: claim, bodySha } = {}) {
-      const out = await act().run(n, 'push', { role: 'runner', body, base, claim, bodySha }, door(repo));
+    // `red`: the rows of the run of the design's tests (src/node/red.js); without it, nobody could run them.
+    async push(repo, n, body, { base = 'main', note, owner: claim, bodySha, red } = {}) {
+      const out = await act().run(n, 'push', { role: 'runner', body, base, claim, bodySha, red, ...asked() }, door(repo));
       const text = note && `${note}${out && out.pull ? `\n\nPull request: ${out.pull}` : ''}`;
       // The card is handed in by now: a note that GitHub does not take goes into the run's summary, and undoes nothing.
       if (text) {
@@ -225,7 +231,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     },
 
     // What A3's push would refuse in the answer of a batch. opts: { comments, earlier }, see src/template/kept.js.
-    check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js', 'A3').handInGaps(card, body, TARGET[phase], opts),
+    check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js', 'A3').handInGaps(card, body, TARGET[phase], { ...opts, ...asked() }),
   };
   return self;
 }

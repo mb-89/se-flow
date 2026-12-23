@@ -8,8 +8,8 @@
 //   transition(state, act, role) -> the transition of flow.json, or a refusal that names the moves listed
 //
 // A step is { method, path, body?, save?, ok404?, unless?, or?, stop? }. `path` is below repos/<owner>/<name>/, and `{name.a.b}` in it
-// is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field; each string
-// there goes out as it is, for a card's text may hold braces of its own.
+// is the field a.b of the answer an earlier step saved as `name`. In a body, from('name.a.b') is that field, and new Made(f) what
+// f makes of all answers; each string there goes out as it is, for a card's text may hold braces of its own.
 // `unless(results)` skips the step when it answers true. `or` { when, answer }: the answer that stands for a refusal whose
 // text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
@@ -17,8 +17,9 @@
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
 //   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
-//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on
-//   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
+//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; tests: whether a design brings
+//                 its tests (red_tests), red: the rows of their run (src/node/red.js), contracts: the files of the setting
+//   bless       { role, text?, lines?, notes?, forwards? }                        with text: bless-with-changes; forwards: src/forward.js
 //   send back   { role, text, lines?, notes? }                                    needs a reason
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
@@ -37,6 +38,8 @@ const answers = require('./answers.js');
 const merge = require('./merge.js');
 const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
+const tests = require('./template/tests.js');
+const built = require('./template/built.js');
 const { gaps: privateGaps, clean } = require('./private.js');
 const sha256 = require('./sha256.js');
 
@@ -96,6 +99,8 @@ class From { constructor(ref) { this.ref = ref; } }
 const from = (ref) => new From(ref);
 // A text with such values in it; one that no step answered leaves the whole text out.
 class Text { constructor(parts) { this.parts = parts; } }
+// A value that is made of the answers so far.
+class Made { constructor(make) { this.make = make; } }
 // Labels change one by one, never as a whole list: a list drops the label that the person sets between our read and our write.
 const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
@@ -120,8 +125,9 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`), privateGaps(body), versions.long('', body));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
-// { comments, earlier }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), versions.long(card.body, body)).map(clean).concat(privateGaps(body, card.body));
+// { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), versions.long(card.body, body),
+  opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : []).map(clean).concat(privateGaps(body, card.body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -136,9 +142,9 @@ function named(card, body) {
     .concat(was === now || !B.front(card.body).has ? [] : [`front matter blocked_by was "${was}" and is "${now}": a hand-in keeps it; remedy: write "blocked_by: ${was}", and name a blocker that it lacks in an open point`]);
 }
 
-function mustHaveNoGaps(gaps, state) {
+function mustHaveNoGaps(gaps, state, what = 'card') {
   if (gaps.length) {
-    const e = refuse(`the card has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
+    const e = refuse(`the ${what} has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
       'fix each gap, then run it again; node flow.html template <kind> shows the template');
     e.gaps = gaps;
     throw e;
@@ -159,6 +165,25 @@ function unpushed(card, branch, there, o) {
   if (mine && mine !== sha) return refuse(`your checkout has ${branch} at ${mine.slice(0, 7)}, and GitHub has it at ${String(sha).slice(0, 7)}`, 'the same commit in both', pushFirst(card, branch));
   // A rework: the commit of the hand-in before it is no new work.
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
+}
+
+// The reads that a build is judged by (SPEC R4.f), after the comparison that is saved as `work`, and what they say of it:
+// { reads, judge(results), files(results) }. A contract is read only where it changed.
+function judged(card, body, branch, to, o) {
+  const files = (r) => (r.work || {}).files || [];
+  const contracts = o.contracts || [];
+  const at = (path, ref, save, unless) => ({ method: 'GET', path: `contents/${path.split('/').map(enc).join('/')}?ref=${ref}`, save, ok404: true, unless });
+  const same = (c) => (r) => !files(r).some((f) => f.filename === c || f.previous_filename === c);
+  const reads = tests.testsOf(card.body).map((t) => at(t.path, enc(branch), `after ${t.path}`))
+    .concat(contracts.flatMap((c) => [at(c, '{work.merge_base_commit.sha}', `before ${c}`, same(c)), at(c, enc(branch), `after ${c}`, same(c))]));
+  // GitHub gives a file as base64; one that is too large for it comes empty.
+  const text = (x) => (x ? new TextDecoder().decode(Uint8Array.from(atob(x.content || ''), (c) => c.charCodeAt(0))) : null);
+  const judge = (r) => {
+    const texts = {};
+    for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: text(r[k]) }; }
+    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
+  };
+  return { reads, judge, files };
 }
 
 // What the rule judged is the text that stands on the card.
@@ -264,25 +289,28 @@ const ACTS = {
     if (o.claim === undefined && o.owner && holder && holder !== o.owner) {
       throw refuse(`the claim of #${n} is of ${holder}, not of ${o.owner}`, 'the claim the work was done under', `look whether ${holder} has ended; then node flow.html release ${n} --owner ${holder}, node flow.html claim ${n}, and push again`);
     }
-    mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments }), t.to);
+    mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments, tests: o.tests, red: o.red }), t.to);
     // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
     let branch = null;
+    let text = body;
     if (card.state === 'build') {
       // Pushing the build opens its pull request; one that is open already stays.
       branch = branchOf(card);
       const base = o.base || 'main';
       steps.push({ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => o.built && unpushed(card, branch, r.branch, o) });
       // The claim makes the branch, so a branch that is there says nothing of the work.
-      if (o.built && !o.built.nothing) steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => ((r.work.files || []).length ? null : noWork(card, branch)) });
-      steps.push({ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' });
+      steps.push({ method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (o.built && !o.built.nothing && !(r.work.files || []).length ? noWork(card, branch) : null) });
+      const { reads, judge, files } = judged(card, body, branch, t.to, o);
+      text = new Made((r) => built.withChanges(body, files(r)));
+      steps.push(...reads, { method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open', stop: judge });
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
         or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
         body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
       });
     }
-    if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
+    if (branch || body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body: text }, unless: (r) => fill(text, r) === card.body });
     steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
@@ -392,7 +420,7 @@ function answer(card, act, move, o) {
   const tab = bless.TAB[card.state];
   const t = transition(card.state, move, o.role);
   const n = card.number;
-  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes }))];
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes, forwards: o.forwards }))];
   steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
   return { from: card.state, to: t.to, steps, act };
 }
@@ -444,6 +472,7 @@ function pick(results, ref) {
 const fillPath = (path, results) => path.replace(/\{([a-z][\w]*(\.[\w]+)+)\}/gi, (m, ref) => String(pick(results, ref)));
 function fill(x, results) {
   if (x instanceof From) return pick(results, x.ref);
+  if (x instanceof Made) return x.make(results);
   if (x instanceof Text) try { return x.parts.map((p) => fill(p, results)).join(''); } catch (e) { return ''; }
   if (Array.isArray(x)) return x.map((y) => fill(y, results));
   if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v, results)]));

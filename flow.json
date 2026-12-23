@@ -1546,6 +1546,13 @@
       "json": true
     },
     {
+      "cmd": "red <file>",
+      "who": "agent, person",
+      "says": "Runs the tests that the Design of an issue's text brings, in a scratch worktree of the base (--base, else where the checkout left runner_base): each must fail at its own check before anything is built.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "flow",
       "who": "everyone",
       "says": "This definition, as JSON.",

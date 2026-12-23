@@ -25,9 +25,16 @@ which guidance you follow (\`guidance\`).
      Say in the front matter what a person would notice of the result: \`noticed: nothing\`, or what (\`noticed: the button reads
      "Send"\`). "nothing" lets the design start with no bless, once a second agent has looked and found nothing either, and it
      serves a requirement that exists. Say it only where it is so: in doubt, name what they may notice.
+     Where the project's setting \`red_tests\` is on, bring the new tests as code, last, under \`### Tests\`. The first line of a
+     block says what it is: \`js test/x.test.js\` is a new file at that path, \`diff\` a patch as \`git apply\` takes it, and any
+     other block is only shown. Each test must fail at its own check before anything is built. So a test that calls something new
+     needs its empty shell, in a block too. No test fits, such as for a changed text? Then a row of Choices starts with
+     "No new test" and says why. Name each contract that changes in D2, in backticks.
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
      the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
-     code, then the tests green.
+     code, then the tests green. Change only files that \`where\` names, keep the tests of the Design as they are, and change no
+     contract that D2 does not name. Where you must, a row of Deviations names the file in backticks and says why. The push
+     compares the branch with the design, and writes the list \`### Changes\` itself.
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
      checked and what you found (the command and its result). It is your hand-in; without it a build with no commit
      is a failed run.
@@ -44,6 +51,8 @@ which guidance you follow (\`guidance\`).
    no model name anywhere on the card: a session may not.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
    Always with the card for a rework: without it the check cannot see an old point that you dropped without an answer.
+   Does the Design bring tests? Then \`node flow.html red <file>\` runs them on the base, as the push does: a design before you
+   hand it in, a build before you begin. A test that was never red there needs a deviation that names its file.
 7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
    Where nothing had to change, hand in with \`--nothing-changed\` instead.
 8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next

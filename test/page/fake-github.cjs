@@ -26,8 +26,12 @@ function renderMarkdown(md) {
     list = null;
   };
   // GitHub shows no HTML comment, and a rule of three dashes as a line.
+  let code = null;
   for (const line of (md || '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
     let m;
+    // A code fence: GitHub shows its lines, and nothing of what stands behind the opening signs.
+    if (line.startsWith('```')) { flush(); if (code) out.push('<div class="highlight"><pre>' + escapeHtml(code.join('\n')) + '</pre></div>'); code = code ? null : []; continue; }
+    if (code) { code.push(line); continue; }
     if (/^-{3,}$/.test(line)) { flush(); out.push('<hr>'); continue; }
     if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
       flush();
@@ -308,6 +312,14 @@ function createFake(opts = {}) {
       return r;
     }
     if (m[4] == null && req.method === 'GET') return sendGet(req, res, rec, issueJson(iss, html));
+    if (m[4] == null && n != null && req.method === 'PATCH') {
+      const b = await readBody(req);
+      if (!b || typeof b.body !== 'string') return send(res, rec, 422, { message: 'Validation Failed' });
+      fake.rateUsed += 1;
+      iss.body = b.body;
+      fake.touch(iss);
+      return send(res, rec, 200, issueJson(iss, html));
+    }
     if (m[4] === 'comments' && req.method === 'GET') {
       const per = Math.min(Number(u.searchParams.get('per_page') || 30), 100);
       const page = Number(u.searchParams.get('page') || 1);
