@@ -8,6 +8,7 @@ const S = require('../src/streams.js');
 const { mk } = require('./helpers.js');
 const { project } = require('./project.js');
 const { issue } = require('./fixtures/acts/github.js');
+const { lines } = require('../src/commands/streams.js');
 
 const NOW = new Date(2027, 0, 4, 12).getTime(); // 4 January 2027, noon, on this machine
 const DAY = 86400000;
@@ -58,6 +59,8 @@ test('R2.e: a fast stream waits at a sync point: its issue stands after the one 
   assert.deepStrictEqual(by(r, 'Checks').issues.map((i) => i.round), [4]);
   assert.deepStrictEqual(by(r, 'Checks').waits, [{ ref: 'o/r#1', for: 'o/r#4', stream: 'S2' }]);
   assert.deepStrictEqual(by(r, 'Pages').waits, []);
+  const two = ask([card(1, 'Checks', { waits: [3] }), card(2, 'Checks', { waits: [3] }), card(3, 'Pages')]);
+  assert.ok(lines(two, (x) => x.slice(3), NOW).includes('Checks waits for Pages: #1 comes after #3, #2 comes after #3.'), 'one line for two streams');
 });
 
 test('R2.e: a round holds no more than the workers, no issue stands before its blocker, and the order is the same each time (F58.a)', () => {
@@ -131,13 +134,14 @@ test('R2.e: the command says one line for each stream, and writes nothing, neith
   const ago = (days) => new Date(Date.now() - days * DAY).toISOString();
   const done = [11, 12, 13].map((n) => issue(n, [], { state: 'closed', state_reason: 'completed', created_at: ago(30), closed_at: ago(2), body: text('Checks', `AB1.${n}`) }));
   const p = project({
-    hub: { issues: [issue(1, [], { body: text('Checks') }), issue(2, [], { body: text('Pages', 'AB1.2') }), ...done], comments: {} },
+    hub: { issues: [issue(1, [], { body: text('Checks') }), issue(2, [], { body: text('Pages', 'AB1.2') }), issue(3, ['se:parked', 'se:wait-input'], { body: text('Pages', 'AB1.3') }), ...done], comments: {} },
     files: { 'flow.yaml': 'streams: plan/streams.yaml\nmax_workers: 1\ndeadline: 2001-01-01\n', 'plan/streams.yaml': 'streams:\n  S1:\n    title: Checks\n    elements: [Checks]\n  S2:\n    title: Pages\n    elements: [Pages]\n' },
   });
   p.sh('git add -A && git -c user.name=t -c user.email=t@example.com commit -qm start');
   const r = p.flow(['streams']);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^Checks: 1 left, about \d+ \w+( \d{4})?, \d+ days late\.\nPages: 1 left, about /);
+  assert.match(r.stdout, /^Checks: 1 left, about \d+ \w+( \d{4})?, \d+ days late\.\nPages: 2 left, about .*, without 1 that is held, /);
+  assert.match(r.stdout, /^Held in Pages: #3, because you parked it\.$/m);
   assert.match(r.stdout, /One issue takes a worker 4\.7 days, with all its waiting: 3 were finished since /);
   const a = JSON.parse(p.flow(['streams', '--json']).stdout);
   assert.deepStrictEqual([a.count, a.streams.length, a.streams[0].issues, a.deadline], [3, 2, undefined, '2001-01-01']);

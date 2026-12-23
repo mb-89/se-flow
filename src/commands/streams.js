@@ -28,8 +28,9 @@ function lines(r, short, now) {
     ...(r.note ? [r.note] : []),
     ...(r.each == null ? [] : [`One issue takes a worker ${r.each.toFixed(1)} days, with all its waiting: ${r.count} were finished since ${said(r.from, now)}.${r.deadline ? ` The deadline is ${said(r.deadline, now)}.` : ''}`]),
     ...(r.unplanned ? [`${r.unplanned} open issue(s) are in no iteration, so they do not count here.`] : []),
-    ...r.streams.flatMap((s) => s.waits.map((w) => `${s.title} waits for ${title.get(w.stream)}: ${short(w.ref)} comes after ${short(w.for)}.`)),
-    ...r.streams.flatMap((s) => s.held.map((h) => `Held in ${s.title}: ${short(h.ref)}, for ${h.why}.`)),
+    // One line for each two streams.
+    ...r.streams.flatMap((s) => [...new Set(s.waits.map((w) => w.stream))].map((to) => `${s.title} waits for ${title.get(to)}: ${s.waits.filter((w) => w.stream === to).map((w) => `${short(w.ref)} comes after ${short(w.for)}`).join(', ')}.`)),
+    ...r.streams.flatMap((s) => s.held.map((h) => `Held in ${s.title}: ${short(h.ref)}, because ${h.why}.`)),
     ...r.refused.map((x) => `Refused in ${title.get(x.stream)}: ${x.cause}; expected ${x.expectation}; remedy: ${x.remedy}.`),
   ];
 }
