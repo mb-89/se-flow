@@ -142,6 +142,13 @@ function walk(name, values, role) {
   });
 }
 
+// The acts of a person that have no command and no button, by the act: what they do on GitHub (the gate takes a label of theirs).
+const stateLabel = (id) => def.states.find((s) => s.id === id).labels[0];
+const BY_HAND = {
+  backlog: () => `write why as a comment on the issue, put the label ${stateLabel('backlog')} on it, and take ${stateLabel('wait-input')} away where it stands`,
+  plan: () => `link the issue as a dependency of a milestone issue or of another issue, and take the label ${stateLabel('backlog')} away`,
+};
+
 // Older names of roles, still answered.
 const OLD = { 'loop-runner': 'dispatcher' };
 
@@ -173,7 +180,7 @@ function how(role, values, repo = '<owner>/<name>') {
   for (const t of def.transitions) {
     if (!t.by.includes(role)) continue;
     const from = [].concat(t.from).join(' or ');
-    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${withBase(t.git, values)}` : ''}${t.reserved ? ' (a person\'s act)' : ''}`;
+    const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${withBase(t.git, values)}` : ''}${t.reserved ? ' (a person\'s act)' : ''}${role === 'person' && BY_HAND[t.act] ? `; by hand on GitHub: ${BY_HAND[t.act]()}` : ''}`;
     if (!seen.has(line)) { seen.add(line); moves.push(line); }
   }
   // Where flow.json names the role in a step or a Git note (the integrator has no procedure of its own).
