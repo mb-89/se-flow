@@ -3326,6 +3326,24 @@ test('R5.l: with no network the answers wait on the phone, also over a restart, 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+for (const [how, again] of [['no network, and a restart', true], ['no network', false], ['a fault of GitHub', false]]) {
+  test('R5.l, R5.m: the text of a card that could not be read comes by itself once GitHub answers again: ' + how, async (b, fake) => {
+    for (const n of [1, 2, 3, 4]) fake.add(card(n));
+    const { page, ctx, errors } = await inSwipe(b, fake, { poll: 200, site: await hosted() });
+    await until(() => kept(page), 5000, 'the page is kept');
+    await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
+    if (how.startsWith('no network')) await ctx.setOffline(true); else fake.failFn = (r) => (/\/issues\/3$/.test(r.path) && r.method === 'GET' ? { status: 502, body: { message: 'boom' } } : null);
+    for (const n of [1, 2]) { eq(await swCard(page), n, 'the card'); await page.evaluate(() => document.querySelector('#sw-acts [data-act="park"]').click()); await until(async () => (await swCard(page)) !== n, 5000, 'the next one'); }
+    eq(await swCard(page) + ' ' + await page.$$eval('#sw-body .ticket', (l) => l.length), '3 0', 'its text is not there');
+    await page.waitForTimeout(500);
+    if (again) { await page.reload(); await ready(page); }
+    await ctx.setOffline(false);
+    fake.failFn = null;
+    await until(async () => (await swCard(page)) === 3 && !!(await page.$('#sw-body .ticket')), 6000, 'the text comes: ' + await page.textContent('#sw-body'));
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+  });
+}
+
 test('R5.l: the network goes after the record and before the label: the label follows', async (b, fake) => {
   const { page, ctx } = await inList(b, fake, {}, [1]);
   fake.failFn = (r) => { if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) { ctx.setOffline(true); } return null; };
