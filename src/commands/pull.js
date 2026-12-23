@@ -83,9 +83,9 @@ function entry(x) {
 
 // How much there is for an agent now, by repository, and only the repositories that have some: the cards that a worker may take, the claims
 // that nobody seems to work any more, and the outputs for the merge. The dispatcher starts or wakes an integrator by it alone.
-async function workOf({ plan, repo, api }, values, effective, now = Date.now()) {
+async function workOf({ plan, api }, values, effective, now = Date.now()) {
   const out = {};
-  const of = (c) => c.repo || repo;
+  const of = plan.nameOf;
   const add = (cards) => { for (const c of cards) out[of(c)] = (out[of(c)] || 0) + 1; };
   const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
   add(pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card));
@@ -93,6 +93,13 @@ async function workOf({ plan, repo, api }, values, effective, now = Date.now()) 
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
+}
+// Why `work` is less than the cards that are ready, or ''. One with a broken form is named in `broken`.
+function readyOf(plan, values) {
+  const { order, held } = pull.order({ role: 'agent', plan, settings: values });
+  const ready = (list) => list.filter((x) => x.card.state === 'ready');
+  const wait = ready(held).filter((x) => x.held.id !== 'good_form').length;
+  return wait ? `${wait} of ${wait + ready(order).length} ready issues wait for another issue or for the person` : '';
 }
 // The settings of a repository that is no checkout here: its files as GitHub holds them.
 async function settingsThere({ repo, api }) {
@@ -159,8 +166,8 @@ module.exports = {
       if (src.save) src.save();
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.
       for (const name of [...new Set(String(o.repos || '').split(/[\s,]+/).filter(Boolean))]) {
-        const there = (name.includes('/') ? name : `${repo.split('/')[0]}/${name}`).toLowerCase();
-        if (there === repo.toLowerCase()) continue;
+        const there = name.includes('/') ? name : `${repo.split('/')[0]}/${name}`;
+        if (there.toLowerCase() === repo.toLowerCase()) continue;
         try {
           if (!/^[\w.-]+\/[\w.-]+$/.test(there)) throw new Error('it is no owner/name');
           const other = await source.cardsFor({ repo: there, now: true });
@@ -169,6 +176,8 @@ module.exports = {
           if (other.save) other.save();
         } catch (e) { (answer.unseen = answer.unseen || {})[there] = String(e.message).split('; expected')[0].slice(0, 200); }
       }
+      const ready = readyOf(plan, values);
+      if (ready) answer.ready = ready;
     }
     // The age is in `read`.
     Object.assign(answer, source.gaps({ ...src, copied: false }));

@@ -4,7 +4,7 @@
 // { number, title, body, labels, open, state, marks: { parked, urgent, withPerson }, blockedBy, blocking,
 //   milestone, updatedAt }, with `repo` and `ref` (src/ref.js). blockedBy, blocking and milestone hold refs
 // `owner/name#n` (card #12). Beside the shape, what the engine and pull read from the issue:
-// kind ('card' | 'milestone' | 'issue'), trusted, claimed, suspect, size, commentCount, and from the comments once
+// repoName (the repository as GitHub writes it), kind ('card' | 'milestone' | 'issue'), trusted, claimed, suspect, size, commentCount, and from the comments once
 // read: comments, answer, sentBack, stopped (null while not read).
 const def = require('./definition.js');
 const B = require('./body.js');
@@ -99,6 +99,7 @@ function fromIssue(issue, more) {
   return {
     number: issue.number,
     repo,
+    repoName: R.nameOfIssue(issue) || repo,
     ref: R.make(repo, issue.number),
     title: issue.title || '',
     body: issue.body || '',

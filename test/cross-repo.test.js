@@ -10,6 +10,8 @@ const settings = require('../src/settings.js');
 const card = require('../src/card.js');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
+const fs = require('node:fs');
+const path = require('node:path');
 const { tmp } = require('./tmp.js');
 const BUILT = require('./built.js');
 
@@ -83,13 +85,11 @@ test('R3.b: the runner takes only cards of its own repository; a session worker 
   assert.match(w.why, /a card of mb-89\/se-flow, and the runner works only in mb-89\/se; a session worker takes it/);
   const agent = pull.order({ role: 'agent', plan, settings: values });
   assert.deepStrictEqual(agent.order.map((x) => [x.card.ref, x.tiers.urgent]), [['mb-89/se-flow#9', 1], ['mb-89/se-flow#10', 1], ['mb-89/se#2', 0]]);
-  assert.deepStrictEqual(plan.repos, { 'mb-89/se': 2, 'mb-89/se-flow': 2 });
+  assert.deepStrictEqual(plan.repos, { 'mb-89/SE': 2, 'mb-89/se-flow': 2 });
 });
 
 test('R3.a: pull names the card\'s repository first, and how agent says that is where the worker works', async () => {
   const { spawnSync } = require('node:child_process');
-  const path = require('node:path');
-  const fs = require('node:fs');
   const file = path.join(tmp(), 'world.json');
   fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
   const r = spawnSync(process.execPath, [BUILT, 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
@@ -130,6 +130,25 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
 test('R6.e: the dispatcher looks at each repository where an agent has work, and how says so', () => {
   const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
   assert.match(steps, /look first, before any integrator \(mcp__flow__waiting\. [\s\S]*"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge/);
+});
+
+test('R6.e: waiting writes each repository as GitHub does, for the title of its integrator, and says why fewer issues are work than are ready', () => {
+  const { spawnSync } = require('node:child_process');
+  const waiting = (repo, ...more) => {
+    const w = world();
+    w[list('mb-89/SE', 'se:package')].push(...more);
+    const file = path.join(tmp(), 'w.json');
+    fs.writeFileSync(file, JSON.stringify({ repo, responses: w }));
+    const r = spawnSync(process.execPath, [BUILT, 'waiting', '--fixture', file, '--json'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  // The checkout may have the name in small letters.
+  const a = waiting('mb-89/se');
+  assert.deepStrictEqual([a.work, a.repos], [{ 'mb-89/se-flow': 2, 'mb-89/SE': 1 }, { 'mb-89/SE': 2, 'mb-89/se-flow': 2 }]);
+  assert.deepStrictEqual([a.held.ready, a.ready], [3, undefined], 'each ready issue is work');
+  const b = waiting('mb-89/SE', issue('mb-89/SE', 3, ['se:parked']), issue('mb-89/SE', 4, []));
+  assert.deepStrictEqual([b.work['mb-89/SE'], b.held.ready, b.ready], [2, 5, '1 of 5 ready issues wait for another issue or for the person']);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {

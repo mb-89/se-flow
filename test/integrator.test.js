@@ -39,7 +39,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /4\. Does a repository have work that an agent can do now\? \(.*Empty means no: then start no integrator and wake none.* yes: go to 5; no: go to 6\./,
     /5\. Only for each repository that has work: wake its integrator/,
     /Did the person say something else about its timer\? Add it to the message or to the prompt, in their words/,
-    /send_message "There is work: do a round\." Else mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
+    /send_message "There is work: do a round\." .*None lives\? mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source .*permission_mode auto/,
     /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
     /mcp__flow__new with attach puts a find on an open card that it fits/,
     /which issues wait for them in the cockpit, with its link\. End your turn, so you are free \(your last message is this report itself, never a word that it comes; /,
@@ -50,6 +50,22 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   assert.deepStrictEqual([h.queues, h.moves, h.marks], [[], [], []], 'it pulls no card and makes no move');
   assert.doesNotMatch(t, /mcp__flow__(claim|push|release|round|pull)/);
   assert.doesNotMatch(t, /\bbell\b|create_trigger|scheduled task/, 'no scheduled task looks: its session has no session tools');
+});
+
+test('R6.a, R6.e: the integrator is found on every page of the session list, and one that sleeps is not dead', () => {
+  const pages = /list_sessions with limit 100, and on with after_id while has_more, by the title integrator mb-89\/SE \(capitals do not count\)/;
+  for (const role of ['dispatcher', 'integrator']) assert.match(text(role), pages, 'list_sessions gives 20 when nobody says more');
+  const t = text('dispatcher');
+  all(t, /Archived or failed: it is gone\. Any other lives, also one that sleeps after its last look: /, /Only one that is at work and whose updated_at is older than 45 minutes is dead/);
+  assert.match(text('dispatcher', { ...values, idle_look_min: 10 }), /older than 10 minutes is dead/);
+  assert.doesNotMatch(t, /since your last message/, 'a new dispatcher has sent none');
+});
+
+test('R6.a, R6.e: what the dispatcher reads says how to get the id that the prompt wants, and names the link of the page once', () => {
+  const [prompt] = roles.how('dispatcher', values, 'mb-89/SE').prompts;
+  assert.match(prompt.text, /The dispatcher's session is\n<your session id, from mcp__claude-code-remote__get_session without an id>: report to it\./);
+  const report = roles.how('dispatcher', values, 'mb-89/SE').procedures[0].steps[5];
+  assert.strictEqual(report.match(/\blink\b|https:/g).length, 2, 'the step asks for it, and the example shows it');
 });
 
 test('R6.e: no agent asks for a go-ahead: the person\'s sentence starts the integrator, and a refusal or their "no" still holds', () => {
@@ -64,7 +80,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
   const t = text('integrator');
   all(t,
     /Started by the dispatcher, or by the person in the Claude app: .*in Auto mode\. You work no card and use no shell/,
-    /More living sessions with the same title than integrators_per_repo, without the one you replace\? \(mcp__claude-code-remote__list_sessions, found by the title integrator mb-89\/SE: it takes no tag/,
+    /More living sessions with the same title than integrators_per_repo, without the one you replace\? \(mcp__claude-code-remote__list_sessions with limit 100, .* title integrator mb-89\/SE/,
     /Ask for the round: it picks the work, decides between an API run and a session for each issue, lets in what the rule allows, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
     /Tell the person each line of the list/,
