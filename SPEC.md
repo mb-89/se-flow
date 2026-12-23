@@ -294,12 +294,16 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   projects: `waiting` looks into each, and one that the session may not read gets its integrator all the same. Their sentence that they want to work is the go, as is a
   later "look" or "go on": the look comes at once, and where there is work the integrator starts with no question before it, unless they said to start nothing. No agent asks for
   a go-ahead for a step of its `how`; it asks only for the person's acts and answers. It stays free for them: it works no card
-  and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
-  `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
-  hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
-  the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work, an output that a round can merge too; the dispatcher wakes the
-  integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
-  and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
+  and waits for no other agent. At the end of a look it says what it started, and which issues wait for them in the page, with its link. For each repository with work it starts one integrator, as a session of its own titled
+  `integrator <owner>/<name>`, so the person sees it. The dispatcher looks when the person speaks to it, and nothing
+  else starts an integrator. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work now: an issue
+  that a worker may take, a claim that nobody seems to work any more, an output for the merge. An output that a finished look of
+  the merge left to the person is no work until it changes. The look comes before any integrator: only where there is work does
+  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one. Where there is none, it starts
+  none and wakes none, and says so, with what waits for the person. That message and the reports of its workers start the rounds of the integrator.
+  It also ends each turn with one timer to itself, of `idle_look_min`: then it looks for work and at its workers. Work or a dead worker starts a round. After
+  `idle_looks` looks in a row with no work and no worker at work it tells the dispatcher and closes itself. The person may say it another way, to either of the two. No scheduled
+  task rings: the session it starts has no session tools, so it can start and wake nobody (tried; to try again when the tools change). A session keeps the tool of its checkout. So `round` compares it with the one
   on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
   tells the dispatcher, which starts a new one in its place. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
@@ -389,7 +393,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one table: one tool for each act, with what `flow.json` says of it, and whether it writes and what. An act that is the
   person's (`reserved`: bless, send back, park, urgent) is no tool, and the server speaks for an agent whatever its
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
-  the project's repository. (UC3, UC4, UC8)
+  the project's repository. A session that starts in a folder above several checkouts has no such server. There the dispatcher
+  runs the commands of `how` in the shell, and the file of a checkout finds its project by its own place. (UC3, UC4, UC6, UC8)
 - f. The server serves one role: `how` sets it, or `mcp --role`. Then it has the tools `flow.json` names for that role, and
   refuses any other, with whose it is. It keeps the role for its session, so a server that starts again knows it; another
   session, and a server with `--role`, never take it from there. The rules of a project may not count in a cloud session, and an agent file is only a

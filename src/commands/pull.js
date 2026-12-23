@@ -9,6 +9,10 @@ const github = require('../node/github.js');
 const { pool } = github;
 const AT_ONCE = 5;
 const merge = require('../merge.js');
+const lookOf = require('../node/runner/merge.js');
+const { WORKFLOWS } = require('../parts.js');
+
+const looks = async (api, repo) => ((await api('GET', `repos/${repo}/actions/workflows/${WORKFLOWS.merge.file}/runs?per_page=5`)) || {}).workflow_runs || [];
 
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now', 'repos'];
 
@@ -41,20 +45,20 @@ function brief(c) {
   return { repo: c.repo, number: c.number, ref: c.ref, title: c.title, state: c.state, labels: c.labels, marks: c.marks, milestone: c.milestone, blockedBy: c.blockedBy, size: c.size };
 }
 
-// The outputs that a look of the merge may take with no word of the person (src/merge.js `moves`): a round has work with them.
-// `done(card, found)`: whether nobody needs to know it of this one. The comments say so for one that waits; where they cannot be read, it waits for the person.
-async function merges(plan, settings, readComments, done) {
-  const own = [...plan.cards.values()].filter((c) => c.kind === 'card' && merge.mayMove(c, settings)).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-  const out = [];
-  while (own.length) {
-    const some = own.splice(0, AT_ONCE).filter((c) => !done(c, out));
-    const got = await pool(some, AT_ONCE, async (c) => {
-      if (c.state !== 'done') try { await readComments(c); } catch (e) { return false; }
-      return merge.moves(c, settings);
-    });
-    out.push(...some.filter((c, i) => got[i]));
-  }
-  return out;
+// The outputs of one repository that a look of the merge has something to do with now: those that are due (src/node/runner/merge.js), and that
+// it may take with no further word of the person (src/merge.js `moves`). The comments say the second; where they cannot be read, the output waits for the person.
+async function merges(cards, { repo, api }, settings, now) {
+  const own = cards.filter((c) => merge.mayMove(c, settings));
+  if (!own.length) return [];
+  // Where the looks cannot be read, no look is known, so each output counts. New settings or a new tool on the base start no
+  // integrator by themselves: its next round looks again for them.
+  const runs = await looks(api, repo).catch((e) => { if (e.passing) throw e; return []; });
+  const due = lookOf.due(own.map((c) => ({ c, done: c.state === 'done', updatedAt: c.updatedAt })), runs, now).map((x) => x.c);
+  const got = await pool(due, AT_ONCE, async (c) => {
+    try { await github.comments(repo, api, c); } catch (e) { return c.state === 'done'; }
+    return merge.moves(c, settings) && !merge.waitsFor(c.comments);
+  });
+  return due.filter((c, i) => got[i]);
 }
 
 // What a review tells the person first: where the result differs from what they blessed, then the open questions with their options, then the choices the worker made in place
@@ -77,13 +81,17 @@ function entry(x) {
   return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
-// Where an agent has work in a plan, by repository: the cards it may take now, those a worker holds, and the outputs whose merge a round starts.
-async function workOf({ plan, repo, api }, values, effective) {
+// How much there is for an agent now, by repository, and only the repositories that have some: the cards that a worker may take, the claims
+// that nobody seems to work any more, and the outputs for the merge. The dispatcher starts or wakes an integrator by it alone.
+async function workOf({ plan, repo, api }, values, effective, now = Date.now()) {
   const out = {};
-  const add = (cards) => { for (const c of cards) out[c.repo || repo] = (out[c.repo || repo] || 0) + 1; };
-  add([...pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card), ...[...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && engine.held(c))]);
-  // Each output costs a read of its comments, so they are asked, the newest first, only until its repository is known to have work.
-  add(await merges(plan, effective, (c) => github.comments(repo, api, c), (c, found) => !!out[c.repo || repo] || found.some((x) => x.repo === c.repo)));
+  const of = (c) => c.repo || repo;
+  const add = (cards) => { for (const c of cards) out[of(c)] = (out[of(c)] || 0) + 1; };
+  const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
+  add(pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card));
+  add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
+  // An output costs a read of its comments, so they are asked only where nothing else is work.
+  for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
 }
 // The settings of a repository that is no checkout here: its files as GitHub holds them.
@@ -115,6 +123,7 @@ async function one(o) {
 module.exports = {
   name: 'pull',
   chapters,
+  workOf,
   tool: {
     input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' }, card: { ...args.CARD, description: 'The number of one card, yours or any other: its text, its comments and the chapters to deliver.' } },
     args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : []), ...(i.card ? [`--card=${i.card}`] : [])],
@@ -145,6 +154,7 @@ module.exports = {
     };
     // The dispatcher's look.
     if (o.as === 'person') {
+      answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title }));
       answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save) src.save();
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.

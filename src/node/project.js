@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const settings = require('../settings.js');
+const { FILE } = require('../manifest.js');
 
 const NAMES = ['se.yaml', 'flow.yaml'];
 
@@ -16,6 +17,15 @@ function find(dir, env = process.env) {
   // Outside a Git tree nothing says where the project ends: only the folder itself counts.
   const look = has(up[0], '.git') ? up.reverse() : [from];
   return { from, top: look[look.length - 1], root: look.find((d) => has(d, ...NAMES)) || null };
+}
+
+// The project of the file that runs, where the current folder is no project: a session that starts above several checkouts
+// runs node <checkout>/.flow/flow.html from there. FLOW_PROJECT carries it, for that is what everything here asks first.
+function ofFile(file = process.argv[1], env = process.env) {
+  const at = path.resolve(file || '');
+  if (env.FLOW_PROJECT || path.relative(path.resolve(path.dirname(at), '..'), at) !== path.normalize(FILE)) return;
+  const { top, root } = find(undefined, env);
+  if (!root && !fs.existsSync(path.join(top, '.git'))) env.FLOW_PROJECT = path.resolve(path.dirname(at), '..');
 }
 
 // A note for the caller, once, on standard error: an answer on standard output may be JSON. It goes past the console,
@@ -99,4 +109,4 @@ function add(dir, id, value) {
   return { file };
 }
 
-module.exports = { NAMES, add, find, load, effective, trace };
+module.exports = { ofFile, NAMES, add, find, load, effective, trace };

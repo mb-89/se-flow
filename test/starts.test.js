@@ -323,25 +323,30 @@ const waiting = (n, label, t, body = '') => ({ number: n, body, updated_at: iso(
 
 test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one while it runs or while nothing has changed for an hour', async () => {
   const r = repository([build(1)]);
+  const ends = (conclusion = 'success') => Object.assign(r.runs['flow-merge.yml'][0], { status: 'completed', conclusion, updated_at: iso(r.now) });
   await r.look();
   assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
   r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
   r.issues[1].labels.push({ name: 'se:parked' });
   assert.match(await r.look(), /Started flow-merge for #5/);
   assert.match(await r.look(), /flow-merge is on its way for #5/);
-  r.runs['flow-merge.yml'][0].status = 'completed';
+  ends();
   r.now += 5 * MIN;
   assert.match(await r.look(), /has looked at #5, and neither the cards nor the settings nor the tool has changed since/);
   r.issues.push(waiting(7, 'se:wait-output', r.now));
   assert.match(await r.look(), /Started flow-merge for #5, #7/, 'an output may need no yes: the merge judges it');
-  r.runs['flow-merge.yml'][0].status = 'completed';
+  ends();
   r.now += 61 * MIN;
   assert.match(await r.look(), /Started flow-merge/, 'what GitHub did not answer is tried again');
   // One that waits for the person is judged once, not each hour.
   r.issues = [r.issues[2]];
-  r.runs['flow-merge.yml'][0].status = 'completed';
+  ends();
   r.now += 90 * MIN;
   assert.match(await r.look(), /has looked at #7, and neither/);
+  ends('failure');
+  assert.match(await r.look(), /Started flow-merge for #7/, 'a look that failed may not have come to it');
+  r.runs['flow-merge.yml'].shift();
+  ends();
   // New settings or a new tool on the base may judge it in another way: it is looked at again, once.
   const base = (files, status = 200) => ({ api: async (m, p) => { if (!/compare\//.test(p)) return r.gh.api(m, p); asked.push(p); if (status !== 200) throw Object.assign(new Error('gone'), { status }); return { files: files.map((filename) => ({ filename })) }; } });
   const asked = [];

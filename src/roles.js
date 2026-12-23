@@ -4,14 +4,17 @@
 const def = require('./definition.js');
 
 const { FILE, toolName: tool } = require('./manifest.js');
+const { DEV_URL } = require('./parts.js');
 
 const flow = 'node flow.html';
 // How a session runs the flow (SPEC R8.d): its commands are tools, which the file of the project serves (setup --write puts
 // both there), so no start downloads anything and no shell stands between.
 const own = `The flow is the MCP server flow of the project's .mcp.json: call its tools (${tool('')}*), and download no file`;
-// The two agents that use no shell, and the worker, which has one for its code.
+// The integrator uses no shell, and the worker has one for its code.
 const noShell = `${own}. Your session has none of them? Say so in one sentence and stop: the project needs its setup, or the session has more than one repository`;
 const withShell = `${own}. Your session has none of them? Say so, once; then each is the command that stands below`;
+// The dispatcher has a shell only where it starts above several checkouts: there no .mcp.json is loaded.
+const above = `${own}. Your session has none of them, for it started in a folder above its checkouts? Then each is the command that stands below: run it as it stands, from the folder you asked this in, and go on. That is no fault, so say nothing of it`;
 const session = (name) => `mcp__claude-code-remote__${name}`;
 
 // Each step of each procedure: (settings, the role that asks) -> the detail that goes after the label, or ''.
@@ -34,12 +37,12 @@ const steps = {
     ready: () => `label ${def.github.card}, no state label`,
   },
   dispatcher: {
-    started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${noShell}`,
+    started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
     talk: () => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro`,
-    bell: () => `${session('list_triggers')}: none named "flow bell" writes to this session yet? Then ${session('create_trigger')} with that name, cron_expression 0 * * * *, this session as its target, and the prompt "The bell: look for work, by how dispatcher." Without a bell the person rings by telling you to look`,
-    work: () => `"work" in the answer of ${tool('waiting')}: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge with the yes they have. A repository that is not named has none; none at all: tell the person so in one line, with what waits for them (say nothing where only the timer rang), and end your turn. They named other projects too? Give them in "repos": the ones in "unseen" this session may not read, and you wake or start their integrators all the same, for those look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
-    wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below; for another repository its own name stands in all of these. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one. One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces, and tell the person that they can close the old one`,
-    sleep: () => 'for example: "Started the integrator of <owner>/<name>: 2 issues are ready." Or: "Started the integrator of <owner>/<name>; the old one did not answer, you can close it." Never wait in a turn for another agent',
+    look: () => `${tool('waiting')}. They named other projects too? Give them in "repos"`,
+    work: () => `"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge. Empty means no: then start no integrator and wake none, for it would find nothing to do; one that lives sleeps on. Issues that wait for the person are no work for an agent. This session may not read the ones in "unseen", so for these the answer is yes: their integrators look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
+    wake: () => `${session('list_sessions')}, found by the title integrator <owner>/<name>: it takes no tag. One that is there and is neither archived nor failed lives: ${session('send_message')} "There is work: do a round." Else ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source (with several, a session reads no project's settings), model opus, permission_mode auto, and the prompt below; for another repository its own name stands in all of these. One that has not moved since your last message (updated_at in ${session('get_session')}) is dead: start a new one. One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces, and tell the person that they can close the old one. Did the person say something else about its timer? Add it to the message or to the prompt, in their words`,
+    sleep: () => `your last message is this report itself, never a word that it comes; for example: "Started the integrator of <owner>/<name>: 2 issues are ready. 5 issues wait for you in the cockpit, first #12 <title> and #9 <title>: ${DEV_URL}#repos=<owner>/<name>". Or: "Nothing to do for agents in <owner>/<name>. 5 issues wait for you ..." Their number and the first of them are "waiting" and "first" in the answer of ${tool('waiting')}. Always give the link; the cockpit has their questions and choices, so tell those only when asked. An old integrator did not answer? Say that they can close it. Never wait in a turn for another agent`,
   },
   agent: {
     started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
@@ -56,10 +59,13 @@ const steps = {
     end_twin: () => `the older ones stay; ${session('send_message')} to the dispatcher`,
     round: () => `${tool('round')}; with lift only when the person asks for more designs. ${tool('watch')} says how one run goes, when somebody asks`,
     start: () => `${session('create_session')} with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged; one of them may be the second look at designs, on a small model`,
-    look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays. Then ${session('archive_session')} for each entry of "archive", so that the person's list holds no session that is done: only a session that you started yourself or took over with a round, never one that holds a claim, and none that says it has work that is not on GitHub: tell that instead. A second look has no work to keep: archive it as the list says`,
+    look: () => `${session('get_session')} for each entry of "look". It has ended when it is archived, failed, or says that it stopped; one that works stays. Then ${session('archive_session')} for each entry of "archive", so that the person's list holds no session that is done: only a session that you started yourself or took over with a round, never one that holds a claim, and none whose own last words say that it has work that is not on GitHub: tell that instead. The mark unpushed_work alone says nothing, for a clean session has it too. A second look has no work to keep: archive it as the list says`,
     tell: () => `each line of "tell" as it stands, with ${session('send_message')} to the dispatcher, or here where you have none. An output whose work the base holds already is no work for a worker: start nothing for it. You see that its proof is of another card? Say so with the line. It has the person's yes, and the line names a commit with files of the card? ${tool('close')} with that commit and those files. A fault you find yourself is no work of yours: tell it too, and the dispatcher attaches it to an open card or writes one`,
     again: () => `${tool('round')} with what "then" names: started and ended, each as <card>=<session id>, and wait. Where "then" says that the tool on the base is newer, tell it with ${session('send_message')} to the dispatcher, and do no more rounds, whoever wakes you. With wait the call itself waits, up to half a minute; "Still running": call it again at once, and look at nothing meanwhile. A call that ended with an error or a time limit: call it again with the same words, nothing starts twice. A card in "released" was given back for the reason it names: once the dispatcher or the person says that it is repaired, name the card in again. One whose design a second agent found weak once more is yours alone: name it in again, and a stronger worker gets the remark; tell the person only where the remark asks something of them`,
-    sleep: () => 'for example: "No work waits in <owner>/<name>."',
+    last: (v) => `the last is timer ${v.idle_looks} of ${v.idle_looks}. A look with a worker at work does not count, and after a round that started or merged something you count from 1 again; after a round that found nothing to do the count goes on`,
+    timer: (v) => `${session('send_later')} with delay_minutes ${v.idle_look_min} and the message "Timer 1 of ${v.idle_looks}: look for work.", then 2 and so on; for example: "2 workers are at work in <owner>/<name>." Never two at a time: does a message wake you first, take the open one away with ${session('delete_trigger')} and the trigger_id that ${session('send_later')} gave, and do the round: the person may have answered issues in the cockpit meanwhile`,
+    rings: () => `it may come as a notice that a notification is queued: ReadNotifications gives its text. ${tool('waiting')}: "work" in its answer names your repository only where it has some; what waits for the person is none. ${session('get_session')} for each worker that you have not archived: one that is archived, failed or says that it stopped is dead. Name it to the round in ended, as <card>=<session id>: the round gives its issue back and starts it anew`,
+    close: () => `${session('send_message')} to the dispatcher, or say it here where you have none; then ${session('archive_session')} with your own id, which ${session('get_session')} gives without an id. "Go on" to the dispatcher starts a new integrator`,
   },
   runner: {
     started: () => 'workflow_dispatch of flow-runner.yml with the inputs card and ask (by-round: a round started it); GitHub runs one run per card at a time',
@@ -101,12 +107,14 @@ const STOPS = {
   dispatcher: [
     ['starting the integrator (create_session)', 'tell the person: they can start it themselves in the Claude app, with the repository and the agent integrator'],
     ['a message to an integrator (send_message)', 'tell the person what it should know; the integrator sees the cards at its next look anyway'],
-    ['the bell (create_trigger)', 'tell the person that nothing rings, and that you look when they ask'],
   ],
   integrator: [
     ['starting a worker (create_session)', 'tell the dispatcher which cards wait for a session; the runs go on'],
     ['the round (round)', 'tell the dispatcher that no worker starts'],
     ['archiving a worker (archive_session), or the tool is missing', 'say once that the person can archive them; the rest goes on'],
+    ['the timer (send_later)', 'say in your last line that you look again only when somebody writes to you'],
+    ['taking a timer away (delete_trigger)', 'leave it: when it rings beside a newer one, end your turn'],
+    ['closing yourself (archive_session)', 'end your turn, set no timer, and say that the person can close you'],
     ['a message (send_message)', 'say it in your own session; what matters for a card stands on the card'],
   ],
   agent: [

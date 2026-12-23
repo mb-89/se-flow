@@ -67,7 +67,9 @@ test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.j
   const r = flow('how', 'dispatcher');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /Where none lives, start one, as a session of its own that the person sees/);
-  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(flow('how', role).stdout, /\bnode \S|flow\.html/, 'they use no shell');
+  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(JSON.stringify(json('how', role).procedures), /\bnode \S|flow\.html/, 'their steps name tools');
+  assert.match(r.stdout, /mcp__flow__waiting: node \S+ waiting --now --json/, 'and a shell gets the command of each');
+  assert.doesNotMatch(flow('how', 'integrator').stdout, /\bnode \S|flow\.html/);
   // The older name of the dispatcher gives the same steps.
   const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];
   assert.deepStrictEqual([old.role, old.procedures], ['loop-runner', now.procedures]);
