@@ -101,7 +101,7 @@ for (const way of ['rebase', 'squash']) {
     sh(['commit', '-q', '--allow-empty', '-m', 'Wait'], m);
     fs.writeFileSync(path.join(m, 'a.txt'), 'refused\n'); sh(['add', '-A'], m);
     const later = new Date(Date.now() + 5000).toISOString();
-    require('node:child_process').execFileSync('git', ['commit', '-q', '-m', 'Its own'], { cwd: m, env: { ...process.env, GIT_AUTHOR_DATE: later } });
+    sh(['commit', '-q', '-m', 'Its own', '--date', later], m);
     w.send(m);
     await w.push(2, bodyOf(2));
     assert.strictEqual(w.at(2), PROVISIONAL);

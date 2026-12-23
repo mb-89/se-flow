@@ -69,7 +69,7 @@ test('R9.b: the build refuses the mark that ends the page for node, and the ones
 test('R9.a: the file alone in an empty folder gives its help in node, and leaves nothing beside it', () => {
   const dir = tmp();
   fs.copyFileSync(BUILT, path.join(dir, 'flow.html'));
-  const r = spawnSync(process.execPath, ['flow.html', 'help'], { cwd: dir, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['flow.html', 'help'], { cwd: dir, encoding: 'utf8', env: { ...process.env, FLOW_CACHE: 'off' } });
   assert.deepStrictEqual([r.status, r.stderr], [0, '']);
   assert.match(r.stdout, /node flow\.html <command>[^]*\n  moves <issue> /);
   assert.deepStrictEqual(fs.readdirSync(dir), ['flow.html']);
