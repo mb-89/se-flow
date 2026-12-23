@@ -122,9 +122,11 @@ function build(cards, opts) {
   // The border: open cards, not done, whose dependencies are all done.
   const border = [...by.keys()].filter((r) => isOpenWork(by.get(r)) && open(r).length === 0);
 
-  // The repositories with open cards on the plan, the urgent path included: each needs its integrator (card #12).
+  // The repositories with open cards on the plan, the urgent path included: each needs its integrator (card #12), whose title has
+  // the name as GitHub writes it.
+  const nameOf = (c) => c.repoName || c.repo || home || '';
   const repos = {};
-  for (const c of by.values()) if (isOpenWork(c)) repos[c.repo || home || ''] = (repos[c.repo || home || ''] || 0) + 1;
+  for (const c of by.values()) if (isOpenWork(c)) repos[nameOf(c)] = (repos[nameOf(c)] || 0) + 1;
 
   return {
     home,
@@ -157,6 +159,7 @@ function build(cards, opts) {
     },
     urgent: (x) => urgent.has(k(x)),
     border,
+    nameOf,
     repos,
     short: (r) => R.short(r, home),
   };

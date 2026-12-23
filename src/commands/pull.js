@@ -81,18 +81,29 @@ function entry(x) {
   return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }
 
+const forAgents = (plan, values) => pull.order({ role: 'agent', plan, settings: values });
 // How much there is for an agent now, by repository, and only the repositories that have some: the cards that a worker may take, the claims
 // that nobody seems to work any more, and the outputs for the merge. The dispatcher starts or wakes an integrator by it alone.
-async function workOf({ plan, repo, api }, values, effective, now = Date.now()) {
+async function workOf({ plan, api }, values, effective, now = Date.now()) {
   const out = {};
-  const of = (c) => c.repo || repo;
+  const of = plan.nameOf;
   const add = (cards) => { for (const c of cards) out[of(c)] = (out[of(c)] || 0) + 1; };
   const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-  add(pull.order({ role: 'agent', plan, settings: values }).order.map((x) => x.card));
+  add(forAgents(plan, values).order.map((x) => x.card));
   add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
+}
+// Why `work` is less than the cards that are ready: one line for the plan's own repository in `ready`, and the broken ones in `broken`.
+// What holds a ready issue and is no wait for an issue or the person.
+const NO_WAIT = new Set(['trusted_author', 'no_lease', 'good_form']);
+function sayReady(answer, plan, values) {
+  const { order, held, broken } = forAgents(plan, values);
+  answer.broken.push(...broken.filter((b) => !answer.broken.some((x) => x.card === b.card)));
+  const ready = (list) => list.filter(({ card: c }) => c.kind === 'card' && c.state === 'ready' && (!c.repo || c.repo === plan.home));
+  const [all, wait] = [ready([...order, ...held]), ready(held).filter((x) => !NO_WAIT.has(x.held.id))];
+  if (wait.length) (answer.ready = answer.ready || {})[plan.nameOf(wait[0].card)] = `${wait.length} of ${all.length} ready issues wait for another issue or for the person`;
 }
 // The settings of a repository that is no checkout here: its files as GitHub holds them.
 async function settingsThere({ repo, api }) {
@@ -157,15 +168,17 @@ module.exports = {
       answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title }));
       answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save) src.save();
+      sayReady(answer, plan, values);
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.
       for (const name of [...new Set(String(o.repos || '').split(/[\s,]+/).filter(Boolean))]) {
-        const there = (name.includes('/') ? name : `${repo.split('/')[0]}/${name}`).toLowerCase();
-        if (there === repo.toLowerCase()) continue;
+        const there = name.includes('/') ? name : `${repo.split('/')[0]}/${name}`;
+        if (there.toLowerCase() === repo.toLowerCase()) continue;
         try {
           if (!/^[\w.-]+\/[\w.-]+$/.test(there)) throw new Error('it is no owner/name');
           const other = await source.cardsFor({ repo: there, now: true });
           const theirs = await settingsThere(other);
           for (const [k, n] of Object.entries(await workOf(other, theirs, theirs))) answer.work[k] = Math.max(answer.work[k] || 0, n);
+          sayReady(answer, other.plan, theirs);
           if (other.save) other.save();
         } catch (e) { (answer.unseen = answer.unseen || {})[there] = String(e.message).split('; expected')[0].slice(0, 200); }
       }

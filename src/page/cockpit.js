@@ -33,7 +33,8 @@ const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
+const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PERSONS, PROVISIONAL } = require('./labels.js');
+const N = require('../statistics.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -207,20 +208,20 @@ function startCockpit() {
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/, or with `once`) needs a permission the cockpit's token need not have: it is read with the repository's token (or
   // the first one) alone, and its refusal never changes which token serves the repository. With `any` the other tokens are asked too, and
-  // still none is remembered.
+  // still none is remembered; `of` names the repository where the path does not (GraphQL), and `good` throws where the answer is a refusal.
   const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
     if (o.anon) return ghWith(path, o, null);
     const list = tokens();
     const m = /^\/repos\/([^/]+\/[^/?]+)/.exec(path);
-    const repo = m ? decodeURIComponent(m[1]) : null;
+    const repo = m ? decodeURIComponent(m[1]) : o.of || null;
     const map = tokenMap();
     const known = repo && list.includes(map[repo]) ? map[repo] : null;
     if (repo && o.any) {
       let last = null;
       for (const t of [...new Set([known, ...list])].filter(Boolean)) {
-        try { return await ghWith(path, o, t); } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
+        try { const a = await ghWith(path, o, t); if (o.good) o.good(a.data); return a; } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
       }
       throw last || new HttpError(401, 'this browser has no token');
     }
@@ -2616,7 +2617,21 @@ function startCockpit() {
     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
   }
   // The views: MVP, the list, Plan and Statistics.
-  const stats = statistics({ $, el, gh, repoPath, nextLink, repos });
+  // Whose turn it is, by the open issues of the plan (SPEC R5.e); null while the repository was not read.
+  function turn(repo) {
+    if (!rs(repo).read) return null;
+    const out = { waits: 0, ready: 0, backlog: 0 };
+    for (const i of issues.values()) {
+      if (i._repo !== repo || i.state !== 'open') continue;
+      const labels = labelsOf(i), st = stateOf(i);
+      if (N.inBacklog(labels)) out.backlog += 1;
+      if (!N.inPlan(labels) || st.length > 1) continue;
+      if (PERSONS.includes(st[0])) out.waits += 1;
+      else if ((!st.length || ANSWERED[st[0]]) && !((i.issue_dependencies_summary || {}).blocked_by > 0) && !labels.includes(WITH_PERSON)) out.ready += 1;
+    }
+    return out;
+  }
+  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => openView('queues') });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
@@ -2629,6 +2644,14 @@ function startCockpit() {
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     road.opened();
     renderPlan();
+  }
+  // The person opens a view. MVP and Statistics read the comments of two cards at most: the list and Plan read the rest now, with ETags.
+  function openView(name) {
+    const was = readsFew();
+    showView(name);
+    // While GitHub wants the page to wait, the next poll reads them.
+    if (was && !readsFew() && Date.now() < pausedUntil) partial = true;
+    else if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   }
   // The floating answer bar sits under the sticky header, whatever its height.
   const headEl = $('header');
@@ -2841,13 +2864,7 @@ function startCockpit() {
   // Tabs: both views show the same data; switching reads nothing.
   $('#tabs').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tab]');
-    if (!b) return;
-    const was = readsFew();
-    showView(b.dataset.tab);
-    // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
-    // While GitHub wants the page to wait, the next poll reads them.
-    if (was && !readsFew() && Date.now() < pausedUntil) partial = true;
-    else if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    if (b) openView(b.dataset.tab);
   });
   $('#plan-filters').addEventListener('change', planList);
   $('#plan-all').addEventListener('toggle', renderPlan);

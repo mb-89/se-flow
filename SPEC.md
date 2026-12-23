@@ -143,14 +143,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   "figures and diagrams should be centered". (UC5, UC2)
 - e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List,
   Plan and Statistics. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
-  drop-down of the repositories, the menu and the buttons, and no other text. Statistics (23 Dec: "a list of statistics ... over time
-  filled from Git", "you would not update automatically") shows three charts of a repository over its days: the open and the finished issues,
-  the lines of code, and the tests. Code is what people of the project write to run, so documents, pages, generated and foreign files
-  are left out, and tests have their own number. It asks GitHub only when the person clicks Update, says when that was last, and keeps
-  the numbers on the device. A click costs little: the lines and the tests of each day stand in one file, which the command `statistics`
-  counts from a clone and keeps on the branch `flow/statistics`; the integrator runs it at its first round and after a merge. It counts
-  only new days, and a clone without the history it needs changes nothing. What came after the file the page takes from one comparison,
-  where GitHub gives that whole; else these charts end at the day of the file and say so. With no file, the burn-down is there. (UC5)
+  drop-down of the repositories, the menu and the buttons, and no other text. Statistics shows one repository over its days, and asks GitHub only when the
+  person clicks Update (23 Dec: "a list of statistics ... over time filled from Git", "you would not update automatically"). First the
+  burn-down ("to me, the burn down chart is the most useful"): the open issues of the plan, and for each day the new, the finished and the
+  dropped ones; over it the day we arrive, as a range that counts new issues, or that there is no end at this pace. Finished has the person's
+  yes; a dropped issue is in no pace. Then what waits for the person, what agents can start, what lies in the backlog, how long the check on
+  the main branch takes, the lines of code, what the repository takes at GitHub with its branches and history (23 Dec: "how big is that thing, and does it make
+  sense?"; its row asks for the largest folders and files when it opens), and the number of tests. Code is what people of the project write to run, so documents, pages,
+  generated and foreign files are left out; it is read at the last commit of each day, and the tests are counted for the day of a click. One
+  sign, "Clean up", stands under the headline when that check takes too long: over 10 minutes on two days, or over 5 for a week, until a day
+  has 5 or less. All numbers stay on the device, never in Git. A click loads only what these need ("you only download what you need").
+  The lines are GitHub's own count, which may take one more for the end of a text: the texts that the page reads tell that. A last line without
+  an end is a line, but where GitHub takes one more, it is none. Where GitHub does not give one part, the others are
+  there, the old numbers of that part stay with their day, and one line says why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
   person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
   of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to its date, event, author
@@ -216,7 +221,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a merge commit, else a squash, else a rebase; `setup` says so where none is left. After a squash the commits of the branch are not in the base, so the
   proof that the base holds the work is another: merging the branch once more changes nothing, each file of the branch stood in the base as
   the branch left it, or GitHub says that its pull request was merged at that commit. Held means now: work that was taken out again is not held.
-  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, and only while each file that
+  Words prove little: a commit that names the card counts only where it changes a file of the card's `where`, or the file that such a one was moved to since the card was made, as Git tells, and only while each file that
   the card's own commits added is in the base, or a later commit took it out on purpose. A merge that left it out is no purpose: the tool names what
   is missing and that merge, and a person looks. And also with that proof the yes of the person closes nothing by itself; the integrator closes the card with that proof (`close`: a commit of the base and its files, after the yes). What nothing proves
   is named apart, "not proven, look by hand", and goes back to no worker by itself.
@@ -321,8 +326,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   `integrator <owner>/<name>`, so the person sees it. The dispatcher looks when the person speaks to it, and nothing
   else starts an integrator. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work now: an issue
   that a worker may take, a claim that nobody seems to work any more, an output for the merge. An output that a finished look of
-  the merge left to the person is no work until it changes. The look comes before any integrator: only where there is work does
-  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one. Where there is none, it starts
+  the merge left to the person is no work until it changes. It writes a repository's name as GitHub does, for the title of its integrator, and says for each how many
+  ready issues wait for another issue or for the person, and which have a broken form. The look comes before any integrator: only where there is work does
+  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one: archived, failed, or running with its worker lost, as the list of sessions says it; never one that sleeps, and never by a time.
+  It reads each page of that list, and starts none where a page fails. An integrator that finds an older one tells the dispatcher and closes itself. Where there is none, it starts
   none and wakes none, and says so, with what waits for the person. That message and the reports of its workers start the rounds of the integrator.
   It also ends each turn with one timer to itself, of `idle_look_min`: then it looks for work and at its workers. Work or a dead worker starts a round. After
   `idle_looks` looks in a row with no work and no worker at work it tells the dispatcher and closes itself. The person may say it another way, to either of the two. No scheduled

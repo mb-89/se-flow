@@ -48,7 +48,7 @@ test('R8.d: the tools come from the one command table; each says what it does an
     for (const n of t.inputSchema.required) assert.ok(t.inputSchema.properties[n], `${t.name}.${n}`);
     for (const x of Object.values(t.inputSchema.properties)) assert.ok(x.description, t.name);
   }
-  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['claim', 'close', 'look', 'new', 'push', 'release', 'round', 'statistics']);
+  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['claim', 'close', 'look', 'new', 'push', 'release', 'round']);
 });
 
 test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as the person', () => {
@@ -86,6 +86,16 @@ test('R6.e: waiting looks into the other repositories that the person named; one
   assert.deepStrictEqual(Object.keys(a.unseen), ['o/secret']);
 });
 
+test('R6.e: waiting says for each repository why fewer issues are work than are ready: how many wait, and which have a broken form', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const some = [issue(1, []), issue(2, [], { body: 'nothing' }), issue(3, ['se:parked'])];
+  const p = project({ hub: { issues: some.slice(0, 2), comments: {}, others: { 'o/two': { issues: some } } } });
+  const a = JSON.parse(said(talk(p, [as('dispatcher'), call(1, 'waiting', { repos: 'two' })]).by[1]));
+  assert.deepStrictEqual(a.work, { 'o/r': 1, 'o/two': 1 });
+  assert.deepStrictEqual(a.ready, { 'o/two': '1 of 3 ready issues wait for another issue or for the person' });
+  assert.deepStrictEqual(a.broken.map((b) => b.card), ['o/r#2', 'o/two#2']);
+});
+
 test('R8.f: how sets the role of the server; a tool of another role is refused, with whose it is', () => {
   const p = project();
   const list = (id) => ({ jsonrpc: '2.0', id, method: 'tools/list' });
@@ -105,7 +115,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card', () => {
   assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'new', 'retro', 'settings']);
-  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'statistics', 'waiting', 'close', 'watch', 'settings']);
+  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'waiting', 'close', 'watch', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });
 
@@ -179,7 +189,7 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
     https.fetch = async (url, init) => {
       const p = url.replace(/^.*\/repos\/o\/r\//, '');
       if (init.method !== 'GET') { wrote.push([init.method, p, JSON.parse(init.body)]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' }; }
-      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
+      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
       return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(a) };
     };
     process.env.GH_TOKEN = 't';

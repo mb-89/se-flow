@@ -2,6 +2,7 @@
 // It keeps ETags, counts the rate as GitHub does (a 304 costs nothing), and
 // answers CORS like api.github.com. It holds no real data and writes nowhere.
 'use strict';
+const { answer: graphql } = require('./fake-graphql.cjs');
 const http = require('http');
 const crypto = require('crypto');
 const parts = require('../../src/parts.js');
@@ -223,7 +224,8 @@ function createFake(opts = {}) {
     }
     const tok = (rec.auth || '').replace(/^(Bearer|token)\s+/i, '');
     const login = tokens[tok];
-    if (!login) return send(res, rec, 401, { message: 'Bad credentials' });
+    // A public repository (fake.open) answers a question without a token, too.
+    if (!login && !(fake.open && !rec.auth && req.method === 'GET')) return send(res, rec, 401, { message: 'Bad credentials' });
     // A token that covers some repositories only (fake.tokenRepos: { token: [owner/name] }): another one answers as
     // GitHub does for a fine-grained token, 404, or fake.tokenRefusal (such as 403).
     const inRepo = /^\/repos\/([^/]+\/[^/]+)/.exec(u.pathname);
@@ -240,7 +242,7 @@ function createFake(opts = {}) {
     if (su && !fake.forbidden.has(su[1]) && (fake.repos.has(su[1]) || fake.lacks[su[1]])) {
       const what = su[2] || '', no = fake.lacks[su[1]] || {};
       if (req.method === 'POST' && what === 'labels') { const b = await readBody(req); no.labels = (no.labels || []).filter((l) => l !== b.name); return send(res, rec, 201, b); }
-      if (what === '') return sendGet(req, res, rec, { full_name: su[1], private: !!no.hidden, has_issues: true, default_branch: 'main' });
+      if (what === '') return sendGet(req, res, rec, { full_name: su[1], size: fake.git && fake.git.disk, private: !!no.hidden, has_issues: true, default_branch: 'main' });
       if (what === 'labels') return sendGet(req, res, rec, parts.labelsOf().filter((l) => !(no.labels || []).includes(l.name)));
       if (what === 'rules/branches/main') return sendGet(req, res, rec, no.rules ? [] : [{ type: 'pull_request' }, { type: 'required_status_checks' }]);
       if (no.files) return send(res, rec, 404, { message: 'Not Found' });
@@ -271,13 +273,32 @@ function createFake(opts = {}) {
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
     }
-    // The newest commit of a repository and what came after a commit of before (fake.head: { sha, date, base, files }).
-    const hist = /^\/repos\/[^/]+\/[^/]+\/(commits|compare\/(\w+)\.\.\.(\w+))$/.exec(u.pathname);
-    if (hist && req.method === 'GET' && fake.head) {
-      const h = fake.head;
-      if (hist[1] === 'commits') return sendGet(req, res, rec, [{ sha: h.sha, commit: { committer: { date: h.date } } }]);
-      return hist[2] === h.base && hist[3] === h.sha ? sendGet(req, res, rec, { status: 'ahead', files: h.files }) : send(res, rec, 404, { message: 'Not Found' });
+    // Git (fake.git, as fake-graphql.cjs has it), and how GraphQL answers (fake.graph).
+    if (u.pathname === '/graphql' && fake.git) {
+      const { query } = await readBody(req);
+      Object.assign(rec, { query: { graphql: query }, write: false });
+      const said = (fake.graph || {}).says && fake.graph.says(rec);
+      return send(res, rec, 200, said || graphql(query, fake.git, fake.graph, [...fake.repos.get(JSON.parse(`[${/owner:("[^"]*"),name:("[^"]*")/.exec(query).slice(1)}]`).join('/')).values()].map((i) => ({ ...i, created_at: i.created_at || BORN }))));
     }
+    // The runs of GitHub Actions (fake.runs, newest first, each with its jobs), by a workflow, a branch and since a time.
+    const run = /^\/repos\/([^/]+\/[^/]+)\/actions\/(?:workflows\/(\d+)\/)?runs(?:\/(\d+)\/jobs)?$/.exec(u.pathname);
+    if (run && req.method === 'GET') {
+      const all = fake.runs || [], q = u.searchParams;
+      if (run[3]) return sendGet(req, res, rec, { jobs: (all.find((r) => r.id === Number(run[3])) || { jobs: [] }).jobs });
+      if (run[2] && !all.some((r) => r.workflow_id === Number(run[2]))) return send(res, rec, 404, { message: 'Not Found' });
+      const since = (q.get('created') || '').replace(/^>=/, '');
+      const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === ((fake.graph || {}).main || 'main') && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
+      return sendGet(req, res, rec, { total_count: some.length, workflow_runs: some.slice(0, Number(q.get('per_page'))).map(({ jobs, ...r }) => r) });
+    }
+    // The whole list of the files of a commit.
+    const whole = /^\/repos\/[^/]+\/[^/]+\/git\/trees\/(\w+)$/.exec(u.pathname);
+    if (whole && fake.git && u.searchParams.get('recursive') === '1') {
+      const under = (oid, at) => fake.git.folder(oid).flatMap((x) => (x.text == null ? [{ path: at + x.name, type: 'tree', sha: x.oid }, ...under(x.oid, at + x.name + '/')] : [{ path: at + x.name, type: 'blob', sha: x.oid, size: x.text.length }]));
+      const c = fake.git.commits.find((x) => x.sha === whole[1]) || fake.git.commits[0];
+      return sendGet(req, res, rec, { sha: whole[1], truncated: !!fake.cut, tree: under(c.top, '') });
+    }
+    const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
+    if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
     // GitHub's names are case-blind (fake.caseBlind); its answers have its own case.
