@@ -371,7 +371,7 @@ async function handInCard(ctx) {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
       // The runner's own row in ## Versions.
       const was = ctx.given ? (await ctx.gh.issue(c.number)).body || '' : read(path.join(inOf(ctx), 'card.md'));
-      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', by: c.owner || `run ${ctx.runUrl}`, what: (report.split('\n').find((l) => l.trim()) || '').slice(0, 160) });
+      const stamped = versions.stamp(was, body, { date: new Date().toISOString().slice(0, 10), event: c.phase === 'design' ? 'Design' : 'Build', by: c.owner || `run ${ctx.runUrl}`, what: (report.split('\n').find((l) => l.trim()) || '') });
       await ctx.deps.push(ctx.repo, c.number, stamped, { phase: c.phase, base: c.base, owner: c.owner, bodySha: c.bodySha, branch: pushed || nothing ? c.branch : undefined, ...(ctx.settings.red_tests === 'on' ? { red: (result || {}).red || null } : {}), note: `${WORDS.handedIn} (${c.phase}).\n\n${report}\n\n${check}${tail}` });
       ctx.say(`#${c.number} handed in (${c.phase}) on ${(result || {}).model || c.model}. ${tail}`);
       return outcome(ctx, { number: c.number, outcome: `handed in (${c.phase})`, state: 'done' }, 0);

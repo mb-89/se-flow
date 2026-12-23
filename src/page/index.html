@@ -612,6 +612,18 @@ dialog h3 { font-size: 17px; }
 :is(.ticket, .reply) .stacked td.in-line:first-child { font-weight: 600; }
 :is(.ticket, .reply) .stacked td:empty { display: none; }
 :is(.ticket, .reply) .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
+.cell-box { display: flow-root; }
+tr:not([data-open]) > * > .cell-box { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+:not(.stacked) > table td.in-line:first-child > .cell-box { white-space: nowrap; }
+.stacked .cell-box, .stacked tr:not([data-open]) > * > .cell-box { display: contents; }
+:is(.ticket, .reply) .stacked tr:not([data-open]) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.ticket, .reply) .stacked tr:not([data-open]) td:not(:empty) { display: inline; margin-right: 10px; }
+.stacked tr:not([data-open]) .cell-box :is(p, div, ul, ol, li, dl, dt, dd, pre, blockquote) { display: inline; white-space: nowrap; }
+.stacked tr:not([data-open]) .cell-box :is(br, hr) { display: none; }
+tr:has(.row-sign) { cursor: pointer; }
+.row-sign { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.row-sign::before { content: '\25B8' / ''; margin-right: 6px; }
+.row-sign[aria-expanded="true"]::before { content: '\25BE' / ''; }
 :is(.ticket, .reply) pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }
 .ticket .summary { border-left: 0; padding: 0; background: none; }
@@ -952,7 +964,7 @@ button.t-box { cursor: pointer; }
           the first words of your note. Messages of the tool do not show there.</li>
       <li><b>Versions</b> at the top of an open issue: a table with one line per version, its number and the first words of
           what changed, and your own answers ("Your action"), newest first. Click a row for its date, event, author and the
-          whole sentence.</li>
+          whole sentence. Each other table of an issue shows one line for each row too: tap a row to open or fold it.</li>
       <li><b>Buffer</b> in an opened row: done, this issue frees so many issues (those whose only open blocker
           it is). <b>Dependencies:</b> so many open issues depend on it, directly or through others. The Plan shows both
           as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>

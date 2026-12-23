@@ -4,6 +4,7 @@
 'use strict';
 
 const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY } = require('./work-item.js');
+const { WORDS } = require('./versions.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
 const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
@@ -46,7 +47,7 @@ which guidance you follow (\`guidance\`).
    A row that is for one kind only stands only on a card of that kind: ${ONLY}. Any other card leaves the row out.
    An ID is its letters and a number, counted from 1: ${IDS}.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
-5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed. Write
+5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed, in at most ${WORDS} words. Write
    no model name anywhere on the card: a session may not.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
    Always with the card for a rework: without it the check cannot see an old point that you dropped without an answer.

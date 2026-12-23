@@ -16,6 +16,7 @@ const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
+const { firstWords } = require('../template/versions.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -1149,11 +1150,6 @@ function startCockpit() {
   // The body's "## Versions" table (Version, Date, Event, By or in an older one Model, What changed), merged with the
   // person's own answers from the answer comments, newest first (CP1.18): one line per version, its number and the first
   // words of what changed. A tap opens the row to its date, event, author and the whole sentence.
-  const WORDS = 6;
-  function firstWords(t) {
-    const w = String(t || '').trim().split(/\s+/);
-    return w.slice(0, WORDS).join(' ') + (w.length > WORDS ? '…' : '');
-  }
   function versionsEl(sec, comments) {
     const agent = [];
     for (const n of sec.nodes) {
