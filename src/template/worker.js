@@ -38,6 +38,8 @@ which guidance you follow (\`guidance\`).
    \`${IN_WAY} <why it cannot be done now>.\` The person then reads it at once; without it the card comes back to a worker.
    A row that is for one kind only stands only on a card of that kind: ${ONLY}. Any other card leaves the row out.
    An ID is its letters and a number, counted from 1: ${IDS}.
+   The Field report gets a part \`### Run\` at the hand-in: the tool writes there where the time went, in shares. Do not write that
+   part. In F1 and F5 say what was lost and why, and no minutes: the push refuses a measured time there.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed. Write
    no model name anywhere on the card: a session may not.

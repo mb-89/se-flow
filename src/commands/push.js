@@ -2,6 +2,7 @@
 // every gap. A session's build must be on GitHub first: --nothing-changed says that there is no commit. A build's push opens its pull request from the branch work/<id>.
 const act = require('../node/act.js');
 const { CARD, FILE } = require('../node/cli-args.js');
+const transcript = require('../node/transcript.js');
 const project = require('../node/project.js');
 const { repoOf, localTip } = require('../node/github-write.js');
 
@@ -14,7 +15,7 @@ module.exports = {
     const body = act.readFile(a._[1]);
     const role = act.roleOf(a);
     const built = role === 'agent' ? { nothing: !!a['nothing-changed'], local: (branch) => localTip(repoOf(a.repo).full, branch) } : null;
-    const out = await act.run(n, 'push', { body, built, base: a.base || project.effective().values.runner_base, role, dry: a['dry-run'] }, { repoName: a.repo });
+    const out = await act.run(n, 'push', { body, built, measured: transcript.measured, base: a.base || project.effective().values.runner_base, role, dry: a['dry-run'] }, { repoName: a.repo });
     return act.report(out, a.json, 'Handed in');
   },
 };

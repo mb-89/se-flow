@@ -111,6 +111,8 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
+  // A build in a session gets the part of its Field report that says where the time went; the runner's has it from its own run.
+  if (act === 'push' && opts.measured && card.state === 'build') opts = { ...opts, body: opts.measured(opts.body, { number, repo: repo.full, notes, dry: opts.dry }) };
   let plan;
   try {
     plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));

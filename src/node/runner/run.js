@@ -25,6 +25,8 @@ const results = require('./result.js');
 const { ownerHere } = require('../act.js');
 const { TIERS } = require('./settings.js');
 const versions = require('../../template/versions.js');
+const runPart = require('../../template/run-part.js');
+const transcript = require('../transcript.js');
 const B = require('../../body.js');
 const acts = require('../../acts.js');
 const sha256 = require('../../sha256.js');
@@ -256,7 +258,9 @@ function setupFailsOnBase(ctx, c) {
 async function work(ctx, spawnImpl) {
   const c = claimOf(ctx);
   if (!c) throw new Error(`runner: no claim in ${claimFile(ctx)}; expected the pick stage to claim a card first; remedy: run the stage pick`);
+  const record = [];
   const report = await agent.work({
+    record,
     prompt: read(path.join(inOf(ctx), 'prompt.md')), tree: ctx.tree || process.cwd(), model: c.model,
     effort: ctx.settings.runner_effort, budget: c.budget || ctx.settings.runner_budget_usd, settings: ctx.agentSettings,
     log: ctx.log, spawnImpl,
@@ -265,7 +269,18 @@ async function work(ctx, spawnImpl) {
   fs.mkdirSync(outOf(ctx), { recursive: true });
   fs.writeFileSync(path.join(outOf(ctx), 'result.json'), JSON.stringify(report, null, 1));
   ctx.say(`The agent ended: ${JSON.stringify({ ...report, result: undefined })}`);
+  if (c.phase === 'build') runInto(path.join(outOf(ctx), 'card.md'), record, ctx);
   return report.ended && !report.is_error ? 0 : 1;
+}
+
+// Where the time of the run went, into the Field report of the card the agent wrote (SPEC R4.e); the minutes into the log of the job.
+function runInto(file, record, ctx) {
+  const body = read(file);
+  if (!body) return;
+  const run = runPart.measure(record, { tokens: record.usage && runPart.sum([record.usage]) });
+  const isPath = transcript.pathsOf(ctx.tree || process.cwd());
+  if (run) ctx.say(`Where the time went:\n${runPart.text(run, { isPath, minutes: true })}`);
+  fs.writeFileSync(file, `${runPart.put(body, (most) => (run ? runPart.text(run, { most, isPath }) : 'Not measured: the stream of the agent held no step.'))}\n`);
 }
 
 // Whether the card's Implementation chapter has text: what the agent checked and found. A build that needed no
@@ -308,7 +323,8 @@ async function handInCard(ctx) {
     sign(ctx, 'claim-lost', why);
     return 1;
   }
-  const { result, body, report: said } = results.read(out);
+  const { result, body: wrote, report: said } = results.read(out);
+  const body = runPart.untimed(wrote);
   const problems = body ? [] : ['the agent wrote no card.md into the out folder'];
   let work = { committed: false };
   let pushed = '';

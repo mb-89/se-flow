@@ -125,6 +125,7 @@ function workItem(body) {
       k--;
       ch.last = block[block.length - 1];
       const head = B.cells(block[0]);
+      if ((ch.def.generated || []).some((g) => B.same(g.name, sub) && norm(g.head.join('|')) === norm(head.join('|')))) continue;
       const shape = shapeOf(head);
       const rows = block.slice(1).filter((l) => !B.isRule(l)).map(B.cells);
       w.tables.push({ chapter: ch.name, under: sub, shape, head });

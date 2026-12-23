@@ -15,7 +15,7 @@ const RUNNER = [
   { id: 'runner_base', value: 'main', does: 'The integration branch.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. The workflows of a pull request that a workflow's token opens wait for a person's approval, so the runner starts it on the branch." },
   { id: 'runner_check_jobs', value: '', does: 'The jobs of runner_check that must be green, by their names: a list, like [check, "real (ubuntu-latest, 22)"], or a text with commas between them. Another job that is red holds up no merge, and the comment of the merge names it. Empty: the whole run must be green.' },
-  { id: 'work_minutes', value: 300, does: "The agent's time limit, in minutes: the tool stops the agent when it passes. (The workflow files fix the job's limit, 360 minutes.)" },
+  { id: 'work_minutes', value: 300, does: "The minutes after which the tool ends the agent, so that the hand-in still has time: GitHub ends each job after 360 minutes. It is no failure of the card: a later run or a session goes on." },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },

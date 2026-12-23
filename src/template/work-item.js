@@ -4,7 +4,7 @@
 // The states in `due` are state ids of flow.json. A body with no state counts as `backlog`.
 //
 // Shape: { name, version, heads: { <shape>: [columns] }, met, needs, partly, trivial, why_not, legacy,
-//   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape,
+//   metadata: [{ key, label, says?, required }], chapters: [{ name, writer, review, due: [state ids], shape, generated?: [{ name, head }],
 //   questions: [{ id, question, evidence, kinds?, fact?, flag? }], points?: [{ name, prefix, shape }] }], other: [section names], blessed: { input: [..], output: [..] } }
 'use strict';
 
@@ -115,12 +115,14 @@ module.exports = {
       review: 'implementation',
       due: BUILT,
       shape: 'field report',
+      // What the tool writes at the hand-in (src/template/run-part.js): the check knows the table there and nowhere else, and no worker writes it.
+      generated: [{ name: 'Run', head: ['#', 'At', 'Share', 'Step', 'For'] }],
       questions: [
-        { id: 'F1', question: 'Where did your time go?', evidence: 'work, overhead and lost minutes, each loss named' },
+        { id: 'F1', question: 'Where did your time go?', evidence: 'what was lost and why, each loss by its row of ### Run where one shows it; no minutes: the tool writes the shares' },
         { id: 'F2', question: 'What did you decide without a person, and how sure are you?', evidence: 'each row of Choices and Deviations by its ID, with high, medium or low' },
         { id: 'F3', question: 'Was the autonomy right for this package?', evidence: 'yes or no, and why' },
         { id: 'F4', question: 'What went badly, each with its moment in the log?', evidence: 'each problem and its moment' },
-        { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause' },
+        { id: 'F5', question: 'What took the longest, and why?', evidence: 'the step and the cause; no minutes' },
         { id: 'F6', question: 'Which tool did you wish for, and where does it belong?', evidence: 'the tool and its place' },
         { id: 'F7', question: 'Which rule, prompt or tool made a bad output, and what change stops it?', evidence: 'the cause and the change' },
         { id: 'F8', question: 'Start, stop, keep, more, less.', evidence: 'one line each, or none' },

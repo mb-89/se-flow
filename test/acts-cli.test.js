@@ -28,7 +28,7 @@ test('R3.f, R4.b: the claim and the push of a session take the project\'s integr
   fs.writeFileSync(path.join(dir, 'flow.yaml'), 'runner_base: develop\n');
   const bases = [];
   try {
-    act.run = async (n, name, o) => { bases.push(o.base); return { number: n, steps: [] }; };
+    act.run = async (n, name, o) => { bases.push(o.base); assert.strictEqual(typeof o.measured, name === 'push' ? 'function' : 'undefined', 'R4.e: the push of a session measures'); return { number: n, steps: [] }; };
     process.env.FLOW_PROJECT = dir;
     console.log = () => {};
     for (const more of [[], ['--base', 'other']]) {
