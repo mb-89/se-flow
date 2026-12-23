@@ -2512,8 +2512,8 @@ const LONG = (body) => body.replace('## Overview', '## Overview\n\n' + Array.fro
 test('T79 MVP is the first tab and the cockpit opens on it at every size: one card, the unparked ones by value, then the parked ones (CP1.16, F56.a)', async (b, fake) => {
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false"]', 'MVP is the first tab, and open; no Groups');
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","List","Plan"]', 'its name says what it is');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false","statistics:false"]', 'MVP is the first tab, and open; no Groups');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","List","Plan","Statistics"]', 'its name says what it is');
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'the list is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
@@ -4976,9 +4976,9 @@ test('R5.s: "the time and the repo are not really relevant": no folded row and n
   assert(!/acme|\d ?(min|h)\b/.test(t), 'neither a repository nor a time: ' + t);
 });
 
-test('R5.s: "we don\'t want queues and groups": the tabs are MVP, List and Plan', async (b, fake) => {
+test('R5.s: "we don\'t want queues and groups": the tabs are MVP, List, Plan and Statistics', async (b, fake) => {
   const { page } = await inTable(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (l) => l.map((x) => x.textContent))), '["MVP","List","Plan"]', 'the tabs');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (l) => l.map((x) => x.textContent))), '["MVP","List","Plan","Statistics"]', 'the tabs');
 });
 
 test('R5.s: the device keeps the folds, the sort and the filter; a poll changes none of them', async (b, fake) => {
@@ -5099,6 +5099,96 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
   }
 });
 
+// ---------- Statistics (SPEC R5.e) ----------
+// `days` days up to today, each with one commit that adds a line of code and a test.
+const historyOf = (days) => Array.from({ length: days }, (_, i) => days - i).map((n) => ({
+  sha: 'c' + n, parents: n > 1 ? ['c' + (n - 1)] : [], date: new Date(Date.now() - (days - n) * 86400000).toISOString(),
+  diff: 'diff --git a/src/' + n + '.js b/src/' + n + '.js\nnew file mode 100644\n--- /dev/null\n+++ b/src/' + n + '.js\n@@ -0,0 +1 @@\n+one\ndiff --git a/test/' + n + ".js b/test/" + n + '.js\nnew file mode 100644\n--- /dev/null\n+++ b/test/' + n + ".js\n@@ -0,0 +1 @@\n+test('x', f);\n",
+}));
+const UPDATE = '#statistics [data-act="update-statistics"]';
+const updated = async (page) => { await page.click(UPDATE); await page.waitForSelector(UPDATE + ':not([disabled])'); };
+const chartsOf = (page) => page.$$eval('.chart', (l) => l.map((f) => f.querySelector('figcaption').textContent + ': ' + f.querySelector('.chart-read').textContent.replace(/\s+/g, ' ').trim()));
+const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b/.test(r.path) || (r.query.labels && r.query.state === 'all' && r.query.direction === 'asc'));
+const DAY = () => new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+
+test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at once after a restart, and then asks only for what is new', async (b, fake) => {
+  seedStates(fake);
+  fake.change(10, (i) => { i.closed_at = new Date().toISOString(); });
+  fake.history = historyOf(3);
+  const { page, errors } = await open(b, fake, { poll: 100, view: 'mvp', viewport: PHONE });
+  await ready(page);
+  const p0 = await polls(page);
+  await page.click('#tabs [data-tab="statistics"]');
+  await until(async () => (await polls(page)) > p0 + 2, 5000, 'polls go on beside it');
+  eq(ofStatistics(fake).length, 0, 'nothing is asked');
+  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'and it says so');
+  await updated(page);
+  eq(ofStatistics(fake).map((r) => r.path.replace('/repos/acme/proj', '')).sort().join(), '/commits,/commits/c1,/compare/c1...c2,/compare/c2...c3,/issues', 'issues, commits, and one diff for each day');
+  const open1 = [...fake.issues.values()].filter((i) => i.state === 'open' && i.labels.includes('se:package')).length;
+  eq(JSON.stringify(await chartsOf(page)), JSON.stringify(['Burn-down: Open ' + open1 + 'Finished 1' + DAY(), 'Lines of code: 3' + DAY(), 'Tests: 3' + DAY()]), 'the numbers of today');
+  assert(/^Last updated /.test(await page.textContent('#statistics .when')), 'when');
+  const n0 = ofStatistics(fake).length;
+  await page.reload();
+  await ready(page);
+  await page.click('#tabs [data-tab="statistics"]');
+  await until(async () => (await chartsOf(page)).length === 3, 5000, 'the saved numbers');
+  eq(ofStatistics(fake).length, n0, 'with no question');
+  // One more commit on the same day takes the place of the point of today.
+  fake.history = [Object.assign(historyOf(4)[0], { parents: ['c3'] })].concat(fake.history);
+  await updated(page);
+  eq(ofStatistics(fake).slice(n0).map((r) => r.path.replace('/repos/acme/proj', '')).sort().join(), '/commits,/compare/c3...c4,/issues', 'three calls');
+  assert(ofStatistics(fake).slice(n0).find((r) => r.path.endsWith('/issues')).query.since, 'only the issues that changed');
+  eq((await chartsOf(page))[1], 'Lines of code: 4' + DAY(), 'the new line');
+  eq(writes(fake).length + JSON.stringify(errors), '0[]', 'nothing written, no page errors');
+});
+
+test('R5.e: an update that fails says why, keeps the numbers, and the next click asks only for the rest', async (b, fake) => {
+  seedStates(fake);
+  fake.history = historyOf(3);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  fake.failFn = (r) => (r.path.endsWith('/compare/c2...c3') ? { status: 502, body: { message: 'boom' } } : null);
+  await updated(page);
+  assert(/^Not updated: .*boom/.test(await page.textContent('#statistics .when')), await page.textContent('#statistics .when'));
+  eq((await chartsOf(page)).length, 0, 'no half numbers');
+  fake.failFn = null;
+  await until(() => fake.log.every((r) => r.status), 5000, 'all answered');
+  const n0 = ofStatistics(fake).length;
+  await updated(page);
+  assert(!ofStatistics(fake).slice(n0).some((r) => /\/commits\/c1$/.test(r.path)), 'the first commit is there already');
+  eq((await chartsOf(page)).length, 3, 'all three');
+  // A history that was written anew is counted again from its start.
+  fake.history = historyOf(2).map((c) => Object.assign(c, { sha: 'n' + c.sha, parents: c.parents.map((x) => 'n' + x) }));
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: 2' + DAY(), 'the new history alone');
+});
+
+test('R5.e: each repository has its own numbers; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
+  fake.add({ number: 1, title: 'AA1 Mine' });
+  fake.history = historyOf(5);
+  for (const viewport of [PHONE, { width: 360, height: 740 }]) {
+    const { page, ctx } = await open(b, fake, { poll: 60000, view: 'statistics', viewport, touch: true, storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
+    await ready(page);
+    await updated(page);
+    eq((await chartsOf(page)).length, 3, 'the first one');
+    const [tabs, wide] = await page.evaluate(() => [[...document.querySelectorAll('#tabs button')].map((x) => x.getBoundingClientRect().top), document.documentElement.scrollWidth <= innerWidth]);
+    eq(new Set(tabs).size + ' ' + wide, '1 true', 'the tabs in one line, no sideways scroll');
+    const off = await page.$$eval('.chart svg', (l) => l.map((s) => { const r = s.getBoundingClientRect(); return Math.round(r.left - (innerWidth - r.right)); }));
+    eq(off.every((x) => Math.abs(x) <= 1), true, 'in the middle: ' + off);
+    const at = await page.$eval('.chart:nth-child(2) svg', (s) => { const r = s.getBoundingClientRect(); s.scrollIntoView({ block: 'center' }); const now = s.getBoundingClientRect(); return [r.left + 50, now.top + 60]; });
+    await page.touchscreen.tap(...at);
+    assert((await chartsOf(page))[1].startsWith('Lines of code: 1'), 'the first day: ' + (await chartsOf(page))[1]);
+    await page.click('#statistics .names button:nth-child(2)');
+    eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'the other one has none');
+    await page.click('#statistics .names button:nth-child(1)');
+    await until(async () => (await chartsOf(page)).length === 3, 5000, 'back');
+    await page.evaluate(() => document.getElementById('s-clear').click());
+    await until(async () => (await chartsOf(page)).length === 0, 5000, 'gone');
+    await ctx.close();
+  }
+});
+
 // Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.
 const sideways = (page) => page.evaluate(() => {
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');
@@ -5165,6 +5255,10 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
   await look(page, 'Plan');
+  fake.history = historyOf(3);
+  await page.click('#tabs [data-tab="statistics"]');
+  await updated(page);
+  await look(page, 'Statistics');
   await page.click('#where > summary');
   await look(page, 'the list of repositories');
   await page.click('#where [data-act="add"]');

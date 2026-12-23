@@ -119,13 +119,14 @@ function createFake(opts = {}) {
     const all = blockersOf(iss);
     return { blocked_by: all.filter((b) => b.state === 'open').length, total_blocked_by: all.length, blocking: 0, total_blocking: 0 };
   }
+  const BORN = new Date().toISOString();
   function issueJson(iss, html) {
     const o = {
       id: iss.number * 1000, number: iss.number, title: iss.title, state: iss.state,
       labels: iss.labels.map((name, i) => ({ id: i + 1, name })),
       body: iss.body,
       html_url: 'https://github.com/' + iss.repo + '/issues/' + iss.number,
-      closed_at: iss.closed_at || null, state_reason: iss.state_reason || null,
+      created_at: iss.created_at || BORN, closed_at: iss.closed_at || null, state_reason: iss.state_reason || null,
       updated_at: iss.updated_at, user: { login: 'se-bot' }, author_association: iss.author_association || 'OWNER',
       assignee: iss.assignee ? { login: iss.assignee } : null,
       assignees: iss.assignee ? [{ login: iss.assignee }] : [],
@@ -269,6 +270,21 @@ function createFake(opts = {}) {
       const extra = {};
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
+    }
+    // The history of a repository (fake.history: [{ sha, parents, date, diff }], newest first): its commits, 100 a page, and the diff of
+    // one, or between two along the first parents.
+    const hist = /^\/repos\/([^/]+\/[^/]+)\/(?:commits(?:\/(\w+))?|compare\/(\w+)\.\.\.(\w+))$/.exec(u.pathname);
+    if (hist && req.method === 'GET' && fake.history) {
+      const all = fake.history;
+      if (hist[2] || hist[3]) {
+        const diffs = [];
+        for (let c = all.find((x) => x.sha === (hist[2] || hist[4])); c && c.sha !== hist[3]; c = hist[2] ? null : all.find((x) => x.sha === c.parents[0])) diffs.unshift(c.diff);
+        if (!/diff/.test(req.headers.accept || '')) return send(res, rec, 500, { message: 'asked for no diff' });
+        return sendRaw(req, res, rec, diffs.join(''));
+      }
+      const page = Number(u.searchParams.get('page') || 1), last = Math.ceil(all.length / 100);
+      const to = (n, rel) => '<http://127.0.0.1' + u.pathname + '?per_page=100&page=' + n + '>; rel="' + rel + '"';
+      return sendGet(req, res, rec, all.slice((page - 1) * 100, page * 100).map((c) => ({ sha: c.sha, parents: c.parents.map((sha) => ({ sha })), commit: { committer: { date: c.date } } })), page < last ? { Link: to(page + 1, 'next') + ', ' + to(last, 'last') } : {});
     }
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
