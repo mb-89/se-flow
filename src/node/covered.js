@@ -103,7 +103,7 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     }
     const each = patches([...mine]);
     const [own, read, last] = [new Map(), new Map(), new Map()];
-    parts.push({ head, own, read, last });
+    parts.push({ head, own, read, last, mine });
     for (const x of each) {
       for (const map of [own, read]) add(map, x.map);
       for (const [key, n] of x.map) if (n && isText(key) && !last.has(key)) last.set(key, Math.sign(n));
@@ -169,7 +169,12 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
       for (const x of out) if (!x.of && theirs.some((y) => y.map.has(x.key))) x.of = number;
     }
   }
-  return out.map(({ file, line: l, of, n, more: m }) => ({ file, line: `${n < 0 ? '-' : '+'} ${l}`, of, ...m }));
+  // A line of the base that one side of a merge had taken away, and that whoever made the merge kept: git shows it as no change, and the person read it.
+  const kept = (key) => parts.some((p) => shows(p, key, 1) && [...p.mine].some((x) => {
+    const { parents } = c.by.get(x);
+    return parents.length === 2 && count(x, key) && parents.some((y) => !count(y, key) && between(repo, run(['merge-base', ...parents]), y).get(key) < 0);
+  }));
+  return out.filter((x) => !(x.n > 0 && !x.of && !x.more.under && isText(x.key) && kept(x.key))).map(({ file, line: l, of, n, more: m }) => ({ file, line: `${n < 0 ? '-' : '+'} ${l}`, of, ...m }));
 }
 
 function solvedAway(repo, main, from, work) {

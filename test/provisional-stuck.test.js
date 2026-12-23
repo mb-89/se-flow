@@ -129,3 +129,37 @@ test('R5.z: what main took away and brought back is no removal of the worker who
   w.put(m, { 'shared.txt': 'one\nthree\n' }, 'And more');
   assert.deepStrictEqual(ask('alone'), ['- two']);
 }));
+
+test('R5.z: a line of main that somebody took away, and that a worker kept where the two conflict, goes back in with the yes to it; a branch that only never heard of it brings it not', within(issues(2), async (w) => {
+  w.main({ 'g.txt': 'of main\n' });
+  await w.sync();
+  await w.claim(1); await w.claim(2);
+  w.write(1, { 'g.txt': 'of main\nof 1\n' });
+  w.write(2, { 'g.txt': 'of 2\n' }); await w.push(2, bodyOf(2));
+  await w.answer(2, 'bless');
+  await w.look();
+  assert.strictEqual(w.show('main', 'g.txt'), 'of 2');
+  const repo = repository({ tree: w.tree, repo: 'o/r' });
+  const ask = async (text) => {
+    w.solve('main', 'main', { 'g.txt': text }, 'As if it went in');
+    await repo.fetch();
+    const [tip, from, head] = [w.tip('main'), sh(['rev-parse', 'main~1'], w.git), w.tip('work/ER1.1')];
+    sh(['update-ref', 'refs/heads/main', from], w.git);
+    return uncovered(repo, { from, tip, shared: '', issues: [{ number: 1, head }] }).map((x) => x.line);
+  };
+  assert.deepStrictEqual(await ask('of main\nof 1\nof 2\n'), ['+ of main'], 'an older branch');
+  w.solve('work/ER1.1', 'main', { 'g.txt': 'of main\nof 1\nof 2\n' }, 'Take main in, and keep the line');
+  assert.deepStrictEqual(await ask('of main\nof 1\nof 2\n'), []);
+  await w.push(1, bodyOf(1));
+  await w.answer(1, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'g.txt'), w.at(1)], ['of main\nof 1\nof 2', 'closed']);
+}));
+
+test('R5.z: a hand-in brings the shared branch back where somebody took it away', within(issues(1), async (w) => {
+  await w.claim(1);
+  w.write(1, { 'a.txt': 'a\n' });
+  sh(['branch', '-D', DEV], w.git);
+  await w.push(1, bodyOf(1));
+  assert.deepStrictEqual([w.at(1), w.show(DEV, 'a.txt')], ['se:provisional se:wait-output', 'a']);
+}));

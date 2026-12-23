@@ -84,17 +84,29 @@ test('R5.z: the last look finds a commit of the shared branch that names no issu
   assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.1'), 1), ['x.txt: + the file itself (#0)', 'x.txt: + whose is it (#0)']);
 }));
 
-test('R5.z: where the tool itself would take unread work along, the last look stops the merge: nothing goes in, and the issue stays blessed', within(two, async (w) => {
+test('R5.z: where the tool itself would take unread work along, nothing goes in, and the tool says whose it is', within(two, async (w) => {
   await w.build(1, { 'a.txt': 'nobody read it\n' });
   await w.build(2, { 'b.txt': 'b\n' });
   await w.answer(2, 'bless');
   bend = (S) => { const { alone } = S; S.alone = (numbers, heads) => alone([1, ...numbers], heads); };
   try {
-    assert.match(await w.look(), /#2: nothing goes into main: the change holds what no yes covers: a\.txt "\+ the file itself" of #1; a\.txt "\+ nobody read it" of #1\. It stays blessed; remedy: node flow\.html provisional/);
+    assert.match(await w.look(), /#2: alone it is not what you read: a\.txt "\+ the file itself" of #1; a\.txt "\+ nobody read it" of #1; it goes into main after #1: bless it too/);
     assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
   } finally { bend = () => {}; }
-  await w.look();
-  assert.deepStrictEqual([w.files('main'), w.at(1), w.at(2)], [['b.txt', 'shared.txt'], 'se:provisional se:wait-output', 'closed']);
+}));
+
+test('R5.z: what no look before the check could tell stops the merge right before main: nothing goes in, and the issue stays blessed', within(two, async (w) => {
+  await w.build(1, { 'a.txt': 'nobody read it\n' });
+  // #2 brought the work of #1 in as its own commit, and is not on the shared branch yet.
+  const m = w.clone('main');
+  sh(['checkout', '-q', '-b', 'work/ER1.2'], m);
+  sh(['merge', '-q', '--squash', `origin/${DEV}`], m);
+  w.put(m, { 'b.txt': 'b\n' }, 'Bring it in');
+  w.send(m);
+  w.handed(2);
+  await w.answer(2, 'bless');
+  assert.match(await w.look(), /#2: nothing goes into main: the change holds what no yes covers: .*a\.txt "\+ nobody read it" of #1.*It stays blessed; remedy: node flow\.html provisional/);
+  assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
 }));
 
 test('R5.y: the last look takes no yes that the text, the design or a newer answer left behind', within([{ n: 1, asks: true }], async (w) => {

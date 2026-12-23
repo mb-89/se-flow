@@ -167,6 +167,8 @@ async function run(number, act, opts, how = {}) {
     if (S) asked.branch = S.branch;
     plan = acts.steps(card, act, asked);
     if (S && !opts.dry) {
+      // What is read compares with the shared branch: where somebody took that away, it comes back first.
+      await require('./provisional.js').there(S);
       // It joins first, and only what may be handed in joins: after that a comparison with the branch would say nothing.
       const reads = plan.steps.slice(0, plan.steps.findIndex((s) => s.method !== 'GET'));
       known = await acts.perform(reads, request, known);

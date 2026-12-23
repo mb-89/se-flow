@@ -3,6 +3,7 @@
 //
 //   here(full, settings)                  the shared branch of the checkout at hand, with the rights of its `origin`
 //   start(S, card, waits, dry)            a claim: the branch is there and has the newest base; a rework gets its work back
+//   there(S)                              the branch is there, also where somebody took it away
 //   handIn(S, card, body, branch, built)  a hand-in: the work joins; answers { first, lacks }: the issues that must go into the base first, and what a merge left out
 //   needsOf(card)                         the issues that its text waits for
 //   sync(S, { request, repo, name, dry, on }) everything else, by one command of the integrator: { did, live, loose }
@@ -79,6 +80,8 @@ function join(S, card, id, branch, work, body) {
 }
 const noJoin = (S, id, branch, { others, missed }) => (others ? `its branch ${branch} holds the work of ${refs(others)}, which is not on ${S.branch}; expected its own work and what is there; remedy: node flow.html provisional brings it there, or make the branch again without it`
   : missed ? `${S.branch} has work of it that ${branch} does not hold (${missed.map((j) => `${short(j.commit)} "${j.subject}"`).join(', ')}); expected all of it, for the person reads it as one; remedy: git merge origin/${S.branch} into ${branch}, name its decisions, and hand it in again` : '');
+
+const there = (S) => change(S, () => {});
 
 async function handIn(S, card, body, branch, built) {
   const { repo } = S;
@@ -276,4 +279,4 @@ async function readIn(S, card, comments, { request, io, dry, now }) {
   return `#${n} ${dry ? 'would wait' : 'waits'} for the person, provisional, with ${plural(all.decisions.length, 'decision')} from ${plural(mine.length, 'commit')}.${first.length ? ` ${refs(first)} must go first.` : ''}`;
 }
 
-module.exports = { here, needsOf, start, handIn, sync };
+module.exports = { here, needsOf, start, there, handIn, sync };
