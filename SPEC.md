@@ -249,8 +249,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
-  most; then it waits for the person with one sentence. For a red check the comment names the tests that failed, with the last lines of the log
-  before the error, within a bound, and links to the run, which holds the whole log. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
+  most; then it waits for the person with one sentence. For a red check the comment names the tests that failed and what the first of them
+  said, or the end of the step that failed, within a bound, and links to the run, which holds the whole log. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
   looks again. A yes with changes sends it back for the changes, and the new
   output waits for a yes. After a conflict or a red check the yes of the
   person stands where the worker who handed it in again changed nothing that they see. The tool compares with git's own merge of the blessed commit and the

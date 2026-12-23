@@ -1,0 +1,40 @@
+﻿2026-12-23T14:22:01.7952072Z Current runner version: '2.338.2'
+2026-12-23T14:22:01.7968905Z ##[group]Runner Image Provisioner
+2026-12-23T14:22:01.7969617Z Hosted Compute Agent
+2026-12-23T14:22:01.7970031Z Version: 20261207.648
+2026-12-23T14:22:01.7970509Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-23T14:22:01.7971051Z Build Date: 2026-12-07T12:11:09Z
+2026-12-23T14:22:01.7971545Z Worker ID: {7b586868-782c-4b9b-9ff6-4f0df10edd6d}
+2026-12-23T14:22:01.7972062Z Region: us-west-2
+2026-12-23T14:22:01.7972454Z Cloud: AWS
+2026-12-23T14:22:01.7972839Z ##[endgroup]
+2026-12-23T14:22:01.7973953Z ##[group]Operating System
+2026-12-23T14:22:01.7974455Z Ubuntu
+2026-12-23T14:22:01.7974910Z 26.04.1
+2026-12-23T14:22:01.7975273Z LTS
+2026-12-23T14:22:01.7975648Z ##[endgroup]
+2026-12-23T14:22:01.7976049Z ##[group]Runner Image
+2026-12-23T14:22:01.7976461Z Image: ubuntu-26.04
+2026-12-23T14:22:01.7976884Z Version: 20261214.36.1
+2026-12-23T14:22:01.7977823Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-23T14:22:01.7978930Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-23T14:22:01.7979595Z ##[endgroup]
+2026-12-23T14:22:01.7980403Z ##[group]GITHUB_TOKEN Permissions
+2026-12-23T14:22:01.7981949Z Contents: read
+2026-12-23T14:22:01.7982385Z Metadata: read
+2026-12-23T14:22:01.7982794Z ##[endgroup]
+2026-12-23T14:22:01.7984561Z Secret source: Actions
+2026-12-23T14:22:01.7985197Z Cache mode: write
+2026-12-23T14:22:01.7985677Z Prepare workflow directory
+2026-12-23T14:22:01.8211859Z Prepare all required actions
+2026-12-23T14:22:01.8290857Z Complete job name: check
+2026-12-23T14:22:01.8989277Z ##[group]Run test "$PAGE $TESTS $WINDOWS" = "success success success"
+2026-12-23T14:22:01.8990063Z [36;1mtest "$PAGE $TESTS $WINDOWS" = "success success success"[0m
+2026-12-23T14:22:03.4643848Z shell: /usr/bin/bash -e {0}
+2026-12-23T14:22:03.4644962Z env:
+2026-12-23T14:22:03.4645615Z   PAGE: failure
+2026-12-23T14:22:03.4646319Z   TESTS: success
+2026-12-23T14:22:03.4647026Z   WINDOWS: success
+2026-12-23T14:22:03.4647710Z ##[endgroup]
+2026-12-23T14:22:03.4809449Z ##[error]Process completed with exit code 1.
+2026-12-23T14:22:03.4961856Z Cleaning up orphan processes
