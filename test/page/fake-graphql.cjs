@@ -1,6 +1,6 @@
 // GitHub's GraphQL for the page's tests, as its documentation has it: a question of a repository's history, or of many objects by aliases.
 // issues: [{ number, created_at, closed_at, state_reason, updated_at, labels: [names] }]
-// git: { commits: [{ sha, date, top: the ID of its folder, parents }], newest first; folder(oid): [{ name, oid, text or null }], or null; text(oid): a Buffer, or null }
+// git: { commits: [{ sha, date, top: the ID of its folder, parents }], newest first; folder(oid): [{ name, oid, text or null }], or null; text(oid): a Buffer, or null; disk: what the repository takes, in kilobytes }
 // how: { extra: how many lines lineCount says more for a text that ends with a line end; count(oid, n): another lineCount, or null;
 //        part(alias, i): false where this object does not come }
 'use strict';
@@ -15,12 +15,12 @@ function answer(query, git, how = {}, issues = []) {
   if (some) {
     const list = issues.filter((i) => (some[2] ? i.labels.includes(some[2]) : i.updated_at >= some[3])).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
     const last = /last:issues\(first:1/.test(query) && { last: { nodes: issues.map((i) => i.updated_at).sort().slice(-1).map((updatedAt) => ({ updatedAt })) } };
-    return { data: { repository: { ...last, issues: page(list, some[1], 'issues', (i) => ({ number: i.number, createdAt: i.created_at, closedAt: i.closed_at || null, stateReason: i.state_reason ? i.state_reason.toUpperCase() : null, ...(/labels\(/.test(query) && { labels: { nodes: i.labels.map((name) => ({ name })) } }) })) } } };
+    return { data: { repository: { ...(/diskUsage/.test(query) && { diskUsage: git.disk }), ...last, issues: page(list, some[1], 'issues', (i) => ({ number: i.number, createdAt: i.created_at, closedAt: i.closed_at || null, stateReason: i.state_reason ? i.state_reason.toUpperCase() : null, ...(/labels\(/.test(query) && { labels: { nodes: i.labels.map((name) => ({ name })) } }) })) } } };
   }
   const history = /history\(([^)]*)\)/.exec(query);
   if (history) {
     if (!git.commits.length) return { data: { repository: { defaultBranchRef: null } } };
-    return { data: { repository: { defaultBranchRef: { name: 'main', target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
+    return { data: { repository: { defaultBranchRef: { name: how.main || 'main', target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
   }
   const repository = {}, errors = [];
   [...query.matchAll(/(o\d+):object\(oid:"(\w+)"\)\{\.\.\. on (Commit|Tree|Blob)/g)].forEach(([, alias, oid, kind], i, all) => {

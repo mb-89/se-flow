@@ -12,7 +12,7 @@ const STORE = require('./store.js');
 const { chart, spark, svg, dayText } = require('./chart.js');
 const { PACKAGE, LABEL } = require('./labels.js');
 
-const SHAPE = 6;                  // of what is kept
+const SHAPE = 7;                  // of what is kept
 const ANEW_MS = 3 * 86400000;     // after so long the issues are read as a whole again
 const WAIT_MS = 60000;            // for one answer
 const DAYS = 40;                  // the most days that one click counts
@@ -87,11 +87,13 @@ function statistics(p) {
     const start = () => ({ issues: fresh ? {} : { ...was.issues }, since: fresh ? '' : was.since });
     const flow = JSON.stringify(PACKAGE);
     const put = (out, number, labels, ...times) => { if (N.inPlan(labels)) out.issues[number] = N.issueOf(...times, labels); else delete out.issues[number]; };
+    // What the repository takes at GitHub with all its branches and its history, in kilobytes.
+    let size = null;
     const byGraph = async () => {
       const out = start();
       let since = '';
-      await list('the issues', (args) => `${since ? '' : 'last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason labels(first:50){nodes{name}}}}`,
-        (x) => { if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; return x.issues; },
+      await list('the issues', (args) => `${since ? '' : 'diskUsage last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason labels(first:100){nodes{name}}}}`,
+        (x) => { if (x.diskUsage != null) size = x.diskUsage; if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; return x.issues; },
         (nodes) => { for (const i of nodes) put(out, i.number, ((i.labels || {}).nodes || []).filter(Boolean).map((l) => l.name), i.createdAt, i.closedAt, i.stateReason); });
       return { ...out, since };
     };
@@ -99,13 +101,15 @@ function statistics(p) {
       const out = start();
       for (let path = at + '/issues?state=all&sort=created&direction=asc&per_page=100' + (fresh ? '&labels=' + encodeURIComponent(PACKAGE) : '&since=' + encodeURIComponent(out.since)); path;) {
         more(1);
-        const a = await ask(path);
+        const a = await ask(path, { any: true, of: r }); // the link to the next page may name the repository by its number
         for (const i of a.data) {
           put(out, i.number, i.pull_request ? [] : i.labels.map((l) => l.name || l), i.created_at, i.closed_at, i.state_reason);
           if (i.updated_at > out.since) out.since = i.updated_at;
         }
         path = p.nextLink(a.link);
       }
+      more(1);
+      size = await ask(at, { any: true }).then((a) => a.data.size, () => null);
       return out;
     };
     // Nobody has seen GraphQL give the issues to this page: until then REST, which sends them whole, stands behind it.
@@ -113,19 +117,29 @@ function statistics(p) {
     const got = await byGraph().catch((e) => { long = e; return byRest(); });
     // Each other part may fail alone: its old numbers stay, and the parts after it are asked.
     const code = { points: [], folders: {}, tests: {}, last: undefined, extra: null, big: null };
+    const today = N.dayOf(Date.now()), sizes = ((was && was.sizes) || []).filter((x) => size == null || x.day !== today).concat(size == null ? [] : [{ day: today, size: size * 1024 }]);
     if (was) for (const k of Object.keys(code)) code[k] = was[k];
     code.tests = { ...code.tests };
     const check = { ...(was && was.check) }, broken = [];
     let ends = false;
     try { await count(code, check, { ask, more, graph, list, at }); } catch (e) { ends = true; broken.push(['Lines and tests', because(e, 'Contents')]); }
-    try { await runs(check, { ask, more, at }); } catch (e) { broken.push(['Check time', because(e, 'Actions')]); }
+    try { await runs(check, { ask, more, at, of: r }); } catch (e) { broken.push(['Check time', because(e, 'Actions')]); }
     const why = broken.length > 1 ? `Lines, tests and check time not updated: ${broken[0][1]}` : broken.length ? `${broken[0][0]} not updated: ${broken[0][1]}` : long ? `Issues read whole: ${because(long, 'Issues')}` : '';
-    return { shape: SHAPE, at: Date.now(), ...got, anew: fresh ? Date.now() : was.anew, ...code, check, ends, why, turn: p.turn(r) || (was && was.turn) || null };
+    return { shape: SHAPE, at: Date.now(), ...got, anew: fresh ? Date.now() : was.anew, ...code, check, sizes, heavy: (was && was.heavy) || null, ends, why, turn: p.turn(r) || (was && was.turn) || null };
   }
 
   // The runs of the check into `check`: { branch, workflow, at: when they were read, runs: [N.runOf], jobs: { run, list: [[name, minutes, link]] } }.
-  async function runs(check, { ask, more, at }) {
-    const get = (path) => { more(1); return ask(path, { any: true }, CALLS + 20); }; // some are left for it, whatever the count took
+  async function runs(check, { ask, more, at, of: r }) {
+    // Some questions are left for it, whatever the count took. A public repository shows its runs to anybody: where the token may not read them, the page asks without it.
+    let open = false;
+    const get = async (path) => {
+      const one = (o) => { more(1); return ask(path, o, CALLS + 20); };
+      if (open) return one({ anon: true });
+      try { return await one({ any: true, of: r }); } catch (e) {
+        if (e.status !== 403 || /rate limit/i.test(e.message)) throw e;
+        try { const a = await one({ anon: true }); open = true; return a; } catch (x) { throw e; }
+      }
+    };
     if (!check.branch) check.branch = (await get(at)).data.default_branch;
     const of = `?branch=${encodeURIComponent(check.branch)}&event=push&status=completed&per_page=`;
     const newest = () => check.runs[check.runs.length - 1];
@@ -326,6 +340,34 @@ function statistics(p) {
       figure({ title: 'Burn-down', series: [{ key: 'open', name: 'Open' }], bars: [{ key: 'new', name: 'New', up: true }, { key: 'finished', name: 'Finished' }, { key: 'dropped', name: 'Dropped', frame: true }], points: burn.slice(-CHART_DAYS) }).fig,
     ];
   }
+  // The row Size. GitHub's number is of all branches and the history; the largest things on the main branch are asked when the row opens, once for each commit.
+  function sizeRow(s, row, linked) {
+    const sizes = N.everyDay(s.sizes.map(({ day, size }) => ({ day, mb: size / 1048576 })), null), r = repo, now = s.heavy && s.heavy.of === s.last ? s.heavy : null;
+    const link = (kind, path) => linked(kind === 'tree' ? path : path.split('/').pop(), `https://github.com/${r}/${kind}/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`);
+    const d = row({
+      name: 'Size', value: N.sizeText(s.sizes[s.sizes.length - 1].size), line: spark(sizes.slice(-CHART_DAYS), 'mb'),
+      fig: s.sizes.length > 1 ? figure({ title: 'Size', series: [{ key: 'mb', name: 'MB' }], points: sizes.map((x) => ({ ...x, mb: Math.round(x.mb * 10) / 10 })) }) : null,
+      more: [[el('span', { text: 'Files on ' + (s.check.branch || 'main') }), now && !now.cut ? N.sizeText(now.all) : '–'], ...(now && !now.cut ? [...now.folders.map(([path, n]) => [link('tree', path), N.sizeText(n)]), ...now.files.map(([path, n]) => [link('blob', path), N.sizeText(n)])] : [])],
+    });
+    d.addEventListener('toggle', () => { if (d.open && !now) weigh(r); });
+    return d;
+  }
+  const weighing = new Set();
+  async function weigh(r) {
+    const s = kept.get(keyOf(r)), time = times;
+    if (!s || weighing.has(keyOf(r))) return;
+    weighing.add(keyOf(r));
+    let heavy = null;
+    // No answer: the row keeps its number, and the next tap asks again. A list that GitHub cuts off is none, and it is not asked again for this commit.
+    try { const { tree, truncated } = (await gh(`${p.repoPath(r)}/git/trees/${s.last || 'HEAD'}?recursive=1`, { any: true })).data; heavy = { of: s.last, ...(truncated ? { cut: true } : N.heaviest(tree)) }; } catch (e) { /* as above */ }
+    weighing.delete(keyOf(r));
+    // An update may have ended in between.
+    const now = kept.get(keyOf(r));
+    if (!heavy || time !== times || !now) return;
+    if (heavy.of === now.last) now.heavy = heavy;
+    try { await db.stateDo('readwrite', (st) => st.put(now, keyOf(r))); } catch (e) { /* it is asked again after a restart */ }
+    if (repo === r && !root.hidden) draw();
+  }
   const overdue = (s) => N.cleanUp(N.checkDays(s.check.runs || []));
   // The one sign; a tap opens the row that it is about.
   function signOf() {
@@ -334,7 +376,7 @@ function statistics(p) {
     return b;
   }
 
-  // The rows, always in this order. One that opens has its chart behind it, drawn when it opens; a tap asks GitHub nothing.
+  // The rows, always in this order. One that opens has its chart behind it, drawn when it opens; a tap asks GitHub nothing, but Size for its list.
   function rows(s) {
     const { runs = [], jobs } = s.check, today = N.dayOf(s.at), minutes = (n) => Math.max(1, Math.round(n)).toLocaleString() + ' min';
     const out = [];
@@ -364,11 +406,12 @@ function statistics(p) {
       }));
     }
     const [code] = N.sameDays(N.everyDay(s.points, s.ends ? null : today), [{ day: today }]), newest = s.points[s.points.length - 1], counted = s.points.filter((x) => x.tests != null);
-    if (!newest) return [el('div', { class: 'stats' }, ...out, still('Lines of code', '–'), still('Tests', '–'))];
+    const size = s.sizes.length ? [sizeRow(s, row, linked)] : [];
+    if (!newest) return [el('div', { class: 'stats' }, ...out, still('Lines of code', '–'), ...size, still('Tests', '–'))];
     out.push(row({
       name: 'Lines of code', value: newest.lines.toLocaleString(), line: spark(code.slice(-CHART_DAYS), 'lines'), fig: figure({ title: 'Lines of code', series: [{ key: 'lines', name: 'Code' }, { key: 'testLines', name: 'Tests' }], points: code }),
       more: s.big && s.big[1] ? [[linked('Biggest file: ' + s.big[1].split('/').pop(), `https://github.com/${repo}/blob/HEAD/${s.big[1].split('/').map(encodeURIComponent).join('/')}`), s.big[0].toLocaleString()]] : [],
-    }));
+    }), ...size);
     const tests = counted.length ? counted[counted.length - 1].tests.toLocaleString() : '–';
     out.push(counted.length < 2 ? still('Tests', tests) : row({ name: 'Tests', value: tests, line: spark(code.slice(-CHART_DAYS), 'tests'), fig: figure({ title: 'Tests', series: [{ key: 'tests' }], points: code }) }));
     return [el('div', { class: 'stats' }, ...out)];

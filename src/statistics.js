@@ -242,6 +242,23 @@ function cleanUp(days) {
   return due;
 }
 
+// ---------- The size ----------
+
+const MB = 1048576;
+// A size in words: 84 MB, 1.2 MB, 236 KB.
+function sizeText(bytes) {
+  const n = bytes >= MB ? bytes / MB : bytes / 1024;
+  return `${(n >= 10 || bytes < MB ? Math.max(1, Math.round(n)) : Math.round(n * 10) / 10).toLocaleString()} ${bytes >= MB ? 'MB' : 'KB'}`;
+}
+// What takes the room in a list of files (GitHub's tree: [{ path, type, size }]): { all: of all files, folders: [[path, bytes]] by the first two levels,
+// files: [[path, bytes]] }, the largest five of each. Each file is in one folder; those at the top are in none.
+function heaviest(tree) {
+  const files = tree.filter((f) => f.type === 'blob'), by = new Map();
+  for (const { path, size } of files) { const folder = path.split('/').slice(0, -1).slice(0, 2).join('/'); if (folder) by.set(folder, (by.get(folder) || 0) + size); }
+  const five = (list) => list.sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return { all: files.reduce((n, f) => n + f.size, 0), folders: five([...by]), files: five(files.map((f) => [f.path, f.size])) };
+}
+
 // ---------- The days of a chart ----------
 
 // A point for each day: one with no commit has the numbers of the day before, up to `today`, or up to the last point without it.
@@ -260,4 +277,4 @@ function sameDays(...lists) {
   return lists.map((l) => { const by = new Map(l.map((p) => [p.day, p])); return l.length ? daysBetween(from, to).map((day) => by.get(day) || { day }) : l; });
 }
 
-module.exports = { EMPTY, kindOf, linesOf, testsOf, dayOf, mainWay, daysOf, spread, hasTests, keyOf, foldersIn, needs, sums, surplus, inPlan, inBacklog, issueOf, burnDown, ends, dayAt, range, arrival, runOf, median, checkDays, cleanUp, everyDay, sameDays };
+module.exports = { EMPTY, kindOf, linesOf, testsOf, dayOf, mainWay, daysOf, spread, hasTests, keyOf, foldersIn, needs, sums, surplus, inPlan, inBacklog, issueOf, burnDown, ends, dayAt, range, arrival, runOf, median, checkDays, cleanUp, sizeText, heaviest, everyDay, sameDays };
