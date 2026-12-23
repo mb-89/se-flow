@@ -370,7 +370,8 @@ async function one(ctx, n) {
         }
         const ring = new Set([n]);
         for (let was = 0; was < ring.size;) { was = ring.size; for (const x of both) if (x.first.issues.some((y) => ring.has(y))) ring.add(x.x); }
-        if (!both.every((x) => !x.first.conflicts && ring.has(x.x) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(both.map((x) => x.x).sort((a, b) => a - b), why, both.filter((x) => x.yes.head).map((x) => x.x));
+        // One that conflicts with the base goes back in its own turn; where it waits for one of them, that turn never comes, and this one goes back.
+        if (!both.every((x) => !(x.first.conflicts && !ctx.blocked.has(x.x)) && ring.has(x.x) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(both.map((x) => x.x).sort((a, b) => a - b), why, both.filter((x) => x.yes.head).map((x) => x.x));
         cards = [...cards, ...both.map((x) => ({ card: x.card, head: x.yes.head }))];
       }
       m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
@@ -483,7 +484,9 @@ async function look(o) {
   for (;;) {
     const open = await candidates(ctx.gh, ctx.repo);
     const all = open.filter((i) => !seen.has(i.number));
-    const free = all.filter((i) => !((i.issue_dependencies_summary || {}).blocked_by > 0));
+    const isBlocked = (i) => (i.issue_dependencies_summary || {}).blocked_by > 0;
+    const free = all.filter((i) => !isBlocked(i));
+    ctx.blocked = new Set(open.filter(isBlocked).map((i) => i.number));
     if (!free.length) {
       for (const i of all) { ctx.say(`#${i.number}: waits until what it depends on is merged.`); leave(i.number); }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');

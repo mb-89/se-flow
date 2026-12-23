@@ -247,3 +247,20 @@ test('R5.z: a ring over lines and over the words "blocked by", all of it blessed
   await w.look();
   assert.deepStrictEqual([w.files('main'), w.show('main', 'shared.txt'), [1, 2, 3].map(w.at)], [['a.txt', 'b.txt', 'shared.txt'], 'one\ntwo 3 1\nthree', ['closed', 'closed', 'closed']]);
 }));
+
+test('R5.z: a blessed ring that conflicts with main goes on: the one whose turn comes gets the rework, for the other waits for it', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER), blockedBy: [1] }], async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo 2\nthree\n' }, AFTER);
+  await w.answer(1, 'send back', { text: 'And the second line.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo 2 1\nthree\n' });
+  w.main({ 'shared.txt': 'one\ntwo of main\nthree\n' });
+  await w.answer(1, 'bless'); await w.answer(2, 'bless');
+  assert.match(await w.look(), /#1: conflicts with main; back for rework/);
+  await w.claim(1);
+  w.solve('work/ER1.1', 'main', { 'shared.txt': 'one\ntwo of main 2 1\nthree\n' }, 'Take main in');
+  await w.push(1, bodyOf(1));
+  await w.answer(1, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1), w.at(2)], ['one\ntwo of main 2 1\nthree', 'closed', 'closed']);
+}));
