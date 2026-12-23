@@ -78,7 +78,7 @@ test('R3.g, R5.o: the look for the person asks for no comment of an output whose
   for (const n of free) { w.h.label(n, 'none', 'se:wait-output'); w.h.edit(n, { comments: 1 }); }
   w.h.counted = [];
   const { work } = await w.run([...COMMANDS.waiting, '--now']);
-  assert.ok(work['mb-89/se'] >= 1);
+  assert.ok(work['mb-89/SE'] >= 1);
   assert.deepStrictEqual(w.h.counted.filter((p) => free.some((n) => p.endsWith(`/${n}/comments`))), []);
 });
 

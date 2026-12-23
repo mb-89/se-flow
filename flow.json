@@ -853,7 +853,7 @@
         },
         {
           "id": "wake",
-          "label": "Only for each repository that has work: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: their word was the go",
+          "label": "Only for each repository that has work: wake its integrator. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: their word was the go",
           "new": true
         },
         {
@@ -980,7 +980,7 @@
         },
         {
           "id": "end_twin",
-          "label": "The newest one ends itself",
+          "label": "The newest one says so and archives itself, as in the last step",
           "new": true
         },
         {
