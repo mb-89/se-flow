@@ -131,6 +131,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
   names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
   answered, and for the requirements in `serves`. (UC4, UC5)
+- e. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the bless until the issue goes back to
+  its design. A hand-in that changes them is refused, and the gate undoes an edit from outside and says so. Rows of Versions, the Implementation
+  and the Field report are free. The person's text of a bless with changes stands in the first commit of the build; the design
+  itself stays, and the Implementation says where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
+  longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back

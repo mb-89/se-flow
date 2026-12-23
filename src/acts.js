@@ -32,6 +32,7 @@ const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const kept = require('./template/kept.js');
+const edited = require('./template/edited.js');
 const claimOwner = require('./owner.js');
 const answers = require('./answers.js');
 const merge = require('./merge.js');
@@ -119,9 +120,10 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 // agent that does not hold; and private data.
 const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`), privateGaps(body));
 
-// What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
+// What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
+// person blessed (src/template/bless.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts)).map(clean).concat(privateGaps(body, card.body));
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), [bless.frozenChange(card.body, body, (opts || {}).comments, card.state)].filter(Boolean)).map(clean).concat(privateGaps(body, card.body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -208,7 +210,9 @@ const ACTS = {
       // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
-      const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
+      // The changes that came with the yes are the person's words: the design stays as blessed, and the build follows them.
+      const changes = r.act === 'bless-with-changes' && String(r.text || '').trim() ? `\n\nBlessed with these changes:\n\n${r.text.trim()}` : '';
+      const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}${changes}\n`;
       const carries = (r) => Array.isArray(r.history) && r.history.some((c) => c && c.commit && String(c.commit.message).trim() === message.trim());
       steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
       // A new branch from the base.
@@ -289,6 +293,11 @@ const ACTS = {
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    // What somebody wrote into the text while the work went on.
+    const { gone: lines, back } = edited.lost(o.comments, body);
+    for (const [ls, says] of [[lines, 'It lacks these lines, which somebody wrote into the text while the work went on'], [back, 'It has these lines again, which somebody took out while the work went on']]) {
+      if (ls.length) said.push(`${says}:\n\n${ls.slice(0, 10).map((l) => `> ${l}`).join('\n')}${ls.length > 10 ? `\n> and ${ls.length - 10} more` : ''}`);
+    }
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
     steps.push(comment(n, branch ? [said.join('\n\n'), new Text([merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
