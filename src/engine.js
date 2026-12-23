@@ -57,6 +57,8 @@ const guards = {
   'nobody would notice it, and it serves something': (c, ctx) => (c.comments ? require('./design-rule.js').judge(c, ctx || {}).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'a second agent found it weak': (c, ctx) => (c.comments && require('./design-rule.js').judge(c, ctx || {}).to === 'fix' ? null : 'no second agent found it wrong or weak'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
+  // Only who makes the change knows it (src/travel.js); the card alone does not say.
+  'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, card A1's checks of the card in its state.
   'its own checks fail': (c, ctx) => {

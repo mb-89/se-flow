@@ -385,6 +385,16 @@
       "new": true
     },
     {
+      "from": "input-blessed",
+      "to": "wait-input",
+      "act": "align",
+      "by": [
+        "tool"
+      ],
+      "guard": "something it rests on changed",
+      "new": true
+    },
+    {
       "from": "wait-output",
       "to": "sent-back",
       "act": "send back",
@@ -1516,6 +1526,13 @@
       "json": true
     },
     {
+      "cmd": "changed <id>...",
+      "who": "agent, person",
+      "says": "After a change is written in: tells each open issue that rests on it. With what, a requirement, decision or test says something new: the issue gets an open point, and a blessed design waits for the person again. With wording, only the words changed: a row in its Versions. Without either it lists the issues.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "gate --event <file>",
       "who": "tool",
       "says": "The gate on writes from outside: undoes a write on an issue that fails its template, and says why.",
@@ -1632,6 +1649,7 @@
       "push",
       "release",
       "new",
+      "changed",
       "look",
       "settings"
     ]

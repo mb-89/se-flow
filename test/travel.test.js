@@ -1,0 +1,148 @@
+// How a change travels to the open issues (SPEC R5.w, SE's F57.i and its test IT18). The checks are the real ones; GitHub is recorded.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+
+const travel = require('../src/travel.js');
+const { changed } = require('../src/commands/changed.js');
+const act = require('../src/node/act.js');
+const acts = require('../src/acts.js');
+const answers = require('../src/answers.js');
+const bless = require('../src/template/bless.js');
+const B = require('../src/body.js');
+const C = require('../src/template/checks.js');
+const kept = require('../src/template/kept.js');
+const template = require('../src/template/index.js');
+const { fake, issue, body: FULL } = require('./fixtures/acts/github.js');
+
+const L = acts.labelOf;
+const LONG = FULL.replace(/^implementation_trivial: true$/m, 'implementation_trivial: false').replace(/^serves: .*$/m, 'serves: [F12.b, Q9]');
+const DESIGN = LONG.slice(0, LONG.indexOf('\n## Implementation'));
+const OVERVIEW = LONG.slice(0, LONG.indexOf('\n## Design'));
+const WHAT = 'the list has at most 10 rows';
+const owner = (body) => ({ body, author_association: 'OWNER', user: { login: 'me' }, created_at: '2026-12-21T09:00:00Z' });
+
+// The open issues of a repository, each with its state, its text and its comments. What is written stands there for the next call.
+function world(cards) {
+  const store = {}, notes = {}, said = {};
+  for (const [n, c] of Object.entries(cards)) {
+    store[n] = issue(Number(n), [L(c.state)], { body: c.body || DESIGN });
+    notes[n] = (c.comments || []).map(owner);
+    said[`GET issues/${n}`] = () => store[n];
+    said[`PATCH issues/${n}`] = (b) => Object.assign(store[n], b);
+    said[`GET issues/${n}/comments?per_page=100&page=1`] = () => notes[n];
+    said[`POST issues/${n}/comments`] = (b) => { notes[n].push(owner(b.body)); return {}; };
+    said[`POST issues/${n}/labels`] = (b) => { store[n].labels.push(...b.labels.map((name) => ({ name }))); return {}; };
+    said[`GET issues/${n}/dependencies/blocking?per_page=100&page=1`] = c.blocking || [];
+    for (const s of ['wait-input', 'input-blessed', 'wait-output', 'design', 'build', 'sent-back', 'backlog']) {
+      said[`DELETE issues/${n}/labels/${encodeURIComponent(L(s))}`] = () => { store[n].labels = store[n].labels.filter((l) => l.name !== L(s)); return {}; };
+    }
+  }
+  said['GET issues?state=open&labels=se%3Apackage&per_page=100&page=1'] = () => Object.values(store);
+  const f = fake(said);
+  const state = (n) => acts.cardOf(store[n]).state;
+  return { ...f, store, notes, state, tell: (o) => changed(f.request, { ids: ['F12'], by: 'session:s1', ...o }) };
+}
+const points = (body, chapter = 'Design') => C.workItem(body).chapters[chapter].points.filter((p) => p.shape === 'open points');
+const answer = (body, tab = 'input') => bless.record({ tab, act: 'bless', body });
+
+test('R5.w: an issue rests on an ID that its front matter, its Overview or its Design names; an ID of its own rows is none', () => {
+  const card = (body) => ({ body });
+  const uses = (body, ...ids) => travel.uses(card(body), ids);
+  assert.deepStrictEqual(uses(DESIGN, 'F12', 'F12.b', 'F12.c', 'F1', 'Q9', 'Q90'), ['F12', 'F12.b', 'Q9']);
+  assert.deepStrictEqual(uses(DESIGN, 'O1', 'D1'), [], 'the first cell of a row is the row itself');
+  assert.deepStrictEqual(uses(DESIGN.replace('serves: [F12.b, Q9]', 'serves: [F12]\nin: ["DEC-7"]').replace(/^refs: .*$/m, 'refs: ["#3: it moves T4"]'), 'F12.b', 'DEC-7', 'T4', 'DEC-71'), ['F12.b', 'DEC-7', 'T4'], 'the whole holds each part');
+  const versions = DESIGN.replace(/^## Overview/m, '## Versions\n\n| Version | What changed |\n|---|---|\n| v1 | Took up F77 |\n\n## Overview');
+  assert.deepStrictEqual(uses(versions, 'F77'), []);
+  assert.deepStrictEqual(uses(DESIGN.replace(/^Bottom line:/m, 'It follows F77.\n\nBottom line:'), 'F77'), ['F77']);
+});
+
+test('R5.w: a wording change is a row in Versions: no point, and the bless stands', async () => {
+  const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input', body: DESIGN.replace('F12.b, ', '') } });
+  const [one, ...more] = await w.tell({ wording: 'rows is lines now' });
+  assert.deepStrictEqual([one.number, one.uses, one.did, more.length], [5, ['F12'], 'a row in its Versions', 0]);
+  const now = w.store[5].body;
+  assert.match(now, /\| Align \| session:s1 \| F12: rows is lines now \|/);
+  assert.strictEqual(points(now).length, points(DESIGN).length);
+  assert.ok(bless.standsFor(now, answers.newest(w.notes[5])), 'the bless still fits');
+  assert.strictEqual(w.state(5), 'input-blessed');
+  assert.ok(!w.writes().some((c) => c.path.startsWith('issues/6')), 'an issue that does not use it stays as it is');
+  assert.strictEqual((await w.tell({ wording: 'rows is lines now' }))[0].did, 'says it already');
+  assert.strictEqual(w.store[5].body, now);
+});
+
+test('R5.w: a changed decision is one open point in each open issue that rests on it, and a blessed design waits for the person', async () => {
+  const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input' }, 7: { state: 'wait-output', body: LONG } });
+  const had = points(DESIGN).length;
+  const out = await w.tell({ what: WHAT });
+  assert.deepStrictEqual(out.map((x) => [x.number, x.did]), [[5, 'an open point, and its design waits for the person again'], [6, 'an open point of its Design'], [7, 'an open point of its Implementation']]);
+  assert.deepStrictEqual([5, 6, 7].map(w.state), ['wait-input', 'wait-input', 'wait-output']);
+  for (const [n, ch] of [[5, 'Design'], [6, 'Design'], [7, 'Implementation']]) {
+    const all = points(w.store[n].body, ch), p = all[all.length - 1];
+    assert.strictEqual(p.text, `Align with F12: ${WHAT}`);
+    assert.ok(C.isQuestion(p), 'it asks the person');
+    assert.deepStrictEqual(template.gaps(w.store[n].body, w.state(n)), [], `#${n} passes its check`);
+  }
+  assert.strictEqual(points(w.store[5].body).length, had + 1);
+  // The label goes before the text: a text with a yes is frozen.
+  const five = w.writes().filter((c) => c.path.startsWith('issues/5')).map((c) => `${c.method} ${c.path}`);
+  assert.ok(five.indexOf('POST issues/5/labels') < five.indexOf('PATCH issues/5'), five.join(', '));
+  assert.match(w.notes[5][1].body, /waits for you again: F12 changed/);
+  // The same call once more: one point, and no comment.
+  const before = JSON.stringify([w.store, w.notes]);
+  assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));
+  assert.strictEqual(JSON.stringify([w.store, w.notes]), before);
+});
+
+test('R5.w: an issue with no design yet takes it into `inherited`', async () => {
+  const w = world({ 5: { state: 'backlog', body: OVERVIEW } });
+  assert.strictEqual((await w.tell({ what: WHAT }))[0].did, 'an entry of its inherited points');
+  assert.deepStrictEqual(B.front(w.store[5].body).fields.inherited, [`F12: ${WHAT}`]);
+  assert.strictEqual(w.state(5), 'backlog');
+});
+
+test('R5.w: an issue in work gets a comment, and its next hand-in keeps the point or answers it', async () => {
+  const w = world({ 5: { state: 'design', comments: ['Handed in (wait-input).'] }, 6: { state: 'build' }, 7: { state: 'sent-back' } });
+  const out = await w.tell({ what: WHAT });
+  assert.ok(out.every((x) => x.did === 'a comment, which the next hand-in keeps or answers'), JSON.stringify(out));
+  assert.ok([5, 6, 7].every((n) => w.store[n].body === DESIGN), 'the text of a claimed issue is its worker\'s');
+  const note = w.notes[5][1].body;
+  assert.ok(note.startsWith(`F12 changed: ${WHAT}.`), note);
+  const gaps = kept.gaps(acts.cardOf(w.store[5]), DESIGN, { comments: w.notes[5] });
+  assert.strictEqual(gaps.length, 1);
+  assert.match(gaps[0], /Align with F12/);
+  const answered = DESIGN.replace('\n### Open points\n', '\n### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH9 | OP1: F12 fits, the list was short already | A longer list | It has 5 rows. |\n\n### Open points\n');
+  assert.notStrictEqual(answered, DESIGN);
+  assert.deepStrictEqual(kept.gaps(acts.cardOf(w.store[5]), answered, { comments: w.notes[5] }), []);
+  assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));
+});
+
+test('R5.w: where the point makes the text untrue, the issue goes back to its worker', async () => {
+  const body = DESIGN.replace(/\n### Open points\n[^]*?(?=\nBottom line:)/, '\n').replace(/^implementation_trivial: false$/m, 'implementation_trivial: true');
+  const base = template.gaps(body, 'input-blessed');
+  const w = world({ 5: { state: 'input-blessed', body } });
+  const [one] = await w.tell({ what: WHAT });
+  assert.strictEqual(one.did, 'back to its worker, with a comment', base.join('; '));
+  assert.strictEqual(w.state(5), 'sent-back');
+  assert.strictEqual(w.store[5].body, body);
+  assert.match(w.notes[5].map((c) => c.body).join('\n'), /Align with F12[^]*Sent back by the tool/);
+});
+
+test('R5.w: with no option, and with a dry run, nothing is written', async () => {
+  const w = world({ 5: { state: 'input-blessed' } });
+  assert.deepStrictEqual(await w.tell({}), [{ number: 5, title: w.store[5].title, state: 'input-blessed', uses: ['F12'] }]);
+  assert.match((await w.tell({ what: WHAT, dry: true }))[0].did, /waits for the person again/);
+  assert.deepStrictEqual(w.writes(), []);
+});
+
+test('R5.w: a result that goes back names the open issues that wait for it; a design does not', async () => {
+  const blocking = [{ number: 12, state: 'open' }, { number: 13, state: 'closed' }, { number: 14, state: 'open' }];
+  const w = world({ 5: { state: 'wait-output', body: LONG, blocking }, 6: { state: 'wait-input', blocking } });
+  const back = (n) => act.run(n, 'send back', { text: 'The list is too long.', role: 'person' }, { request: w.request, repo: w.repo, env: {} });
+  await back(5);
+  await back(6);
+  assert.strictEqual(answers.newest(w.notes[5]).text, 'The list is too long.\n\nBuilt on it, and waiting: #12, #14.');
+  assert.strictEqual(answers.newest(w.notes[6]).text, 'The list is too long.');
+  const [say] = acts.steps({ ...acts.cardOf(issue(5, [L('wait-output')], { body: LONG })) }, 'merge fails', { text: 'It did not merge.', waiting: ['#12'] }).steps;
+  assert.match(say.body.body, /It did not merge\.\n\nBuilt on it, and waiting: #12\./);
+});

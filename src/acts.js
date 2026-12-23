@@ -20,7 +20,8 @@
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; tests: whether a design brings
 //                 its tests (red_tests), red: the rows of their run (src/node/red.js), contracts: the files of the setting
 //   bless       { role, text?, lines?, notes?, forwards? }                        with text: bless-with-changes; forwards: src/forward.js
-//   send back   { role, text, lines?, notes? }                                    needs a reason
+//   send back   { role, text, lines?, notes?, waiting? }                          needs a reason; waiting: the open issues that
+//                 wait for it, as text. `merge fails` takes them too
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
@@ -374,13 +375,19 @@ const ACTS = {
     const t = transition(card.state, 'merge fails', 'tool');
     // After a yes: what the text said then, so that the yes may stand for what comes back (src/merge.js yesBefore).
     const rows = card.state === 'done' ? bless.rowsOf(card.body) : undefined;
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text, { rows, conflict: o.conflict }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', withWaiting(o.text, o.waiting), { rows, conflict: o.conflict }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+  },
+  // Something that a blessed design rests on changed (src/travel.js): it waits for the person again, with the open point in
+  // its text. The label goes first: while it says blessed, the text is frozen.
+  align(card, o) {
+    const t = transition(card.state, 'align', 'tool');
+    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], stateLabels(card)), { method: 'PATCH', path: `issues/${card.number}`, body: { body: o.body } }, comment(card.number, o.text)] };
   },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.
@@ -415,12 +422,15 @@ const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels
 const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
 const byTool = (card, act, text, more = {}) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text, ...more }));
 
+// The reason of a result that goes back, with the open issues that wait for it (F57.i): they stand still until it is done.
+const withWaiting = (text, waiting) => [String(text || '').trim(), waiting && waiting.length ? `Built on it, and waiting: ${waiting.join(', ')}.` : ''].filter(Boolean).join('\n\n');
+
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {
   const tab = bless.TAB[card.state];
   const t = transition(card.state, move, o.role);
   const n = card.number;
-  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes, forwards: o.forwards }))];
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: act === 'send-back' ? withWaiting(o.text, o.waiting) : o.text, lines: o.lines, notes: o.notes, forwards: o.forwards }))];
   steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
   return { from: card.state, to: t.to, steps, act };
 }

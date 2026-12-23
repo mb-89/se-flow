@@ -71,15 +71,15 @@ async function blessed(request, target, path) {
 
 const pointHead = () => template.get('work-item').heads['open points'];
 
-// The body with the open point at the end of the list of its Design.
-function withPoint(body, from, fix) {
+// The body with an open point at the end of the list of the chapter; its cells without the ID.
+function withPoint(body, cells, chapter = 'Design') {
   const all = B.lines(body), lines = all.map((l) => l.text);
-  const start = all.findIndex((l) => l.level === 2 && B.same(l.name, 'Design'));
+  const start = all.findIndex((l) => l.level === 2 && B.same(l.name, chapter));
   const after = (f, i, end) => { for (let k = i + 1; k < end; k++) if (f(all[k])) return k; return -1; };
   const next = after((l) => l.level === 2 || l.level === 1, start, all.length);
   const end = next < 0 ? all.length : next;
   const ids = all.filter((l) => l.row).map((l) => /^OP(\d+)$/.exec(B.cells(l.text)[0])).filter(Boolean).map((m) => Number(m[1]));
-  const row = versions.lineOf([`OP${Math.max(0, ...ids) + 1}`, fix, `Found at the bless of ${from}.`, 'design', `${from} is done; the fix belongs to this design.`, 'Take the fix into this design.', '']);
+  const row = versions.lineOf([`OP${Math.max(0, ...ids) + 1}`, ...cells]);
   const [head, rule] = template.table(pointHead(), []);
   const list = after((l) => l.level === 3 && B.same(l.name, 'Open points'), start, end);
   if (list < 0) {
@@ -122,7 +122,7 @@ function holds(body, from, fix) {
 function written(target, from, fix, name) {
   const body = target.body;
   if (holds(body, from, fix)) return body;
-  const put = B.chapter(body, 'Design') ? withPoint(body, from, fix) : withInherited(body, `${from}: ${fix}`);
+  const put = B.chapter(body, 'Design') ? withPoint(body, [fix, `Found at the bless of ${from}.`, 'design', `${from} is done; the fix belongs to this design.`, 'Take the fix into this design.', '']) : withInherited(body, `${from}: ${fix}`);
   const checks = (b) => template.gaps(b, target.state).concat(trivial.gaps(b));
   const had = checks(body);
   const gaps = checks(put).filter((g) => !had.includes(g));
@@ -162,4 +162,4 @@ async function forward(request, card, lines, { write = true } = {}) {
 // The entries of `inherited` that a design answers, by the issue they came from.
 const sourceOf = (entry) => (/^((?:[\w.-]+\/[\w.-]+)?#\d+):\s/.exec(entry) || [])[1] || null;
 
-module.exports = { split, forward, inheritedOf, sourceOf, FORM };
+module.exports = { split, forward, inheritedOf, sourceOf, pages, plain, withPoint, withInherited, FORM };
