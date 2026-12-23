@@ -5927,6 +5927,8 @@ async function onPlan(b, fake, o) {
   await r.page.waitForSelector('.rd-left button, #plan-unread:not([hidden])');
   return r;
 }
+// Everything is read: the lists, the links and the done ones.
+const wholePlan = (page) => until(() => page.evaluate(() => !!document.querySelector('.rd-map .line-done') && !/[?+]/.test(document.querySelector('.rd-left').textContent)), 10000, 'all of the Plan');
 const inSet = async (page, id) => { const b = await page.$('[data-set="' + id + '"]'); return b ? parseInt(await b.textContent(), 10) : null; };
 const linesOf = (page) => page.$$eval('.rd-line', (l) => l.map((x) => x.dataset.line).join(' '));
 const sheetRows = (page) => page.$$eval('.rd-sheet .rd-body > .rd-list > li', (l) => l.map((x) => (x.dataset.roadItem ? x.dataset.roadItem.split('#')[1] : x.textContent)).join(' '));
@@ -5940,11 +5942,11 @@ test('R5.x: the Plan has a line for each branch, the borders, and the goals; a t
   onRoad(fake, 4, 'AB1 The goal', 'none', { blockedBy: [2, 3], body: '---\nkind: milestone\nestimate_min: 10\n---\n' });
   onRoad(fake, 5, 'AB1.0 Done', 'none', { state: 'closed', state_reason: 'completed' });
   const { page, errors } = await onPlan(b, fake);
-  await until(async () => (await inSet(page, 'done')) === 1, 5000, 'the done one');
+  await wholePlan(page);
   eq((await page.textContent('.rd-totals')).trim(), '1 done3 wait for you3 blocked', 'the totals: the goal is blocked too');
   eq(await page.$$eval('.rd-marks button', (l) => l.map((x) => x.textContent).join()), '1built,1provisional,1designed,1no design', 'the marks: the goal is counted too');
   eq(await page.textContent('.rd-map .line-done'), '1/4', 'done of all under the name');
-  await until(async () => /AB1\.1 One.*3blocked/.test(await page.textContent('.rd-rest')), 5000, 'what the person can free');
+  await until(async () => (await page.textContent('.rd-rest')).startsWith('Waiting for you, blocks mostAB1.1 Oneresult waits for youblocks 3'), 5000, 'what the person can free: ' + await page.textContent('.rd-rest'));
   await page.tap('[data-line="AB"]', { position: { x: 20, y: 10 } });
   eq(await sheetRows(page), '1 doneAB1.0 Done 1 built 2 3 designed', 'the line, with its borders');
   await page.tap('.rd-sheet [data-road-item="acme/proj#3"] .rd-row');
@@ -5969,15 +5971,17 @@ test('R5.x: the Plan opens on the band between the borders; a scroll of the pers
   branch(fake, 'AB', 1, 90, (k) => (k < 50 ? 'built' : k < 80 ? 'design' : 'none'));
   for (const viewport of [THUMB, { width: 360, height: 740 }, { width: 1280, height: 600 }]) {
     const { page, ctx } = await onPlan(b, fake, { viewport, touch: viewport.width < 900 });
-    await until(async () => (await bandOf(page)).scroll > 0, 5000, 'the jump at ' + viewport.width);
+    // The list came in page by page: the band is in sight, wherever the first map put it.
+    await wholePlan(page);
     await scrollRests(page);
-    const at = await bandOf(page), mid = (at.top + at.low) / 2, screen = (at.head + viewport.height) / 2;
-    assert(Math.abs(mid - screen) < 30, viewport.width + ' px: the band is in the middle: ' + mid + ' of ' + screen);
-    // From another view it opens there again.
+    const first = await bandOf(page);
+    assert(first.scroll > 0 && first.top >= first.head && first.low <= viewport.height, viewport.width + ' px: in sight: ' + JSON.stringify(first));
+    // With all of it on the device it opens in the middle.
     await page.click('#tabs [data-tab="queues"]');
     await page.evaluate(() => scrollTo(0, 0));
     await page.click('#tabs [data-tab="plan"]');
-    await until(async () => Math.abs((await bandOf(page)).top - at.top) < 30, 5000, 'opened again');
+    const middle = async () => { const at = await bandOf(page); return (at.top + at.low) / 2 - (at.head + viewport.height) / 2; };
+    await until(async () => Math.abs(await middle()) < 30, 5000, viewport.width + ' px: the band in the middle');
     await ctx.close();
   }
   const { page } = await onPlan(b, fake, { init: () => { const t = setInterval(() => { dispatchEvent(new Event('wheel')); if (document.body && document.body.dataset.ready) clearInterval(t); }, 5); } });
@@ -6004,6 +6008,7 @@ test('R5.x: a tap on a line opens the nearest stop in the sheet, and the stop st
   branch(fake, 'AB', 1, 70, 'design');
   branch(fake, 'CD', 101, 4, 'none');
   const { page, errors } = await onPlan(b, fake);
+  await wholePlan(page);
   await page.evaluate(() => scrollTo(0, 60));
   await scrollRests(page);
   const stops = await page.$$eval('.rd-map .stop > circle:first-child', (l) => l.map((c) => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }));
@@ -6057,7 +6062,7 @@ test('R5.x: Answer opens MVP on that issue and keeps the text typed there', asyn
   assert(await page.isVisible('#swipe') && !(await page.isVisible('#plan')), 'in MVP');
   eq(await page.inputValue('#sw-text'), '', 'with its own text');
   await page.tap('#tabs [data-tab="plan"]');
-  await page.tap('[data-set="you"]');
+  eq(await page.textContent('.rd-sheet h3'), 'Waiting for you 4', 'back in the list they came from');
   await page.tap('.rd-sheet [data-road-item="acme/proj#' + first + '"] .rd-row');
   await page.tap('.rd-sheet .rd-answer');
   eq(await page.inputValue('#sw-text'), 'half a sentence', 'the text of the first one');
@@ -6166,6 +6171,7 @@ test('R5.x: a poll that brings nothing new draws nothing; one that does keeps th
   onRoad(fake, 201, 'CD41 Being built', 'blessed');
   const { page } = await onPlan(b, fake);
   await until(async () => (await bandOf(page)).scroll > 0, 5000, 'the jump');
+  await wholePlan(page);
   eq(await linesOf(page), 'AB CD', 'the longest way first');
   await page.evaluate(() => { document.querySelector('.rd-map svg').id = 'was'; });
   // A change that no part of the road shows: the list is drawn again, the map is not.
@@ -6221,6 +6227,11 @@ test('R5.x: no issue, one issue', async (b, fake) => {
   await until(async () => (await page.$$('.rd-map .stop')).length === 1, 5000, 'one stop');
   eq(await linesOf(page), 'AB', 'its own name');
   eq((await page.innerText('#road')).replace(/\s+/g, ' ').trim(), '1 done 1 no design AB 1/2 built designed', 'both borders, no 0, no other word');
+  fake.change(1, (i) => { i.body = '---\nkind: milestone\nestimate_min: 10\n---\n'; });
+  await until(async () => (await page.$$('.rd-goal')).length === 1, 5000, 'nothing but a goal');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="plan"]');
+  eq((await page.innerText('#road')).replace(/\s+/g, ' ').trim(), '1 done 1 no design AB1 0 to go One', 'no empty map');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
@@ -6239,6 +6250,249 @@ test('R5.x: map and "All issues" show the same issues', async (b, fake) => {
   await ready(page);
   await openPlan(page);
   eq(await both(), '1,2,3,5,6,7', 'the person set the iteration');
+});
+
+// What the Plan said at any moment: its numbers, the places of the goals, and where the band stood on the screen.
+const watchPlan = () => {
+  window.said = [];
+  const look = () => {
+    const q = (s) => [...document.querySelectorAll(s)], t = (s) => q(s).map((x) => x.textContent);
+    if (q('.rd-map .e-built').length && !document.querySelector('#plan').hidden) {
+      const now = { blocked: (t('[data-set="blocked"] b')[0] || 'none'), goals: t('.rd-goal').map((x) => x.replace(/^(\S+?\d) ?([\d?+]+) to go.*$/, '$1 $2')).join(', '), done: q('.rd-line').map((l, n) => l.dataset.line + ' ' + (t('.line-done')[n] || '')).join(', '), held: t('.rd-held b').join(),
+        mid: Math.round((q('.rd-map .e-built')[0].getBoundingClientRect().top + q('.rd-map .e-design')[0].getBoundingClientRect().bottom) / 2), low: Math.round(q('.rd-map .e-design')[0].getBoundingClientRect().bottom), y: Math.round(scrollY) };
+      if (JSON.stringify(now) !== JSON.stringify(said[said.length - 1])) said.push(now);
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+const isLink = (r) => /\/dependencies\//.test(r.path);
+
+test('R5.x: until the links and the done issues are read each number says that there may be more, and the goals keep their places', async (b, fake) => {
+  onRoad(fake, 1, 'AB1 First', 'built');
+  for (let n = 2; n <= 7; n += 1) onRoad(fake, n, 'AB' + n + ' Next', 'design', { blockedBy: [n - 1] });
+  const goal = { body: '---\nkind: milestone\nestimate_min: 10\n---\n' };
+  onRoad(fake, 20, 'GO1 Leads on', 'none', { ...goal, blockedBy: [3] });
+  onRoad(fake, 21, 'GO2 The end', 'none', { ...goal, blockedBy: [7, 20] });
+  onRoad(fake, 22, 'GO3 Alone', 'none', { ...goal, blockedBy: [7] });
+  onRoad(fake, 40, 'AB40 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (let n = 1; n <= 4; n += 1) onRoad(fake, n, 'AB9' + n + ' Done there', 'none', { repo: 'acme/other', state: 'closed', state_reason: 'completed' });
+  onRoad(fake, 9, 'CD1 Elsewhere', 'design', { repo: 'acme/other' });
+  let stop = true;
+  fake.delayFn = (r) => (isLink(r) ? 120 : isClosedRead(r) && r.path.includes('/other/') ? 700 : 0);
+  // GitHub says no to the links at first, as it does where the page has asked too much.
+  fake.failFn = (r) => (stop && isLink(r) ? { status: 500, body: { message: 'no' } } : null);
+  const { page } = await open(b, fake, { view: 'mvp', viewport: THUMB, touch: true, poll: 300, storage: { 'se-flow.repos': 'acme/proj\nacme/other' }, init: watchPlan });
+  await ready(page);
+  await page.tap('#tabs [data-tab="plan"]');
+  await page.waitForSelector('.rd-goal');
+  eq(await page.textContent('[data-set="blocked"]'), '? blocked', 'nothing is known yet');
+  assert((await page.$$eval('.rd-left-over', (l) => l.map((x) => x.textContent))).every((x) => /^(\?|\d+\+) to go$/.test(x)), 'the goals: ' + await page.textContent('.rd-goals'));
+  // By script: the answers that come in draw the page again and again.
+  const press = (sel) => page.$eval(sel, (x) => x.click());
+  await press('.rd-goal');
+  assert(/(\?|\+) to go$/.test(await page.textContent('.rd-sheet h3')), 'its list: ' + await page.textContent('.rd-sheet h3'));
+  await press('.rd-sheet [aria-label="Close"]');
+  await press('[data-set="blocked"]');
+  eq(await page.textContent('.rd-sheet h3'), 'Blocked ?', 'the list of the blocked');
+  await press('.rd-sheet [aria-label="Close"]');
+  stop = false;
+  await wholePlan(page);
+  const said = await page.evaluate(() => window.said), last = said[said.length - 1];
+  eq(last.blocked, '9', 'the blocked');
+  eq(await page.$$eval('.rd-goal-col', (l) => l.map((x) => [...x.querySelectorAll('.rd-goal-name')].map((g) => g.textContent).join(' ')).join(' | ')), 'GO13 to go GO28 to go | GO37 to go', 'the goals: one that leads into another above it');
+  eq(last.done, 'AB 5/12, CD 0/1', 'done of all');
+  const bad = said.filter((x) => (!/[?+]/.test(x.blocked) && x.blocked !== '9') || x.goals.split(', ').some((g) => !/[?+]/.test(g) && !last.goals.includes(g)) || x.done.split(', ').some((d) => /\/\d/.test(d) && !last.done.includes(d)));
+  eq(JSON.stringify(bad), '[]', 'no number that is firm and wrong');
+  const places = said.map((x) => x.goals.replace(/ [\d?+]+/g, '')).filter((x, n, all) => x !== all[n - 1]);
+  assert(places.length <= 2, 'the goals changed places: ' + places.join(' | '));
+});
+
+test('R5.x: the Plan opens on the band with the first map, and the band stands still while the rest is read', async (b, fake) => {
+  branch(fake, 'AB', 1, 34, (k) => (k < 6 ? 'built' : 'design'), { blockedBy: [90] });
+  onRoad(fake, 90, 'CD1 Before all', 'built');
+  for (let n = 101; n <= 130; n += 1) onRoad(fake, n, 'AB' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  const opened = async (viewport, slow) => {
+    fake.delayFn = (r) => (slow && isClosedRead(r) ? slow : slow && isLink(r) ? 300 : 0);
+    const { page, ctx } = await open(b, fake, { view: 'mvp', viewport, touch: true, init: watchPlan });
+    await ready(page);
+    await page.tap('#tabs [data-tab="plan"]');
+    await wholePlan(page);
+    await scrollRests(page);
+    const said = await page.evaluate(() => window.said);
+    await ctx.close();
+    return said;
+  };
+  const tall = await opened({ width: 360, height: 1400 }, 0), whole = tall[tall.length - 1];
+  assert(whole.y === 0 && whole.low < 1300, 'in sight from the top: ' + JSON.stringify(whole));
+  // On this screen the first map fits, and the whole one does not. A slow network: the done ones come after more than 5 s.
+  const height = whole.low - 40, said = await opened({ width: 360, height }, 5600), end = said[said.length - 1];
+  assert(said[0].y === 0 && said[0].low < height && end.y > 0, 'the case: ' + JSON.stringify([said[0], end]));
+  for (const x of said) assert(x.low <= height && Math.abs(x.mid - said[0].mid) <= 50, 'the band is in sight, where it was: ' + JSON.stringify(said));
+  // On this one not even the first does: the page is there at once, and nothing moves later.
+  const low = 420, small = await opened({ width: 360, height: low }, 600);
+  assert(small[0].y > 0, 'at once: ' + JSON.stringify(small[0]));
+  for (const x of small) assert(Math.abs(x.mid - (53 + low) / 2) < 30, 'and it stays: ' + JSON.stringify(small));
+});
+
+test('R5.x: a repository that comes or goes while the Plan is open orders the lines anew', async (b, fake) => {
+  for (const [k, name] of ['CK', 'MO', 'PG', 'PS', 'RD', 'SE', 'TP', 'UX', 'WW', 'ZZ'].entries()) for (let n = 0; n < 3 + k; n += 1) onRoad(fake, 100 * k + n + 1, name + (n + 1) + ' Issue', 'design', { repo: 'acme/other' });
+  branch(fake, 'AB', 1, 6, 'design');
+  const { page } = await onPlan(b, fake, { storage: { 'se-flow.repos': 'acme/proj\nacme/other' } });
+  await wholePlan(page);
+  const all = 'ZZ WW UX TP SE RD AB PS others';
+  eq(await linesOf(page), all, 'the longest way first');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/other"]');
+  await until(async () => (await linesOf(page)) === 'AB', 5000, 'no line that has nothing');
+  eq(await page.textContent('.rd-map .line-done'), '0/6', 'its numbers');
+  await page.click('#where [data-act="add"]');
+  await page.fill('#a-repo', 'acme/other');
+  await page.click('#a-add');
+  await until(async () => (await linesOf(page)) === all, 10000, 'the same as before');
+});
+
+test('R5.x: what a number or a branch name marks stands above the sheet', async (b, fake) => {
+  branch(fake, 'TPL', 1, 30, 'design');
+  branch(fake, 'PS', 101, 20, (k) => (k < 8 ? 'built' : k < 14 ? 'design' : 'none'));
+  for (let n = 201; n <= 240; n += 1) onRoad(fake, n, 'PS' + n + ' Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (const viewport of [THUMB, { width: 360, height: 740 }]) {
+    const { page, ctx } = await onPlan(b, fake, { viewport });
+    await wholePlan(page);
+    const lit = () => page.evaluate(() => { const [top] = [document.querySelector('.rd-sheet').getBoundingClientRect().top], head = document.querySelector('header').getBoundingClientRect().bottom, l = [...document.querySelectorAll('.rd-map .stop.on')].map((e) => e.getBoundingClientRect()); return [l.filter((r) => r.top >= head && r.bottom <= top).length, l.length]; });
+    for (const [sel, least] of [['[data-set="built"]', 1], ['[data-set="design"]', 0.8], ['[data-set="none"]', 1], ['[data-line="TPL"]', 0.9], ['[data-line="PS"]', 0.8]]) {
+      const o = sel.includes('line') ? { position: { x: 20, y: 10 } } : {};
+      await page.evaluate(() => scrollTo(0, 0));
+      const y = await page.evaluate(() => scrollY);
+      await page.tap(sel, o);
+      const [seen, of] = await lit();
+      assert(of > 5 && seen >= of * least, sel + ' at ' + viewport.width + ': ' + seen + ' of ' + of);
+      await page.tap('.rd-sheet [aria-label="Close"]');
+      eq(await page.evaluate(() => scrollY), y, 'closed, the page is where it was');
+    }
+    await ctx.close();
+  }
+});
+
+test('R5.x: an opened row shows its buttons, and the list of the page behind the sheet stays as it was', async (b, fake) => {
+  for (let n = 1; n <= 12; n += 1) onRoad(fake, n, 'AB' + n + ' Waits', 'design');
+  for (let n = 1; n <= 12; n += 1) onRoad(fake, 100 + n, 'CD' + n + ' Is held', 'none', { blockedBy: [n] });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  const behind = () => page.$$eval('.rd-rest .rd-item', (l) => l.length + ' ' + l.filter((x) => x.querySelector('[aria-expanded="true"]')).length);
+  await until(async () => (await behind()) === '7 0', 5000, 'six, and the rest');
+  const inSight = (box) => page.evaluate((q) => { const r = document.querySelector(q + ' .rd-answer').getBoundingClientRect(); return r.top > 53 && r.bottom <= innerHeight; }, box);
+  await page.tap('[data-set="you"]');
+  const last = await page.evaluate(() => { const end = document.querySelector('.rd-body').getBoundingClientRect().bottom, l = [...document.querySelectorAll('.rd-sheet .rd-row')].filter((r) => r.getBoundingClientRect().bottom <= end); return l[l.length - 1].closest('[data-road-item]').dataset.roadItem; });
+  await page.tap('.rd-sheet [data-road-item="' + last + '"] .rd-row');
+  assert(await inSight('.rd-sheet'), 'Answer in the sheet');
+  eq(await behind(), '7 0', 'the page behind it');
+  // Answer, and back: the same list at the same place.
+  const at = () => page.$eval('.rd-sheet [data-road-item="' + last + '"]', (x) => [Math.round(x.getBoundingClientRect().top), x.querySelector('.rd-row').getAttribute('aria-expanded'), document.querySelector('.rd-sheet h3').textContent].join());
+  const was = await at();
+  await page.tap('.rd-sheet .rd-answer');
+  await page.tap('#tabs [data-tab="plan"]');
+  eq(await at(), was, 'back from Answer');
+  // From another view the Plan opens new.
+  await page.tap('#tabs [data-tab="queues"]');
+  await page.tap('#tabs [data-tab="plan"]');
+  assert(!(await page.isVisible('.rd-sheet')), 'no sheet');
+  // In the list of the page too.
+  const row = await page.$('.rd-rest .rd-item:nth-child(6) .rd-row');
+  await page.evaluate(() => scrollTo(0, 0));
+  await row.evaluate((e) => { scrollBy(0, e.getBoundingClientRect().bottom - innerHeight); });
+  await row.tap();
+  assert(await inSight('.rd-rest'), 'Answer in the list of the page');
+});
+
+test('R5.x: a milestone is a goal, and in no number of the issues', async (b, fake) => {
+  branch(fake, 'AB', 1, 4, 'none');
+  fake.add({ number: 50, title: 'First release', labels: ['se:milestone'], body: '---\nkind: milestone\n---\n', blockedBy: [1, 2, 3] });
+  onRoad(fake, 9, 'AB9 After it', 'none', { blockedBy: [50] });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  eq((await page.textContent('.rd-goal')).trim(), '#503 to goFirst release', 'the goal');
+  eq(await page.textContent('.rd-marks'), '5no design', 'the numbers');
+  await page.tap('.rd-goal');
+  eq(await sheetRows(page), '1 2 3 50', 'its way');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#50"] .rd-row');
+  await page.tap('.rd-sheet .rd-chips button >> text=AB9');
+  eq(await page.textContent('.rd-sheet h3'), 'AB 5 open', 'what waits for it');
+  await page.tap('.rd-sheet .rd-chips button >> text=#50');
+  eq(await page.textContent('.rd-sheet h3'), '#50 3 to go', 'and back');
+});
+
+test('R5.x: while GitHub wants the page to wait the Plan asks nothing, and then it reads', async (b, fake) => {
+  branch(fake, 'AB', 1, 4, 'none', { blockedBy: [9] });
+  onRoad(fake, 9, 'AB9 Before them', 'none');
+  onRoad(fake, 10, 'AB10 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  // Its minute is short.
+  const init = () => { const { setTimeout } = window; window.setTimeout = (fn, ms, ...x) => setTimeout(fn, ms === 60000 ? 300 : ms, ...x); };
+  for (const view of ['queues', 'mvp']) {
+    const { page, ctx } = await open(b, fake, { view, poll: 300, viewport: THUMB, init });
+    await ready(page);
+    fake.failFn = () => ({ status: 403, headers: { 'Retry-After': '3' }, body: { message: 'You have exceeded a secondary rate limit.' } });
+    await until(() => page.evaluate(() => document.querySelector('#banner').dataset.kind === 'paused'), 5000, 'the pause');
+    const n = fake.log.length;
+    await page.click('#tabs [data-tab="plan"]');
+    await page.waitForTimeout(1500);
+    eq(fake.log.slice(n).map((r) => r.path).join(), '', 'from ' + view + ': nothing is asked');
+    fake.failFn = null;
+    await wholePlan(page);
+    eq(await inSet(page, 'done'), 1, 'and all is read after it');
+    await ctx.close();
+  }
+});
+
+test('R5.x: a done issue stays on its line, also where the ID stands only in its text', async (b, fake) => {
+  for (let n = 1; n <= 6; n += 1) onRoad(fake, n, 'Write part ' + n, 'none', { body: '---\nid: AB' + n + '\nestimate_min: 10\n---\n' });
+  branch(fake, 'CD', 11, 4, 'none');
+  onRoad(fake, 21, 'Closed before', 'none', { body: '---\nid: AB21\nestimate_min: 10\n---\n', state: 'closed', state_reason: 'completed' });
+  const { page } = await onPlan(b, fake);
+  await wholePlan(page);
+  for (const n of [1, 2]) fake.change(n, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
+  await until(async () => (await inSet(page, 'done')) === 3, 5000, 'they are done');
+  eq(await page.$$eval('.rd-line', (l) => l.map((x, n) => x.dataset.line + ' ' + document.querySelectorAll('.line-done')[n].textContent).join()), 'AB 3/7,CD 0/4', 'on the line of their ID');
+});
+
+test('R5.x: a record of the done issues in another shape is read anew, and stops nothing', async (b, fake) => {
+  branch(fake, 'AB', 1, 3, 'none');
+  onRoad(fake, 9, 'AB9 Done', 'none', { state: 'closed', state_reason: 'completed' });
+  for (const kept of ['null', '[]', '7', 'no json', '{"acme/proj":[1]}', '{"acme/proj":null}', '{"acme/proj":{"at":"2026-01-01T00:00:00Z","list":[7]}}', '{"acme/proj":{"at":"","list":{}}}']) {
+    const { page, ctx, errors } = await open(b, fake, { view: 'plan', viewport: THUMB, storage: { 'se-flow.plan-done': kept } });
+    await ready(page);
+    await until(async () => (await inSet(page, 'done')) === 1, 5000, kept);
+    eq(JSON.stringify(errors), '[]', kept);
+    await ctx.close();
+  }
+});
+
+test('R5.x: the words "built" and "designed" lie on no stop and on no thick line', async (b, fake) => {
+  const free = async (o) => {
+    const { page, ctx } = await onPlan(b, fake, o);
+    await wholePlan(page);
+    const hit = await page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect(), bad = [], words = [...document.querySelectorAll('.rd-map .edge-word')];
+      const over = (a, z) => a.left < z.right && a.right > z.left && a.top + 3 < z.bottom && a.bottom - 3 > z.top;
+      for (const w of words) {
+        const a = box(w);
+        for (const s of document.querySelectorAll('.rd-map .stop')) if (over(a, box(s))) bad.push(w.textContent + ' on a stop');
+        for (const p of document.querySelectorAll('.rd-map .join.many')) { const from = box(p.ownerSVGElement); for (let n = 0; n <= p.getTotalLength(); n += 3) { const c = p.getPointAtLength(n), at = { left: from.left + c.x, right: from.left + c.x, top: from.top + c.y, bottom: from.top + c.y }; if (over(a, at)) { bad.push(w.textContent + ' on a thick line'); break; } } }
+        if (a.left < 0 || a.right > innerWidth) bad.push(w.textContent + ' outside');
+      }
+      if (words.length !== 2 || over(box(words[0]), box(words[1]))) bad.push('one on the other');
+      return bad.join();
+    });
+    eq(hit, '', JSON.stringify(o));
+    await ctx.close();
+  };
+  branch(fake, 'AB', 1, 6, (k) => (k ? 'none' : 'design'));
+  await free({});
+  for (const [k, name] of ['TPL', 'PS', 'SE', 'RD', 'CK', 'PG', 'MOD', 'LN', 'QA'].entries()) branch(fake, name, 100 * (k + 1), 14 - k, (n) => (n < k ? 'built' : n < (k ? 9 : 99) ? 'design' : 'none'));
+  onRoad(fake, 2000, 'GO1 The goal', 'none', { body: '---\nkind: milestone\nestimate_min: 10\n---\n', blockedBy: Array.from({ length: 14 }, (_, n) => 100 + n).concat([800, 801, 802]) });
+  await free({});
+  await free({ viewport: { width: 360, height: 740 } });
+  await free({ viewport: { width: 1280, height: 900 }, touch: false });
 });
 
 test('R5.x: 400 issues draw in under 100 ms, on 9 lines at 412 px and 8 at 360 px, each 44 px wide or more', async (b, fake) => {
@@ -6282,12 +6536,15 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
         const light = (c) => { const [r, g, bl] = rgb(c); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
         const ground = (e) => { for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor; if (!/, 0\)$/.test(c)) return c; } return 'rgb(255,255,255)'; };
         const bad = [];
-        for (const e of document.querySelectorAll('#road button, #road a, #road summary, #plan-all > summary')) { const r = e.getBoundingClientRect(); if (r.width && (r.width < 44 || r.height < 44)) bad.push(e.outerHTML.slice(0, 80) + ' ' + r.width + 'x' + r.height); }
+        for (const e of document.querySelectorAll('#road button, #road a, #road summary, #plan-all summary, #plan-all label, #plan-all a')) { const r = e.getBoundingClientRect(); if (r.width && (r.width < 44 || r.height < 44)) bad.push(e.outerHTML.slice(0, 80) + ' ' + r.width + 'x' + r.height); }
         for (const e of document.querySelectorAll('#road *')) {
           if (![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()) || !e.getClientRects().length || e.closest('.stop')) continue;
           const c = getComputedStyle(e), [x, y] = [light(e.closest('svg') ? c.fill : c.color), light(ground(e))].sort((a, z) => z - a);
           if ((x + 0.05) / (y + 0.05) < 4.5) bad.push('"' + e.textContent + '" ' + ((x + 0.05) / (y + 0.05)).toFixed(1));
         }
+        // The frame of a pressed mark does not touch its word, and each fold shows that it opens.
+        for (const x of document.querySelectorAll('.rd-marks button')) { const w = document.createRange(); w.selectNodeContents(x.lastChild); const [i, o] = [w.getBoundingClientRect(), x.getBoundingClientRect()]; if (i.left - o.left < 3 || o.right - i.right < 3) bad.push('the frame of ' + x.textContent); }
+        for (const x of document.querySelectorAll('.rd-done > summary, #plan-all > summary')) if (!/^"[\u25b8\u25be]"/.test(getComputedStyle(x, '::after').content)) bad.push('no triangle: ' + x.textContent);
         // No name touches the next one.
         const names = [...document.querySelectorAll('.rd-map .line-name, .rd-map .line-done')].map((t) => t.getBoundingClientRect());
         for (const a of names) for (const z of names) if (a !== z && Math.abs(a.top - z.top) < 2 && a.left < z.left && a.right > z.left) bad.push('two names touch');
@@ -6306,6 +6563,9 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
     await tap('[data-set="done"]');
     await tap('.rd-sheet summary');
     await look('the done ones');
+    await tap('.rd-sheet [aria-label="Close"]');
+    await tap('#plan-all > summary');
+    await look('All issues');
     await ctx.close();
   }
 });

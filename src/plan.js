@@ -81,7 +81,8 @@ function build(cards, opts) {
     path.add(r);
     const d = blockers.length ? 1 + Math.max(...blockers.map((b) => depth(b, path))) : 0;
     path.delete(r);
-    if (d !== Infinity || path.size === 0) depthMemo.set(r, d);
+    // Kept in any case: who comes back to where it started reaches a cycle, from wherever one asks.
+    depthMemo.set(r, d);
     return d;
   }
 

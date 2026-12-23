@@ -7,6 +7,8 @@
 // A day is one of UTC, in each place the same.
 'use strict';
 
+const { dropped } = require('./card.js');
+
 const BRANCH = 'flow/statistics', FILE = 'statistics.json';
 // Counts of another version do not go on: a new way to count begins anew.
 const VERSION = 1;
@@ -144,7 +146,7 @@ function read(text) {
 }
 
 // What is kept of an issue: [created, closed or null, whether it is finished]. One that was dropped is neither open nor finished.
-const issueOf = (i) => [Date.parse(i.created_at), i.closed_at ? Date.parse(i.closed_at) : null, i.state === 'closed' && !['not_planned', 'duplicate'].includes(i.state_reason)];
+const issueOf = (i) => [Date.parse(i.created_at), i.closed_at ? Date.parse(i.closed_at) : null, i.state === 'closed' && !dropped(i.state_reason)];
 // The open and the finished ones at the end of each day.
 function burnDown(issues, today) {
   const all = Object.values(issues);

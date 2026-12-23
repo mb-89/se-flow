@@ -1008,31 +1008,39 @@ function startCockpit() {
     const it = currentIter(repo), loose = (i) => !load(KEY.iter) && !labelsOf(i).some((l) => l.startsWith(ITER));
     return [...issues.values()].filter((i) => i._repo === repo && (inIter(i, it) || loose(i)) && planState(i)[0] !== 'done').sort(planCmp([repo]));
   }
-  const finished = planDone({ gh, repoPath, nextLink, load: () => load(KEY.planDone), store: (text) => store(KEY.planDone, text), changed: () => renderPlan(), failed: (e) => { if (rateLimited(e)) handleError(e); } });
+  // The open milestones: goals of the road, and no issues of the list. One of another iteration is not of this plan.
+  const planMiles = () => repos().flatMap((repo) => { const it = currentIter(repo); return milesOf(repo).list.filter((i) => !issues.has(i._key) && (it == null || labelsOf(i).includes(ITER + it) || !labelsOf(i).some((l) => l.startsWith(ITER)))); });
+  const finished = planDone({ gh, repoPath, nextLink, load: () => loadJson(KEY.planDone, {}), store: (text) => store(KEY.planDone, text), wait: () => pausedUntil - Date.now(), changed: () => renderPlan(), failed: (e) => { if (rateLimited(e)) handleError(e); } });
   const settledRepo = (repo) => rs(repo).read || !!rs(repo).error;
   // The plan over all repositories, made again only where an issue has changed.
   let planWas = { cards: [], plan: null };
-  function planNow() {
-    const cards = [...issues.values()].map(cardOf);
+  function planNow(miles) {
+    const cards = [...issues.values(), ...miles].map(cardOf);
     if (!planWas.plan || cards.length !== planWas.cards.length || cards.some((c, n) => c !== planWas.cards[n])) planWas = { cards, plan: PLAN.build(cards, { repo: repos()[0] }) };
     return planWas.plan;
   }
   function roadFacts() {
-    const list = repos(), plan = planNow(), turn = new Map(swDeck.map((i, n) => [i._key, n + 1]));
+    const list = repos(), miles = planMiles(), plan = planNow(miles), turn = new Map(swDeck.map((i, n) => [i._key, n + 1]));
     const isDone = (i) => planState(i)[0] === 'done';
     // The first word of the title is its name, where the ID stands in it: "PS2.5a".
-    const named = (repo, i) => { const id = packageId(i), t = i.title || '', word = t.split(' ')[0], has = !!id && word.startsWith(id); return { key: keyOf(repo, i.number), repo, number: i.number, id, name: has ? word : id || '#' + i.number, title: has ? t.slice(word.length).trim() : t, url: 'https://github.com/' + repo + '/issues/' + i.number }; };
-    const stops = list.flatMap(planIssues).map((i) => {
+    const named = (repo, i) => { const id = i.pid || packageId(i), t = i.title || '', word = t.split(' ')[0], has = !!id && word.startsWith(id); return { key: keyOf(repo, i.number), repo, number: i.number, id, name: has ? word : id || '#' + i.number, title: has ? t.slice(word.length).trim() : t, url: 'https://github.com/' + repo + '/issues/' + i.number }; };
+    const openOf = (i) => plan.openDeps(i._key).filter((k) => !issues.has(k) || !isDone(issues.get(k)));
+    const shown = list.flatMap(planIssues), has = new Set(shown), settled = list.length > 0 && list.every(settledRepo);
+    const whole = settled && [...issues.values()].every((i) => links.knows(i._key));
+    const stops = [...shown, ...miles].map((i) => {
+      const mile = !issues.has(i._key);
       const phase = phaseOf(cardOf(i), labelsOf(i).includes(PROVISIONAL)), you = turn.get(i._key) || 0, [cat, word] = planState(i), n = i.issue_dependencies_summary || {};
-      const blockers = plan.openDeps(i._key).filter((k) => !issues.has(k) || !isDone(issues.get(k)));
-      const at = you ? { built: 'result waits for you', design: 'design waits for you' }[phase] || 'waits for you' : (placed.get(i._key) || { c: {} }).c.q === 'problem' ? 'problem' : cat === 'blocked' && blockers.length ? '' : word;
-      return { ...named(i._repo, i), phase, you, blockers, waits: n.blocked_by || 0, total: n.total_blocked_by || 0, goal: labelsOf(i).includes(MILESTONE) || front(i.body).fields.kind === 'milestone',
-        level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: flowOf(i).dep != null, word: [phase === 'provisional' && phase, at, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ') };
+      const blockers = openOf(i), at = mile ? '' : you ? { built: 'result waits for you', design: 'design waits for you' }[phase] || 'waits for you' : (placed.get(i._key) || { c: {} }).c.q === 'problem' ? 'problem' : cat === 'blocked' && blockers.length ? '' : word;
+      return { ...named(i._repo, i), mile, phase, you, blockers, known: mile || links.knows(i._key), waits: n.blocked_by || 0, total: n.total_blocked_by || 0, goal: labelsOf(i).includes(MILESTONE) || front(i.body).fields.kind === 'milestone',
+        level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: mile ? whole : flowOf(i).dep != null, word: [phase === 'provisional' && phase, at, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ') };
     });
     // Done: what closed, and a blessed result that waits only for its merge.
     const known = list.filter((repo) => finished.of(repo));
     const done = known.flatMap((repo) => finished.of(repo).filter((d) => !issues.has(keyOf(repo, d.number))).concat([...issues.values()].filter((i) => i._repo === repo && isDone(i))).map((d) => named(repo, d)));
-    return { stops, done: known.length ? done : null, settled: list.length > 0 && list.every(settledRepo) };
+    // One that cannot be read holds up no number.
+    const doneAll = settled && list.every((repo) => finished.of(repo) || !rs(repo).read);
+    const hidden = [...issues.values()].filter((i) => !has.has(i) && !isDone(i)).map((i) => ({ key: i._key, blockers: openOf(i), known: links.knows(i._key) }));
+    return { repos: list.join(), stops, hidden, done: known.length ? done : null, doneAll, settled };
   }
   // MVP with this issue on screen. What is typed there stays with its issue.
   function answerInMvp(k) {
@@ -2837,7 +2845,9 @@ function startCockpit() {
     const was = readsFew();
     showView(b.dataset.tab);
     // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
-    if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    // While GitHub wants the page to wait, the next poll reads them.
+    if (was && !readsFew() && Date.now() < pausedUntil) partial = true;
+    else if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   });
   $('#plan-filters').addEventListener('change', planList);
   $('#plan-all').addEventListener('toggle', renderPlan);

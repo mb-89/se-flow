@@ -16,7 +16,8 @@
 //        next({ asked, going }) -> { end: 'in' | 'out', key } | null: the answer to ask for, the one that tells most, and that is not
 //          in `asked`. `going`: the end that is asked right now. No two answers of one end tell the same link, so those go side by
 //          side; for the other end `next` waits, and says null,
-//        lacks(key): what this card waits for is to be asked of itself }
+//        lacks(key): what this card waits for is to be asked of itself,
+//        knows(key): its open blockers are all known }
 'use strict';
 
 const FIELD = { in: 'blocked_by', out: 'blocking' };
@@ -74,7 +75,7 @@ function weigh({ cards, ins, outs, settled, all }) {
     for (const [k] of best ? [] : open) for (const end of ['in', 'out']) if (changed(k, end)) offer(end, k, 1);
     return best && (!going || best.end === going) ? { end: best.end, key: best.key } : null;
   }
-  return { blockers, flow, next, lacks: (k) => lacks.has(k) || changed(k, 'in') };
+  return { blockers, flow, next, lacks: (k) => lacks.has(k) || changed(k, 'in'), knows: (k) => !count(cards.get(k), 'in') || (blockers.has(k) && !lacks.has(k)) };
 }
 
 module.exports = { weigh, mark, count };

@@ -6,14 +6,18 @@
 //   phaseOf(card, provisional)     how far an issue is, one of PHASES. provisional: it has that mark, which goes before its state
 //   branchOf(issue)                the name of its branch
 //   fit(width)                     how many lines a map of that width has
-//   build(stops, { lines, done, keep }) -> the road:
+//   build(stops, { lines, done, keep, cols, hidden, settled }) -> the road:
 //     stops: the open issues in plan order, { key, id, repo, phase, level: its depth in the plan, held: how many wait for it, also through
-//       others, blockers: the keys of its open ones, waits: how many open ones GitHub counts, total: the done ones too, goal: it says that it is one }
-//     lines: how many fit; done: the done issues, { key, id, repo }; keep: the names of the lines as they stood, which stay
+//       others, blockers: the keys of its open ones, known: false while some of these are not read, waits: how many open ones GitHub counts,
+//       total: the done ones too, goal: it says that it is one }
+//     lines: how many fit; done: the done issues, { key, id, repo }; keep: the names of the lines as they stood, which stay; cols: the goals as
+//       they stood, their keys, which stay until all links are read; hidden: the open issues that have no stop, { key, blockers, known };
+//       settled: false while the lists still come in
 //     -> { lanes: [{ name, others, stops, rows: [[stop]], built, end: how many rows stand above each border, done }],
 //          goals: [[stop]]: in columns, one that leads into another above it,
 //          thick: [{ from: key, lane, to: [keys] }]: a stop that holds many issues of one other line,
-//          by: Map key -> stop, next(key): what waits for it, way(key): all that is open before it, as far as it is known }
+//          by: Map key -> stop, next(key): what waits for it, way(key): all that is open before it, as far as it is known,
+//          sure(key): all of that is known, whole: of each one }
 //   place(road, width) -> where all of it stands, in px: { wide: of a line, r: of a stop, end: where the lines end, at: Map key -> { x, y },
 //     lines: [{ lane, x, top: of its first stop, ys: of its rows, yBuilt, yEnd: of the two borders }], and the measures dx, pitch, head, bead }
 'use strict';
@@ -38,22 +42,28 @@ const at = (phase) => PHASES.indexOf(phase);
 // The letters of its ID; without one, the last word of its repository.
 const branchOf = (x) => (/^[A-Za-z]+/.exec(x.id || '') || [x.repo.split(/[/-]/).pop().slice(0, 6)])[0];
 
-function build(given, { lines, done = [], keep = null }) {
+function build(given, { lines, done = [], keep = null, cols = [], hidden = [], settled = true }) {
   const stops = given.map((s) => ({ ...s, isGoal: s.goal || (s.total >= GOAL && s.waits > 0), wide: s.held >= MANY }));
   const all = new Map(stops.map((s) => [s.key, s]));
   const waiting = new Map();
   for (const s of stops) for (const b of s.blockers) waiting.set(b, (waiting.get(b) || []).concat(s.key));
   const next = (key) => waiting.get(key) || [];
-  const ways = new Map();
+  // A way goes on through what has no stop; an issue that the page does not hold ends it.
+  const there = new Map([...hidden, ...stops].map((x) => [x.key, x])), ways = new Map();
+  const isKnown = (k) => !there.has(k) || there.get(k).known !== false;
   const way = (key) => {
-    if (!ways.has(key)) { const seen = path([key], (k) => (all.get(k) || { blockers: [] }).blockers); seen.delete(key); ways.set(key, seen); }
+    if (!ways.has(key)) { const seen = path([key], (k) => (there.get(k) || { blockers: [] }).blockers); seen.delete(key); ways.set(key, seen); }
     return ways.get(key);
   };
+  const whole = settled && [...there.keys()].every(isKnown);
+  const sure = (key) => whole || (settled && isKnown(key) && [...way(key)].every(isKnown));
 
   const groups = new Map();
   for (const s of stops) if (!s.isGoal) { const n = branchOf(s); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(s); }
-  const own = keep ? keep.filter((n) => n !== OTHERS) : ownLines(groups, lines);
+  let own = keep ? keep.filter((n) => n !== OTHERS) : ownLines(groups, lines);
   if (keep) for (const n of groups.keys()) if (!keep.includes(OTHERS) && !own.includes(n) && own.length < lines) own.push(n);
+  // The line "others" needs a place too.
+  if (own.length >= lines && [...groups.keys()].some((n) => !own.includes(n))) own = own.slice(0, Math.max(0, lines - 1));
   const lanes = own.map((n) => laneOf(n, groups.get(n) || []));
   const rest = [...groups].filter(([n]) => !own.includes(n)).flatMap(([, l]) => l);
   // The longest way to go first.
@@ -71,7 +81,8 @@ function build(given, { lines, done = [], keep = null }) {
     for (const k of next(s.key)) { const l = all.get(k).lane; if (l && l !== s.lane && !l.others) to.set(l, (to.get(l) || []).concat(k)); }
     for (const [lane, keys] of to) if (keys.length >= MANY) thick.push({ from: s.key, lane, to: keys });
   }
-  return { lanes, goals: columns(stops.filter((s) => s.isGoal), way), thick, by: all, next, way };
+  const goals = stops.filter((s) => s.isGoal);
+  return { lanes, goals: whole ? columns(goals, way) : asTheyStood(goals, cols), thick, by: all, next, way, sure, whole };
 }
 
 // The branches with a line of their own: the largest, as far as they fit. A single one that is left keeps its name too.
@@ -103,6 +114,12 @@ function columns(goals, way) {
     mine.push(g);
   }
   return cols;
+}
+
+// Until the links are read nobody knows which goal leads into which: each stays in its place, and a new one comes last.
+function asTheyStood(goals, cols) {
+  const left = new Map(goals.map((g) => [g.key, g])), take = (k) => { const g = left.get(k); left.delete(k); return g ? [g] : []; };
+  return [...cols.map((c) => c.flatMap(take)).filter((c) => c.length), ...[...left.values()].map((g) => [g])];
 }
 
 // ---------- Where it stands ----------

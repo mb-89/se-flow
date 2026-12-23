@@ -88,6 +88,28 @@ test('R5.x: a blocker that is not loaded counts on the way to a goal and has no 
   assert.deepStrictEqual([...m.way('a/b#M1')].sort(), ['a/b#X1', 'c/d#7', 'c/d#8']);
   assert.ok(!m.by.has('c/d#7') && place(m, 404).at.size === 1);
 });
+test('R5.x: the way to a goal goes on through issues that have no stop', () => {
+  const m = road([stop('M1', 'none', { blockers: ['a/b#H3'], goal: true })], { hidden: [{ key: 'a/b#H3', blockers: ['a/b#H2'], known: true }, { key: 'a/b#H2', blockers: ['c/d#1'], known: true }] });
+  assert.deepStrictEqual([...m.way('a/b#M1')], ['a/b#H3', 'a/b#H2', 'c/d#1']);
+  assert.ok(m.whole);
+});
+test('R5.x: a way is sure only where each issue on it knows what blocks it; until all do, the goals stay as they stood', () => {
+  const list = (known) => [stop('X1', 'design', { known }), stop('X2', 'design'), stop('N1', 'none', { blockers: ['a/b#X2'], goal: true }), stop('M1', 'none', { blockers: ['a/b#X1'], goal: true }), stop('M2', 'none', { blockers: ['a/b#M1'], level: 3, goal: true })];
+  const goals = (m) => m.goals.map((c) => c.map((x) => x.key.split('#')[1]).join('>')).join();
+  const part = road(list(false), { cols: [['a/b#M2'], ['a/b#GONE'], ['a/b#N1']] });
+  assert.deepStrictEqual(['M1', 'M2', 'N1', 'X2'].map((k) => part.sure('a/b#' + k)), [false, false, true, true]);
+  assert.strictEqual(part.whole, false);
+  assert.strictEqual(goals(part), 'M2,N1,M1', 'a new one last');
+  assert.strictEqual(goals(road(list(true), { cols: [['a/b#M2'], ['a/b#N1']] })), 'N1,M1>M2');
+  assert.strictEqual(road(list(true), { settled: false }).sure('a/b#N1'), false, 'the lists still come in');
+});
+test('R5.x: a new branch makes no line narrower: what has no place goes to others', () => {
+  const nine = [...'ABCDEFGHI'].flatMap((n) => many(3, n, 'none')), first = road(nine, { lines: 9 });
+  assert.strictEqual(first.lanes.length, 9);
+  const later = road([...nine, stop('Z1', 'none'), stop('Y1', 'none')], { lines: 9, keep: names(first) });
+  assert.deepStrictEqual(names(later), [...'ABCDEFGH', 'others']);
+  assert.strictEqual(later.lanes[8].stops.length, 5);
+});
 test('R5.x: 400 issues: every one has exactly one stop or is a goal', () => {
   const list = Array.from({ length: 400 }, (_, k) => stop('ABCDEFGHIJKLMNO'[k % 15] + k, PHASES[k % 5], { held: k % 7, blockers: k ? ['a/b#' + 'ABCDEFGHIJKLMNO'[(k - 1) % 15] + (k - 1)] : [], goal: k % 80 === 79 }));
   const m = road(list, { lines: 9 }), p = place(m, 404), goals = m.goals.flat().map((g) => g.key);
