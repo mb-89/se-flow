@@ -4,6 +4,7 @@ module.exports = [
   require('./flow.js'),
   require('./pull.js'),
   require('./waiting.js'),
+  require('./streams.js'),
   require('./claim.js'),
   require('./release.js'),
   require('./close.js'),

@@ -28,6 +28,7 @@ const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
+const { iterationsOf } = require('../streams.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -281,7 +282,7 @@ function startCockpit() {
     for (const i of issues.values()) {
       if (repo && i._repo !== repo) continue;
       if (live && labelsOf(i).includes(PARKED)) continue;
-      for (const l of labelsOf(i)) { const m = (l.startsWith(ITER) && /^\d+$/.test(l.slice(ITER.length)) ? [l, l.slice(ITER.length)] : null); if (m) set.add(Number(m[1])); }
+      for (const n of iterationsOf(labelsOf(i))) set.add(n);
     }
     return [...set].sort((a, b) => a - b);
   }
