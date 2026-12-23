@@ -555,6 +555,20 @@ test('T18 no connection names the cause and points to the browser chapter', asyn
   eq(JSON.stringify(await page.$$eval('#help [data-chapter-body]', (ss) => ss.filter((x) => !x.hidden).map((x) => x.dataset.chapterBody))), '["browser"]', 'browser chapter shown');
 });
 
+test('R9.a: the file alone in an empty folder opens in standards mode, and asks for no other file', async (b) => {
+  const at = path.join(tmp(), 'flow.html');
+  fs.copyFileSync(PAGE, at);
+  const page = await (await b.newContext()).newPage();
+  const asked = [], errors = [];
+  page.on('request', (r) => asked.push(r.url()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('file://' + at);
+  await page.waitForSelector('#first[open]', { timeout: 5000 });
+  eq(await page.evaluate(() => document.compatMode), 'CSS1Compat', 'standards mode');
+  eq(JSON.stringify(asked), JSON.stringify(['file://' + at]), 'the file and nothing else');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T19 the page reads on a phone 412 px wide', async (b, fake) => {
   seedStates(fake);
   seedPlan(fake, 100);

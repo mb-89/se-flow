@@ -1,5 +1,5 @@
 // The settings (SPEC R9.c, R8.a): the defaults of flow.json, the runner's and the project's own, overridden by the
-// project's section. The section is `components.flow` of `se.yaml`, else the whole of `flow.yaml`, else none
+// project's section. The section is `components.flow` of `se.yaml` where it holds a setting, else the whole of `flow.yaml`, else none
 // (src/node/project.js reads them). The person writes the project's values there, from the phone too; a repository
 // variable is only an override (the runner's FLOW_<NAME>). Shared: runs in node and in the browser.
 const def = require('./definition.js');
@@ -118,13 +118,14 @@ function resolve(section, from) {
   return { values, source, from, retired };
 }
 
-// The project's section from the texts of its files: se.yaml's `components.flow`, else flow.yaml, else none.
+// The project's section from the texts of its files: se.yaml's `components.flow`, else flow.yaml, else none. An entry that only pins
+// the tool holds no settings, so it hides no flow.yaml.
+const PIN = ['source', 'channel', 'version', 'sha256'];
 function section(se, files) {
-  const sec = se && se.components && se.components.flow;
-  if (sec != null) {
-    // SE names the tool in the same section (PLAN.md, B2): source, channel, version and sha256 are no settings.
-    const own = Object.assign({}, sec);
-    for (const k of ['source', 'channel', 'version', 'sha256']) delete own[k];
+  // SE names the tool in the same section (PLAN.md, B2): the pin is no setting.
+  const own = Object.assign({}, se && se.components && se.components.flow);
+  for (const k of PIN) delete own[k];
+  if (Object.keys(own).length) {
     const inner = own.settings && typeof own.settings === 'object' ? own.settings : own;
     return resolve(inner, 'se.yaml components.flow');
   }
