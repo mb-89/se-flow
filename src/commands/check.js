@@ -101,6 +101,14 @@ async function handIn(o) {
   return { number: n, title: card.title, problems: acts.refusals(card, readText(require('fs'), o.files[0]), to, { tests: require('../node/project.js').effective().values.red_tests === 'on', comments: await require('../node/act.js').comments(request, n) }) };
 }
 
+// The files of `where` that are not there, as `new` refuses them; a folder with no repository says nothing.
+function missing(body, o) {
+  const write = require('../node/github-write.js');
+  let repo;
+  try { repo = write.repoOf(o.repo).full; } catch (e) { return []; }
+  return require('../node/where.js').whereGaps(body, repo, require('../node/project.js').effective().values.runner_base);
+}
+
 module.exports = {
   name: 'check',
   tool: {
@@ -125,7 +133,7 @@ module.exports = {
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
       const out = C.problems(issue, comments, trace).concat(more);
       // A new card: what `new` refuses beside.
-      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'));
+      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...require('../acts.js').newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'), ...missing(issue.body, o));
       if (was) out.push(...kept.gaps(was, issue.body, { comments }));
       const st = C.stateIdsOf(issue)[0];
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');

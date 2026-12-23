@@ -57,7 +57,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - a. `template <kind>` gives the template before any writing; `new` and the page form check against it and refuse
   with every missing field at once. Nothing of the front matter is dropped in silence: `new` links the card to each
   issue that `blocked_by` names, here or in another repository, and refuses a name that is no issue, a key that does
-  nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. (UC1)
+  nothing and a line it cannot read. A hand-in keeps `blocked_by` as it is, for it makes no link. In a checkout of the
+  repository `new` also refuses a file or a folder in `where` that is not there, with the name that comes close; one that the work makes says `(new)`. (UC1)
 - b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. One case needs no plan: an agent
   writes a card for what it found, and marks it trivial by the template's rule (`design_trivial` and `implementation_trivial`),
   with the reason in row O3. That card is ready at once. The tool refuses the mark where it can see that it does not hold. The person
