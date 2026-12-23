@@ -57,7 +57,7 @@ test('R5.e: the texts that were read tell whether GitHub counts one line more', 
   assert.strictEqual(N.surplus([[3, 'a\nb\n'], [2, 'a\nb'], [2, 'a\n']]), 1);
   assert.strictEqual(N.surplus([[2, 'a\nb\n']]), 0);
   assert.strictEqual(N.surplus([[1, 'a']]), null, 'none that tells it');
-  assert.throws(() => N.surplus([[2, 'a\nb\n'], [2, 'a\n']]), /counts lines in another way \(0, 1 more/);
+  assert.strictEqual(N.surplus([[7, 'a\n'], [3, 'a\nb\n'], [2, 'a\n']]), 1, 'an odd one stops nothing');
   assert.throws(() => N.surplus([[7, 'a\n']]), /in another way \(6 more/);
 });
 

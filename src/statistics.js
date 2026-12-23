@@ -86,12 +86,15 @@ function sumOf(tree, counts) {
   }
   return sum;
 }
-// GitHub's lineCount may count one more line in a text that ends with a line end. How much, the texts that were read tell: seen: [[lineCount,
-// text]]. null where none tells it; it throws where they do not agree, for then the count means something else.
+// GitHub's lineCount may count one more line in a text that ends with a line end. How much, most of the texts that were read tell: seen:
+// [[lineCount, text]]. null where none tells it; it throws where most tell anything else, for then the count means something else.
 function surplus(seen) {
-  const by = new Set(seen.filter(([, text]) => text.endsWith('\n')).map(([count, text]) => count - linesOf(text)));
-  if (by.size > 1 || [...by].some((n) => n !== 0 && n !== 1)) throw new Error(`GitHub counts lines in another way (${[...by].slice(0, 4).join(', ')} more than there are)`);
-  return by.size ? [...by][0] : null;
+  const by = new Map();
+  for (const [count, text] of seen) if (text.endsWith('\n')) by.set(count - linesOf(text), (by.get(count - linesOf(text)) || 0) + 1);
+  if (!by.size) return null;
+  const [most] = [...by].sort((a, b) => b[1] - a[1])[0];
+  if (most !== 0 && most !== 1) throw new Error(`GitHub counts lines in another way (${most} more than there are)`);
+  return most;
 }
 
 // What is kept of an issue: [created, closed or null, whether it is finished]. One that was dropped is neither open nor finished.

@@ -5177,6 +5177,7 @@ test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, 
   for (let i = 0; i < 30; i++) { files['src/a' + i + '.js'] = 'x\n'.repeat(i + 2); files['test/t' + i + '.js'] = "test('" + i + "', f);\n"; }
   files['test/big.js'] = "test('big', f);\n" + 'x'.repeat(600000) + "\ntest('end', f);";
   files['src/blind.js'] = 'q\nq\nq';
+  files['src/odd.test.js'] = "test('odd', f);\n";
   const lines = 30 * 2 + 29 * 15 + 3;
   // With the extra line GitHub's count says of the last line without an end that it is none (SPEC R5.e): one less.
   for (const [what, graph, less = 0] of [
@@ -5184,6 +5185,8 @@ test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, 
     ['a refusal of the whole question', { says: (r) => ((r.query.graphql.match(/object/g) || []).length > 8 ? { data: null, errors: [{ type: 'RESOURCE_LIMITS_EXCEEDED', message: 'Resource limits for this query exceeded.' }] } : null) }, 1],
     ['no lineCount for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? null : n) }],
     ['no lineCount at all', { count: () => null }],
+    ['no line in any text', { count: () => 0 }],
+    ['no line in one text of code, and a wrong count for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? 0 : oid === idOf(files['src/odd.test.js']) ? 9 : n) }],
     ['a lineCount without the extra line', { extra: 0 }],
   ]) {
     fake.graph = graph;
@@ -5192,11 +5195,29 @@ test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, 
     await ready(page);
     await updated(page);
     assert(/^Last updated /.test(await whenOf(page)), what + ': ' + await whenOf(page));
-    eq((await chartsOf(page)).slice(-2).join(), 'Lines of code: ' + (lines - less) + DAY() + ',Tests: 32' + DAY(), what);
+    eq((await chartsOf(page)).slice(-2).join(), 'Lines of code: ' + (lines - less) + DAY() + ',Tests: 33' + DAY(), what);
     await ctx.close();
   }
 });
 
+test('R5.e: a click asks no more than 50 texts one by one, says so also after a restart, and the next click goes on', async (b, fake) => {
+  inGit(fake, [Object.fromEntries(Array.from({ length: 80 }, (_, i) => ['test/t' + i + '.js', "test('" + i + "', f);\n"]))]);
+  fake.graph = { part: (oid, n, kind) => kind === 'Tree' };
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const blobs = (from) => ofStatistics(fake, from).filter((x) => x === 'blobs').length;
+  const why = 'Lines and tests not updated: GraphQL, the texts: more than 50 did not come; the next click goes on.';
+  eq(await whenOf(page) + blobs(0), why + 50, 'it stops');
+  assert(ofStatistics(fake).filter((x) => x === 'texts').length < 65, 'and asks GraphQL no more either');
+  await page.reload();
+  await ready(page);
+  await until(async () => (await whenOf(page)) === why, 5000, 'the reason stands after a restart');
+  const n0 = fake.log.length;
+  await updated(page);
+  eq(blobs(n0) + (await chartsOf(page)).pop(), '30Tests: 80' + DAY(), 'the rest');
+  assert(/^Last updated /.test(await whenOf(page)), 'and the reason is gone');
+});
 test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old lines and tests end at their day, and the next click goes on', async (b, fake) => {
   seedStates(fake);
   // More code than the page reads as a text.
@@ -5209,6 +5230,7 @@ test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old
   eq((await chartsOf(page)).slice(1).join(), 'Lines of code: Not counted yet,Tests: Not counted yet', 'nothing was counted');
   await why(says('RATE_LIMITED', 'API rate limit exceeded'), 'GraphQL, the commits: API rate limit exceeded.');
   await why(says('SOMETHING_NEW', "Field 'lineCount' doesn't exist on type 'TreeEntry'", /on Tree/), "GraphQL, the lines: Field 'lineCount' doesn't exist on type 'TreeEntry'.");
+  await why({ says: (r) => (/history/.test(r.query.graphql) ? { data: { repository: { defaultBranchRef: { target: null } } } } : null) }, 'GraphQL, the commits: the main branch came without its history.');
   fake.graph = { count: (oid, n) => n * 3 };
   await updated(page);
   assert(/^Lines and tests not updated: GitHub counts lines in another way \(\d.* more than there are\)\.$/.test(await whenOf(page)), await whenOf(page));

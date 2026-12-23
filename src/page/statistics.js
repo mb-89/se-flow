@@ -18,6 +18,7 @@ const DAYS = 40;                  // the most days that one click counts
 const PAGES = 200;                // the most pages of 100 commits
 const AT_ONCE = { folders: 60, texts: 100 }; // the most objects of one question
 const BYTES = 1500000;            // the most text of one question
+const SINGLE = 50;                // the most texts that one click asks one by one: the calls of the hour are for the polls and the answers too
 // A question that was too much for GitHub, whichever way it says so.
 const tooMuch = (e) => [500, 502, 503, 504].includes(e.status) || /RESOURCE_LIMITS|NODE_LIMIT|timed? ?out|something went wrong|too (large|complex|many)/i.test(`${e.type || ''} ${e.message}`);
 const refusal = (list) => { const [e] = list; const type = e.type || (e.extensions || {}).code || ''; return Object.assign(new Error(e.message || type || 'an error without a word'), { type, status: { NOT_FOUND: 404, FORBIDDEN: 403, INSUFFICIENT_SCOPES: 403, RATE_LIMITED: 429 }[type] || 200 }); };
@@ -101,6 +102,7 @@ function statistics(p) {
         alone = missing.length && n === 1 ? alone + 1 : 0;
         if (alone) lost.push(...missing);
         rest = (n === 1 ? [] : missing).concat(rest.slice(n));
+        if (lost.length >= SINGLE) return lost.concat(rest);
         size = missing.length ? Math.max(1, Math.floor(n / 2)) : Math.min(most, size * 2);
       }
       return lost;
@@ -114,7 +116,8 @@ function statistics(p) {
       let ref = null;
       try { ({ defaultBranchRef: ref } = await graph('the commits', `defaultBranchRef{target{... on Commit{history(first:${first}${after && `,after:${JSON.stringify(after)}`}){totalCount pageInfo{hasNextPage endCursor} nodes{oid committedDate tree{oid} parents(first:1){nodes{oid}}}}}}}`, true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); more(1); continue; }
       if (!ref) return;
-      const h = ref.target.history;
+      const h = (ref.target || {}).history;
+      if (!h) throw new Error('GraphQL, the commits: the main branch came without its history');
       if (!n && !code.last) more(Math.min(PAGES, Math.ceil(h.totalCount / 100)) - 1); else if (n && code.last) more(1);
       commits.push(...h.nodes.map((c) => ({ sha: c.oid, date: c.committedDate, top: c.tree.oid, parent: (c.parents.nodes[0] || {}).oid })));
       way = N.mainWay(commits, code.last);
@@ -147,10 +150,11 @@ function statistics(p) {
       for (const f of d.tree.tree) if (N.kindOf(f.path) === 'code' && wanted.has(f.sha)) { const sha = by.get(f.path.slice(0, Math.max(0, f.path.lastIndexOf('/')))); folders.set(sha, { sha }); }
     }
     const said = new Map(), seen = [];
+    let single = 0;
     // What a text says: its lines, and its tests by the name of the file.
     const take = (text, f) => {
       counts[f.sha] = [N.linesOf(text), N.testsOf(f.path, text)];
-      if (said.get(f.sha) != null) seen.push([said.get(f.sha), text]);
+      if (said.get(f.sha)) seen.push([said.get(f.sha), text]);
     };
     const texts = async (list) => {
       const odd = [];
@@ -158,16 +162,20 @@ function statistics(p) {
         if (o.isBinary) counts[f.sha] = [0, 0]; else if (o.text == null || o.isTruncated) odd.push(f); else take(o.text, f);
       });
       // A text that is too big for GraphQL comes by itself.
-      for (const f of odd.concat(lost)) { more(1); take((await ask(`${at}/git/blobs/${f.sha}`, { raw: true, any: true })).data, f); }
+      for (const f of odd.concat(lost)) {
+        if (single >= SINGLE) throw new Error(`GraphQL, the texts: more than ${SINGLE} did not come; the next click goes on`);
+        single += 1; more(1); take((await ask(`${at}/git/blobs/${f.sha}`, { raw: true, any: true })).data, f);
+      }
     };
-    await objects('the lines', [...folders.values()], AT_ONCE.folders, '... on Tree{entries{oid lineCount}}', () => 0, (o) => { for (const x of o.entries) if (wanted.has(x.oid)) said.set(x.oid, x.lineCount); });
+    await objects('the lines', [...folders.values()], AT_ONCE.folders, '... on Tree{entries{oid lineCount}}', () => 0, (o) => { for (const x of o.entries || []) if (wanted.has(x.oid)) said.set(x.oid, x.lineCount); });
     await texts(need.tests);
-    // How GitHub counts, some texts of code tell where no test did. Those that it does not count are read, too.
-    const by = need.lines.filter((f) => !counts[f.sha]), blank = by.filter((f) => said.get(f.sha) == null);
-    if (by.length > blank.length && N.surplus(seen) == null) await texts(by.filter((f) => said.get(f.sha) != null).slice(0, 5));
+    // How GitHub counts, some texts of code tell where few tests did, for one may be odd. Those that it does not count are read, too, and those that hold
+    // something and have no line, it says.
+    const by = need.lines.filter((f) => !counts[f.sha]), isBlank = (f) => !said.get(f.sha) && !(said.get(f.sha) === 0 && f.size === 0), blank = by.filter(isBlank);
+    if (by.length > blank.length && seen.length < 5) await texts(by.filter((f) => !isBlank(f)).slice(0, 5));
     await texts(blank);
-    const extra = N.surplus(seen) || 0;
-    for (const f of by) if (!counts[f.sha]) counts[f.sha] = [Math.max(0, said.get(f.sha) - extra), null];
+    const rest = by.filter((f) => !counts[f.sha]), extra = (rest.length && N.surplus(seen)) || 0;
+    for (const f of rest) counts[f.sha] = [Math.max(0, said.get(f.sha) - extra), null];
 
     const now = days.map((d) => ({ day: d.day, ...N.sumOf(d.tree.tree, counts) }));
     code.points = points.filter((x) => x.day < now[0].day).concat(now);
@@ -186,11 +194,11 @@ function statistics(p) {
     tell();
     try {
       await load(r);
-      const { why, ...now } = await read(r, kept.get(k));
+      const now = await read(r, kept.get(k));
+      if (now.why) now.why = 'Lines and tests not updated: ' + because(now.why);
       // "Forget tokens" or "Clear cache" came in between: nothing comes back.
       if (time === times) {
         kept.set(k, now);
-        if (why) failed.set(k, 'Lines and tests not updated: ' + because(why));
         try { await db.stateDo('readwrite', (st) => st.put(now, k)); } catch (e) { /* full or blocked: the numbers stand until the page closes */ }
         if (time !== times) await forget();
       }
@@ -203,7 +211,7 @@ function statistics(p) {
   function tell() {
     const was = kept.get(keyOf(repo)), mine = going && going.repo === repo;
     button.disabled = !!going || !repo;
-    when.textContent = mine ? 'Reading ' + going.done + ' of ' + Math.max(going.all, going.done) : failed.get(keyOf(repo)) || (was ? 'Last updated ' + new Date(was.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not updated yet');
+    when.textContent = mine ? 'Reading ' + going.done + ' of ' + Math.max(going.all, going.done) : failed.get(keyOf(repo)) || (was && was.why) || (was ? 'Last updated ' + new Date(was.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not updated yet');
   }
   function draw() {
     const list = p.repos();
