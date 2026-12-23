@@ -97,8 +97,10 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const bad = (rows) => rows.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${says(l).slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']).join('; ');
   const undone = red.filter((l) => !checks.inWay(l.evidence));
   if ((undone.length || !branch) && !tries(card.comments)) return { to: 'back', why: bad(undone), notes: [] };
+  // The person reads all of a provisional output, so what stands in its way is no question of its own.
+  const ahead = 'it is provisional: the person reviews its design, its decisions and its result together';
+  if ((card.marks.provisional || answers.ahead(card.comments)) && branch && !undone.length) return wait(ahead);
   if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
-  if (card.marks.provisional) return wait('it is provisional: the person reviews its design, its decisions and its result together');
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');

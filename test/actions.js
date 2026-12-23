@@ -137,7 +137,11 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       else Object.assign(i, body);
       return [200, {}];
     }
-    if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
+    if (/^issues\?/.test(p)) {
+      const q = new URLSearchParams(p.slice(7));
+      const [want, size, page] = [q.get('labels').split(','), Number(q.get('per_page') || 30), Number(q.get('page') || 1)];
+      return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).slice(size * (page - 1), size * page).map(seen)];
+    }
     const branch = /^branches\/(.*)/.exec(p);
     if (branch) return spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch[1]}`], { cwd: git }).status === 0 ? [200, { name: branch[1], commit: { sha: quiet('rev-parse', `refs/heads/${branch[1]}`) } }] : [404, { message: 'Branch not found' }];
     if (/^rules\//.test(p)) return [200, world.branchRules || []];

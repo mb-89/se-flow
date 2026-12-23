@@ -154,9 +154,14 @@ test('R5.v, R5.w: a provisional issue is reviewed once: design, decisions and re
   const labels = ['se:package', 'se:iter-2', 'se:wait-output', 'se:provisional'];
   fake.add({ number: 1, title: 'The first', labels, body: card, comments: [{ body: 'Handed in (wait-output).' }] });
   fake.add({ number: 2, title: 'On top of it', labels, body: card.replace('ER1.4', 'ER1.5'), comments: [{ body: 'Handed in (wait-output).' + P.mark([1]) }] });
+  fake.add({ number: 3, title: 'Beside it', labels, body: card.replace('ER1.4', 'ER1.6'), comments: [{ body: 'Handed in (wait-output).' + P.mark([]) }] });
+  fake.add({ number: 4, title: 'By a link', labels, body: card.replace('ER1.4', 'ER1.7'), blockedBy: [1], comments: [{ body: 'Handed in (wait-output).' + P.mark([]) }] });
   const { page } = await open(b, fake, { view: 'mvp' });
   await ready(page);
-  await until(async () => /built on it: #2/.test(await page.textContent('#sw-meta')), 5000, 'what is built on it');
+  // Two stand on it, one by a link of GitHub and one by its mark alone; with a third card before them on the way. No part of the list is shown as all.
+  const seen = [];
+  await until(async () => { const t = await page.textContent('#sw-meta'); if (/built on it/.test(t)) seen.push(t); return seen.length; }, 5000, 'what is built on it');
+  assert(/built on it: #2, #4$/.test(seen[0]), 'all that is built on it: ' + seen[0]);
   assert(/Provisional: bless design, decisions and result/.test(await page.textContent('#sw-meta')), 'the word provisional');
   const lines = await page.$$eval('#sw-body .ln', (els) => els.map((e) => [e.dataset.line, ...[...e.querySelectorAll('summary [data-act]')].map((x) => x.textContent)].join(' ')));
   assert(lines.includes('CH1 Keep Change Comment'), 'one tap each: ' + lines.join(' | '));
@@ -165,7 +170,7 @@ test('R5.v, R5.w: a provisional issue is reviewed once: design, decisions and re
   await page.click('#sw-acts [data-act="send-back"]');
   const said = await until(() => fake.issues.get(1).comments.find((c) => /se:answer/.test(c.body)), 5000, 'the answer');
   assert(/"CH1":"Take the other option: tally"/.test(said.body), 'the other option: ' + said.body);
-  assert(/built on it, so look at them too: #2/.test(said.body), 'names what stands on it');
+  assert(/built on it, so look at them too: #2, #4/.test(said.body), 'names what stands on it');
   await until(async () => (await page.getAttribute('#sw-card', 'data-card')) === '2', 5000, 'the next card');
   await until(async () => /bless with #1/.test(await page.textContent('#sw-meta')), 5000, 'the group');
   await until(async () => (await page.getAttribute('#sw-acts [data-act="bless"]', 'aria-disabled')) !== 'true', 5000, 'Bless');

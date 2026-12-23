@@ -296,7 +296,7 @@ const ACTS = {
       });
     }
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to), o.read ? labelOf('provisional') : null], [labelOf(card.state), ...claimLabels(card)]));
+    steps.push(...relabel(n, [labelOf(t.to), o.read ? labelOf('provisional') : null], [card.state === t.to ? null : labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
@@ -305,7 +305,7 @@ const ACTS = {
     if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
     else if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
-    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([`${ahead && o.first ? provisional.mark(o.first) : ''}${merge.HEAD_OPEN}`, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
+    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([`${ahead ? provisional.mark(o.first || []) : ''}${merge.HEAD_OPEN}`, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
 
@@ -348,12 +348,12 @@ const ACTS = {
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
     unchanged(card, o);
-    if (card.marks.provisional) throw refuse(`#${card.number} is provisional`, 'the yes of the person: no rule accepts it', 'nothing: it waits for them');
+    if (provisional.is(asked(card, o))) throw refuse(`#${card.number} is provisional`, 'the yes of the person: no rule accepts it', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
-    if (provisional.unblessed(card, answers.newest(o.comments || card.comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
+    if (provisional.unblessed(asked(card, o), answers.newest(asked(card, o).comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
   },
   // A second agent found a design wrong or weak, and nobody would notice it: a worker's, with the remark.
@@ -364,13 +364,13 @@ const ACTS = {
   },
   'merge fails'(card, o) {
     const t = transition(card.state, 'merge fails', 'tool');
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o))] };
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
-    return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+    return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o)))] };
   },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.
@@ -399,6 +399,9 @@ const ACTS = {
   },
 };
 
+const asked = (card, o) => ({ ...card, comments: o.comments || card.comments });
+// The yes to a provisional output ends with that output: the next one covers the design and its decisions again.
+const again = (card, o) => (!card.marks.provisional && provisional.is(asked(card, o)) ? labelOf('provisional') : null);
 // Every label of the state a card is in: an older card may have an older name of it.
 const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
 // What a move of the tool takes off: the state, and its own mark with-person (`unmark`), which has had its answer.

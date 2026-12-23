@@ -116,7 +116,7 @@ function freed(c, ctx) {
 
 // Why the high mark holds a design back, and the work there is instead.
 const aboveCeiling = (l) => `no more new designs start: ${l.waiting} card(s) wait for the person, ${l.underWay} are under way${l.starting ? ` and ${l.starting} start first` : ''}, and review_ceiling is ${l.ceiling}; `
-  + 'remedy: build the blessed inputs, fix what was sent back, or let sessions build ahead (the setting provisional); --lift leaves the mark out for one run, when the person asks for it';
+  + 'remedy: build the blessed inputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
 
 // Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
 const tiers = {

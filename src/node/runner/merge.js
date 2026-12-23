@@ -3,7 +3,7 @@
 //   0. an output with no yes gets the tool's, where the one rule accepts it (src/merge.js judge), or goes back to a worker: the rule reads the difference;
 //   1. the newest base is merged into the card's branch here, by git;
 //   2. the check (runner_check) runs on exactly that commit;
-//   3. green: its pull request is merged, for that commit alone. Where the base has moved, it starts again at 1. A rule of
+//   3. green, and every line of the change has the yes of its issue (src/node/covered.js): its pull request is merged, for that commit alone. Where the base has moved, it starts again at 1. A rule of
 //      the base that asks for a pull request or for the check holds for the tool as for everybody. Then the card closes;
 //   4. a yes with changes goes back for the changes. A conflict or a red check: the card goes back for rework with the reason, at most TRIES times; then it waits for
 //      the person (src/merge.js).
@@ -26,6 +26,7 @@ const { narrowed, groupOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
 const { repository, MOST_FILES } = require('../repository.js');
 const { shared, WORK } = require('../shared.js');
+const { yesOf, uncovered, inWords } = require('../covered.js');
 const { ways, refusesWay } = require('./ways.js');
 
 const state = (id) => def.states.find((s) => s.id === id);
@@ -185,15 +186,16 @@ async function one(ctx, n) {
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   if (provisional.unblessed(card, yes)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
+  if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
 
   let start = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
   // Provisional work (SPEC R5.w): its branch may hold the work of others, so its own goes alone, as the shared branch has it.
   const S = shared(repo, { base, branch: settings.provisional_branch });
-  const alone = repo.tip(S.branch) ? (await S.open(), S.of(n)) : [];
+  S.look();
   const was = start;
-  if (alone.length) start = S.workIn(start) || start;
-  const own = alone.length > 0 && S.carries(n);
+  const own = S.of(n).length > 0;
+  if (own) start = S.worksIn(start).find((w) => S.of(n).some((j) => [j.work, j.commit].includes(w)) && w === head) || start;
   const close = async (text) => {
     say(`#${n}: ${text}`);
     if (!ctx.dryRun) await act(ctx, card, 'merge', { text });
@@ -201,7 +203,7 @@ async function one(ctx, n) {
   };
   const same = start && head && repo.onlyBase(start, head, repo.tip(base));
   const known = start ? (same ? start : '') : head;
-  const there = known || !start ? await inBase(ctx, card, branch, known) : null;
+  const there = head && S.moved(head) ? { sure: true, held: true, why: `a commit there names \`${short(head)}\`` } : known || !start ? await inBase(ctx, card, branch, known) : null;
   if (there && there.out) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
   if (there && there.sure && yes.act !== 'bless-with-changes') return close(`Its work is in \`${base}\` already: ${there.why}.`);
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
@@ -220,14 +222,21 @@ async function one(ctx, n) {
     if (!ctx.dryRun && String(first) !== String(provisional.firstOf(card.comments))) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${acts.firstText(first, base)}${provisional.mark(first)}`) });
     return false;
   };
-  if (own) {
-    if (alone[alone.length - 1].work !== start) { say(`#${n}: its newest hand-in is not on ${S.branch}; remedy: node flow.html provisional`); return false; }
-    const early = provisional.firstOf(card.comments).filter((x) => S.of(x).length);
-    if (early.length) return group(early, `its own work does not go alone`);
-  }
-  // Nothing of another provisional issue goes in with this one.
-  const others = own || !start || !S.tip ? [] : [...new Set(S.live().filter((j) => j.number !== n && repo.holds(start, j.work)).map((j) => j.number))];
-  if (others.length) { say(`#${n}: its branch holds the work of ${others.map((x) => `#${x}`).join(', ')}, which is not in ${base}, and ${S.branch} does not have its own; remedy: node flow.html provisional`); return false; }
+  // Why the shared branch does not hold exactly what the yes of a card was for, or ''.
+  const apart = (x, at) => {
+    const mine = S.of(x);
+    const newest = mine[mine.length - 1];
+    if (!mine.length) return `its own work is not on ${S.branch}`;
+    if (![newest.work, newest.commit].includes(at) && !mine.every((j) => repo.holds(at, j.work))) return `${S.branch} has work of it that the yes was not for (${mine.filter((j) => !repo.holds(at, j.work)).map((j) => `${short(j.commit)} "${plainer(j.subject)}"`).join(', ')})`;
+    return mine.some((j) => [j.work, j.commit].includes(at)) ? '' : `its newest hand-in is not on ${S.branch}`;
+  };
+  const REMEDY = 'remedy: node flow.html provisional';
+  const more = own && apart(n, start);
+  if (/the yes was not for/.test(more)) return waits(`Read it once more and bless it: ${more}. \`node flow.html provisional\` puts the decisions of that work on the issue.`, { head: start });
+  if (more || (!own && yes.design)) { say(`#${n}: ${more || apart(n, start)}; ${REMEDY}`); return false; }
+  // Nothing of another issue goes in with this one.
+  const others = own ? [] : S.foreign(repo.tip(base), start, n);
+  if (others.length) { say(`#${n}: its branch holds the work of ${others.map((x) => `#${x}`).join(', ')}, which is not in ${base}, and ${S.branch} does not have its own; ${REMEDY}`); return false; }
   if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
   const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
   if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
@@ -239,21 +248,33 @@ async function one(ctx, n) {
   const failed = async (what, detail) => {
     if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
-    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${own ? S.branch : base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nThe yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.` });
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nThe yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.` });
     return true;
   };
   const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });
 
   for (let i = 0; i < MOVES; i += 1) {
+    if (own) await S.open();
     const from = repo.tip(base);
     if (!from) throw new Error(`the repository has no branch ${base}; expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
+    // What goes in: this card, and with it those that need it as it needs them.
+    let cards = [{ card, head: start }];
+    let works = [];
     if (own) {
-      await S.open();
-      const m = S.alone(n, acts.idOf(card));
-      if (m.conflicts) {
-        const first = S.first(n);
-        return first ? group(first, `it conflicts with ${base} alone`) : failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`);
+      if (apart(n, start)) { say(`#${n}: ${apart(n, start)}; a later look says more.`); return false; }
+      const first = S.first(n, provisional.firstOf(card.comments));
+      if (first.loose.length) { say(`#${n}: it stands on the commit ${first.loose.map((x) => `${short(x.commit)} of ${S.branch} ("${plainer(x.subject)}")`).join(', ')}, which names no issue; ${REMEDY} --commit ${short(first.loose[0].commit)} --card <n>`); return false; }
+      if (!first.conflicts && first.issues.length) {
+        const need = await Promise.all(first.issues.map(async (x) => ({ x, card: await read(ctx, x) })));
+        const closed = need.filter((x) => !x.card.open).map((x) => `#${x.x}`);
+        if (closed.length) { say(`#${n}: it stands on ${closed.join(', ')}, which is closed; ${REMEDY}`); return false; }
+        const both = need.map((x) => ({ ...x, yes: yesOf(x.card), first: S.first(x.x, provisional.firstOf(x.card.comments)) }));
+        if (!both.every((x) => !x.first.conflicts && x.first.issues.includes(n) && !x.first.loose.length && x.yes.head && !apart(x.x, x.yes.head))) return group(first.issues, 'its own work does not go alone');
+        cards = [...cards, ...both.map((x) => ({ card: x.card, head: x.yes.head }))];
       }
+      const m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
+      if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`);
+      works = m.works;
       if (!ctx.dryRun) {
         try { await repo.replace(m.commit, branch, tip); } catch (e) { if (e.fault) throw e; return byHand(e); }
         tip = m.commit;
@@ -275,15 +296,21 @@ async function one(ctx, n) {
     }
     if (c.green === null) { say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`); return false; }
     if (!c.green && own) {
-      const first = S.before(n);
+      const first = S.before(n).filter((x) => !cards.some((y) => y.card.number === x));
       if (first.length) return group(first, `its check is red with ${base} alone (${c.url})`);
     }
     if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` merged in is red: ${c.url}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}`);
     await repo.fetch();
     if (repo.tip(base) !== from) { say(`#${n}: ${base} moved while the check ran; again with the newest.`); continue; }
     // The person may have written, or the branch moved, while the check ran.
-    const now = await read(ctx, n);
-    if (!now.open || now.state !== 'done' || ((answers.newest(now.comments) || {}).c || {}).id !== yes.c.id || repo.tip(branch) !== tip) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
+    const now = await Promise.all(cards.map((x) => read(ctx, x.card.number)));
+    const heads = now.map(yesOf);
+    if (now[0].state !== 'done' || ((answers.newest(now[0].comments) || {}).c || {}).id !== yes.c.id || repo.tip(branch) !== tip || heads.some((x, k) => !x.head || !cards[k].head.startsWith(x.head))) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
+    const bare = uncovered(repo, { from, tip, shared: repo.tip(S.branch), issues: cards.map((x) => ({ number: x.card.number, head: x.head })) });
+    if (bare.length) {
+      say(`#${n}: nothing goes into ${base}: the change holds what no yes covers: ${inWords(bare)}. It stays blessed; ${REMEDY}, or merge what is right by hand`);
+      return false;
+    }
     let done;
     try {
       // GitHub does not count the check of a run that was started by hand toward a rule of the branch: its page asks to
@@ -292,9 +319,9 @@ async function one(ctx, n) {
       // A title may hold words that would close another issue.
       for (const way of [...ctx.ways.ways]) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them.
-        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip) });
+        const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip) })).reverse().filter(Boolean).join('\n');
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail || own ? `\n\n${[tail, own && `${WORK}: ${start}`].filter(Boolean).join('\n')}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail || own ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;
@@ -320,6 +347,8 @@ async function one(ctx, n) {
       late = ` \`${base}\` moved in the same moment, so the check runs once more on \`${base}\`.`;
       await gh.dispatch(settings.runner_check, base, {}).catch((e) => say(`the check of ${base} did not start (${e.message.split(';')[0]}).`));
     }
+    // Those that went in with it close first: a look that ends here finds this one again.
+    for (const x of cards.slice(1)) { say(`#${x.card.number}: merged into ${base} with #${n}.`); await act(ctx, x.card, 'merge', { text: `Merged into \`${base}\` as \`${short(done.sha)}\`, together with #${n}: neither goes without the other.` }); }
     await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${c.spare.length ? ` Red, and not required (runner_check_jobs): ${c.spare.join('; ')}.` : ''}${late}`);
     for (const wf of String(settings.after_merge || '').split(/[\s,]+/).filter(Boolean)) {
       await gh.dispatch(wf, base).catch((e) => say(`${wf} did not start after the merge (${e.message.split(';')[0]}).`));

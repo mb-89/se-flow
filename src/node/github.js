@@ -339,4 +339,4 @@ async function comments(repo, api, c) {
   return c;
 }
 
-module.exports = { restApi, fixtureApi, recording, read, readCard, comments, isOpen, labelledAt, pool, POOL, FOREIGN };
+module.exports = { restApi, paged, fixtureApi, recording, read, readCard, comments, isOpen, labelledAt, pool, POOL, FOREIGN };
