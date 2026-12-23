@@ -781,7 +781,7 @@ test('R7: the job signs in as the workflow did: the identity token from GitHub i
   assert.strictEqual(signed.way, 'identity');
   assert.deepStrictEqual(urls[0], ['https://gh/token?x=1&audience=https%3A%2F%2Fapi.anthropic.com', 'bearer req']);
   assert.strictEqual(fs.readFileSync(env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8'), 'jwt-1');
-  await new Promise((r) => setTimeout(r, 40));
+  while (fs.readFileSync(env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8') === 'jwt-1') await new Promise((r) => setTimeout(r, 10));
   signed.stop();
   assert.ok(n > 1 && fs.readFileSync(env.ANTHROPIC_IDENTITY_TOKEN_FILE, 'utf8') !== 'jwt-1', 'a fresh token keeps coming');
   assert.deepStrictEqual([env.ANTHROPIC_API_KEY, env.FLOW_BATCH_KEY], [undefined, 'k'], 'the agent signs in with the identity, the batch with the key');

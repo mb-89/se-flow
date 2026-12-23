@@ -1,5 +1,5 @@
 // The page's tests (SPEC R5.d): SE's cockpit tests (tools/cockpit/test/run.cjs), on flow.html. Chromium headless,
-// the page opened from file://, against the fake GitHub API in fake-github.cjs. Where a case read a file of SE's
+// the page as a site serves it, and from file://, against the fake GitHub API in fake-github.cjs. Where a case read a file of SE's
 // repository, it is left out or reads se-flow's file instead; each such change is marked "se-flow:".
 // Run: node test/page/run.cjs [name filter]; npm test runs it with the rest.
 'use strict';
@@ -68,10 +68,23 @@ const asksOf = async (page) => (await page.evaluate(() => window.asked)).map((x)
 });
 // The page has stood still for more than the half second of SPEC R5.t, by its own timers: they run beside those of its rule.
 const rest = (page) => page.evaluate(() => new Promise((ok) => { let n = 0; const t = setInterval(() => { if (++n === 7) { clearInterval(t); ok(); } }, 100); }));
+// The browser has laid the page out, and every watcher of a size has answered.
+const drawn = (page) => page.evaluate(() => new Promise((ok) => { let n = 0; const f = () => (++n > 4 ? ok() : requestAnimationFrame(f)); f(); }));
+// The page scrolls no more: it stood still for 12 frames in a row.
+const scrollRests = (page) => page.evaluate(() => new Promise((ok) => { let n = 0, y = null; const f = () => { n = window.scrollY === y ? n + 1 : 0; y = window.scrollY; if (n > 12) ok(); else requestAnimationFrame(f); }; f(); }));
+// Changes what the browser keeps for the page, with the page gone: an open page saves its own state at any moment.
+async function inStore(page, change, arg) {
+  const url = page.url(), blank = new URL('blank.html', url).href;
+  await page.route(blank, (r) => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html>' }));
+  await page.goto(blank);
+  await page.evaluate(change, arg);
+  return url;
+}
 // The page asks the fake GitHub. still: how long a button stands before a tap on it counts (SPEC R5.t); 0, for a test aims
 // in no time.
 const hashOf = (fake, still = 0) => '#api=' + fake.url + '&still=' + still;
-// Opens the page with stored settings (unless fresh), against the fake.
+// Opens the page with stored settings (unless fresh), against the fake; on a site of its own (o.site), or on the one of all tests.
+let theSite = null;
 async function open(browser, fake, o = {}) {
   const ctx = await browser.newContext(Object.assign(o.viewport ? { viewport: o.viewport } : {}, o.touch ? { hasTouch: true, isMobile: true } : {}));
   const preset = o.fresh ? null : Object.assign({ 'se-flow.token': TOKEN, 'se-flow.repo': fake.owner + '/' + fake.repo }, o.storage || {});
@@ -80,14 +93,16 @@ async function open(browser, fake, o = {}) {
   }
   if (o.init) await ctx.addInitScript(o.init);
   const page = await ctx.newPage();
+  // Hosted, as the person opens it: from file://, Chromium now and then gives a new page an old localStorage.
+  const site = o.site || await (theSite = theSite || hosted({ noWorker: true }));
   const outside = [];
   const errors = [];
-  page.on('request', (r) => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith(fake.url)) outside.push(u); });
+  page.on('request', (r) => { const u = r.url(); if (!u.startsWith(site.url) && !u.startsWith(fake.url)) outside.push(u); });
   page.on('pageerror', (e) => errors.push(String(e)));
   // MVP waits for the whole order however busy the machine is; o.show: the short moment after which it shows what it knows.
   // Most tests work in the list; o.view: 'mvp' or 'plan', or null for the page's own first view.
   const hash = o.hash != null ? o.hash : hashOf(fake, o.still) + '&poll=' + (o.poll || 150) + (o.list ? '&list=' + o.list : '') + '&show=' + (o.show || 60000) + (o.view === null ? '' : '&view=' + (o.view || 'queues'));
-  await page.goto((o.site ? o.site.url : PAGE_URL) + hash);
+  await page.goto(site.url + hash);
   return { ctx, page, outside, errors };
 }
 async function ready(page) { await page.waitForSelector('body[data-ready="1"]', { timeout: 5000 }); }
@@ -949,9 +964,7 @@ test('T31b a change read just before the connection goes is drawn when it is bac
 
 test('T31c a phone that ends the page between the answer and its label: the next start finishes the answer', async (b, fake) => {
   fake.add({ number: 4, title: 'AA1 Input', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY });
-  // Hosted, as the person opens it: from file://, Chromium now and then gives a new page an old localStorage.
-  const site = await hosted({ noWorker: true });
-  const { page, ctx } = await open(b, fake, { site });
+  const { page, ctx } = await open(b, fake);
   await ready(page);
   await openItem(page, 4);
   fake.failFn = (r) => (/labels/.test(r.path) && r.method !== 'GET' ? { status: 502 } : null);
@@ -1575,9 +1588,10 @@ test('T48 the buffer holds startable work only; a new dependency link shows with
   assert(polled(fake.log.slice(n0)).every((r) => r.inm && r.status === 304), 'list polls with If-None-Match, 304');
   eq(fake.rateUsed, rate0, 'rate unchanged');
   // A link that goes away while the page is closed shows after a reload.
+  const site = page.url().split('#')[0];
   await page.goto('about:blank');
   fake.issues.get(5).blockedBy = [];
-  await page.goto(PAGE_URL + hashOf(fake) + '&poll=60000&list=300&view=queues');
+  await page.goto(site + hashOf(fake) + '&poll=60000&list=300&view=queues');
   await until(async () => (await items(page, 'buffer')).includes(5), 5000, 'free again after the reload');
 });
 
@@ -1998,7 +2012,7 @@ test('R5.d: the page says issue, never card, item, ticket or package: its views,
   await page.click('[data-tab="mvp"]');
   fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
   await page.evaluate(() => { for (const x of document.querySelectorAll('#sw-body .ln .row-acts [data-act="bless"]')) x.click(); });
-  await page.waitForTimeout(50);
+  await page.waitForSelector('#sw-acts [data-act="bless"]:not([aria-disabled])');
   await page.evaluate(() => document.querySelector('#sw-acts [data-act="bless"]').click());
   await until(() => page.isVisible('#lost'), 5000, 'the issue changed: it says so');
   await look();
@@ -2324,7 +2338,7 @@ test('T72m on a phone no table of a card scrolls to the side or is cut: the rows
     await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
     const look = async (width) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForTimeout(100);
+      await drawn(page);
       return page.$$eval('.table-wrap', (ws) => ws.filter((w) => w.clientWidth).map((w) => {
         const cells = [...w.querySelectorAll('td')].filter((c) => c.getClientRects().length), last = cells.filter((c) => /^(Evidence|Proposal)$/.test(c.dataset.head)).pop();
         return { cols: w.querySelector('tr').children.length, line: cells.filter((c) => c.parentElement === cells[0].parentElement).map((c) => (getComputedStyle(c, '::before').content !== 'none' ? c.dataset.head + ': ' : '') + c.textContent).join(' '), text: w.textContent.slice(0, 20), stacked: w.matches('.stacked'), font: cells.map((c) => getComputedStyle(c).fontSize).join(),
@@ -2788,8 +2802,7 @@ test('T86 on a touch screen: a finger sideways, up or down answers nothing; up a
   eq(await swCard(page), 1, 'the card stays');
   eq(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'auto', 'the page leaves every move to the browser');
   // A tap on a page that still coasts only stops it: the browser sends no click.
-  const y = () => page.evaluate(() => window.scrollY);
-  await until(async () => { const a = await y(); await new Promise((r) => setTimeout(r, 200)); return a === await y(); }, 5000, 'the page rests');
+  await scrollRests(page);
   await page.tap('#sw-acts [data-act="park"]');
   await until(() => fake.issues.get(1).labels.includes('se:parked'), 5000, 'a tap on Park parks');
   eq(JSON.stringify(errors), '[]', 'no page errors');
@@ -3025,25 +3038,18 @@ const savedState = (page) => page.evaluate(() => new Promise((ok) => {
     cards.onerror = () => ok(null);
   };
 }));
-// A copy of the page whose script differs by one comment: another page version, in the same browser storage.
-function otherPage() {
-  const os = require('os');
-  const dir = tmp();
-  const html = fs.readFileSync(PAGE, 'utf8').replace('<title>se-flow</title>', '<title>se-flow</title><!-- another page version -->');
-  const p = path.join(dir, 'flow.html');
-  fs.writeFileSync(p, html);
-  return 'file://' + p;
-}
 test('T96 a saved state written by another page version is used as it is: the same queues as a fresh read, and only ETag asks (CP1.17, F56.a)', async (b, fake) => {
   seedCards(fake);
-  const { page, errors } = await open(b, fake, { poll: 60000 });
+  const site = await hosted({ noWorker: true });
+  const { page, errors } = await open(b, fake, { poll: 60000, site });
   await ready(page);
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   const fresh = await queuesNow(page);
   eq(JSON.stringify(fresh), '{"waiting":[1,2],"problems":[3]}', 'a fresh read: two waiting, one real problem');
   const n0 = fake.log.length;
   const go = fake.hold();
-  await page.goto(otherPage() + hashOf(fake) + '&poll=60000&view=queues');
+  site.html = site.html.replace('<title>se-flow</title>', '<title>se-flow</title><!-- another page version -->');
+  await page.goto(site.url + '?new' + hashOf(fake) + '&poll=60000&view=queues');
   await page.waitForSelector('body[data-ready="1"]');
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the new page draws the same queues before GitHub answers');
   go();
@@ -3064,17 +3070,17 @@ test('T97 a card not read in full is listed as not read, never as a problem; the
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   const fresh = await queuesNow(page);
   // The saved state of pages 1.18 to 1.25: localStorage, the front matter of each body only.
-  await page.evaluate(async (s) => {
+  const url = await inStore(page, async (s) => {
     const cut = (b) => { const m = /^---\s*\n[\s\S]*?\n---/.exec(b || ''); return m ? m[0] : ''; };
     s.v = 'cp1-17'; delete s.shape;
     for (const i of s.issues) i.body = cut(i.body);
     s.ccache = [];
     localStorage.setItem('se-flow.cache', JSON.stringify(s));
-    await new Promise((ok) => { const r = indexedDB.deleteDatabase('se-flow-state'); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
+    await new Promise((ok, fail) => { const r = indexedDB.deleteDatabase('se-flow-state'); r.onsuccess = () => ok(); r.onerror = r.onblocked = () => fail(new Error('the saved state is not deleted')); });
   }, await savedState(page));
   const n0 = fake.log.length;
   const go = fake.hold();
-  await page.reload();
+  await page.goto(url);
   await page.waitForSelector('body[data-ready="1"]');
   const early = await queuesNow(page);
   eq(JSON.stringify(early.problems), '[]', 'no card is a problem from a cut body: ' + JSON.stringify(early));
@@ -3145,10 +3151,24 @@ test('R5.i: the saved state has one record per card, and a change writes that ca
   await page.reload();
   await ready(page);
   fake.change(3, (i) => { i.title = 'AA1.3 New'; });
-  await until(async () => (await page.evaluate(() => window.__puts)).length > 0, 5000, 'saved again');
-  await new Promise((r) => setTimeout(r, 400));
+  await until(async () => (await savedState(page)).issues.find((i) => i.number === 3).title === 'AA1.3 New', 5000, 'saved again');
   eq(JSON.stringify([...new Set(await page.evaluate(() => window.__puts))].sort()), '["card acme/proj#3","snap"]', 'one card and the page\'s own record');
-  eq((await savedState(page)).issues.find((i) => i.number === 3).title, 'AA1.3 New', 'saved');
+});
+
+test('R5.i: where another tab emptied the saved state, the next save writes every card again', async (b, fake) => {
+  for (let n = 1; n <= 5; n++) fake.add({ number: n, title: 'AA1.' + n + ' Card', body: EST(10) });
+  const { page, ctx } = await open(b, fake, { poll: 100 });
+  await ready(page);
+  await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+  const two = await ctx.newPage();
+  await two.goto(page.url());
+  await inStore(two, () => new Promise((ok, fail) => {
+    const r = indexedDB.open('se-flow-state', 1);
+    r.onsuccess = () => { const t = r.result.transaction('state', 'readwrite'); t.objectStore('state').clear(); t.oncomplete = () => { r.result.close(); ok(); }; t.onabort = fail; };
+  }));
+  fake.change(3, (i) => { i.title = 'AA1.3 New'; });
+  await until(async () => ((await savedState(page)) || { issues: [] }).issues.some((i) => i.title === 'AA1.3 New'), 5000, 'saved again');
+  eq((await savedState(page)).issues.map((i) => i.number).sort().join(), '1,2,3,4,5', 'every card');
 });
 
 test('R5.i: a saved state with every card in one record is taken over with no read', async (b, fake) => {
@@ -3157,12 +3177,12 @@ test('R5.i: a saved state with every card in one record is taken over with no re
   await ready(page);
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   const fresh = await queuesNow(page);
-  await page.evaluate((s) => new Promise((ok) => {
+  const url = await inStore(page, (s) => new Promise((ok) => {
     const r = indexedDB.open('se-flow-state', 1);
     r.onsuccess = () => { const t = r.result.transaction('state', 'readwrite'), st = t.objectStore('state'); st.clear(); st.put(Object.assign(s, { shape: 2, ccache: [], deps: [] }), 'snap'); t.oncomplete = () => { r.result.close(); ok(); }; };
   }), await savedState(page));
   const n0 = fake.log.length;
-  await page.reload();
+  await page.goto(url);
   await page.waitForSelector('body[data-conn="live"]', { timeout: 5000 });
   eq(JSON.stringify(await queuesNow(page)), JSON.stringify(fresh), 'the same queues');
   eq(unconditional(fake, n0).filter((r) => r.path.endsWith('/issues')).length, 0, 'no list read again');
@@ -3359,7 +3379,7 @@ const stored = (page, k) => page.evaluate((x) => JSON.parse(localStorage.getItem
 
 test('R5.l: with no network the answers wait on the phone, also over a restart, and go out once when it is back', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add(card(n));
-  const site = await hosted();                         // see T31c; its service worker opens the page with no network
+  const site = await hosted();                         // its service worker opens the page with no network
   const { page, ctx, errors } = await inSwipe(b, fake, { touch: true, poll: 300, site });
   await until(() => kept(page), 5000, 'the page is kept');
   const saved = async () => { await until(async () => (await savedState(page)).opened.length === 2, 5000, 'the two cards are saved'); };
@@ -3392,8 +3412,7 @@ test('R5.l: with no network the answers wait on the phone, also over a restart, 
 });
 
 test('R5.l: the network goes after the record and before the label: the label follows', async (b, fake) => {
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inList(b, fake, { site }, [1]);
+  const { page, ctx } = await inList(b, fake, {}, [1]);
   fake.failFn = (r) => { if (r.method === 'POST' && r.path.endsWith('/issues/1/comments')) { ctx.setOffline(true); } return null; };
   await page.click(act(1, 'bless'));
   await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the record');
@@ -3409,8 +3428,7 @@ test('R5.l: the network goes after the record and before the label: the label fo
 });
 
 test('R5.l: GitHub took the whole answer, its last word got lost, and a worker has the card since: the page writes nothing more', async (b, fake) => {
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inList(b, fake, { site }, [1]);
+  const { page, ctx } = await inList(b, fake, {}, [1]);
   // The last request reaches GitHub, and its answer does not reach the page.
   await ctx.route('**/issues/1/labels/**', async (r) => { await r.fetch(); await r.abort(); });
   await page.click(act(1, 'bless'));
@@ -3427,8 +3445,7 @@ test('R5.l: GitHub took the whole answer, its last word got lost, and a worker h
 });
 
 test('R5.l: a card that changed somewhere else gets nothing written: the answer is thrown away, and one short sentence says so, once', async (b, fake) => {
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, ctx } = await inList(b, fake, { site }, [1, 3]);
+  const { page, ctx } = await inList(b, fake, {}, [1, 3]);
   // Another tab, or a worker, was first: once with the state, once with the text.
   await ctx.setOffline(true);
   await comment(page, 3, 'Why do we need this?');
@@ -3452,8 +3469,7 @@ test('R5.l: a card that changed somewhere else gets nothing written: the answer 
 });
 
 test('R5.l: an answer that another tab has sent is not sent again, and a card that waits again shows in both tabs', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
-  const { page, ctx } = await inList(b, fake, { poll: 200, site }, [1]);
+  const { page, ctx } = await inList(b, fake, { poll: 200 }, [1]);
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
   await ctx.setOffline(true);
   await page.click(act(1, 'bless'));
@@ -3476,8 +3492,7 @@ test('R5.l: an answer that another tab has sent is not sent again, and a card th
 });
 
 test('R5.l: a second tab that looks while an answer goes out sends it no second time, and says nothing of it', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
-  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1, 2]);
+  const { page, ctx } = await inList(b, fake, { poll: 60000 }, [1, 2]);
   const two = await ctx.newPage();
   await two.goto(page.url());
   await ready(two);
@@ -3502,8 +3517,7 @@ test('R5.l: a second tab that looks while an answer goes out sends it no second 
 
 // Two tabs of one browser on the list; the first one has blessed card 1 with no network, and only the second one has it back.
 async function twoTabs(b, fake, text) {
-  const site = await hosted({ noWorker: true });
-  const { page: one, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  const { page: one, ctx } = await inList(b, fake, { poll: 60000 }, [1]);
   const two = await ctx.newPage();
   await two.goto(one.url());
   await ready(two);
@@ -3558,8 +3572,7 @@ test('R5.l: a refusal that no eye has seen is said when the page opens', async (
 });
 
 test('R5.l: a browser with no room left loses no answer: it goes out from memory, and one sentence says that the page must stay open', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
-  const { page } = await inList(b, fake, { poll: 60000, site }, [1, 2]);
+  const { page } = await inList(b, fake, { poll: 60000 }, [1, 2]);
   await page.evaluate(() => {
     const { setItem } = Storage.prototype;
     window.full = true;
@@ -3579,8 +3592,7 @@ test('R5.l: a browser with no room left loses no answer: it goes out from memory
 
 test('R5.l: answers of two tabs in the same moment all go out, once, and none is called unsent', async (b, fake) => {
   for (const n of [1, 2, 3, 4, 5, 6]) fake.add(card(n));
-  const site = await hosted({ noWorker: true });
-  const { page: one, ctx } = await open(b, fake, { poll: 60000, site });
+  const { page: one, ctx } = await open(b, fake, { poll: 60000 });
   await ready(one);
   const two = await ctx.newPage();
   await two.goto(one.url());
@@ -3597,8 +3609,7 @@ test('R5.l: answers of two tabs in the same moment all go out, once, and none is
 });
 
 test('R5.l: a comment that GitHub took, and whose reply got lost, is not written again', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
-  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  const { page, ctx } = await inList(b, fake, { poll: 60000 }, [1]);
   await ctx.route('**/issues/1/comments', async (r) => { if (r.request().method() !== 'POST') return r.continue(); await r.fetch(); await r.abort(); });
   await page.click(act(1, 'bless'));
   await until(() => fake.issues.get(1).comments.length === 1, 5000, 'GitHub has it');
@@ -3610,8 +3621,7 @@ test('R5.l: a comment that GitHub took, and whose reply got lost, is not written
 });
 
 test('R5.l: a record of an earlier yes is not taken for the one whose way to GitHub failed', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
-  const { page, ctx } = await inList(b, fake, { poll: 60000, site }, [1]);
+  const { page, ctx } = await inList(b, fake, { poll: 60000 }, [1]);
   await page.click(act(1, 'bless'));
   await until(async () => !fake.issues.get(1).labels.includes('se:wait-input') && !(await stored(page, 'se-flow.outbox')).length, 5000, 'the first yes');
   // The tool sends it back, and it waits again with the same text.
@@ -3663,7 +3673,7 @@ test('R5.l: a card that was just answered does not wait again when the page open
   const { page, ctx } = await inSwipe(b, fake, { poll: 60000, site });
   await until(() => kept(page), 5000, 'the page is kept');
   await until(async () => (await savedState(page)).opened.length === 2, 5000, 'the cards are saved');
-  const out = (n) => until(async () => !(await stored(page, 'se-flow.outbox')).length && !fake.issues.get(n).labels.includes('se:wait-input'), 5000, 'the answer is out').then(() => page.waitForTimeout(600));
+  const out = (n) => until(async () => !(await stored(page, 'se-flow.outbox')).length && !fake.issues.get(n).labels.includes('se:wait-input'), 5000, 'the answer is out').then(() => until(async () => (await savedState(page)).moved.some(([k]) => k.endsWith('#' + n)), 5000, 'and saved'));
   await page.click('#sw-acts [data-act="bless"]');
   await out(1);
   await ctx.setOffline(true);
@@ -3709,9 +3719,8 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
   const add = (n, blockedBy) => fake.add(Object.assign(card(n), { blockedBy }));
   add(1); add(2, [1]); add(3, [1]); add(4, [1, 3]); add(5);
   fake.failFn = (r) => (/\/dependencies\//.test(r.path) ? WAITS_A_BIT[0] : null);
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
   // As on a phone: MVP first, which asks for no link; the list asks when it opens.
-  const { page, errors } = await open(b, fake, { poll: 200, site, view: 'mvp' });
+  const { page, errors } = await open(b, fake, { poll: 200, view: 'mvp' });
   await ready(page);
   eq(await page.textContent('#banner'), '', 'MVP needs no link');
   await page.click('#tabs [data-tab="queues"]');
@@ -3737,7 +3746,6 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
   await until(async () => (await all()) === '["2 3","0 0","0 1","0 0"]', 5000, 'after a reload');
   eq(fake.log.slice(n0).filter((r) => /\/dependencies\//.test(r.path)).length, 0, 'and no link is read again');
   eq(JSON.stringify(errors), '[]', 'no page errors');
-  await site.down();
 });
 
 test('R5.s: GitHub stops the read of the list: each count says that there are more, the plan and the filter too', async (b, fake) => {
@@ -3974,10 +3982,9 @@ test('R3.e: a repository typed in another case than GitHub writes it has the sam
 });
 
 test('R3.e: what an earlier page kept under the name as it was typed is found again: the cards, the words and the answers on their way', async (b, fake) => {
-  const site = await hosted({ noWorker: true });
   fake.caseBlind = true;
   for (const n of [1, 2]) fake.add(card(n));
-  const { page, ctx } = await inMvp(b, fake, { site, storage: { 'se-flow.repo': 'Acme/Proj' } });
+  const { page, ctx } = await inMvp(b, fake, { storage: { 'se-flow.repo': 'Acme/Proj' } });
   await ready(page);
   await until(async () => ((await savedState(page)) || { opened: [] }).opened.length === 2, 5000, 'saved');
   await ctx.addInitScript(() => {
@@ -3986,7 +3993,7 @@ test('R3.e: what an earlier page kept under the name as it was typed is found ag
     localStorage.setItem('se-flow.typed', JSON.stringify({ notes: [['Acme/Proj#2', 'Old words.']], lines: [] }));
     localStorage.setItem('se-flow.outbox', JSON.stringify([{ id: 'x', k: 'Acme/Proj#1', repo: 'Acme/Proj', number: 1, act: 'later', tab: 'input', sha: 'other', title: 'TPL1.1 Card' }]));
   });
-  await page.evaluate(() => new Promise((ok) => {
+  const url = await inStore(page, () => new Promise((ok) => {
     const old = (k) => k.replace('acme/proj', 'Acme/Proj');
     const r = indexedDB.open('se-flow-state', 1);
     r.onsuccess = () => {
@@ -4001,9 +4008,8 @@ test('R3.e: what an earlier page kept under the name as it was typed is found ag
     };
   }));
   fake.change(2, (i) => { i.title = 'TPL1.2 New title'; });
-  await page.goto('about:blank');
   const go = fake.hold();
-  await page.goBack({ waitUntil: 'load' });
+  await page.goto(url);
   await ready(page);
   eq(await swDeck(page) + ' ' + await swCard(page), '2,1 2', 'the parked card comes last');
   eq(await page.inputValue(swText), 'Old words.', 'the words');
@@ -4012,7 +4018,6 @@ test('R3.e: what an earlier page kept under the name as it was typed is found ag
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved again');
   const kept = await savedState(page);
   eq(kept.issues.map((i) => i._key).sort().join(), 'acme/proj#1,acme/proj#2', 'each card once');
-  await site.down();
 });
 
 test('R3.e: GitHub does not give a link on the path to an urgent card: the page is as it would be without the link, and asks again after a fault', async (b, fake) => {
@@ -4226,8 +4231,7 @@ test('R5.q: the repositories are one drop-down: closed a number and a light, ope
 test('R5.q: remove takes a repository off the list and keeps its token; the link does not bring it back, the plus does', async (b, fake) => {
   twoRepos(fake);
   const hash = hashOf(fake) + '&poll=150&view=queues&repos=acme/proj,acme/obs';
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), hash, site });
+  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), hash });
   await ready(page);
   eq(JSON.stringify((await items(page, 'waiting')).sort()), '[1,2]', 'both');
   await page.click('#where > summary');
@@ -4526,8 +4530,7 @@ test('R5.k: the token of an earlier cockpit is found, also after a stored list w
 
 test('R5.k: with no token the saved copy shows; the answer waits, and goes out with the token', async (b, fake) => {
   seedStates(fake);
-  const site = await hosted({ noWorker: true });      // see T31c: storage over a reload
-  const { page } = await open(b, fake, { poll: 60000, site });
+  const { page } = await open(b, fake, { poll: 60000 });
   await ready(page);
   await openItem(page, 4);
   await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
@@ -4914,7 +4917,7 @@ test('R5.d: a tap on the name of a chapter shows its head, not under what floats
     const box = view === 'mvp' ? '#sw-body' : '[data-item="1"] .panel';
     await page.waitForSelector(box + ' .chapter');
     await page.click(box + ' .bls a');
-    await page.waitForTimeout(1500);
+    await scrollRests(page);
     const [top, under] = await page.evaluate(([q, bar]) => [document.querySelector(q).getBoundingClientRect().top, document.querySelector(bar).getBoundingClientRect().bottom], [box + ' [data-chapter="Overview"] > summary', view === 'mvp' ? '#sw-bar' : '.list-head']);
     assert(top >= under - 1 && top < under + 60, view + ' at ' + viewport.width + ': the head at ' + top + ', the bar ends at ' + under);
     await ctx.close();
@@ -5221,7 +5224,7 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => { for (const d of document.querySelectorAll('main details, #docs details, dialog[open] details')) d.open = true; });
-      await page.waitForTimeout(100);
+      await drawn(page);
       for (const f of await sideways(page)) found.push(view + ' at ' + width + ' px: ' + f);
     }
   };
@@ -5341,7 +5344,7 @@ test('R5.e: a table of a card that fits stays as it was, also with a path in it,
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
-    await page.waitForTimeout(100);
+    await drawn(page);
     // On a phone the path takes two lines, and the row shows one (R5.f).
     if (width === 390) { eq((await tableRows(page)).slice(0, 2).map((r) => r.h).join(), '32,32', 'one line each'); continue; }
     // Beside it, the same table as it came, in the same box: that is how it looked before.
@@ -5721,8 +5724,10 @@ test('R5.s: two taps on Bless while the card is still read are one answer, and n
 test('R5.s, R5.i: the rank that goes by a milestone comes from the saved copy too, with no network; a quiet poll asks for no milestone', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add({ number: n, title: 'AA' + n, body: INPUT_BODY });
   fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [3] });
-  const { page, ctx } = await open(b, fake, { poll: 150 });
+  const site = await hosted();                         // its service worker opens the page with no network
+  const { page, ctx } = await open(b, fake, { poll: 150, site });
   await ready(page);
+  await until(() => kept(page), 5000, 'the page is kept');
   const order = async () => (await ranks(page)).map((x) => x[1]).join();
   await until(async () => (await order()) === '3,1,2', 5000, 'the one a milestone waits for comes first');
   await until(async () => ((await savedState(page)).miles || []).length, 5000, 'saved');
@@ -5835,8 +5840,10 @@ test('R5.s: a repository where nothing changed in the last hour costs no read fo
 
 test('R5.s: no number of the last hour from the saved copy, with no network, or where its read fails; the next start takes up what it kept', async (b, fake) => {
   lastHour(fake);
-  const { page, ctx } = await open(b, fake, { poll: 150 });
+  const site = await hosted();                         // its service worker opens the page with no network
+  const { page, ctx } = await open(b, fake, { poll: 150, site });
   await ready(page);
+  await until(() => kept(page), 5000, 'the page is kept');
   await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'three');
   await page.waitForSelector('body[data-cache="saved"]');
   await ctx.setOffline(true);
