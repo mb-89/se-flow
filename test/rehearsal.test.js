@@ -222,9 +222,22 @@ test('R5.o: a yes survives each join that changes nothing the person sees: four 
       assert.strictEqual(count(n, /Your yes stands: the join with main changed only `shared\.txt` by hand, and (nobody sees that|the issue changes the same lines there as before)\./g), count(n, /conflicts with main/g));
       assert.doesNotMatch(w.words(n), /Waits for you|The yes of the person ends/);
     }
+    assert.match([1, 2, 3, 4].map(w.words).join('\n'), /Merged into `main`[^\n]*#\d changes `shared\.txt` too[^\n]*: its merge takes the new `main` first\./);
     assert.strictEqual(sh(['log', '--grep=blessed by the person', '--format=%h', 'main'], w.git).split('\n').length, 4, 'no word of the rule');
     assert.deepStrictEqual(sh(['show', 'main:shared.txt'], w.git).split('\n').sort(), shares(4));
     w.checked();
+  } finally { await w.close(); }
+});
+
+test('R5.o: before a merge the tool names each other output that changes the same file, and the comment of the merge says it; shared_files are no news', async () => {
+  const w = await built({ shared: ['ER1.1', 'ER1.2'], settings: 'merge: "off"\n' }, all(3));
+  try {
+    const dry = async (shared) => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', `FLOW_MERGE=on FLOW_SHARED_FILES="${shared}" node "$FLOW" run --job merge --dry-run`), { world: w, runId: `dry${shared}`, beside: true })).jobs.merge.log;
+    for (const n of [1, 3]) await w.answer(n, 'bless');
+    const log = await dry('');
+    assert.match(log, /#1: goes in first\. #2 changes `shared\.txt` too: after it, with the new main merged in\./);
+    assert.doesNotMatch(log, /#3: goes in first/);
+    assert.doesNotMatch(await dry('shared.txt'), /goes in first/);
   } finally { await w.close(); }
 });
 

@@ -68,8 +68,9 @@ function repository(ctx) {
   const at = (ref) => { try { return run(['rev-parse', '-q', '--verify', `${ref}^{commit}`]); } catch (e) { if (e.fault) throw e; return ''; } };
   // The lines of a file that two commits or trees differ in, and all their files with these lines.
   const changed = (from, to, file) => run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '-U0', from, to, '--', file]).split('\n').slice(1).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).join('\n');
+  const filesOf = (from, to) => run(['diff', '--name-only', '--no-renames', '-z', from, to]).split('\0').filter(Boolean);
   const between = (from, to) => {
-    const names = run(['diff', '--name-only', '--no-renames', '-z', from, to]).split('\0').filter(Boolean);
+    const names = filesOf(from, to);
     if (names.length > MOST_FILES) return [{ file: `${names.length} files`, text: '', whole: '' }];
     const show = (c, f) => { try { return run(['show', `${c}:${f}`]); } catch (e) { if (e.fault) throw e; return ''; } };
     return names.map((file) => ({ file, text: changed(from, to, file), whole: `${show(from, file)}\n${show(to, file)}` }));
@@ -108,6 +109,8 @@ function repository(ctx) {
       }
       return c.startsWith(head);
     },
+    // The names of the files that `head` changes since it left the base.
+    changes: (base, head) => filesOf(run(['merge-base', base, head]), head),
     // What `head` changes since it left the base: the files as src/merge.js `visible` reads them.
     difference: (base, head) => between(run(['merge-base', base, head]), head),
     // What somebody did by hand in the join of `base` into `had`, whose result is `tip`: the files where git's own merge of the two
@@ -234,6 +237,19 @@ async function overJoin(ctx, card, branch) {
   return got.asks ? 'asks' : 'stands';
 }
 
+// The other outputs that change a file of this one, for a merge is what makes them conflict: a sentence for each, in the order in
+// which the look takes them. The files of the setting shared_files, in which parts only register themselves, are left out.
+function meets(ctx, card, tip) {
+  const base = ctx.git.tip(ctx.settings.runner_base);
+  const shared = namesOf(ctx.settings.shared_files);
+  const mine = new Set(ctx.git.changes(base, tip).filter((f) => !shared.includes(f)));
+  return (ctx.others || []).filter((c) => c.number !== card.number).flatMap((c) => {
+    const there = ctx.git.tip(acts.branchOf(c));
+    const same = there ? ctx.git.changes(base, there).filter((f) => mine.has(f)) : [];
+    return same.length ? [`#${c.number} changes ${same.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${same.length > 5 ? ` and ${same.length - 5} more` : ''} too`] : [];
+  });
+}
+
 // One card: true where something has changed on it.
 async function one(ctx, n) {
   const { gh, settings, say } = ctx;
@@ -323,6 +339,8 @@ async function one(ctx, n) {
 
   ctx.ways = ctx.ways || await ways(gh, ctx.repo, base);
   if (!ctx.ways.ways.length) return waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): no way of merging is left to the tool, for ${ctx.ways.why}.`, { head: start });
+  const others = meets(ctx, card, start);
+  if (others.length) say(`#${n}: goes in first. ${others.join('; ')}: after it, with the new ${base} merged in.`);
   let tip = start;
   // A merge that did not go: rework while one is left, else the person.
   const failed = async (what, detail, conflict) => {
@@ -394,7 +412,7 @@ async function one(ctx, n) {
       late = ` \`${base}\` moved in the same moment, so the check runs once more on \`${base}\`.`;
       await gh.dispatch(settings.runner_check, base, {}).catch((e) => say(`the check of ${base} did not start (${e.message.split(';')[0]}).`));
     }
-    await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${c.spare.length ? ` Red, and not required (runner_check_jobs): ${c.spare.join('; ')}.` : ''}${late}`);
+    await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${c.spare.length ? ` Red, and not required (runner_check_jobs): ${c.spare.join('; ')}.` : ''}${others.length ? ` ${others.join('; ')}: its merge takes the new \`${base}\` first.` : ''}${late}`);
     for (const wf of String(settings.after_merge || '').split(/[\s,]+/).filter(Boolean)) {
       await gh.dispatch(wf, base).catch((e) => say(`${wf} did not start after the merge (${e.message.split(';')[0]}).`));
     }
@@ -419,7 +437,8 @@ async function look(o) {
   const began = ctx.now();
   const seen = new Set();
   for (;;) {
-    const all = (await candidates(ctx.gh, ctx.repo)).filter((i) => !seen.has(i.number));
+    const open = await candidates(ctx.gh, ctx.repo);
+    const all = open.filter((i) => !seen.has(i.number));
     const free = all.filter((i) => !((i.issue_dependencies_summary || {}).blocked_by > 0));
     if (!free.length) {
       for (const i of all) { ctx.say(`#${i.number}: waits until what it depends on is merged.`); leave(i.number); }
@@ -431,6 +450,8 @@ async function look(o) {
     // The card that most others wait for comes first.
     const opens = (i) => (i.issue_dependencies_summary || {}).blocking || 0;
     const next = free.sort((a, b) => urgent(b) - urgent(a) || opens(b) - opens(a) || String(a.updated_at).localeCompare(String(b.updated_at)) || a.number - b.number)[0].number;
+    // What waits for its next word comes after what this look still takes.
+    ctx.others = [...free, ...open.filter((i) => !free.includes(i))].map((i) => fromIssue(i, { repo: ctx.repo }));
     seen.add(next);
     try { if (await one(ctx, next)) out.changed += 1; else leave(next); } catch (e) {
       out.failed += 1;
