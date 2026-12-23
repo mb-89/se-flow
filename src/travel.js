@@ -14,7 +14,7 @@ const answers = require('./answers.js');
 const kept = require('./template/kept.js');
 const template = require('./template/index.js');
 const versions = require('./template/versions.js');
-const { pages, plain, withPoint, withInherited } = require('./forward.js');
+const { pages, plain, withPoint, withInherited, inheritedOf } = require('./forward.js');
 
 // A name of the ID, or of a part of it: F37 finds F37.b. F37.b finds F37 too, for the whole holds the part, and not F37.a.
 function finder(id) {
@@ -50,13 +50,17 @@ const cellsOf = (names, what) => [`Align with ${names}: ${what}`, `${names} chan
   '`it still holds` or `send it back`: only you can say whether your yes stands', `Check it against ${names}, and change what does not fit.`, ''];
 
 async function travel(request, card, { ids, what, wording, by, dry = false }) {
+  const clean = (t) => t.replace(/\|/g, '/');
   const n = card.number, names = ids.join(', '), text = plain(what || wording);
-  const row = (before, after) => versions.stamp(before, after, { date: today(), event: 'Align', by, what: `${names}: ${text}` });
+  // A row of Versions is a label of a few words (src/template/versions.js); the point holds the whole text.
+  const label = versions.firstWords(clean(wording ? `${names}: ${text}` : `Align with ${names}`));
+  const row = (before, after) => versions.stamp(before, after, { date: today(), event: 'Align', by, what: label });
   const write = async (steps) => { if (!dry) await acts.perform(steps, request); };
   const patch = (body) => write([{ method: 'PATCH', path: `issues/${n}`, body: { body } }]);
-  const clean = (t) => t.replace(/\|/g, '/');
   // The same change said once more adds nothing.
-  if ((versions.parse(card.body) || { rows: [] }).rows.some((r) => r.cells.includes('Align') && r.cells[r.cells.length - 1] === clean(`${names}: ${text}`))) return 'says it already';
+  const told = (versions.parse(card.body) || { rows: [] }).rows.some((r) => r.cells.includes('Align') && r.cells[r.cells.length - 1] === label);
+  const held = B.lines(card.body).some((l) => l.row && B.cells(l.text)[1] === `Align with ${names}: ${text}`) || inheritedOf(card.body).includes(`${names}: ${text}`);
+  if (wording ? told : held) return 'says it already';
   if (wording) { await patch(row(card.body, card.body)); return 'a row in its Versions'; }
 
   const cells = cellsOf(names, text);
