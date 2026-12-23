@@ -5174,7 +5174,7 @@ const sideways = (page) => page.evaluate(() => {
     if (!r.width || !r.height) continue;
     const where = (e.parentElement.closest('[id],[class]') ? name(e.parentElement.closest('[id],[class]')) + ' > ' : '') + name(e);
     if (e.scrollWidth > e.clientWidth + 1 && cs.overflowX !== 'visible' && cs.textOverflow !== 'ellipsis') say(e, where + ': ' + e.scrollWidth + ' px in ' + e.clientWidth);
-    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+    else if ((r.right > root.clientWidth + 1 || r.left < -1) && !e.closest('.version-row, .stacked tr:not([data-open])')) say(e, where + ': from ' + Math.round(r.left) + ' to ' + Math.round(r.right));
   }
   return out;
 });
@@ -5205,6 +5205,9 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await ready(page);
   await until(() => page.$('#sw-body .ticket'), 5000, 'the card is read');
   await look(page, 'MVP');
+  const unfold = () => page.evaluate(() => { for (const x of document.querySelectorAll('.row-sign[aria-expanded="false"]')) x.click(); });
+  await unfold();
+  await look(page, 'MVP with each row open');
   await page.click('#sw-acts [data-act="comment"]');
   await look(page, 'MVP with the comment open');
   await page.click('#tabs [data-tab="queues"]');
@@ -5213,6 +5216,8 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
     await page.waitForSelector('#panel-' + n + '[data-loaded="1"]', { timeout: 5000 });
   }
   await look(page, 'List with open issues');
+  await unfold();
+  await look(page, 'List with each row open');
   // The same table with every column, grouped, filtered and sorted, and each panel of its menu.
   for (const key of ['step', 'repo', 'held', 'issue', 'time', 'buffer', 'depends', 'changed', 'status']) await pill(page, 'Properties', key);
   await pill(page, 'Group / Sort', 'group-repo');
@@ -5260,6 +5265,44 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   }
   assert(!found.length, 'places that need a sideways scroll:\n' + [...new Set(found)].join('\n'));
 });
+// The rows of the tables in an opened issue: their height, whether they can be unfolded, whether they are, and whether something shows.
+const tableRows = (page) => page.$$eval('.ticket .table-wrap', (ws) => ws.filter((w) => w.clientWidth).flatMap((w) => [...w.querySelectorAll('tr')].filter((r) => r.querySelector('td')).map((r) => {
+  const all = document.createRange(); all.selectNodeContents(r);
+  return { h: Math.round(r.getBoundingClientRect().height), sign: !!r.querySelector('.row-sign'), open: 'open' in r.dataset, text: r.textContent, wide: w.scrollWidth > w.clientWidth, end: Math.max(...[...all.getClientRects()].map((x) => x.bottom)) <= r.getBoundingClientRect().bottom + 1 };
+})));
+for (const [name, viewport] of [['a phone of 390 px', { width: 390, height: 844 }], ['a phone of 412 px', { width: 412, height: 915 }], ['a wide page', { width: 1280, height: 900 }]]) {
+  test('R5.f: each row of a table is one line, a tap shows its whole text and a second one folds it, on ' + name, async (b, fake) => {
+    const long = 'It has a sentence that goes on for a while, and then <code>se/internal/a/very/long/path/WithATestNameThatHasNoSpace</code>, <a href="https://example.com/x">a link</a><br>and a second line that says the rest of it, up to its last word.';
+    const table = '<table><thead>' + row('th', ['ID', 'Question', 'Met', '!', 'Evidence']) + '</thead><tbody>' + row('td', ['O1', 'Short?', 'yes', '', 'It is.']) + row('td', ['O2', 'Which checks show it is done?', 'partly', '', long]) + row('td', ['O3', 'Do the flags follow?', 'yes', '', long]) + '</tbody></table>';
+    fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<p>One.</p>' + H(2, 'Decisions') + table });
+    const { page, errors } = await open(b, fake, { poll: 60000, viewport, touch: viewport.width < 500 });
+    await ready(page);
+    await openItem(page, 1);
+    // Its chapter is folded: the table is measured when it opens.
+    eq(await page.$$eval('.row-sign', (all) => all.length), 0, 'nothing is measured before');
+    await page.click('[data-section="Decisions"] > summary');
+    await page.waitForSelector('.row-sign');
+    const [one, two, three] = await tableRows(page);
+    assert([one, two, three].every((r) => r.h <= 40), 'one line each: ' + JSON.stringify([one, two, three]));
+    eq([one, two, three].map((r) => r.sign).join(), 'false,true,true', 'only a row that is cut unfolds');
+    eq(await page.$$eval('.ticket td:first-child .cell-box', (all) => all.some((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'contents')), false, 'the ID is whole');
+    await page.click('.ticket tr:has-text("O2") td:nth-child(2)');
+    const open2 = (await tableRows(page))[1];
+    assert(open2.open && open2.h > 60 && open2.end && !open2.wide, 'the whole text: ' + JSON.stringify(open2));
+    eq(await page.getAttribute('.ticket tr:has-text("O2") .row-sign', 'aria-expanded'), 'true', 'a reader of the screen hears it');
+    eq((await tableRows(page))[2].h, three.h, 'the others stay');
+    await page.click('.ticket tr:has-text("O2") td:nth-child(2)');
+    eq((await tableRows(page))[1].h, two.h, 'folded again');
+    // By the keyboard too.
+    await page.focus('.ticket tr:has-text("O3") .row-sign');
+    await page.keyboard.press('Enter');
+    eq((await tableRows(page))[2].open, true, 'Enter unfolds');
+    eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/tables-' + viewport.width + '.png' });
+  });
+}
+
 test('R5.e: a table of a card that fits stays as it was, also with a path in it, and so do the names of the metadata', async (b, fake) => {
   const table = '<table><thead>' + row('th', ['File', 'Lines', 'Change']) + '</thead><tbody>' + row('td', ['src/page/cockpit.js', '120', 'Reads the list once']) + row('td', ['test/page/run.cjs', '88', 'Two tests']) + '</tbody></table>';
   fake.add({ number: 1, title: 'CP1 A table', body: '---\nestimate_min: 10\n---\nx', body_html: H(2, 'Decisions') + table, labels: ['se:package', 'se:iter-2', 'se:wait-input'] });
@@ -5271,6 +5314,8 @@ test('R5.e: a table of a card that fits stays as it was, also with a path in it,
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => { for (const d of document.querySelectorAll('main details')) d.open = true; });
     await page.waitForTimeout(100);
+    // On a phone the path takes two lines, and the row shows one (R5.f).
+    if (width === 390) { eq((await tableRows(page)).slice(0, 2).map((r) => r.h).join(), '32,32', 'one line each'); continue; }
     // Beside it, the same table as it came, in the same box: that is how it looked before.
     const [now, plain] = await page.$eval('#panel-1 .table-wrap', (wrap, html) => {
       const box = document.createElement('div');

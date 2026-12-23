@@ -44,6 +44,16 @@ test('R4.a: stamp adds the runner\'s row, fills the writer\'s own new row, and g
   assert.match(versions.stamp('', '---\nid: A\n---\n# T\n', ROW), /^---\nid: A\n---\n\n## Versions\n\n\| Version/);
 });
 
+test('R5.f: a new row of Versions with seven words is refused, by a hand-in and by a new issue; an old one is not; the tool cuts its own', () => {
+  const seven = versions.stamp('', BODY, ROW).replace('Built it.', 'One two three four five six seven');
+  const push = (from, body) => acts.steps(cardOf(from), 'push', { role: 'agent', body });
+  assert.throws(() => push('old', seven), /the Versions row v1 has 7 words in What changed; expected at most 6; remedy: /);
+  assert.doesNotThrow(() => push('old', seven.replace(' seven', '')));
+  assert.doesNotThrow(() => push(seven, versions.stamp(seven, seven, ROW)), 'the old row stays');
+  assert.match(acts.newGaps(seven, 'person').join(), /7 words/);
+  assert.match(versions.stamp('', BODY, { ...ROW, what: 'One two three four five six seven eight' }), /\| One two three four five six… \|/);
+});
+
 test('R4.a: push fills By with the owner of the claim, or the role, and keeps what the writer named', () => {
   const pushed = (body, o) => acts.steps(cardOf('old'), 'push', { role: 'agent', body, ...o }).steps.find((x) => x.method === 'PATCH').body.body;
   const empty = versions.stamp('old', BODY, { ...ROW, event: 'Design', by: '' });

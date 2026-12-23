@@ -8,7 +8,11 @@
 const B = require('../body.js');
 
 const HEAD = ['Version', 'Date', 'Event', 'By', 'What changed'];
-const ROW_FORM = '| v<n> | <YYYY-MM-DD> | <event> | | <what changed> |';
+// What changed is a label of a few words: the page shows it as the one line of its version (SPEC R5.f).
+const WORDS = 6;
+const wordsOf = (t) => String(t || '').trim().split(/\s+/).filter(Boolean);
+const firstWords = (t) => wordsOf(t).slice(0, WORDS).join(' ') + (wordsOf(t).length > WORDS ? '…' : '');
+const ROW_FORM = `| v<n> | <YYYY-MM-DD> | <event> | | <what changed, in at most ${WORDS} words> |`;
 
 const lineOf = (cells) => `| ${cells.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`;
 const clean = (t) => String(t == null ? '' : t).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
@@ -48,6 +52,14 @@ function check(before, after) {
   const was = top(before);
   if (!row || row.v <= was) return [`the newest Versions row is v${row ? row.v : 0}, as before the update; add v${was + 1}: ${ROW_FORM}; leave By empty, push fills it`];
   return [];
+}
+
+const whatOf = (t, row) => { const i = t.head.findIndex((x) => B.same(x, 'What changed')); return i < 0 ? '' : row.cells[i]; };
+// The new rows of an update that say more than a label; an old row stays as it is.
+function long(before, after) {
+  const t = parse(after), was = top(before);
+  return (t ? t.rows : []).filter((r) => r.v > was && wordsOf(whatOf(t, r)).length > WORDS)
+    .map((r) => `the Versions row v${r.v} has ${wordsOf(whatOf(t, r)).length} words in What changed; expected at most ${WORDS}; remedy: name the change in ${WORDS} words, and write the rest into its chapter`);
 }
 
 // The body with a By column (an older table gets one, empty in its old rows).
@@ -93,7 +105,7 @@ function stamp(before, after, row) {
     put('date', row.date);
     put('event', row.event);
     put('by', row.by);
-    put('what changed', row.what);
+    put('what changed', firstWords(clean(row.what)));
     lines.splice(t.last + 1, 0, lineOf(cells));
   }
   return lines.join('\n');
@@ -109,4 +121,4 @@ function fill(before, after, by) {
   return stamp(before, after, { by });
 }
 
-module.exports = { HEAD, parse, check, stamp, fill, newest, lineOf };
+module.exports = { HEAD, WORDS, firstWords, parse, check, long, stamp, fill, newest, lineOf };

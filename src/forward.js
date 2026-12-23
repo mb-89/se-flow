@@ -128,7 +128,7 @@ function written(target, from, fix, name) {
   const had = checks(body);
   const gaps = checks(put).filter((g) => !had.includes(g));
   if (gaps.length) throw refuse(`${name} cannot take the fix: ${gaps.join('; ')}`, 'a text that passes its own check with the new point', `send ${name} back with the fix as text`);
-  return versions.stamp(body, put, { date: new Date().toISOString().slice(0, 10), event: 'Forward', by: 'person', what: `A fix from the bless of ${from}.` });
+  return versions.stamp(body, put, { date: new Date().toISOString().slice(0, 10), event: 'Forward', by: 'person', what: `Fix from the bless of ${from}.` });
 }
 
 async function forward(request, card, lines, { write = true } = {}) {

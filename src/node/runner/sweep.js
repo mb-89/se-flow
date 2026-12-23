@@ -197,7 +197,7 @@ async function sweep(o) {
         if (dryRun) return true;
         try {
           // The sweep's own row in ## Versions.
-          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', by: cards[number].owner || `run ${runUrl}`, what: first.slice(0, 160) });
+          const stamped = versions.stamp(item.card.body, body, { date: new Date().toISOString().slice(0, 10), event: item.phase === 'design' ? 'Design' : 'Build', by: cards[number].owner || `run ${runUrl}`, what: first });
           await deps.push(repo, number, stamped, { phase: item.phase, base: settings.runner_base, owner: cards[number].owner, bodySha: sha256(item.card.body || ''), note: `${WORDS.handedIn} (${item.phase}), from one batch.\n\n${item.parsed.report || 'No report.'}\n\n${tail}` });
         } catch (e) {
           if (e.fault) throw e;

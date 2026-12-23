@@ -57,7 +57,7 @@ test('R5.v: the fix is an open point of the named later issue, and nothing else 
   const p = now[now.length - 1];
   assert.deepStrictEqual([p.text, p.problem, p.needs, p.disp, C.colourOf(p)], [FIX, FROM, 'design', '', 'r']);
   assert.ok(!before.includes(p.id), p.id);
-  assert.match(w.store[12].body, /\| Forward \| person \| A fix from the bless of #31\. \|/);
+  assert.match(w.store[12].body, /\| Forward \| person \| Fix from the bless of #31\. \|/);
   assert.strictEqual(JSON.stringify(w.store[12].labels), labels);
   // Only the text of #12, then the answer and the labels of #31.
   const writes = w.writes();
