@@ -72,6 +72,11 @@ What waits for you or for a session stands in the page's list "Stands still with
 says it and what to do. It starts no session and calls no model. A workflow of this repository runs it by hand and when its files change, with the version
 of Claude Code the runner installs and with the newest one.
 
+**Backlog.** Work that does not fit now goes to the backlog, and only a person puts it there. On the issue on GitHub, write the
+reason as a comment, set the label `se:backlog`, and take `se:wait-input` away where it stands. No worker starts it then. It
+comes back when you link it as a dependency of a milestone and take the label away. An agent that thinks an issue does not fit
+says so to the person, and sets no label.
+
 ## Set up a project
 
 Run each step in the project's checkout. `node flow.html setup` checks every step and says what is left; it writes

@@ -12,6 +12,8 @@ function list() {
     const name = c.cmd.split(' ')[0];
     lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);
   }
+  lines.push('', 'Into the backlog: a person does it on GitHub, with a label and a comment; node flow.html how person says which.',
+    'Into a project: node flow.html setup in its checkout lists each step, and setup --write puts the tool, its workflows and its agents there.');
   console.log(lines.join('\n'));
   return 0;
 }
