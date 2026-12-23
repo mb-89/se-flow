@@ -66,7 +66,7 @@ test('R8.a: serve answers JSON lines in order; output never reaches the channel;
 });
 
 test('R9.a: every command flow.json marks json answers JSON through serve', () => {
-  const skip = new Set(['red', 'platform', 'help', 'propose', 'close', 'look', 'retro', 'start', 'watch', 'claim', 'release', 'new', 'push', 'bless', 'send-back', 'park', 'urgent', 'run', 'sweep', 'setup', 'check', 'template', 'moves', 'why', 'pull', 'waiting', 'end-dead-claims', 'round', 'how']);
+  const skip = new Set(['red', 'platform', 'help', 'propose', 'close', 'look', 'retro', 'start', 'watch', 'claim', 'release', 'new', 'push', 'bless', 'send-back', 'park', 'urgent', 'run', 'sweep', 'setup', 'check', 'template', 'moves', 'why', 'pull', 'waiting', 'end-dead-claims', 'round', 'provisional', 'how']);
   const plain = def.commands.filter((c) => c.json).map((c) => c.cmd.split(' ')[0]).filter((n) => !skip.has(n));
   const lines = plain.map((n, i) => JSON.stringify({ id: i, cmd: n }));
   const r = spawnSync(process.execPath, [file, 'serve'], { input: lines.join('\n') + '\n', encoding: 'utf8', cwd: os.tmpdir() });

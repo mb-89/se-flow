@@ -11,6 +11,7 @@ const AT_ONCE = 5;
 const merge = require('../merge.js');
 const lookOf = require('../node/runner/merge.js');
 const { WORKFLOWS } = require('../parts.js');
+const { reviewOf } = require('../card.js');
 
 const looks = async (api, repo) => ((await api('GET', `repos/${repo}/actions/workflows/${WORKFLOWS.merge.file}/runs?per_page=5`)) || {}).workflow_runs || [];
 
@@ -66,7 +67,7 @@ async function merges(cards, { repo, api }, settings, now) {
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
-  const b = C.bottomLine(C.workItem(x.card.body), x.card.state === 'wait-output' ? 'implementation' : 'design');
+  const b = C.bottomLine(C.workItem(x.card.body), reviewOf(x.card.labels));
   return {
     deviations: b.deviations.map((d) => ({ id: d.id, deviation: d.text, why: d.why })),
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
@@ -182,7 +183,7 @@ module.exports = {
       return 0;
     }
     const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
-    const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state : `${x.move.from} -> ${x.move.to}`}`
+    const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state + (x.card.marks.provisional ? ', provisional: design, decisions and result together' : '') : `${x.move.from} -> ${x.move.to}`}`
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
@@ -194,8 +195,8 @@ module.exports = {
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
       const { deviations = [], questions = [], choices = [], also = [] } = asks(x);
-      return [...deviations.map((d) => `     ${d.id} differs from what you blessed: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
-        ...choices.map((c) => `     ${c.id} was chosen: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
+      return [...deviations.map((d) => `     ${d.id} differs from ${x.card.marks.provisional ? 'the design' : 'what you blessed'}: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+        ...choices.map((c) => `     ${c.id} was chosen${x.card.marks.provisional ? ', provisional' : ''}: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
     const ch = chapters(r.next.card, r.next.move.to);

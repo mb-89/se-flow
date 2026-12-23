@@ -7,7 +7,8 @@
 //     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
 //     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
 //     conflicts with the base; stands?: of a yes by the tool: the id
-//     of the comment with the yes of the person that it goes on with }
+//     of the comment with the yes of the person that it goes on with;
+//     design?: the hash of the design that an output's bless covers too }
 // The marker keeps SE's name, so the records SE's cards hold today stay readable. src/answers.js reads it.
 'use strict';
 const B = require('../body.js');
@@ -38,7 +39,7 @@ function blessedPart(body, tab) {
 }
 
 const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
-const PART = { input: 'design input', output: 'design output' };
+const PART = { input: 'design input', output: 'design output', both: 'design, its decisions and the output' };
 
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
 const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool' };
@@ -48,7 +49,8 @@ const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool'
 const short = (t) => sha256(t).slice(0, 16);
 const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...Object.fromEntries(Object.entries(sayings(body)).filter(([id]) => /^\w+$/.test(id)).map(([id, t]) => [id, short(t)])) });
 
-// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands? }. `by`: 'tool' for the tool's own.
+// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands?, both?, built? }. `by`: 'tool' for the
+// tool's own. `both`: the yes to a provisional output is one to its design too. `built`: the issues that stand on work that is sent back.
 function record(a) {
   const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
@@ -58,8 +60,11 @@ function record(a) {
   if (a.conflict) rec.conflict = true;
   if (a.stands) rec.stands = a.stands;
   if (a.forwards && a.forwards.length) rec.forwards = a.forwards;
+  const both = a.both && /^bless/.test(a.act);
+  if (both) rec.design = sha256(blessedPart(a.body, 'input'));
+  const built = a.built && a.built.length ? `; built on it, so look at them too: ${a.built.join(', ')}` : '';
   const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
-  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
+  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
 }
 
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.

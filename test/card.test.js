@@ -27,7 +27,7 @@ test('R1.a: a card has the shape every module uses', () => {
   const c = mk(7, ['se:wait-input', 'se:parked', 'se:urgent', 'se:with-person'], { blockedBy: [3, 1] });
   for (const k of ['number', 'title', 'body', 'labels', 'open', 'state', 'marks', 'blockedBy', 'blocking', 'milestone', 'updatedAt']) assert.ok(k in c, k);
   assert.strictEqual(c.state, 'wait-input');
-  assert.deepStrictEqual(c.marks, { parked: true, urgent: true, withPerson: true });
+  assert.deepStrictEqual(c.marks, { parked: true, urgent: true, withPerson: true, provisional: false });
   assert.deepStrictEqual(c.blockedBy, ['#1', '#3'], 'refs; no repository: short');
   assert.deepStrictEqual(card.fromIssue({ number: 4, labels: [], repository_url: 'https://api.github.com/repos/mb-89/SE' }, { blockedBy: [3, 'mb-89/se-flow#10'] }).blockedBy, ['mb-89/se#3', 'mb-89/se-flow#10']);
   assert.strictEqual(c.kind, 'card');

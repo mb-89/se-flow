@@ -11,7 +11,7 @@ const { repoOf, localTip, ofCheckout } = require('../node/github-write.js');
 
 module.exports = {
   name: 'push',
-  tool: { writes: 'the card\'s text and labels with a comment, and for a build its pull request; a refused hand-in leaves its points in a comment', input: { card: CARD, file: FILE, nothing_changed: { type: 'boolean', description: 'Only for a build in which nothing had to change, so that it has no commit; the Implementation chapter says what you checked and found.' } }, needs: ['card', 'file'], args: (i) => [i.card, i.file, '--as', 'agent', ...(i.nothing_changed ? ['--nothing-changed'] : [])] },
+  tool: { writes: 'the card\'s text and labels with a comment, and for a build its pull request; for a provisional build also a merge commit on the shared branch; a refused hand-in leaves its points in a comment', input: { card: CARD, file: FILE, nothing_changed: { type: 'boolean', description: 'Only for a build in which nothing had to change, so that it has no commit; the Implementation chapter says what you checked and found.' } }, needs: ['card', 'file'], args: (i) => [i.card, i.file, '--as', 'agent', ...(i.nothing_changed ? ['--nothing-changed'] : [])] },
   async run(args) {
     const a = act.parse(args, { as: 'role', repo: 'owner/name', base: 'branch', 'dry-run': true, 'nothing-changed': true, json: true });
     const n = act.numberOf(a._[0]);
@@ -27,9 +27,9 @@ module.exports = {
       const repo = repoOf(a.repo).full;
       if (!testsOf(text).length || !['design', 'build'].includes(card.state)) return [];
       if (!ofCheckout(repo, process.env)) throw new Error(`${root} is no checkout of ${repo}, and the tests of the Design run in one; expected the project's checkout; remedy: run push there, or name its folder in FLOW_PROJECT`);
-      return red(text, { dir: root, base: startOf(root, base, card.state === 'build' ? localTip(repo, branchOf(card)) || undefined : undefined) });
+      return red(text, { dir: root, base: startOf(root, card.marks.provisional ? values.provisional_branch : base, card.state === 'build' ? localTip(repo, branchOf(card)) || undefined : undefined) });
     };
-    const out = await act.run(n, 'push', { body, built, base, role, dry: a['dry-run'], tests, contracts: listOf(values.contracts), ...(tests ? { prove } : {}) }, { repoName: a.repo });
+    const out = await act.run(n, 'push', { body, built, base, role, dry: a['dry-run'], tests, contracts: listOf(values.contracts), provisional_branch: values.provisional_branch, ...(tests ? { prove } : {}) }, { repoName: a.repo });
     return act.report(out, a.json, 'Handed in');
   },
 };

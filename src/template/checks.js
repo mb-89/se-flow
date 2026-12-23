@@ -373,14 +373,29 @@ function weightOf(text) {
 // what the person decides; then the order of the card.
 const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' ')) : 0);
 const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
-// The generated Bottom line of a review (design or implementation): the lines to answer, most critical first, the
+// Whether a text names the thing `id`: a row that starts with "OP2:" says what became of OP2.
+const naming = (id) => new RegExp('(?<![\\w.])' + id.replace(/[^\w]/g, '\\$&') + '(?![\\w]|\\.\\w)');
+// The open points of the design that still wait for the person, each with the choice of the implementation that decides it, if one does.
+function decided(w) {
+  const of = (review, shape) => w.template.chapters.filter((c) => c.review === review && w.chapters[c.name]).flatMap((c) => w.chapters[c.name].points).filter((p) => p.shape === shape);
+  return of('design', 'open points').filter((p) => colourOf(p) === 'r').map((p) => [p, of('implementation', 'choices').find((x) => naming(p.id).test(x.text)) || null]);
+}
+const undecided = (w) => decided(w).filter(([, by]) => !by).map(([p]) => p);
+// The generated Bottom line of a review (design, implementation, or both, SPEC R5.x): the lines to answer, most critical first, the
 // shares of the status bar, and each chapter's bottom line.
 function bottomLine(w, review) {
   const all = [];
+  const inIt = (def) => def.review && (review === 'both' || def.review === review);
+  // Of both, an open point that the worker decided stands in the line of its decision.
+  const pairs = review === 'both' ? decided(w).filter(([, by]) => by) : [];
   for (const def of w.template.chapters) {
     const ch = w.chapters[def.name];
-    if (!ch || def.review !== review) continue;
-    for (const x of [...ch.rows, ...ch.points]) all.push(Object.assign({}, x, { colour: colourOf(x) }));
+    if (!ch || !inIt(def)) continue;
+    for (const x of [...ch.rows, ...ch.points]) {
+      if (pairs.some(([p]) => p.id === x.id)) continue;
+      const asked = pairs.filter(([, by]) => by.id === x.id).map(([p]) => p);
+      all.push(Object.assign({}, x, { colour: colourOf(x) }, asked.length ? { asked } : {}));
+    }
   }
   all.sort((a, b) => a.seq - b.seq);
   const lines = all.filter((l) => l.kind === 'point' || l.important || l.colour === 'y' || l.colour === 'r')
@@ -397,7 +412,7 @@ function bottomLine(w, review) {
   // A question that an issue took waits for nobody here, and text outside the table of a point list is no line: a review
   // names both.
   const taken = lines.filter((l) => l.needs === 'decision' && !isQuestion(l));
-  const loose = w.loose.filter((l) => w.template.chapters.find((c) => c.name === l.chapter).review === review);
+  const loose = w.loose.filter((l) => inIt(w.template.chapters.find((c) => c.name === l.chapter)));
   return { lines, questions, choices, deviations, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
@@ -412,4 +427,4 @@ function lineAnswers(comments) {
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, isStep, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };
+  naming, undecided, byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };

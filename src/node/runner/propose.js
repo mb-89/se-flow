@@ -3,6 +3,7 @@
 //   - a card that may need a person: a cloud session, told which card to claim. "May need a person" is the
 //     runner's box filter (box_may_take): the mark with-person, a run that stopped on it, sent back
 //     sent_back_limit times in its phase, a build of a workflow file, a card of another repository;
+//   - a provisional build (SPEC R5.x): a session too;
 //   - a design that is not urgent, when batch is on: one sweep (the batch, half the price);
 //   - any other card: `either`. The integrator splits those evenly: it counts its live sessions and its running
 //     runner workflows, and starts each in the box that has fewer (`how integrator`).
@@ -30,6 +31,10 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
     const c = x.card;
     const phase = x.move.to;
     const one = { number: c.number, ref: c.ref, repo: c.repo, title: c.title, phase, model: modelFor(c, phase) };
+    if (pull.ahead(c, { plan }, x.move)) {
+      cards.push(Object.assign(one, { box: 'session', door: null, why: `provisional: ${x.move.from === 'wait-input' ? 'its design waits for the person' : 'what it stands on waits for its merge, or it did'}, and a session builds it meanwhile` }));
+      continue;
+    }
     const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings, lift });
     if (held) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `it may need a person: ${held.why}` }));

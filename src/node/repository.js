@@ -1,0 +1,90 @@
+// The git of the merge and of the shared branch: commits as data, never a checkout. ctx: { tree, repo, token?, wait? }. With a token it is
+// a job on GitHub, and the bot writes; without one a session or a person in their checkout, with the rights of its `origin`.
+'use strict';
+const { again } = require('./door.js');
+const { checkpoints } = require('../release-note.js');
+const { git, withToken, BOT, BOT_EMAIL } = require('./runner/git.js');
+
+// More changed files than this are not judged one by one.
+const MOST_FILES = 300;
+
+function repository(ctx) {
+  const env = ctx.token ? withToken(ctx.token) : process.env;
+  const target = ctx.token ? `https://github.com/${ctx.repo}.git` : 'origin';
+  const who = ctx.token ? ['-c', `user.name=${BOT}`, '-c', `user.email=${BOT_EMAIL}`] : ['-c', 'user.name=se-flow', '-c', 'user.email=se-flow@users.noreply.github.com'];
+  const run = (args, more = {}) => git(args, { cwd: ctx.tree, ...more });
+  // A call to GitHub; what GitHub refuses is an answer, anything else the platform's fault.
+  const remote = (args) => again(async () => {
+    try { return run(args, { env }); } catch (e) { throw /rejected/.test(e.message) ? e : Object.assign(e, { fault: 'platform', passing: true }); }
+  }, { wait: ctx.wait });
+  const at = (ref) => { try { return run(['rev-parse', '-q', '--verify', `${ref}^{commit}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+  const commit = (tree, parents, message) => run([...who, 'commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
+  const trees = (args) => {
+    try { return { tree: run(['merge-tree', '--write-tree', '--name-only', '--no-messages', ...args]) }; } catch (e) {
+      if (e.status !== 1) throw e;
+      return { conflicts: [...new Set(e.out.split('\n').slice(1).filter(Boolean))] };
+    }
+  };
+  // The lines of a file that two commits or trees differ in, and all their files with these lines.
+  const changed = (from, to, file) => run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '-U0', from, to, '--', file]).split('\n').slice(1).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).join('\n');
+  const filesOf = (from, to) => run(['diff', '--name-only', '--no-renames', '-z', from, to]).split('\0').filter(Boolean);
+  const between = (from, to) => {
+    const names = filesOf(from, to);
+    if (names.length > MOST_FILES) return [{ file: `${names.length} files`, text: '', whole: '' }];
+    const show = (c, f) => { try { return run(['show', `${c}:${f}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+    return names.map((file) => ({ file, text: changed(from, to, file), whole: `${show(from, file)}\n${show(to, file)}` }));
+  };
+  return {
+    fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', target, '+refs/heads/*:refs/remotes/origin/*']),
+    tip: (branch) => at(`refs/remotes/origin/${branch}`),
+    holds: (commit, inside) => { try { run(['merge-base', '--is-ancestor', inside, commit]); return true; } catch (e) { if (e.fault) throw e; return false; } },
+    // `into` with `from` merged into it: { commit } or { conflicts: [files] }.
+    merge: (into, from, message) => { const t = trees([into, from]); return t.conflicts ? t : { commit: commit(t.tree, [into, from], message) }; },
+    // `ours` with what changed from `base` to `theirs`: { tree } or { conflicts: [files] }.
+    three: (base, ours, theirs) => trees([`--merge-base=${base}`, ours, theirs]),
+    commit,
+    push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
+    // Another history in place of the commit `was`, and of nothing newer.
+    replace: (commit, branch, was) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', `--force-with-lease=refs/heads/${branch}:${was}`, target, `${commit}:refs/heads/${branch}`]),
+    // The co-authors that the commits of a branch name.
+    authors: (base, commit) => run(['log', '--format=%(trailers:key=Co-authored-by,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
+    // The checkpoints of the process on a branch, which SE writes into its commits.
+    steps: (base, commit) => checkpoints(run(['log', '--format=%(trailers:only,unfold)%x1e', `${base}..${commit}`])),
+    tree: (commit) => at(commit) && run(['rev-parse', `${commit}^{tree}`]),
+    run,
+    // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
+    onlyBase: (tip, head, base) => {
+      let c = tip;
+      for (let i = 0; i < 50 && !c.startsWith(head); i += 1) {
+        const [, into, from, more] = run(['rev-list', '--parents', '-n1', c]).split(' ');
+        if (!from || more) return false;
+        try { run(['merge-base', '--is-ancestor', from, base]); } catch (e) { if (e.fault) throw e; return false; }
+        let tree;
+        try { tree = run(['merge-tree', '--write-tree', '--no-messages', into, from]); } catch (e) { if (e.fault) throw e; return false; }
+        if (tree !== run(['rev-parse', `${c}^{tree}`])) return false;
+        c = into;
+      }
+      return c.startsWith(head);
+    },
+    // The names of the files that `head` changes since it left the base.
+    changes: (base, head) => filesOf(run(['merge-base', base, head]), head),
+    // What `head` changes since it left the base: the files as src/merge.js `visible` reads them.
+    difference: (base, head) => between(run(['merge-base', base, head]), head),
+    // What somebody did by hand in the join of `base` into `had`, whose result is `tip`: the files where git's own merge of the two
+    // gives another text, as src/merge.js `standing` reads them. The base that was joined is the newest commit of it that the tip
+    // holds. null where the tip does not hold `had`.
+    byHand: (had, tip, base) => {
+      const from = at(had);
+      if (!from) return null;
+      try { run(['merge-base', '--is-ancestor', from, tip]); } catch (e) { if (e.fault) throw e; return null; }
+      const joined = run(['merge-base', tip, base]);
+      let tree;
+      // With a conflict the tree holds both sides, and each file in conflict differs from what the worker made of it.
+      try { tree = run(['merge-tree', '--write-tree', '--no-messages', '--name-only', from, joined]); } catch (e) { if (e.status !== 1) throw e; [tree] = e.out.split('\n'); }
+      const own = (c, f) => changed(run(['merge-base', joined, c]), c, f);
+      return between(tree, tip).map((f) => ({ ...f, same: !!f.text && own(from, f.file) === own(tip, f.file) }));
+    },
+  };
+}
+
+module.exports = { repository, MOST_FILES };

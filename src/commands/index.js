@@ -19,6 +19,7 @@ module.exports = [
   require('./new.js'),
   require('./red.js'),
   require('./push.js'),
+  require('./provisional.js'),
   require('./bless.js'),
   require('./send-back.js'),
   require('./park.js'),

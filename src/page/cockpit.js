@@ -21,7 +21,8 @@ const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
-const { forHuman } = require('../card.js');
+const { forHuman, reviewOf } = require('../card.js');
+const { firstOf } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -29,7 +30,7 @@ const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
+const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -160,7 +161,7 @@ function startCockpit() {
       { key: 'shares', label: '%', menu: '% green', name: 'Green, yellow and red lines', cls: 'flow', shown: true, value: (i) => (sharesOf(i) || {}).g, draw: (cell, i) => drawShares(cell, i) },
       { key: 'group', label: 'Group', cls: 'group', shown: true, pick: true, groups: true, value: (i) => groupOf(i) },
       { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name,
-        also: 'state', marks: (i) => [[PARKED, 'parked'], [URGENT, 'urgent']].filter(([l]) => labelsOf(i).includes(l)).map(([, word]) => word) },
+        also: 'state', marks: (i) => [[PARKED, 'parked'], [URGENT, 'urgent'], [PROVISIONAL, 'provisional']].filter(([l]) => labelsOf(i).includes(l)).map(([, word]) => word) },
       { key: 'step', label: 'Step', pick: true, groups: true, value: (i) => stepOf(i) },
       { key: 'repo', label: 'Repository', pick: true, groups: true, em: 10, value: (i) => i._repo },
       { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },
@@ -354,7 +355,8 @@ function startCockpit() {
   }
   // The person's answers in a card's comments, oldest first; and what an agent answered to the note of the latest one,
   // newest first. An answer with no note has none.
-  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool');
+  // A yes to a provisional output is one act, though it counts for the design too.
+  const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool' && !(r.design && r.tab === 'input'));
   function repliesIn(comments) {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -741,6 +743,11 @@ function startCockpit() {
   // integrator takes it, else the person (20 Dec).
   let nextKey = null;
   const HUMAN_WORDS = 'for a human: in a session';
+  // Built ahead of the bless of its design (SPEC R5.x): one review takes design, decisions and result. `goesAfter`: the issues whose work must
+  // go into the base first (R5.y). `builtOn`: the issues that stand on one, as far as links and comments are read: a change of it may change them.
+  const isProvisional = (i) => labelsOf(i).includes(PROVISIONAL);
+  const goesAfter = (i) => (isProvisional(i) ? firstOf((ccache.get(i._key) || {}).comments) : []).map((n) => keyOf(i._repo, n)).filter((k) => (issues.get(k) || {}).state === 'open');
+  const builtOn = (k) => [...issues.values()].filter((i) => i.state === 'open' && (isProvisional(i) || labelsOf(i).includes(LABEL.done)) && (openBlockers.get(i._key) || []).concat(goesAfter(i)).includes(k)).map((i) => (k.startsWith(keyOf(i._repo, '')) ? '' : i._repo) + '#' + i.number).sort();
   const STATE_WORD = { [LABEL['wait-input']]: 'design input', [LABEL['wait-output']]: 'design output', [LABEL['input-blessed']]: 'blessed' };
   function drawAttrs(d) {
     const i = issues.get(d.dataset.key);
@@ -748,6 +755,7 @@ function startCockpit() {
     const c = classify(i), pr = proof.get(i._key), m = rowMin(i), f = flowOf(i);
     const state = [STATE_WORD[stateOf(i)[0]] || planState(i)[1]];
     if (forHuman(labelsOf(i))) state.push(HUMAN_WORDS);
+    if (isProvisional(i)) state.push('provisional');
     if (i._key === nextKey) state.push('next');
     // The state of a card with no answer says it by itself.
     if (c.q === 'blocked' && ANSWERED[stateOf(i)[0]]) { const n = i.issue_dependencies_summary.blocked_by; state.push(n + ' open ' + (n === 1 ? 'blocker' : 'blockers')); }
@@ -756,6 +764,8 @@ function startCockpit() {
       ['Answered by', c.q === 'buffer' && pr && pr.by && pr.by + (pr.via ? ' via ' + pr.via : '')],
       ['Issue', el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number })],
       ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', orUnread(f.buf)], ['Dependencies', orUnread(f.dep)],
+      ['Bless together with', goesAfter(i).map((k) => '#' + issues.get(k).number).join(', ')],
+      ['Built on it', builtOn(i._key).join(', ')],
       ['Last change', new Date(i.updated_at).toLocaleString()]];
     // Drawn again only when a text changes, so a poll never takes the focus from the link.
     const has = rows.filter(([, v]) => v), box = $('.attrs', d), sig = JSON.stringify(has.map(([k, v]) => [k, v.href || v]));
@@ -811,7 +821,7 @@ function startCockpit() {
         }
         d.dataset.inQueue = c.q;
         d.dataset.part = c.part || '';
-        $('.mark', d).textContent = c.part === 'parked' ? 'parked' : '';
+        $('.mark', d).textContent = [c.part === 'parked' && 'parked', isProvisional(i) && 'provisional'].filter(Boolean).join(' · ');
         d.dataset.state = c.st || '';
         d.hidden = !table.lets(i);
         // The answer buttons: only under "Waiting for you". A row that is parked or taken back gets them drawn again.
@@ -1254,7 +1264,6 @@ function startCockpit() {
   // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
   // note are for the text the person read: with another text of the line, they are gone.
   const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
-  const REVIEW = { input: 'design', output: 'implementation' };
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
@@ -1270,8 +1279,7 @@ function startCockpit() {
   }
   // The lines of an issue's review and the lines that keep Bless greyed out.
   function wiLines(issue) {
-    const b = SEChecks.bottomLine(SEChecks.workItem(issue.body), REVIEW[tabOf(issue)]);
-    return b.lines;
+    return SEChecks.bottomLine(SEChecks.workItem(issue.body), reviewOf(labelsOf(issue))).lines;
   }
   function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(issue), linesOf(k, issue).ans); }
   function lineDetail(l) {
@@ -1280,6 +1288,7 @@ function startCockpit() {
       if (l.shape === 'deviations') {
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'choices') {
+        for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), el('p', { text: p.text }), el('p', { text: p.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'open points') {
@@ -1317,7 +1326,9 @@ function startCockpit() {
       el('label', { class: 'bubble-head', for: 'ln-text-' + id, text: 'Your comment on ' + l.id }), ta, el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
     bubble.hidden = !(l.id in st.notes);
     const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
-    for (const [act, label] of [['bless', 'Bless'], ['send-back', 'Send back'], ['comment', 'Comment']]) {
+    // A decision of a provisional build is kept, or changed to its other option, with one tap.
+    const own = l.shape === 'choices' && isProvisional(issue);
+    for (const [act, label] of [['bless', own ? 'Keep' : 'Bless'], ['send-back', own ? 'Change' : 'Send back'], ['comment', 'Comment']]) {
       const b = el('button', { type: 'button', 'data-act': act, text: label });
       if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
       else b.setAttribute('aria-pressed', String(st.ans[l.id] === act));
@@ -1361,7 +1372,8 @@ function startCockpit() {
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
-    const b = SEChecks.bottomLine(w, REVIEW[tab]);
+    const review = reviewOf(labelsOf(issue));
+    const b = SEChecks.bottomLine(w, review);
     const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     const ticket = el('div', { class: 'ticket work-item' });
@@ -1382,7 +1394,7 @@ function startCockpit() {
     const s = b.shares;
     const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
     for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
-    top.append(el('p', { class: 'meta', text: (tab !== 'output' ? 'Design' : w.template.name === 'step' ? 'Result' : 'Implementation') + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
+    top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[review] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
@@ -1684,7 +1696,7 @@ function startCockpit() {
     if ((st !== LABEL['wait-input'] && st !== LABEL['wait-output']) || !SEChecks.isWorkItem(i.body)) return null;
     const w = SEChecks.workItem(i.body);
     if (!w.order.length) return null;
-    i._shares = SEChecks.bottomLine(w, st === LABEL['wait-output'] ? 'implementation' : 'design').shares;
+    i._shares = SEChecks.bottomLine(w, reviewOf(labelsOf(i))).shares;
     return i._shares;
   }
   const flowOf = (i) => links.flow(i._key);
@@ -2102,7 +2114,9 @@ function startCockpit() {
     const lines = {}, notes = {};
     for (const l of all) {
       if (act !== 'send-back' || ls.ans[l.id]) lines[l.id] = ls.ans[l.id] || 'bless';
-      if ((ls.notes[l.id] || '').trim()) notes[l.id] = ls.notes[l.id].trim();
+      const other = l.shape === 'choices' && isProvisional(issue) && ls.ans[l.id] === 'send-back' ? 'Take the other option: ' + l.instead : '';
+      const note = (ls.notes[l.id] || '').trim() || other;
+      if (note) notes[l.id] = note;
     }
     return { waits: [], lines, notes };
   }
@@ -2161,7 +2175,7 @@ function startCockpit() {
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
-    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, tab, sha: sha256(o.issue.body) }, o.issue.title);
+    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) : [], tab, sha: sha256(o.issue.body) }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
@@ -2268,13 +2282,18 @@ function startCockpit() {
     swEl.card.dataset.card = String(i.number);
     swEl.card.dataset.key = swTop;
     const cc = ccache.get(swTop);
+    const tab = tabOf(o ? o.issue : i);
+    const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
+    if (!stays) {
+      // What stands on it is known once the comments of the others are read, and the text on screen does not move for it.
+      const built = tab === 'output' ? builtOn(swTop) : [];
+      const group = goesAfter(i).map((x) => '#' + issues.get(x).number);
+      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : '');
+    }
     const sig = [swTop, o ? o.etag + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
     if (!stays && sig !== swDrawn) {
       swDrawn = sig;
       const d = itemEls.get(swTop);
-      const tab = tabOf(o ? o.issue : i);
-      const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
-      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '');
       $('#sw-title').textContent = i.title;
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
@@ -2314,7 +2333,7 @@ function startCockpit() {
           if (r.status !== 304) { opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo }); saveSoon(); }
         }
         if (needsComments(i)) await commentTask(i, false);
-        if (k === swTop) drawSwipe();
+        drawSwipe();
       }
     } catch (e) { handleError(e); }
   }
@@ -2380,8 +2399,8 @@ function startCockpit() {
   const waitLabel = (tab) => (tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input']);
   // What an entry writes, and the labels it moves the card by.
   function planOf(e) {
-    const opts = { text: e.text, lines: e.lines, notes: e.notes }, wait = waitLabel(e.tab);
-    const answered = (to) => ({ remove: [wait, PARKED], add: [to] });
+    const opts = { text: e.text, lines: e.lines, notes: e.notes, built: e.built }, wait = waitLabel(e.tab);
+    const answered = (to) => ({ remove: [wait, PARKED].concat(to === LABEL.done ? [PROVISIONAL] : []), add: [to] });
     return {
       bless: () => ({ act: 'bless', opts, from: wait, ov: answered(AFTER[e.tab].bless) }),
       'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),

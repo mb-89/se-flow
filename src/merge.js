@@ -101,6 +101,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const undone = red.filter((l) => !checks.inWay(l.evidence));
   if ((undone.length || !branch) && !tries(card.comments)) return { to: 'back', why: bad(undone), notes: [] };
   if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
+  if (card.marks.provisional) return wait('it is provisional: the person reviews its design, its decisions and its result together');
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
@@ -190,9 +191,9 @@ function waitsFor(comments) {
 
 // The yes of the person that an output had when the tool sent it back for its merge, and that may still stand now that a worker
 // handed it in again: { yes: its comment, rows, head: the commit that had it }, or null. The merge looks (standing). Null too
-// where nothing could let it stand: a yes with changes, the mark with-person, a project that does not say what a person sees.
+// where nothing could let it stand: a yes with changes, the mark with-person or provisional, a project that does not say what a person sees.
 function yesBefore(card, settings) {
-  if (card.state !== 'wait-output' || settings.merge !== 'on' || !String(settings.visible || '').trim() || card.marks.withPerson || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
+  if (card.state !== 'wait-output' || settings.merge !== 'on' || !String(settings.visible || '').trim() || card.marks.withPerson || card.marks.provisional || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
   const said = answers.records(card.comments).filter((r) => !r.bad);
   const [had, back] = said.slice(-2);
   if (!back || !byTool(back) || back.act !== 'send-back' || !back.rows || had.tab !== 'output' || had.act !== 'bless') return null;
@@ -210,7 +211,7 @@ function standing(card, before, byHand, { visible: setting, base, narrow = () =>
   const ask = (why) => ({ asks: true, text: `Bless it again: ${why.replace(/\.$/, '')}.` });
   // The words of a worker bring no mark and no line of their own into the sentence.
   const name = (list, q = '') => `${list.slice(0, 3).map((x) => q + x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ') + q).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
-  if (!byHand) return ask('the tool cannot say what changed since, for its branch is not at the commit of the hand-in, or does not hold the one that you blessed');
+  if (!byHand) return ask('the tool cannot say what changed since, for its branch is not at the commit of the hand-in, or does not hold the one that you blessed, or it stands beside provisional work');
   const now = bless.rowsOf(card.body);
   if (now.design !== before.rows.design) return ask('its Design is not the one that you blessed');
   const w = checks.workItem(card.body);

@@ -68,7 +68,7 @@ package flow
 // An answer that came from the saved copy: how many seconds ago GitHub was asked. Without it the cards are those of now.
 #Age: int & >=0
 
-#Marks: {parked: bool, urgent: bool, withPerson: bool}
+#Marks: {parked: bool, urgent: bool, withPerson: bool, provisional: bool}
 
 #CardBrief: {
 	repo:   string | null

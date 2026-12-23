@@ -8,12 +8,12 @@ const project = require('../node/project.js');
 module.exports = {
   name: 'claim',
   tool: { // The answer has all that the worker reads: the text, the comments, the chapters to deliver.
-    writes: 'the claim of this session on the card (a comment and its labels), and for a build the branch work/<id>', input: { card: CARD }, needs: ['card'], args: (i, role) => [i.card, '--as', 'agent', ...(role === 'dispatcher' ? ['--with-you'] : [])] },
+    writes: 'the claim of this session on the card (a comment and its labels), and for a build the branch work/<id>; a provisional build starts from the shared branch provisional_branch, which the claim makes or brings up to date with the base', input: { card: CARD }, needs: ['card'], args: (i, role) => [i.card, '--as', 'agent', ...(role === 'dispatcher' ? ['--with-you'] : [])] },
   async run(args) {
     const a = act.parse(args, { as: 'role', repo: 'owner/name', base: 'branch', 'dry-run': true, json: true, 'with-you': true });
     const n = act.numberOf(a._[0]);
     const { values } = project.effective();
-    const out = await act.run(n, 'pull', { role: act.roleOf(a), by: 'a worker session', base: a.base || values.runner_base, ...(a['with-you'] ? { only: values } : {}), dry: a['dry-run'], give: require('./pull.js').chapters }, { repoName: a.repo });
+    const out = await act.run(n, 'pull', { role: act.roleOf(a), by: 'a worker session', base: a.base || values.runner_base, provisional: values.provisional, provisional_branch: values.provisional_branch, ...(a['with-you'] ? { only: values } : {}), dry: a['dry-run'], give: require('./pull.js').chapters }, { repoName: a.repo });
     return act.report(out, a.json, 'Claimed');
   },
 };

@@ -6,7 +6,8 @@
 //   trusted(item)      whether the writer of an issue or a comment counts: flow.json's associations and bots
 //   parse(comment)     the record of a comment, whoever wrote it, or null: { v, tab, act, lines?, notes?, ..hashes, text },
 //                      { bad: true } where its line cannot be read, or { integrator: true, tab, act, text }
-//   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`
+//   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`. A bless of a provisional output
+//                      covers the design too (`design`: its hash): it counts as two, the design's and then the output's
 //   newest(comments)   the newest of them that can be read, or null
 //   handedIn(comment)  whether the tool wrote it for a hand-in
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
@@ -25,7 +26,7 @@ const trusted = (item) => gh.trusted.includes(item.author_association) || gh.bot
 // Each comment of the tool has a mark: of its claim, its release, its commit, or this one, which says nothing more. What an
 // agent or a person wrote into a comment of the tool cannot bring one (`unmarked`, src/card.js).
 const TOOL = '\n\n<!-- flow:tool --' + '>';
-const MARKS = /<!-- flow:(?:tool|claim|release|head)\b/;
+const MARKS = /<!-- flow:(?:tool|claim|release|head|first)\b/;
 // The comments of the versions before that had no mark, each by its whole form.
 const BEFORE = /^(?:Claimed by [^\n]*\((?:design|build)\)|Handed in \((?:wait-input|wait-output)\)\.|Released: [^\n]*\((?:session|run):[\w/-]+\)\.|The check refused a hand-in with the points below\.)/;
 const ofTool = (c) => { const t = String(c.body || ''); return gh.bots.includes((c.user || {}).login) || MARKS.test(t) || BEFORE.test(t); };
@@ -49,7 +50,8 @@ function parse(comment) {
   }
 }
 
-const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c }));
+const both = (r) => (r.design ? [{ ...r, tab: 'input', part_sha256: r.design, lines: undefined, notes: undefined, text: '' }, r] : [r]);
+const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).flatMap((x) => both(Object.assign(x.r, { c: x.c })));
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
 module.exports = { MARK, FIND, trusted, ofTool, handedIn, isFind, marked, parse, records, newest };

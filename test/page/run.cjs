@@ -146,6 +146,34 @@ test('T1 opens from disk, one file, no other host', async (b, fake) => {
   eq(errors.length, 0, 'page errors ' + errors.join(' '));
 });
 
+test('R5.x, R5.y: a provisional issue is reviewed once: design, decisions and result; Change takes the other option, and names what is built on it', async (b, fake) => {
+  const P = require('../../src/provisional.js');
+  const card = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'acts', 'card.md'), 'utf8').replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:').replace('| no | ! |', '| no | |').replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '')
+    .replace(/(### Open points\n\n\|[^\n]*\n\|[^\n]*\n)/, '$1| OP1 | Which name does it get? | Two fit. | decision | count or tally | count | |\n')
+    .replace('### Deviations', '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | OP1: count | tally | It is shorter. |\n\n### Deviations');
+  const labels = ['se:package', 'se:iter-2', 'se:wait-output', 'se:provisional'];
+  fake.add({ number: 1, title: 'The first', labels, body: card, comments: [{ body: 'Handed in (wait-output).' }] });
+  fake.add({ number: 2, title: 'On top of it', labels, body: card.replace('ER1.4', 'ER1.5'), comments: [{ body: 'Handed in (wait-output).' + P.mark([1]) }] });
+  const { page } = await open(b, fake, { view: 'mvp' });
+  await ready(page);
+  await until(async () => /built on it: #2/.test(await page.textContent('#sw-meta')), 5000, 'what is built on it');
+  assert(/Provisional: bless design, decisions and result/.test(await page.textContent('#sw-meta')), 'the word provisional');
+  const lines = await page.$$eval('#sw-body .ln', (els) => els.map((e) => [e.dataset.line, ...[...e.querySelectorAll('summary [data-act]')].map((x) => x.textContent)].join(' ')));
+  assert(lines.includes('CH1 Keep Change Comment'), 'one tap each: ' + lines.join(' | '));
+  assert(!lines.some((l) => l.startsWith('OP1')), 'the question stands in the line of its decision');
+  await page.click('#sw-body .ln[data-line="CH1"] > summary [data-act="send-back"]');
+  await page.click('#sw-acts [data-act="send-back"]');
+  const said = await until(() => fake.issues.get(1).comments.find((c) => /se:answer/.test(c.body)), 5000, 'the answer');
+  assert(/"CH1":"Take the other option: tally"/.test(said.body), 'the other option: ' + said.body);
+  assert(/built on it, so look at them too: #2/.test(said.body), 'names what stands on it');
+  await until(async () => (await page.getAttribute('#sw-card', 'data-card')) === '2', 5000, 'the next card');
+  await until(async () => /bless with #1/.test(await page.textContent('#sw-meta')), 5000, 'the group');
+  await until(async () => (await page.getAttribute('#sw-acts [data-act="bless"]', 'aria-disabled')) !== 'true', 5000, 'Bless');
+  await page.click('#sw-acts [data-act="bless"]');
+  await until(() => { const l = fake.issues.get(2).labels; return l.includes('se:output-blessed') && !l.includes('se:provisional') && !l.includes('se:wait-output'); }, 5000, 'blessed, and provisional no more');
+  assert(/"design":"[0-9a-f]{64}"/.test(fake.issues.get(2).comments.pop().body), 'one yes, for the design too');
+});
+
 test('T2 first use shows a short box, and the help one tap away; menu reopens the help; forget token', async (b, fake) => {
   const { page } = await open(b, fake, { fresh: true });
   await page.waitForSelector('#first[open]', { timeout: 5000 });

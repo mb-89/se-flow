@@ -86,7 +86,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   const now = () => new Date(Date.now() + world.shift).toISOString();
   const quiet = (...args) => { const r = spawnSync('git', args, { cwd: git, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : ''; };
   const summary = (i) => ({ blocked_by: (i.blockedBy || []).filter((n) => issues[n].state === 'open').length, blocking: Object.values(issues).filter((x) => x.state === 'open' && (x.blockedBy || []).includes(i.number)).length });
-  const seen = (i) => ({ ...i, comments: i.notes.length, issue_dependencies_summary: summary(i) });
+  const seen = (i) => ({ ...i, repository_url: 'https://api.github.com/repos/o/r', comments: i.notes.length, issue_dependencies_summary: summary(i) });
   // A run starts to wait; a check ends at once.
   world.dispatch = (file, ref, inputs = {}) => {
     const card = inputs.card ? ` #${inputs.card} ${inputs.ask || ''}` : '';
@@ -128,7 +128,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     if (one) {
       const i = issues[one[1]];
       if (!i) return [404, { message: 'Not Found' }];
-      if (method === 'GET' && one[2] === 'dependencies') return [200, Object.values(issues).filter((x) => (/blocked_by/.test(one[3]) ? (i.blockedBy || []).includes(x.number) : (x.blockedBy || []).includes(i.number))).map((x) => ({ number: x.number, state: x.state, repository_url: 'https://api.github.com/repos/o/r' }))];
+      if (method === 'GET' && one[2] === 'dependencies') return [200, Object.values(issues).filter((x) => (/blocked_by/.test(one[3]) ? (i.blockedBy || []).includes(x.number) : (x.blockedBy || []).includes(i.number))).map(seen)];
       if (method === 'GET') return [200, one[2] === 'comments' ? i.notes : one[2] ? [] : seen(i)];
       i.updated_at = now();
       if (one[2] === 'comments') i.notes.push({ id: i.notes.length + 1, body: body.body, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: now() });
@@ -138,7 +138,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       return [200, {}];
     }
     if (/^issues\?/.test(p)) { const want = /labels=([^&]*)/.exec(decodeURIComponent(p))[1].split(','); return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).map(seen)]; }
-    const between = /^compare\/(.+)\.\.\.(.+)$/.exec(p);
+    const between = /^compare\/(.+)\.\.\.(.+)$/.exec(decodeURIComponent(p));
     if (between) {
       const [from, to] = between.slice(1).map((x) => quiet('rev-parse', '-q', '--verify', `${decodeURIComponent(x)}^{commit}`));
       if (!from || !to) return [404, { message: 'Not Found' }];

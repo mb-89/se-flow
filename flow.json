@@ -111,6 +111,18 @@
       ],
       "means": "the next phase needs the person while it runs: no runner takes it; and no integrator starts a session for a step of the process with it",
       "label": "se:with-person"
+    },
+    "provisional": {
+      "by": [
+        "tool"
+      ],
+      "on": [
+        "build",
+        "sent-back",
+        "wait-output"
+      ],
+      "means": "built before the person blessed its design, or on work that is not merged yet: nothing of it goes into the base branch, and no rule accepts it, until the person has blessed the design, its decisions and the result together",
+      "label": "se:provisional"
     }
   },
   "github": {
@@ -324,6 +336,34 @@
       "guard": "from the build"
     },
     {
+      "from": "wait-input",
+      "to": "build",
+      "act": "pull",
+      "by": [
+        "agent"
+      ],
+      "guard": "the setting provisional lets it",
+      "git": "as for a blessed design; from the branch of the setting provisional_branch; the first commit says that the design is provisional",
+      "new": true
+    },
+    {
+      "from": [
+        "backlog",
+        "ready",
+        "wait-input",
+        "input-blessed",
+        "sent-back"
+      ],
+      "to": "wait-output",
+      "act": "read in",
+      "by": [
+        "tool"
+      ],
+      "guard": "its work was merged by hand",
+      "git": "the work is on the branch of the setting provisional_branch already, and its decisions come from the merge commit there",
+      "new": true
+    },
+    {
       "from": "input-blessed",
       "to": "build",
       "act": "pull",
@@ -365,6 +405,16 @@
         "tool"
       ],
       "guard": "a step of the process",
+      "new": true
+    },
+    {
+      "from": "build",
+      "to": "wait-input",
+      "act": "lease ends",
+      "by": [
+        "tool"
+      ],
+      "guard": "nobody has blessed its design",
       "new": true
     },
     {
@@ -487,11 +537,11 @@
         },
         {
           "id": "no_blocker",
-          "label": "no open blocker"
+          "label": "no open blocker; with the setting provisional, a build goes on over blockers that are handed in"
         },
         {
           "id": "box_may_take",
-          "label": "the runner: not with-person"
+          "label": "the runner: not with-person, not provisional"
         },
         {
           "id": "within_depth",
@@ -696,6 +746,18 @@
       "id": "by_rule",
       "value": "on",
       "does": "What goes in without the person's yes: a design that nobody would notice and that serves something, and a build that changes nothing a person sees. on; off: everything waits for them; or paths and groups separated by spaces, with ! before what stays theirs, like !src/api/ !group:ER1, and the last that fits counts. It works from the next round on; retro counts what they changed afterwards.",
+      "new": true
+    },
+    {
+      "id": "provisional",
+      "value": "off",
+      "does": "Whether a session builds a design that still waits for the person, or a build on handed-in work that is not merged yet. It decides the open points itself, and the person reviews design, decisions and result together. off: nothing is built before its design has its yes; on; or paths and groups, as in by_rule. A design for a human (se:with-person) and a parked one always wait.",
+      "new": true
+    },
+    {
+      "id": "provisional_branch",
+      "value": "provisional/dev",
+      "does": "The one branch that provisional work joins, with one merge commit for each issue. Provisional builds start from it, and it takes in runner_base whenever that moves. The bless of an issue moves its own work to runner_base.",
       "new": true
     },
     {
@@ -1299,7 +1361,7 @@
         },
         {
           "id": "design_waits",
-          "label": "The person reads the design: bless, or send back",
+          "label": "The person reads the design: bless, or send back. With the setting provisional a session builds it meanwhile, and they read design, decisions and result at once",
           "person": true
         },
         {
@@ -1479,6 +1541,13 @@
       "cmd": "end-dead-claims",
       "who": "integrator, person",
       "says": "One look at the claims: ends those of runs that GitHub says have ended, so their issues go back to the queue, and names those it cannot judge, such as a session's.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "provisional",
+      "who": "integrator",
+      "says": "For the integrator: brings the shared branch of provisional work up to date. The base comes in, work that waits for the person joins, what they sent back goes out, and the decisions in a merge commit made by hand go to its issue. It names what must go into the base first.",
       "json": true,
       "new": true
     },
@@ -1678,6 +1747,7 @@
     "integrator": [
       "how",
       "round",
+      "provisional",
       "waiting",
       "close",
       "watch",
