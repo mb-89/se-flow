@@ -1,5 +1,6 @@
 // `bless <card> [--text <changes>]`: a person blesses what waits for them (SPEC R5.a). With text it is a bless with
-// changes. The comment is the record; the labels follow it.
+// changes. The comment is the record; the labels follow it. A line "forward to #12: <fix>" in the text goes to that later
+// issue as an open point (src/forward.js).
 const act = require('../node/act.js');
 
 module.exports = {

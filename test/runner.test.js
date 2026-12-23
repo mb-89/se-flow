@@ -872,6 +872,42 @@ test('R4.a: the hand-in is A3\'s act push; the claim goes and the report follows
   assert.strictEqual(gh.writes()[gh.writes().length - 1].body.body, 'Handed in by the runner (design).');
 });
 
+// The end of a run in its three jobs: the agent's job left `design`, `pack` ran there, and the hand-in reads what it left.
+async function redRunOf(design, { given = true } = {}) {
+  const sh = (args, cwd) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); };
+  const tree = tmp();
+  sh(['init', '-q', '-b', 'main', tree]); sh(['commit', '-q', '--allow-empty', '-m', 'base'], tree);
+  const gh = fake({ 'GET issues/7': issue(7, [L('design'), GH.claim]), 'GET issues/7/comments?per_page=100&page=1': [{ id: 1, body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner: 'run:1/1' })} --` + '>', author_association: 'OWNER', user: { login: 'person' } }] });
+  const { ctx } = handInCtx({ number: 7, owner: 'run:1/1', base: 'main' }, { ended: true, is_error: false }, { 'card.md': design, 'report.md': 'Design written.' });
+  Object.assign(ctx, { tree, deps: deps.make({ request: gh.request, env: { FLOW_RED_TESTS: 'on' } }), gh: { issue: async () => issue(7, []) } });
+  ctx.settings.red_tests = 'on';
+  const out = path.join(ctx.work, 'out');
+  if (given) { ctx.given = JSON.parse(fs.readFileSync(path.join(ctx.work, 'claim.json'), 'utf8')); ctx.result = out; await runner.pack(ctx); }
+  const code = await runner.handIn(ctx);
+  return { code, gh, result: JSON.parse(fs.readFileSync(path.join(out, 'result.json'), 'utf8')), said: gh.writes().filter((w) => /comments$/.test(w.path)).map((w) => w.body.body).join('\n') };
+}
+const withTest = (check) => CARD.replace('Bottom line: 14 errors', `### Tests\n\n${'```'}js test/a.test.js\nrequire('node:test')('one', () => require('node:assert').ok(${check}));\n${'```'}\n\nBottom line: 14 errors`);
+
+test('R4.e, R7.h: the job of the agent runs the tests of its design; the next job reads the answer, and a run that failed stops the hand-in', async () => {
+  const bad = await redRunOf(withTest('true'));
+  assert.strictEqual(bad.code, 1);
+  assert.deepStrictEqual(bad.result.red.map((r) => [r.test, r.file, r.class]), [['one', 'test/a.test.js', 'pass']]);
+  assert.match(bad.said, /push refused the card: .*the test "one" in `test\/a\.test\.js` passes before anything is built/s);
+  assert.match(bad.said, /Design written\.\n\nThe run of the Design's tests before the build:\n- the test "one"/, 'the next worker reads it in the report');
+  assert.ok(!bad.gh.writes().some((w) => w.method === 'PATCH'));
+  const good = await redRunOf(withTest('false'));
+  assert.strictEqual(good.code, 0, good.said);
+  assert.match(good.said, /Handed in by the runner \(design\)\.\n\nDesign written\.\n\nCost/);
+  // A job that may write on GitHub runs none: the one job of an older workflow.
+  const was = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  try {
+    const old = await redRunOf(withTest('false'), { given: false });
+    assert.strictEqual(old.result.red, undefined);
+    assert.match(old.said, /the red run of the tests of the Design left no answer/);
+  } finally { if (was === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = was; }
+});
+
 test('R4.a: a hand-in with gaps is refused by push, and nothing is written', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design'), GH.claim]) });
   const d = deps.make({ request: gh.request });

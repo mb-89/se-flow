@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="8" skipped="1" tests="12" time="0.078" timestamp="2026-12-22T20:06:36.805077+00:00" hostname="vm"><testcase classname="test_a" name="test_check" time="0.000"><failure message="assert 1 == 2">&gt;   def test_check(): assert 1 == 2
+                      ^^^^^^^^^^^^^
+E   assert 1 == 2
+
+test_a.py:2: AssertionError</failure></testcase><testcase classname="test_a" name="test_msg" time="0.000"><failure message="AssertionError: the answer is wrong&#10;assert False">&gt;   def test_msg(): assert False, "the answer is wrong"
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: the answer is wrong
+E   assert False
+
+test_a.py:3: AssertionError</failure></testcase><testcase classname="test_a" name="test_pass" time="0.000" /><testcase classname="test_a" name="test_skip" time="0.000"><skipped type="pytest.skip" message="later">/w/tree/test_a.py:5: later</skipped></testcase><testcase classname="test_a" name="test_missing" time="0.000"><failure message="FileNotFoundError: [Errno 2] No such file or directory: '/nope/x'">&gt;   def test_missing(): open("/nope/x")
+                        ^^^^^^^^^^^^^^^
+E   FileNotFoundError: [Errno 2] No such file or directory: '/nope/x'
+
+test_a.py:7: FileNotFoundError</failure></testcase><testcase classname="test_a" name="test_program" time="0.001"><failure message="FileNotFoundError: [Errno 2] No such file or directory: 'no-such-program'">&gt;   def test_program(): subprocess.run(["no-such-program"])
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+test_a.py:8: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.13/subprocess.py:555: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.13/subprocess.py:1040: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;Popen: returncode: 255 args: ['no-such-program']&gt;
+args = ['no-such-program'], executable = b'no-such-program', preexec_fn = None
+close_fds = True, pass_fds = (), cwd = None, env = None, startupinfo = None
+creationflags = 0, shell = False, p2cread = -1, p2cwrite = -1, c2pread = -1
+c2pwrite = -1, errread = -1, errwrite = -1, restore_signals = True, gid = None
+gids = None, uid = None, umask = -1, start_new_session = False
+process_group = -1
+
+&gt;                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'no-such-program'
+
+/usr/local/lib/python3.13/subprocess.py:1992: FileNotFoundError</failure></testcase><testcase classname="test_a" name="test_crash" time="0.000"><failure message="AttributeError: 'NoneType' object has no attribute 'foo'">&gt;   def test_crash(): None.foo()
+                      ^^^^^^^^
+E   AttributeError: 'NoneType' object has no attribute 'foo'
+
+test_a.py:9: AttributeError</failure></testcase><testcase classname="test_a" name="test_many[1]" time="0.000" /><testcase classname="test_a" name="test_many[2]" time="0.000"><failure message="assert 2 == 1">n = 2
+
+    @pytest.mark.parametrize("n", [1, 2])
+&gt;   def test_many(n): assert n == 1
+                      ^^^^^^^^^^^^^
+E   assert 2 == 1
+
+test_a.py:11: AssertionError</failure></testcase><testcase classname="test_a.TestK" name="test_in" time="0.000"><failure message="AttributeError: 'TestK' object has no attribute 'nope'">self = &lt;test_a.TestK object at 0x7fcf9c80ac10&gt;
+
+&gt;   def test_in(self): self.nope()
+                       ^^^^^^^^^
+E   AttributeError: 'TestK' object has no attribute 'nope'
+
+test_a.py:13: AttributeError</failure></testcase><testcase classname="test_a" name="test_raise" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">def test_raise():
+&gt;       with pytest.raises(ValueError): pass
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+test_a.py:15: Failed</failure></testcase><testcase classname="test_a" name="test_fix" time="0.000"><error message="failed on setup with &quot;RuntimeError: x&quot;">@pytest.fixture
+&gt;   def broken(): raise RuntimeError("x")
+                  ^^^^^^^^^^^^^^^^^^^^^^^
+E   RuntimeError: x
+
+test_a.py:17: RuntimeError</error></testcase></testsuite></testsuites>

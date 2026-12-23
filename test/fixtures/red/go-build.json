@@ -1,0 +1,6 @@
+{"ImportPath": "m/builderror [m/builderror.test]", "Action": "build-output", "Output": "# m/builderror [m/builderror.test]\n"}
+{"ImportPath": "m/builderror [m/builderror.test]", "Action": "build-output", "Output": "builderror/main_test.go:3:11: undefined: y\n"}
+{"ImportPath": "m/builderror [m/builderror.test]", "Action": "build-fail"}
+{"Action": "start", "Package": "m/builderror"}
+{"Action": "output", "Package": "m/builderror", "Output": "FAIL\tm/builderror [build failed]\n"}
+{"Action": "fail", "Package": "m/builderror", "Elapsed": 0, "FailedBuild": "m/builderror [m/builderror.test]"}

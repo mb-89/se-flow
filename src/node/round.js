@@ -33,6 +33,8 @@ const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
 const { idOf } = require('../acts.js');
+const { sameFiles } = require('../same-files.js');
+const { listOf } = require('../template/checks.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
 const MIN = 60000;
@@ -324,21 +326,29 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || []) - Object.keys(st.asked).length), sessions: old ? 0 : Math.max(0, settings.max_workers - held) };
   // The second look comes first: it is short, and frees a build.
   const wantLook = designs.look.filter((c) => (st.unlooked[c.number] || 0) < LOST).slice(0, LOOKS);
-  const second = [];
+  const looks = [];
   if (wantLook.length && !st.looker && free.sessions > 0) {
     free.sessions -= 1;
     const cards = wantLook.map((c) => c.number);
     st.looker = { cards, at: now(), id: null };
-    second.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: TIERS.haiku, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) that say a person would notice nothing: ${cards.map((n) => `#${n}`).join(', ')}` });
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: TIERS.haiku, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) that say a person would notice nothing: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
   const [chosen, batch] = [[], []];
   let [more, late] = [0, 0];
+  // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is
+  // named before both run (src/same-files.js). Nothing holds it longer: the merge takes the newest base.
+  const refs = new Set(cards.map((c) => c.ref));
+  const meet = sameFiles(src.plan, listOf(settings.shared_files)).filter((m) => m.pair.some((r) => refs.has(r)));
+  const [begins, second] = [new Set(), []];
   for (const x of want) {
+    const { ref: own } = by.get(x.number);
+    if (x.phase === 'build' && meet.some((m) => m.pair.includes(own) && m.pair.some((r) => begins.has(r)))) { second.push(x.number); continue; }
     if (asking && x.box !== 'session') { late += 1; continue; }
     const api = x.box !== 'session' && !shut;
     if (api && x.door === 'batch') { if (live(lists[1]) || out.size) more += 1; else batch.push(x.number); continue; }
     // A card of either box goes where fewer work; the probe of a closed API is a run.
     const run = api && free.runs > 0 && (x.door === 'probe' || free.runs >= free.sessions);
+    if (x.phase === 'build' && (run || (free.sessions > 0 && x.door !== 'probe'))) begins.add(own);
     if (run) { free.runs -= 1; starts.push({ w: WORKFLOWS.runner, inputs: { card: String(x.number), ask: ASK }, what: `a run for #${x.number}${x.door === 'probe' ? ', as the probe of the API' : ''}` }); } else if (free.sessions > 0 && x.door !== 'probe') { free.sessions -= 1; chosen.push(x); } else more += 1;
   }
   if (batch.length) starts.push({ w: WORKFLOWS.sweep, inputs: { cards: batch.join(' ') }, what: `one sweep of ${batch.map((c) => `#${c}`).join(', ')}` });
@@ -356,7 +366,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
       did.push(`${x.what} did not start: ${e.message}; remedy: node flow.html setup says what the project lacks`);
     }
   }
-  const start = second.concat(chosen.map((x) => {
+  const start = looks.concat(chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
     const model = (back >= settings.sent_back_limit || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
@@ -385,8 +395,15 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
+  // One sentence for each file, with the pairs that meet in it.
+  const meets = [...new Set(meet.map((m) => `${m.repo}\n${m.file}`))].map((k) => {
+    const all = meet.filter((m) => `${m.repo}\n${m.file}` === k);
+    const pairs = all.slice(0, MANY).map((m) => m.pair.map(src.plan.short).join(' and ')).join(', ') + (all.length > MANY ? ` and ${all.length - MANY} more pairs` : '');
+    return `${pairs} both change ${all[0].repo === src.plan.home ? '' : `${all[0].repo}: `}${all[0].file}, and neither waits for the other. A link between the two issues ends this message.`;
+  });
   const words = [
     st.left.tools || '',
+    ...meets,
 unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${named(unlinked)}; remedy: ${blockers.LINK}.` : '',
     loose.size ? `${loose.size} card(s) hold a text in blocked_by that names no issue, and it holds up nothing: ${named(loose)}.` : '',
     proposal.api.open ? '' : `The API takes no work now: ${proposal.api.why}.`,
@@ -424,7 +441,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, ...(cut ? { began: [...st.began, ...done] } : {}) });
   return {
     repo, did, start, look, archive, released: [...released, ...designs.weak], tell,
-    waits: late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : '',
+    waits: [second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' '),
     then,
     idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !live(runs),
   };
