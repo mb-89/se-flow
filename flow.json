@@ -508,7 +508,7 @@
         },
         {
           "id": "review_ceiling",
-          "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
+          "label": "a new design that is not urgent: no more issues than review_ceiling wait for the person",
           "new": true
         }
       ],
