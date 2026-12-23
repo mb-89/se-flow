@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { tmp } = require('./tmp.js');
-const { build, put, MAX_BYTES } = require('../build.js');
+const { build, checkMarks, put, MAX_BYTES } = require('../build.js');
 const BUILT = require('./built.js');
 
 test('R9.b: the size limit is one constant of build.js, 5 MB, and flow.html is within it', () => {
@@ -57,4 +57,20 @@ test('R9.b: a test file started without a built flow.html says so once, with the
   const r = spawnSync(process.execPath, [path.join(dir, 'built.js')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /^Error: flow\.html is not there; expected .*; remedy: node build\.js$/m);
+});
+
+test('R9.b: the build refuses the mark that ends the page for node, and the ones that end the script for a browser', () => {
+  const [page, script] = ['<p>A page</p>', 'const a = 1;'];
+  checkMarks(page, script);
+  assert.throws(() => checkMarks(`${page}*/`, script), /the page .* holds "\*\/".*expected .*remedy: /);
+  for (const mark of ['--' + '>', '--!' + '>']) assert.throws(() => checkMarks(page, `${script} // ${mark}`), (e) => e.message.includes(`the script (the bundle of src/) holds "${mark}"`) && /expected .*remedy: /.test(e.message));
+});
+
+test('R9.a: the file alone in an empty folder gives its help in node, and leaves nothing beside it', () => {
+  const dir = tmp();
+  fs.copyFileSync(BUILT, path.join(dir, 'flow.html'));
+  const r = spawnSync(process.execPath, ['flow.html', 'help'], { cwd: dir, encoding: 'utf8' });
+  assert.deepStrictEqual([r.status, r.stderr], [0, '']);
+  assert.match(r.stdout, /node flow\.html <command>[^]*\n  moves <issue> /);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['flow.html']);
 });

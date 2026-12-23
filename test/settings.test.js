@@ -22,6 +22,15 @@ test('R9.c: the project section of se.yaml is components.flow; the pin is no set
   assert.strictEqual(s.source.max_workers, 'default');
 });
 
+test('R9.c: an entry in se.yaml that only pins the tool hides no flow.yaml; one with a setting beside the pin is the section', () => {
+  const pin = 'components:\n  flow:\n    source: github:mb-89/se-flow\n    version: 1.0.0\n    sha256: abc\n';
+  const of = (se) => { const { values, from } = settings.fromFiles({ 'se.yaml': se, 'flow.yaml': 'depth: 3\nmax_workers: 4\n' }); return [values.depth, values.max_workers, from]; };
+  const plain = settings.fromFiles({}).values;
+  assert.deepStrictEqual(of(pin), [3, 4, 'flow.yaml']);
+  assert.deepStrictEqual(of(`${pin}    depth: 2\n`), [2, plain.max_workers, 'se.yaml components.flow']);
+  assert.strictEqual(settings.fromFiles({ 'se.yaml': pin }).from, null, 'the pin alone, and no flow.yaml');
+});
+
 test('R9.c: without a section in se.yaml, flow.yaml is the section', () => {
   const s = settings.fromFiles({ 'se.yaml': 'name: other\n', 'flow.yaml': '# ours\nmax_workers: 5\nlease: 30 min\n' });
   assert.deepStrictEqual([s.values.max_workers, s.source.max_workers, s.retired], [5, 'flow.yaml', ['lease']]);

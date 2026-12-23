@@ -74,12 +74,18 @@ function builtFrom() {
   return r.status === 0 && r.stdout.trim() ? new Date(Number(r.stdout) * 1000).toISOString().replace('.000Z', 'Z') : '';
 }
 
+// The two marks that would end one half of the file for the other reader (SPEC R9.b). page: its text; script: the bundle, without the
+// last line that ends it. Refuses the first mark it finds.
+function checkMarks(page, script) {
+  if (page.includes('*/')) throw new Error('build: the page (src/page/index.html) holds "*/", which ends the page for node; expected none; remedy: write it as "*" + "/"');
+  for (const bad of ['-->', '--!>']) {
+    if (script.includes(bad)) throw new Error(`build: the script (the bundle of src/) holds "${bad}", which ends the script for a browser; expected none; remedy: write it as "--" + ">" in the source`);
+  }
+}
+
 // max: the limit, MAX_BYTES unless a test gives a smaller one.
 function build(max = MAX_BYTES) {
   const { code, id } = bundle();
-  for (const bad of ['-->', '--!>']) {
-    if (code.includes(bad)) throw new Error(`build: the bundle holds "${bad}"; remedy: write it as "--" + ">" in the source`);
-  }
   // The loader: the page runs the bundle from the file's last comment, once the parser has read it.
   const loader = "<script>document.addEventListener('DOMContentLoaded',function(){var s='*'+'/';var c=[].slice.call(document.childNodes).reverse().filter(function(n){return n.nodeType===8&&n.data.indexOf(s)===0;})[0];if(c)(new Function(c.data.slice(2)))();});</script>";
   // The manifest block of the loader contract (card B1): a loader reads it without running the file.
@@ -88,7 +94,7 @@ function build(max = MAX_BYTES) {
   const block = '<script type="application/json" id="flow-manifest">' + JSON.stringify(manifest).replace(/</g, '\\u003c') + '</script>';
   const mark = `<meta name="flow-built" content="${builtFrom()}">`;
   const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', mark + '\n' + block + '\n' + loader);
-  if (page.includes('*/')) throw new Error('build: src/page/index.html holds "*/"; remedy: write it as "*" + "/"');
+  checkMarks(page, code);
   const out = '<!--\n/*-->\n' + page.trim() + '\n<!--*/\n' + code + '//-->\n';
   const bytes = Buffer.byteLength(out, 'utf8');
   if (bytes > max) {
@@ -119,4 +125,4 @@ if (require.main === module) {
   const n = build();
   console.log(`flow.html: ${Math.round(n / 1024)} KB`);
 }
-module.exports = { build, put, MAX_BYTES };
+module.exports = { build, checkMarks, put, MAX_BYTES };
