@@ -20,7 +20,7 @@ const { sync } = require('../src/node/provisional.js');
 const { fromIssue } = require('../src/card.js');
 const { mk, world: plans } = require('./helpers.js');
 const pull = require('../src/pull.js');
-const { issue, body } = require('./fixtures/acts/github.js');
+const { issue, handedIn: body } = require('./fixtures/acts/github.js');
 
 const MERGE = workflows.merge();
 const DEV = 'provisional/dev';
