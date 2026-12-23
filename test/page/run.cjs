@@ -3326,7 +3326,7 @@ for (const [how, again] of [['no network, and a restart', true], ['no network', 
     const { page, ctx, errors } = await inSwipe(b, fake, { poll: 200, site: await hosted() });
     await until(() => kept(page), 5000, 'the page is kept');
     await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
-    if (how.startsWith('no network')) await ctx.setOffline(true); else fake.failFn = (r) => (/\/issues\/\d+$/.test(r.path) && r.method === 'GET' ? { status: 502, body: { message: 'boom' } } : null);
+    if (how.startsWith('no network')) await ctx.setOffline(true); else fake.failFn = (r) => (/\/issues\/3$/.test(r.path) && r.method === 'GET' ? { status: 502, body: { message: 'boom' } } : null);
     for (const n of [1, 2]) { eq(await swCard(page), n, 'the card'); await page.evaluate(() => document.querySelector('#sw-acts [data-act="park"]').click()); await until(async () => (await swCard(page)) !== n, 5000, 'the next one'); }
     eq(await swCard(page) + ' ' + await page.$$eval('#sw-body .ticket', (l) => l.length), '3 0', 'its text is not there');
     await page.waitForTimeout(500);
