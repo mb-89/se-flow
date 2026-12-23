@@ -58,7 +58,7 @@ function parse(text) {
 
 // ---------- GitHub ----------
 
-const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
+const RIGHTS = [[/^issues/, 'issues'], [/^(git|branches|commits|contents|compare)\b/, 'contents'], [/^pulls\/\d+\/merge/, 'contents'], [/^pulls/, 'pull-requests'], [/^actions/, 'actions'], [/^check-runs/, 'checks'], [/^rules/, 'contents'], [/^statuses/, 'statuses']];
 const names = (i) => i.labels.map((l) => l.name);
 // The mark of this process in the tokens of its jobs: a job that looks through the whole machine sees those of other test files too.
 const OWN = `_p${process.pid}`;
@@ -86,7 +86,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   const now = () => new Date(Date.now() + world.shift).toISOString();
   const quiet = (...args) => { const r = spawnSync('git', args, { cwd: git, encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : ''; };
   const summary = (i) => ({ blocked_by: (i.blockedBy || []).filter((n) => issues[n].state === 'open').length, blocking: Object.values(issues).filter((x) => x.state === 'open' && (x.blockedBy || []).includes(i.number)).length });
-  const seen = (i) => ({ ...i, comments: i.notes.length, issue_dependencies_summary: summary(i) });
+  const seen = (i) => ({ ...i, repository_url: 'https://api.github.com/repos/o/r', comments: i.notes.length, issue_dependencies_summary: summary(i) });
   // A run starts to wait; a check ends at once.
   world.dispatch = (file, ref, inputs = {}) => {
     const card = inputs.card ? ` #${inputs.card} ${inputs.ask || ''}` : '';
@@ -122,11 +122,13 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       return [200, {}];
     }
     if (/^commits\?sha=/.test(p) && world.plumbing) return [200, quiet('log', '-z', '--format=%B', decodeURIComponent(/sha=([^&]*)/.exec(p)[1])).split('\0').map((message) => ({ commit: { message } }))];
+    const two = /^compare\/(.+)\.\.\.(.+)$/.exec(decodeURIComponent(p));
+    if (two && world.plumbing) return [200, { files: quiet('diff', '--name-only', `${two[1]}...${two[2]}`).split('\n').filter(Boolean).map((filename) => ({ filename })) }];
     const one = /^issues\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^?]+))?)?/.exec(p);
     if (one) {
       const i = issues[one[1]];
       if (!i) return [404, { message: 'Not Found' }];
-      if (method === 'GET' && one[2] === 'dependencies') return [200, Object.values(issues).filter((x) => (/blocked_by/.test(one[3]) ? (i.blockedBy || []).includes(x.number) : (x.blockedBy || []).includes(i.number))).map((x) => ({ number: x.number, state: x.state, repository_url: 'https://api.github.com/repos/o/r' }))];
+      if (method === 'GET' && one[2] === 'dependencies') return [200, Object.values(issues).filter((x) => (/blocked_by/.test(one[3]) ? (i.blockedBy || []).includes(x.number) : (x.blockedBy || []).includes(i.number))).map(seen)];
       if (method === 'GET') return [200, one[2] === 'comments' ? i.notes : one[2] ? [] : seen(i)];
       i.updated_at = now();
       if (one[2] === 'comments') i.notes.push({ id: i.notes.length + 1, body: body.body, author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: now() });

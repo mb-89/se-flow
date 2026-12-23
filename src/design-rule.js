@@ -56,16 +56,16 @@ const serves = (card) => checks.listOf(front(card).serves || []).map(String).fil
 // The group of a card: the first part of its id, like ER1 of ER1.4; '' where it has none.
 const groupOf = (card) => (packageId(card) || '').split('.')[0];
 
-// Why the setting by_rule leaves this to the person, or ''. `on`, `off`, or paths and groups (`group:ER1`) separated by spaces; ! before
+// Why the setting by_rule, or another one of its grammar (`name`), leaves this to the person, or ''. `on`, `off`, or paths and groups (`group:ER1`) separated by spaces; ! before
 // one takes it out, and the last that fits counts. Where the first one has no !, only what the setting names goes by the rule.
-function narrowed(setting, files, group) {
+function narrowed(setting, files, group, name = 'by_rule') {
   const s = String(setting == null ? 'on' : setting).trim();
   if (s === 'on') return '';
-  if (s === 'off' || !s) return 'the setting by_rule is off';
+  if (s === 'off' || !s) return `the setting ${name} is off`;
   const rules = s.split(/\s+/).map((x) => { const no = x.startsWith('!'); const p = x.replace(/^!/, ''); return { yes: !no, group: /^group:(.+)$/.exec(p), p, re: merge.glob(p) }; });
   const ok = (file) => rules.reduce((was, r) => ((r.group ? r.group[1] === group : r.re.test(file) || (!r.yes && inside(r.p, file))) ? r.yes : was), !rules[0].yes);
   const not = (files.length ? files : ['']).find((f) => !ok(f));
-  return not === undefined ? '' : `the setting by_rule leaves ${not || 'it'} to the person`;
+  return not === undefined ? '' : `the setting ${name} leaves ${not || 'it'} to the person`;
 }
 // Whether a pattern names something inside a folder.
 const inside = (p, folder) => folder.endsWith('/') && p.replace(/^\*\*\//, '').startsWith(folder);

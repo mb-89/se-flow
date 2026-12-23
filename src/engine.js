@@ -7,6 +7,7 @@ const B = require('./body.js');
 const bless = require('./template/bless.js');
 const merge = require('./merge.js');
 const trivial = require('./template/trivial.js');
+const provisional = require('./provisional.js');
 
 // The transitions, one per source state ("from" may be a list).
 const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) => Object.assign({}, t, { from })));
@@ -17,6 +18,10 @@ function reworkPhase(c) {
   if (c.answer && c.answer.act === 'send-back') return c.answer.tab === 'output' ? 'build' : 'design';
   return B.chapter(c.body, 'Implementation') ? 'build' : 'design';
 }
+
+// Whether a claimed card was sent back before its claim. A design that was sent back and repaired waits again, and a build ahead of its
+// yes (SPEC R5.v) came from there.
+const sentBack = (c) => !!c.answer && c.answer.act === 'send-back' && (c.state !== 'build' || c.answer.tab === 'output');
 
 // Whether a card is linked into a plan: a milestone or another card depends on it.
 const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
@@ -47,7 +52,12 @@ const guards = {
   'from the design': (c) => (reworkPhase(c) === 'design' ? null : 'it was sent back from the build'),
   'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
   // A claim that ends puts the card back where it was claimed from: the newest answer says so.
-  'it was sent back': (c) => (c.answer && c.answer.act === 'send-back' ? null : 'the newest answer is no send back'),
+  'it was sent back': (c) => (sentBack(c) ? null : 'the newest answer is no send back'),
+  'nobody has blessed its design': (c) => (c.marks.provisional && c.comments && !/^bless/.test((c.answer || {}).act) ? null : 'its design has a yes'),
+  // A build that does not wait for the yes to its design (SPEC R5.v).
+  'the setting provisional lets it': (c, ctx) => provisional.off(c, ctx && ctx.settings && ctx.settings.provisional) || null,
+  // Git knows it, and no card does.
+  'its work was merged by hand': () => 'only node flow.html provisional finds such work',
   'bless fits body': (c) => {
     if (!c.comments) return 'its comments are not read, so its bless is not known; remedy: read the card with its comments';
     return bless.standsFor(c.body, c.answer) ? null : 'no bless comment fits its body as it stands; remedy: the person blesses the body again';
@@ -144,4 +154,4 @@ const cutText = (c) => {
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, reworkPhase, claimedStates, claimedLabels };
+module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, sentBack, reworkPhase, claimedStates, claimedLabels };

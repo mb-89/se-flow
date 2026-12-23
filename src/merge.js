@@ -98,6 +98,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const undone = red.filter((l) => !checks.inWay(l.evidence));
   if ((undone.length || !branch) && !tries(card.comments)) return { to: 'back', why: bad(undone), notes: [] };
   if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
+  if (card.marks.provisional) return wait('it is provisional: the person reviews its design, its decisions and its result together');
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');

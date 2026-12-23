@@ -4,7 +4,7 @@
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
 //   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
-//     lines?: { <row id>: act }, notes?: { <row id>: text } }
+//     lines?: { <row id>: act }, notes?: { <row id>: text }, design?: the hash of the design that an output's bless covers too }
 // The marker keeps SE's name, so the records SE's cards hold today stay readable. src/answers.js reads it.
 'use strict';
 const B = require('../body.js');
@@ -35,19 +35,23 @@ function blessedPart(body, tab) {
 }
 
 const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
-const PART = { input: 'design input', output: 'design output' };
+const PART = { input: 'design input', output: 'design output', both: 'design, its decisions and the output' };
 
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
 const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool' };
 
-// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, by? }. `by`: 'tool' for the tool's own.
+// The comment of an answer. a: { tab, act, body, text?, lines?, notes?, by?, both?, built? }. `by`: 'tool' for the tool's own. `both`: the
+// yes to a provisional output is one to its design too. `built`: the issues that stand on work that is sent back.
 function record(a) {
   const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
+  const both = a.both && /^bless/.test(a.act);
+  if (both) rec.design = sha256(blessedPart(a.body, 'input'));
+  const built = a.built && a.built.length ? `; built on it, so look at them too: ${a.built.join(', ')}` : '';
   const text = String(a.text || '').trim();
-  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
+  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
 }
 
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.

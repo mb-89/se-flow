@@ -17,6 +17,10 @@ const template = require('../template/index.js');
 const kept = require('../template/kept.js');
 const privates = require('../private.js');
 const github = require('./github-write.js');
+const provisional = require('../provisional.js');
+const engine = require('../engine.js');
+const { fromComments, sortRefs } = require('../card.js');
+const R = require('../ref.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
 function parse(args, flags) {
@@ -99,10 +103,34 @@ function mayGoOut(...texts) {
   if (found.length) throw new Error(`the text holds private data; expected one that everybody may read: ${found.join('; ')}`);
 }
 
+// What an act must know of the cards around its own (SPEC R5.v): a build, the handed-in work of its open blockers that it stands on; an
+// output that is sent back, the provisional issues that stand on it.
+async function around(card, act, opts, notes, request, open) {
+  const read = async (end) => (await request('GET', `issues/${card.number}/dependencies/${end}?per_page=100`)).map(acts.cardOf).filter((c) => c.open && c.kind === 'card');
+  const setting = opts.provisional;
+  if (act === 'send back' && card.state === 'wait-output') {
+    if (!setting || setting === 'off') return {};
+    const built = (await read('blocking')).filter((c) => c.marks.provisional);
+    return built.length ? { built: sortRefs(built.map((c) => c.ref)).map((r) => R.short(r, card.repo)) } : {};
+  }
+  const builds = ['wait-input', 'input-blessed'].includes(card.state) || (card.state === 'sent-back' && engine.reworkPhase({ ...card, ...fromComments(notes) }) === 'build');
+  if (act !== 'pull' || !builds || !setting || setting === 'off') return {};
+  const waits = await read('blocked_by');
+  const name = (c) => R.short(c.ref, card.repo);
+  if (!provisional.onto(card, waits, setting) && waits.length) throw new Error(`#${card.number} is a build with open blockers ${waits.map(name).join(', ')}; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card`);
+  const ahead = waits.length || card.marks.provisional || card.state === 'wait-input';
+  if (!ahead || (card.state === 'wait-input' && provisional.off(card, setting))) return {};
+  // It starts from the shared branch, with all provisional work that is there.
+  const S = open();
+  const { on, note } = await require('./provisional.js').start(S, card, waits, opts.dry);
+  return { on: on.map(name), branch: S.branch, startsWith: note };
+}
+
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
   if (['agent', 'person'].includes(opts.role)) mayGoOut(opts.title, opts.text, ...Object.values(opts.notes || {}));
   const { request, repo } = io(how);
+  const open = () => (how.shared || require('./provisional.js').here)(repo.full, opts);
   let card = null;
   let notes = [];
   if (number != null) {
@@ -111,9 +139,16 @@ async function run(number, act, opts, how = {}) {
     card = acts.cardOf(issue);
     notes = await comments(request, number);
   }
+  const near = card && card.open ? await around(card, act, opts, notes, request, open) : {};
+  const asked = Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts, near);
   let plan;
   try {
-    plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));
+    plan = acts.steps(card, act, asked);
+    // The work of a provisional build joins the shared branch first: where it does not fit there, nothing is handed in.
+    if (act === 'push' && plan.branch && card.marks.provisional && !opts.dry) {
+      const S = open();
+      plan = acts.steps(card, act, { ...asked, branch: S.branch, first: await require('./provisional.js').handIn(S, card, opts.body, plan.branch, opts.built) });
+    }
   } catch (e) {
     // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
     const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';
@@ -124,6 +159,7 @@ async function run(number, act, opts, how = {}) {
   }
   const out = { number, from: plan.from, to: plan.to, branch: plan.branch || null, ...(plan.behind && plan.behind.length ? { behind: plan.behind } : {}), steps: plan.steps.map((s) => `${s.method} ${s.path}`), dry: !!opts.dry };
   // What a worker reads first, so that it asks GitHub for nothing again.
+  if (plan.note) out.provisional = [plan.note, near.startsWith].filter(Boolean).join(' ');
   if (opts.give) Object.assign(out, { chapters: opts.give(card, plan.to), ...read(card, notes) });
   if (opts.dry) return out;
   const results = await acts.perform(plan.steps, request, { repo });
@@ -135,7 +171,7 @@ async function run(number, act, opts, how = {}) {
 function report(out, json, verb) {
   if (json) console.log(JSON.stringify(out, null, 2));
   else if (out.dry) console.log(`Passes; nothing written (--dry-run). It would write:\n${out.steps.map((s) => '  ' + s).join('\n')}`);
-  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.`);
+  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}.${out.provisional ? `\n${out.provisional}` : ''}`);
   return 0;
 }
 

@@ -26,7 +26,7 @@ const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // Whether a row of `now` says what became of the thing `id`. An open point that names another one is no answer to it.
 function answered(now, id, shape) {
-  const name = new RegExp('(?<![\\w.])' + id.replace(/[^\w]/g, '\\$&') + '(?![\\w]|\\.\\w)');
+  const name = C.naming(id);
   return now.some((x) => (x.shape !== 'open points' || shape !== 'open points') && name.test(x.cells.slice(1).join(' | ')));
 }
 

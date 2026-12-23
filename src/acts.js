@@ -15,11 +15,13 @@
 //
 // The acts and their opts:
 //   create      { body, title?, role, kind?, plan? (a milestone's number) }       a new card: backlog, or ready when planned
-//   pull        { role, comments, base?, by?, owner? }                            the claim; a build gets its branch
+//   pull        { role, comments, base?, by?, owner?, provisional?, on? }         the claim; a build gets its branch.
+//                 provisional: the setting; branch: the shared branch, where the build starts; on: the blockers it stands on
 //   push        { role, body, comments, base?, claim?, bodySha? }                 the hand-in; a build opens its pull request.
-//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on
+//                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; branch, first: the shared branch and
+//                 the issues that must go into the base first, for a provisional one; read: the tool took the work from that branch
 //   bless       { role, text?, lines?, notes? }                                   with text: bless-with-changes
-//   send back   { role, text, lines?, notes? }                                    needs a reason
+//   send back   { role, text, lines?, notes?, built? }                            needs a reason; built: the issues built on it
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
@@ -37,6 +39,7 @@ const answers = require('./answers.js');
 const merge = require('./merge.js');
 const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
+const provisional = require('./provisional.js');
 const { gaps: privateGaps, clean } = require('./private.js');
 const sha256 = require('./sha256.js');
 
@@ -121,7 +124,7 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts)).map(clean).concat(privateGaps(body, card.body));
+const handInGaps = (card, body, to, opts) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -161,6 +164,9 @@ function unpushed(card, branch, there, o) {
   return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
 }
 
+// The issues whose work goes into the base before that of a provisional one: one group for the person.
+const firstText = (first, base) => `Its work cannot go into ${base} alone. Bless it together with ${first.map((n) => `#${n}`).join(', ')}, which must go in first.`;
+
 // What the rule judged is the text that stands on the card.
 function unchanged(card, o) {
   if (o.bodySha && o.bodySha !== sha256(card.body)) throw refuse(`the text of #${card.number} has changed since it was judged`, 'the text that the rule was asked about', 'the next round asks again');
@@ -194,13 +200,19 @@ const ACTS = {
     }
     const t = transition(card.state, 'pull', o.role, to);
     const n = card.number;
-    const base = o.base || 'main';
+    // A build ahead of a yes, its own or that of the work it stands on (SPEC R5.v).
+    const ahead = card.state === 'wait-input';
+    const on = (t.to === 'build' && o.on) || [];
+    const isAhead = t.to === 'build' && (ahead || on.length > 0 || !!(card.marks && card.marks.provisional));
+    const base = (isAhead && o.branch) || o.base || 'main';
     // The git steps come first: one that fails leaves the card's labels as they were, with no dead claim.
     const steps = [];
-    if (t.to === 'build' && card.state === 'input-blessed') {
+    if (t.to === 'build' && (ahead || card.state === 'input-blessed')) {
+      const off = ahead && provisional.off(card, o.provisional);
+      if (off) throw refuse(`#${n} is wait-input: it waits for the person, and nobody builds it ahead, for ${off}`, 'a design with their yes, or one that the setting provisional lets a session build', 'take another card (node flow.html pull --as agent)');
       // The guard "bless fits body": the newest bless covers the body as it stands.
       const r = answers.newest(o.comments);
-      if (!bless.standsFor(card.body, r) || r.tab !== 'input') {
+      if (!ahead && (!bless.standsFor(card.body, r) || r.tab !== 'input')) {
         throw refuse(`#${n} has no bless of its design input as it stands`, 'the newest answer blesses the input, and the input has not changed since',
           'put it back to wait-input for the person to bless again');
       }
@@ -208,7 +220,7 @@ const ACTS = {
       // makes the same writes by git push (src/node/push-door.js). A branch from an
       // earlier claim stays: it gets the blessed-design commit on its tip, unless one of its commits carries it.
       const branch = branchOf(card);
-      const message = `${idOf(card)}: the blessed design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
+      const message = `${idOf(card)}: the ${ahead ? 'provisional' : 'blessed'} design (#${n})\n\n${bless.blessedPart(card.body, 'input')}\n`;
       const carries = (r) => Array.isArray(r.history) && r.history.some((c) => c && c.commit && String(c.commit.message).trim() === message.trim());
       steps.push({ method: 'GET', path: `git/ref/heads/${branch}`, save: 'existing', ok404: true });
       // A new branch from the base.
@@ -229,7 +241,7 @@ const ACTS = {
     }
     // The comment names the claim's owner (src/owner.js). It comes before the label: a card that is claimed always has
     // the comment of its own claim. The runner's claim has the claim label too.
-    steps.push({ ...comment(n, `Claimed by ${o.by || o.role} (${t.to}).${claimOwner.mark(o.owner)}`), save: 'mine' });
+    steps.push({ ...comment(n, `Claimed by ${o.by || o.role} (${t.to}).${isAhead ? `\n\n${provisional.says(card, on, base)}` : ''}${claimOwner.mark(o.owner)}`), save: 'mine' });
     // GitHub has no lock: two may claim at once, each from its own read. The first comment holds the card. Whoever finds
     // an earlier claim that its read did not have, or one of a moment ago whose label is still to come, or a card that
     // moved, takes its own comment away and writes no label.
@@ -247,12 +259,12 @@ const ACTS = {
     };
     steps.push({ ...unsay('{mine.id}'), unless: (r) => !lost(r), stop: (r) => refuse(`#${n} ${lost(r)} at the same moment`, 'a card that nobody else moves', 'take another card; nothing but this claim was written, and it is gone again') });
     const runs = o.role === 'runner';
-    steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));
-    return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null };
+    steps.push(...relabel(n, [labelOf(t.to), runs ? def.github.claim : null, isAhead ? labelOf('provisional') : null], [labelOf(card.state), ...claimLabels(card).filter((l) => !runs || l !== def.github.claim)]));
+    return { from: card.state, to: t.to, steps, branch: t.to === 'build' ? branchOf(card) : null, note: isAhead ? `${provisional.says(card, on, base)} ${provisional.TELL}` : '' };
   },
 
   push(card, o) {
-    const t = transition(card.state, 'push', o.role);
+    const t = transition(card.state, o.read ? 'read in' : 'push', o.role);
     // The row of an update names who made it (src/template/versions.js), as the claim does.
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, o.owner || o.role);
     const n = card.number;
@@ -265,10 +277,11 @@ const ACTS = {
       throw refuse(`the claim of #${n} is of ${holder}, not of ${o.owner}`, 'the claim the work was done under', `look whether ${holder} has ended; then node flow.html release ${n} --owner ${holder}, node flow.html claim ${n}, and push again`);
     }
     mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments }), t.to);
+    const ahead = !!o.read || !!(card.marks && card.marks.provisional);
     // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
     let branch = null;
-    if (card.state === 'build') {
+    if (card.state === 'build' || o.read) {
       // Pushing the build opens its pull request; one that is open already stays.
       branch = branchOf(card);
       const base = o.base || 'main';
@@ -279,20 +292,25 @@ const ACTS = {
       steps.push({
         method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
         or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
-        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
+        body: { title: card.title || idOf(card), head: branch, base, body: `Work package: #${n}.${ahead ? ' It is provisional: it was built before the person said yes to all that it stands on, and its branch may hold the work of others too.' : ''}\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.` },
       });
     }
     if (body !== card.body) steps.push({ method: 'PATCH', path: `issues/${n}`, body: { body } });
-    steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]));
+    steps.push(...relabel(n, [labelOf(t.to), o.read ? labelOf('provisional') : null], [labelOf(card.state), ...claimLabels(card)]));
     // What this hand-in took away without a word of its own; the person reads the card next.
     const said = [`Handed in (${t.to}).`];
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
-    if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
+    if (o.read) said.push(`It was built outside the flow: the tool took its work and its decisions from the commit ${o.read} on ${o.branch}.`);
+    if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
+    else if (card.state === 'build' && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // The commit of the build that waits now: a yes is for this one (src/merge.js).
-    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
+    steps.push(comment(n, branch ? [said.join('\n\n'), new Text([`${ahead && o.first ? provisional.mark(o.first) : ''}${merge.HEAD_OPEN}`, from('branch.commit.sha'), merge.HEAD_CLOSE])] : said.join('\n\n')));
     return { from: card.state, to: t.to, steps, branch };
   },
+
+  // Provisional work that somebody merged into the shared branch by hand (src/node/provisional.js): a hand-in of the tool. o.read: its commit.
+  'read in'(card, o) { return ACTS.push(card, { ...o, role: 'tool' }); },
 
   bless(card, o) { return answer(card, o.text ? 'bless-with-changes' : 'bless', 'bless', o); },
   'send back'(card, o) {
@@ -330,10 +348,12 @@ const ACTS = {
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
     unchanged(card, o);
+    if (card.marks.provisional) throw refuse(`#${card.number} is provisional`, 'the yes of the person: no rule accepts it', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
+    if (provisional.unblessed(card, answers.newest(o.comments || card.comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
   },
   // A second agent found a design wrong or weak, and nobody would notice it: a worker's, with the remark.
@@ -361,7 +381,7 @@ const ACTS = {
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
-    const { claimedLabels } = require('./engine.js');
+    const { claimedLabels, guards } = require('./engine.js');
     const states = def.states.filter((s) => s.labels.some((l) => (card.labels || []).includes(l)));
     const claimed = states.find((s) => claimedLabels.has(s.labels[0]));
     // A change of state cut short leaves two state labels; the claimed one goes, and the other says where the card is.
@@ -369,11 +389,11 @@ const ACTS = {
     let to = other ? other.id : card.state;
     let add = [];
     if (claimed && !other) {
-      const back = (answers.newest(o.comments) || {}).act === 'send-back';
-      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && (t.to === 'sent-back') === back).to;
+      const as = { ...card, state: claimed.id, comments: o.comments, answer: answers.newest(o.comments) };
+      to = movesFrom(claimed.id).find((t) => t.act === 'lease ends' && !(t.guard && guards[t.guard](as))).to;
       add = [labelOf(to)];
     }
-    const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card)]);
+    const steps = relabel(card.number, [...add, ...(o.add || [])], [claimed ? claimed.labels[0] : null, ...claimLabels(card), card.marks.provisional && to !== 'sent-back' ? labelOf('provisional') : null]);
     steps.push(comment(card.number, claimed && other ? `${o.note}\n\nThe card had moved on before that: it is ${to}, not back in its queue.` : o.note));
     return { from: card.state, to, steps };
   },
@@ -390,8 +410,8 @@ function answer(card, act, move, o) {
   const tab = bless.TAB[card.state];
   const t = transition(card.state, move, o.role);
   const n = card.number;
-  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes }))];
-  steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
+  const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes, both: card.marks && card.marks.provisional, built: act === 'send-back' ? o.built : null }))];
+  steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null, card.marks && card.marks.provisional && t.to === 'done' ? labelOf('provisional') : null]));
   return { from: card.state, to: t.to, steps, act };
 }
 
@@ -473,4 +493,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { steps, perform, handInGaps, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { noWork, firstText, steps, perform, handInGaps, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

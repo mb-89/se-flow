@@ -262,7 +262,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A start that GitHub does not list yet is on its way too: a call that comes twice starts nothing twice.
   const listed = (n, at) => runs.some((r) => cardsOf(r).includes(Number(n)) && (Date.parse(r.created_at) || 0) >= at - MIN);
   for (const [n, at] of Object.entries(st.asked)) if (at < now() - LISTED_MIN * MIN || listed(n, at)) delete st.asked[n];
-  const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs) && !st.asked[x.number]);
+  // A design that may start by the rule, once its second look is there, is not built ahead of it.
+  const looking = (x) => designs.look.some((c) => c.number === x.number) && (st.unlooked[x.number] || 0) < LOST;
+  const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs) && !st.asked[x.number] && !looking(x));
   const anew = st.named;
   st.named = [];
   // A card that has moved on since has no lost start.

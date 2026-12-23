@@ -1,7 +1,7 @@
 // A card (CLAUDE.md "Shapes"): one GitHub issue, read by the label mapping of flow.json's `github` and `states`.
 // Shared: runs in node and in the browser.
 //
-// { number, title, body, labels, open, state, marks: { parked, urgent, withPerson }, blockedBy, blocking,
+// { number, title, body, labels, open, state, marks: { parked, urgent, withPerson, provisional }, blockedBy, blocking,
 //   milestone, updatedAt }, with `repo` and `ref` (src/ref.js). blockedBy, blocking and milestone hold refs
 // `owner/name#n` (card #12). Beside the shape, what the engine and pull read from the issue:
 // kind ('card' | 'milestone' | 'issue'), trusted, claimed, suspect, size, commentCount, and from the comments once
@@ -106,7 +106,7 @@ function fromIssue(issue, more) {
     open,
     // An issue without the card label is no card: it has no state.
     state: has(gh.card) ? stateOf(labels, open) : null,
-    marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person') },
+    marks: { parked: mark('parked'), urgent: mark('urgent'), withPerson: mark('with-person'), provisional: mark('provisional') },
     blockedBy: sortRefs((more.blockedBy || []).map((x) => R.ref(x, repo))),
     blocking: sortRefs((more.blocking || []).map((x) => R.ref(x, repo))),
     // The open cards that wait on it, by the count of GitHub's list; null where the answer does not say.
@@ -127,6 +127,10 @@ function fromIssue(issue, more) {
 // result the mark says only how the work was done. `labels`: the names of the labels of an open card.
 const forHuman = (labels) => stateOf(labels, true) === 'wait-input' && labels.includes(labelOf('with-person'));
 
+// What a review of a card that waits covers (src/template/checks.js bottomLine): its design, its implementation, or both at once,
+// where the build did not wait for the bless of the design (SPEC R5.v).
+const reviewOf = (labels) => (stateOf(labels, true) !== 'wait-output' ? 'design' : labels.includes(labelOf('provisional')) ? 'both' : 'implementation');
+
 module.exports = {
-  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, forHuman, trusted, unmarked, sizeOf, sentBacksOf,
+  reviewOf, fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, forHuman, trusted, unmarked, sizeOf, sentBacksOf,
 };

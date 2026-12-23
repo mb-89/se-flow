@@ -33,8 +33,8 @@ test('R1.c: every procedure step has one function, and every function a name', (
 
 test('R1.b: a move flow.json does not list is refused, and the refusal names the listed moves', () => {
   const c = mk(1, ['se:wait-input']);
-  assert.throws(() => engine.act(c, 'pull', 'agent'), (e) => {
-    assert.match(e.message, /#1 is wait-input, and flow.json lists no move "pull" from there/);
+  assert.throws(() => engine.act(c, 'push', 'agent'), (e) => {
+    assert.match(e.message, /#1 is wait-input, and flow.json lists no move "push" from there/);
     assert.match(e.message, /bless \(wait-input -> input-blessed, by person\)/);
     assert.match(e.message, /send back \(wait-input -> sent-back, by person\)/);
     assert.match(e.message, /remedy: node flow.html moves 1/);
@@ -97,7 +97,7 @@ test('R1.b: the pick rule holds only when the pull filters let the card through'
 
 test('R8.a: moves names each open move, who may make it, and whether its guard holds', () => {
   const m = engine.moves(mk(1, ['se:sent-back']), 'agent');
-  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false]]);
+  assert.deepStrictEqual(m.map((x) => [x.act, x.to, x.mayMake, x.holds]), [['pull', 'design', true, true], ['pull', 'build', true, false], ['read in', 'wait-output', false, false]]);
   assert.deepStrictEqual(engine.moves(mk(1, [], { closed: true })), []);
 });
 

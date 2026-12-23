@@ -18,6 +18,7 @@ module.exports = [
   require('./template.js'),
   require('./new.js'),
   require('./push.js'),
+  require('./provisional.js'),
   require('./bless.js'),
   require('./send-back.js'),
   require('./park.js'),

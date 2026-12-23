@@ -30,6 +30,10 @@ which guidance you follow (\`guidance\`).
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
      checked and what you found (the command and its result). It is your hand-in; without it a build with no commit
      is a failed run.
+     A provisional build (the answer of your claim says so): nobody has said yes to its design. Leave the Design as it stands. Decide each of its
+     open points yourself, as a row of \`### Choices\` in the Implementation that names it: \`OP1: <what you chose>\`, the other option and why.
+     Where the design hangs on something that is not built yet, assume what is most likely, and write that down as a choice too. It is never
+     blessed work, so say so nowhere. You hand it in like any other build, with the same command.
    - Sent back: the newest answer in the comments names each line sent back, with its note. Redo that phase as if it
      had not been done: act on each line sent back, keep what the person blessed, keep every ID.
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`

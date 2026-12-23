@@ -9,6 +9,7 @@ const template = require('./template/index.js');
 const ORDER = require('./order.js');
 const R = require('./ref.js');
 const { trusted } = require('./answers.js');
+const provisional = require('./provisional.js');
 
 // What the person's queue allows now (SPEC R6.b, R6.d): the one place that reads its two marks and the depth. The person
 // has the only slow step, so what workers make waits there. `waiting`: the cards that wait for the person, the
@@ -46,15 +47,19 @@ const forPerson = new Set(def.states.filter((s) => s.person).map((s) => s.id));
 // A design that adds to the person's queue and that nobody asked to have now: no correction, and not urgent.
 const newDesign = (c, ctx, move) => move.act === 'pull' && move.to === 'design' && !move.rework && !ctx.plan.urgent(keyOf(c, ctx));
 
+// A provisional build (SPEC R5.v): its design has no yes, or it stands on work that is not merged yet.
+const ahead = (c, ctx, move) => move.to === 'build' && (move.from === 'wait-input' || c.marks.provisional || ctx.plan.openDeps(keyOf(c, ctx)).length > 0);
+
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
 const filters = {
   trusted_author: (c) => (c.trusted ? null : 'it was written by someone who is neither the owner nor a member; remedy: an owner or member writes the card again'),
   no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}; remedy: wait for its owner, or node flow.html run --stage watchdog, which ends the claims of runs that have ended` : null),
-  // A build needs everything it depends on done. A design may run ahead: within_depth holds it.
+  // A build needs everything it depends on done, or handed in where the setting provisional lets it build on that. A design may run
+  // ahead: within_depth holds it.
   no_blocker: (c, ctx, move) => {
     if (move.to !== 'build') return null;
     const open = ctx.plan.openDeps(keyOf(c, ctx));
-    return open.length ? `it is a build with open blockers ${open.map(ctx.plan.short).join(', ')}; remedy: finish them first` : null;
+    return open.length && !provisional.onto(c, open.map(ctx.plan.card), ctx.settings.provisional) ? `it is a build with open blockers ${open.map(ctx.plan.short).join(', ')}; remedy: finish them first` : null;
   },
   // The runner (the API box) leaves to a session: a card of another repository, a card with-person, a card a run stopped on, a card sent back
   // sent_back_limit times in its phase, and a build that writes a workflow file, which the job's token may not push
@@ -65,6 +70,8 @@ const filters = {
     // The runner on GitHub Actions takes only cards of the repository it runs in; a session worker takes the others
     // (card #12). Whether a session may write there is a matter of access rights, not of the flow.
     if (c.repo && ctx.plan.home && c.repo !== ctx.plan.home) return `it is a card of ${c.repo}, and the runner works only in ${ctx.plan.home}; a session worker takes it`;
+    // What may be thrown away again costs no money of the API.
+    if (ahead(c, ctx, move)) return 'it is provisional: a session takes it';
     return forSession(c, move.to, ctx.settings);
   },
   within_depth: (c, ctx, move) => {
@@ -109,7 +116,7 @@ function freed(c, ctx) {
 
 // Why the high mark holds a design back, and the work there is instead.
 const aboveCeiling = (l) => `no more new designs start: ${l.waiting} card(s) wait for the person, ${l.underWay} are under way${l.starting ? ` and ${l.starting} start first` : ''}, and review_ceiling is ${l.ceiling}; `
-  + 'remedy: build the blessed inputs, fix what was sent back; --lift leaves the mark out for one run, when the person asks for it';
+  + 'remedy: build the blessed inputs, fix what was sent back, or let sessions build ahead (the setting provisional); --lift leaves the mark out for one run, when the person asks for it';
 
 // Each tier of flow.json's order: (card, ctx) -> a number; `best` in flow.json says whether high or low goes first.
 const tiers = {
@@ -121,7 +128,7 @@ const tiers = {
 const terms = {
   behind: (c, ctx) => Math.min(10, ctx.plan.behind(keyOf(c, ctx)).length),
   frontier: (c, ctx) => (ctx.plan.frontier(keyOf(c, ctx)) ? 1 : 0),
-  build: (c, ctx, move) => (move.to === 'build' ? 1 : 0),
+  build: (c, ctx, move) => (move.to === 'build' && move.from !== 'wait-input' ? 1 : 0),
   rework: (c) => (c.state === 'sent-back' ? 1 : 0),
   size: (c) => c.size || 3,
 };
@@ -165,10 +172,12 @@ function moveOf(c, ctx) {
     return s.person ? { move: { act: 'review', from: c.state, to: c.state } }
       : { held: { by: 'state', id: c.state, why: `it is ${c.state}: it does not wait for a person` } };
   }
-  const ts = engine.transitions.filter((t) => t.act === 'pull' && t.from === c.state && t.by.includes(ctx.role));
+  // With the setting provisional off, or not for this card, a design that waits is the person's alone, as every state that waits for them.
+  const mine = (t) => t.act === 'pull' && t.by.includes(ctx.role) && !(forPerson.has(t.from) && provisional.off(c, ctx.settings && ctx.settings.provisional));
+  const ts = engine.transitions.filter((t) => mine(t) && t.from === c.state);
   if (!ts.length) {
-    const from = [...new Set(engine.transitions.filter((t) => t.act === 'pull' && t.by.includes(ctx.role)).map((t) => t.from))];
-    return { held: { by: 'state', id: c.state, why: `it is ${c.state}; the ${ctx.role} pulls from ${from.join(', ')}` } };
+    const from = [...new Set(engine.transitions.filter(mine).map((t) => t.from))];
+    return { held: { by: 'state', id: c.state, why: `it is ${c.state}; the ${ctx.role} pulls from ${from.join(', ')}${c.state === 'wait-input' && !/^off$/.test((ctx.settings || {}).provisional || 'off') ? `; and it is not built ahead: ${provisional.off(c, ctx.settings.provisional) || 'only a session does that'}` : ''}` } };
   }
   const why = [];
   for (const t of ts) {
@@ -260,7 +269,8 @@ function order(opts) {
   // under the high mark, the best first.
   const isNew = (x) => newDesign(x.card, ctx, x.move);
   const l = ctx.limits;
-  l.starting = queue.filter((x) => !isNew(x)).length;
+  // A design that is built ahead waits already, and is counted there.
+  l.starting = queue.filter((x) => !isNew(x) && !forPerson.has(x.move.from)).length;
   const go = queue.filter((x) => {
     const why = filters.review_ceiling(x.card, ctx, x.move);
     if (why) out.push({ card: x.card, held: { by: 'filter', id: 'review_ceiling', why } });
@@ -314,4 +324,4 @@ function why(x, opts) {
   return { number, ref: r, pulled: false, rank: i + 1, of: o.order.length, ahead, key, why: `${name} is ${i + 1} of ${o.order.length} for the ${o.role}; first is ${reason}` };
 }
 
-module.exports = { forSession, waitingIn, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, apart, order, pull, why, queueOf };
+module.exports = { ahead, forSession, waitingIn, limits, needsWhole, filters, tiers, terms, held, moveOf, rate, apart, order, pull, why, queueOf };
