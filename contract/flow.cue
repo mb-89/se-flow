@@ -236,25 +236,6 @@ package flow
 	partial?: true
 }
 
-// `comments <issue> --json`: the issue as GitHub has it now. A comment is as GitHub gives it, so it holds more than this. `writer` is
-// "person" where nothing speaks against the person: no proof (SPEC R8.g).
-#Comments: {
-	repo:   string
-	number: int
-	body:   string
-	comments: [...{id: int, body: string, created_at: string, updated_at: string, author_association: string, ...}]
-	answers: [...{
-		comment:     int
-		at:          string
-		writer:      "tool" | "session" | "person"
-		association: string
-		edited:      bool
-		tab?:        string
-		act?:        string
-		bad?:        true
-	}]
-}
-
 // `help <card> --json`
 #Help: {
 	number: int
