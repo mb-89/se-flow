@@ -131,12 +131,12 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
 // { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), versions.long(card.body, body),
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : []).map(clean).concat(privateGaps(body, card.body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
-const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body));
+const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body)));
 
 // What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
 // blockers, for the links on GitHub are made with the card, and a push makes none; and of a step who does it and whether it needs a bless.
