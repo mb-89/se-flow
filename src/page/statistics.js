@@ -1,19 +1,16 @@
 // The tab Statistics (SPEC R5.e): the burn-down, the lines of code and the tests of a repository over time (src/statistics.js). It
 // asks GitHub only when the person clicks Update, and keeps the last numbers on the device.
 //
-// A click asks: the issues (100 a call; later only those that changed), the commits (100 a call; later those since the last click), and
-// for each day with a commit the diff since the day before. What cannot change is kept until a click has all of it, so a second try after
-// a lost connection asks only for the rest.
+// A click asks: the file that the command `statistics` writes (with its ETag), the issues (100 a call; later only those that changed), the
+// newest commit, and, where the file ends before it, one comparison. That one comes compressed, with 300 files at most: where it is not
+// whole, the lines and the tests end at the last day of the file, and their charts say so.
 'use strict';
 const N = require('../statistics.js');
 const STORE = require('./store.js');
 const { chart } = require('./chart.js');
 const { PACKAGE } = require('./labels.js');
 
-const DAYS = 40;                  // the most days of commits that one click reads: one call each
-const PAGES = 200;                // the most pages of 100 commits that one click reads
-const LANES = 4;                  // calls at once
-const SHAPE = 1;                  // of what is kept
+const SHAPE = 2;                  // of what is kept
 
 // p: { $, el, gh, repoPath, nextLink, repos() }
 function statistics(p) {
@@ -26,7 +23,6 @@ function statistics(p) {
   const charts = el('div', { class: 'charts' });
   root.append(names, el('p', { class: 'bar' }, when, button), charts);
   const kept = new Map();         // repository -> what is saved of it, or null
-  const answers = new Map();      // path -> the changes of a diff, which stay the same, until a click has them all
   let repo = '', going = null, failed = '', figures = [];
   const keyOf = (r) => r.toLowerCase();
 
@@ -41,56 +37,37 @@ function statistics(p) {
   async function read(r, was) {
     const at = p.repoPath(r);
     const said = going;
-    const ask = async (path) => { const a = await gh(path); said.done += 1; tell(); return a; };
+    const ask = async (path, o) => { try { return await gh(path, o); } finally { said.done += 1; tell(); } };
     const more = (n) => { said.all += n; tell(); };
     const lastPage = (link) => { const m = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link || ''); return m ? Number(m[1]) : 1; };
-    const diffOf = async (path) => {
-      if (answers.has(path)) { said.done += 1; return answers.get(path); }
-      // A diff may have many MB: only what it changes is kept.
-      const changes = N.changesOf((await gh(path, { media: 'application/vnd.github.diff', text: true })).data);
-      said.done += 1; tell();
-      answers.set(path, changes);
-      return changes;
-    };
     // The issues.
     const issues = { ...(was && was.issues) };
     let since = (was && was.since) || '';
-    more(2);
+    more(3);
     for (let path = at + '/issues?state=all&labels=' + encodeURIComponent(PACKAGE) + '&sort=updated&direction=asc&per_page=100' + (since ? '&since=' + encodeURIComponent(since) : ''), first = true; path; first = false) {
       const a = await ask(path);
       if (first) more(lastPage(a.link) - 1);
       for (const i of a.data) if (!i.pull_request) { issues[i.number] = N.issueOf(i); if (i.updated_at > since) since = i.updated_at; }
       path = p.nextLink(a.link);
     }
-    // The commits of the main branch, back to the last one that is known.
-    const known = was && was.last ? was.last.sha : null, commits = [];
-    let way = { way: [], whole: true, met: false };
-    for (let path = at + '/commits?per_page=100', n = 0; path && n < PAGES; n += 1) {
-      const a = await ask(path);
-      if (!n && !known) more(Math.min(PAGES, lastPage(a.link)) - 1);
-      else if (n && known) more(1);
-      commits.push(...a.data);
-      way = N.mainWay(commits, known);
-      if (way.met) break;
-      path = p.nextLink(a.link);
+    // The counts of the days, up to a commit of the main branch.
+    let file = was && was.file;
+    try {
+      const a = await ask(at + '/contents/' + N.FILE + '?ref=' + encodeURIComponent(N.BRANCH), { raw: true, etag: file && file.etag });
+      if (a.status !== 304) { const counts = N.read(a.data); file = counts && { etag: a.etag, ...counts }; }
+    } catch (e) { if (e.status !== 404) throw e; file = null; }
+    // The commits after it, as one point: now. ends: they are too many to count here.
+    let head = null, ends = false;
+    const [newest] = (await ask(at + '/commits?per_page=1')).data;
+    if (file && newest && newest.sha !== file.last) {
+      more(1);
+      // 404: a history that was written anew does not have the last counted commit.
+      const c = (await ask(at + '/compare/' + file.last + '...' + newest.sha + '?per_page=1').catch((e) => { if (e.status !== 404) throw e; return { data: {} }; })).data;
+      const changes = c.status === 'ahead' ? N.changesIn(c.files) : null;
+      if (changes) head = { day: N.dayOf(newest.commit.committer.date), ...N.sumOf(N.apply(file.files, changes)) };
+      ends = !changes;
     }
-    // The days that are new, each with its files. A history that was written anew begins again.
-    const old = way.met ? was : { points: [], last: null };
-    const days = N.spread(N.daysOf(way.way), DAYS);
-    let files = old.last ? old.last.files : {};
-    // The first commit of all has its whole content as its own diff.
-    const start = way.way[way.way.length - 1], bases = days.map((d, i) => (i ? days[i - 1].sha : old.last ? old.last.sha : start.sha));
-    if (days.length && !old.last && !way.whole) throw new Error('the main branch has more than ' + PAGES * 100 + ' commits, and this page reads no more');
-    const work = days.map((d, i) => async () => { d.changes = bases[i] === d.sha ? [] : await diffOf(at + '/compare/' + bases[i] + '...' + d.sha); });
-    if (days.length && !old.last) work.push(async () => { files = N.apply({}, await diffOf(at + '/commits/' + start.sha)); });
-    more(work.length);
-    await Promise.all(Array.from({ length: LANES }, async () => { while (work.length) { const next = work.shift(); try { await next(); } catch (e) { work.length = 0; throw e; } } }));
-    const points = days.map((d) => { files = N.apply(files, d.changes); return { day: d.day, ...N.sumOf(files) }; });
-    return {
-      shape: SHAPE, at: Date.now(), issues, since,
-      points: old.points.filter((x) => !points.length || x.day < points[0].day).concat(points),
-      last: days.length ? { sha: days[days.length - 1].sha, files } : old.last,
-    };
+    return { shape: SHAPE, at: Date.now(), issues, since, file, head, ends };
   }
 
   async function update() {
@@ -103,7 +80,6 @@ function statistics(p) {
       await load(r);
       const now = await read(r, kept.get(keyOf(r)));
       kept.set(keyOf(r), now);
-      answers.clear();
       try { await db.stateDo('readwrite', (st) => st.put(now, keyOf(r))); } catch (e) { /* full or blocked: the numbers stand until the page closes */ }
     } catch (e) { failed = 'Not updated: ' + (e && e.message || e) + '.'; }
     going = null;
@@ -130,9 +106,9 @@ function statistics(p) {
     figures = [];
     if (s) {
       // The same days in each chart, so that they can be read together.
-      const [burn, code] = N.sameDays(N.burnDown(s.issues, N.dayOf(s.at)), N.everyDay(s.points, N.dayOf(s.at)));
+      const today = N.dayOf(s.at), [burn, code] = N.sameDays(N.burnDown(s.issues, today), s.file ? N.everyDay(s.file.points, s.head, s.ends ? null : today) : []);
       if (burn.length) figures.push(chart({ el, title: 'Burn-down', series: [{ key: 'open', name: 'Open' }, { key: 'finished', name: 'Finished' }], points: burn }));
-      if (code.length) figures.push(chart({ el, title: 'Lines of code', series: [{ key: 'lines' }], points: code }), chart({ el, title: 'Tests', series: [{ key: 'tests' }], points: code }));
+      for (const [title, key] of [['Lines of code', 'lines'], ['Tests', 'tests']]) figures.push(chart({ el, title, series: [{ key }], points: code, none: 'No count in Git yet' }));
     }
     charts.replaceChildren(...figures.map((f) => f.fig));
     for (const f of figures) f.draw();
@@ -140,7 +116,7 @@ function statistics(p) {
   // The tab opens, or another repository: what the device has shows, and GitHub is not asked.
   async function show() { draw(); await load(repo); if (!root.hidden) draw(); }
   // "Clear cache" and "Forget tokens" take these numbers too.
-  async function forget() { kept.clear(); answers.clear(); try { await db.stateDo('readwrite', (st) => st.clear()); } catch (e) { /* none there */ } if (!root.hidden) draw(); }
+  async function forget() { kept.clear(); try { await db.stateDo('readwrite', (st) => st.clear()); } catch (e) { /* none there */ } if (!root.hidden) draw(); }
 
   button.addEventListener('click', update);
   let width = 0;

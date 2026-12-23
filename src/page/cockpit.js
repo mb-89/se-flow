@@ -255,7 +255,7 @@ function startCockpit() {
       try { msg = (await r.json()).message || msg; } catch (e) { /* no body */ }
       throw new HttpError(r.status, msg, r.headers);
     }
-    const data = r.status === 204 ? null : o.raw || o.text ? await r.text() : await r.json();
+    const data = r.status === 204 ? null : o.raw ? await r.text() : await r.json();
     return { status: r.status, etag: r.headers.get('ETag'), data, link: r.headers.get('Link') };
   }
   function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }

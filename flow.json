@@ -1440,6 +1440,13 @@
       "new": true
     },
     {
+      "cmd": "statistics",
+      "who": "agent, person",
+      "says": "Counts the lines of code and the tests of each new day from the clone, for the tab Statistics of the page, into one file on the branch flow/statistics.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "propose",
       "who": "integrator",
       "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
@@ -1609,6 +1616,7 @@
     "integrator": [
       "how",
       "round",
+      "statistics",
       "waiting",
       "close",
       "watch",

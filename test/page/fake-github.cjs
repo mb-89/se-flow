@@ -271,20 +271,12 @@ function createFake(opts = {}) {
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
     }
-    // The history of a repository (fake.history: [{ sha, parents, date, diff }], newest first): its commits, 100 a page, and the diff of
-    // one, or between two along the first parents.
-    const hist = /^\/repos\/([^/]+\/[^/]+)\/(?:commits(?:\/(\w+))?|compare\/(\w+)\.\.\.(\w+))$/.exec(u.pathname);
-    if (hist && req.method === 'GET' && fake.history) {
-      const all = fake.history;
-      if (hist[2] || hist[3]) {
-        const diffs = [];
-        for (let c = all.find((x) => x.sha === (hist[2] || hist[4])); c && c.sha !== hist[3]; c = hist[2] ? null : all.find((x) => x.sha === c.parents[0])) diffs.unshift(c.diff);
-        if (!/diff/.test(req.headers.accept || '')) return send(res, rec, 500, { message: 'asked for no diff' });
-        return sendRaw(req, res, rec, diffs.join(''));
-      }
-      const page = Number(u.searchParams.get('page') || 1), last = Math.ceil(all.length / 100);
-      const to = (n, rel) => '<http://127.0.0.1' + u.pathname + '?per_page=100&page=' + n + '>; rel="' + rel + '"';
-      return sendGet(req, res, rec, all.slice((page - 1) * 100, page * 100).map((c) => ({ sha: c.sha, parents: c.parents.map((sha) => ({ sha })), commit: { committer: { date: c.date } } })), page < last ? { Link: to(page + 1, 'next') + ', ' + to(last, 'last') } : {});
+    // The newest commit of a repository and what came after a commit of before (fake.head: { sha, date, base, files }).
+    const hist = /^\/repos\/[^/]+\/[^/]+\/(commits|compare\/(\w+)\.\.\.(\w+))$/.exec(u.pathname);
+    if (hist && req.method === 'GET' && fake.head) {
+      const h = fake.head;
+      if (hist[1] === 'commits') return sendGet(req, res, rec, [{ sha: h.sha, commit: { committer: { date: h.date } } }]);
+      return hist[2] === h.base && hist[3] === h.sha ? sendGet(req, res, rec, { status: 'ahead', files: h.files }) : send(res, rec, 404, { message: 'Not Found' });
     }
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });

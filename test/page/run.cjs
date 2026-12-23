@@ -5100,21 +5100,27 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
 });
 
 // ---------- Statistics (SPEC R5.e) ----------
-// `days` days up to today, each with one commit that adds a line of code and a test.
-const historyOf = (days) => Array.from({ length: days }, (_, i) => days - i).map((n) => ({
-  sha: 'c' + n, parents: n > 1 ? ['c' + (n - 1)] : [], date: new Date(Date.now() - (days - n) * 86400000).toISOString(),
-  diff: 'diff --git a/src/' + n + '.js b/src/' + n + '.js\nnew file mode 100644\n--- /dev/null\n+++ b/src/' + n + '.js\n@@ -0,0 +1 @@\n+one\ndiff --git a/test/' + n + ".js b/test/" + n + '.js\nnew file mode 100644\n--- /dev/null\n+++ b/test/' + n + ".js\n@@ -0,0 +1 @@\n+test('x', f);\n",
-}));
+const STATS = require('../../src/statistics.js');
+const daysAgo = (n) => STATS.dayOf(Date.now() - n * 86400000);
+// The file of the command `statistics`: `days` days up to `last` days ago, each with a line more and a test more; and a newest commit.
+function counted(fake, days, last = 0) {
+  const points = Array.from({ length: days }, (_, i) => ({ day: daysAgo(days - 1 - i + last), lines: i + 1, tests: i + 1 }));
+  fake.files.set('acme/proj@' + STATS.BRANCH + ':' + STATS.FILE, STATS.write({ points, last: 'c1', files: { 'src/a.js': [days, 0], 'test/a.js': [days, days] } }));
+  fake.head = { sha: 'c1', date: new Date(Date.now() - last * 86400000).toISOString() };
+}
+const newer = (fake, files) => { fake.head = { sha: 'c2', date: new Date().toISOString(), base: 'c1', files }; };
+const MORE = [{ filename: 'src/a.js', status: 'modified', sha: 'x', additions: 5, deletions: 0, changes: 5 }];
 const UPDATE = '#statistics [data-act="update-statistics"]';
 const updated = async (page) => { await page.click(UPDATE); await page.waitForSelector(UPDATE + ':not([disabled])'); };
 const chartsOf = (page) => page.$$eval('.chart', (l) => l.map((f) => f.querySelector('figcaption').textContent + ': ' + f.querySelector('.chart-read').textContent.replace(/\s+/g, ' ').trim()));
-const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b/.test(r.path) || (r.query.labels && r.query.state === 'all' && r.query.direction === 'asc'));
-const DAY = () => new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b|statistics\.json$/.test(r.path) || (r.query.labels && r.query.state === 'all' && r.query.direction === 'asc'));
+const pathsOf = (fake, from) => ofStatistics(fake).slice(from).map((r) => r.path.replace('/repos/acme/proj', '') + (r.status === 304 ? ' 304' : '')).sort().join();
+const DAY = (n = 0) => { const [y, m, d] = daysAgo(n).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); };
 
 test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at once after a restart, and then asks only for what is new', async (b, fake) => {
   seedStates(fake);
   fake.change(10, (i) => { i.closed_at = new Date().toISOString(); });
-  fake.history = historyOf(3);
+  counted(fake, 3);
   const { page, errors } = await open(b, fake, { poll: 100, view: 'mvp', viewport: PHONE });
   await ready(page);
   const p0 = await polls(page);
@@ -5123,7 +5129,7 @@ test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at 
   eq(ofStatistics(fake).length, 0, 'nothing is asked');
   eq(await page.textContent('#statistics .when'), 'Not updated yet', 'and it says so');
   await updated(page);
-  eq(ofStatistics(fake).map((r) => r.path.replace('/repos/acme/proj', '')).sort().join(), '/commits,/commits/c1,/compare/c1...c2,/compare/c2...c3,/issues', 'issues, commits, and one diff for each day');
+  eq(pathsOf(fake), '/commits,/contents/statistics.json,/issues', 'three calls');
   const open1 = [...fake.issues.values()].filter((i) => i.state === 'open' && i.labels.includes('se:package')).length;
   eq(JSON.stringify(await chartsOf(page)), JSON.stringify(['Burn-down: Open ' + open1 + 'Finished 1' + DAY(), 'Lines of code: 3' + DAY(), 'Tests: 3' + DAY()]), 'the numbers of today');
   assert(/^Last updated /.test(await page.textContent('#statistics .when')), 'when');
@@ -5133,40 +5139,47 @@ test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at 
   await page.click('#tabs [data-tab="statistics"]');
   await until(async () => (await chartsOf(page)).length === 3, 5000, 'the saved numbers');
   eq(ofStatistics(fake).length, n0, 'with no question');
-  // One more commit on the same day takes the place of the point of today.
-  fake.history = [Object.assign(historyOf(4)[0], { parents: ['c3'] })].concat(fake.history);
+  newer(fake, MORE);
   await updated(page);
-  eq(ofStatistics(fake).slice(n0).map((r) => r.path.replace('/repos/acme/proj', '')).sort().join(), '/commits,/compare/c3...c4,/issues', 'three calls');
+  eq(pathsOf(fake, n0), '/commits,/compare/c1...c2,/contents/statistics.json 304,/issues', 'the file is not sent again');
   assert(ofStatistics(fake).slice(n0).find((r) => r.path.endsWith('/issues')).query.since, 'only the issues that changed');
-  eq((await chartsOf(page))[1], 'Lines of code: 4' + DAY(), 'the new line');
+  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 8' + DAY() + ',Tests: 3' + DAY(), 'the new lines');
   eq(writes(fake).length + JSON.stringify(errors), '0[]', 'nothing written, no page errors');
 });
 
-test('R5.e: an update that fails says why, keeps the numbers, and the next click asks only for the rest', async (b, fake) => {
+test('R5.e: where the days after the file are too much for one comparison, or have another history, the lines and tests end there and say so', async (b, fake) => {
   seedStates(fake);
-  fake.history = historyOf(3);
+  counted(fake, 3, 2);
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
   await ready(page);
-  fake.failFn = (r) => (r.path.endsWith('/compare/c2...c3') ? { status: 502, body: { message: 'boom' } } : null);
+  const ends = async (what) => { await updated(page); eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 3Last updated ' + DAY(2) + ',Tests: 3Last updated ' + DAY(2), what); };
+  newer(fake, Array.from({ length: 300 }, (_, i) => ({ ...MORE[0], filename: 'src/' + i + '.js' })));
+  await ends('300 files');
+  newer(fake, MORE);
+  fake.head.base = 'other';
+  await ends('another history');
+  assert((await chartsOf(page))[0].endsWith(DAY()), 'the issues are those of today');
+  newer(fake, MORE);
   await updated(page);
-  assert(/^Not updated: .*boom/.test(await page.textContent('#statistics .when')), await page.textContent('#statistics .when'));
-  eq((await chartsOf(page)).length, 0, 'no half numbers');
-  fake.failFn = null;
-  await until(() => fake.log.every((r) => r.status), 5000, 'all answered');
-  const n0 = ofStatistics(fake).length;
-  await updated(page);
-  assert(!ofStatistics(fake).slice(n0).some((r) => /\/commits\/c1$/.test(r.path)), 'the first commit is there already');
-  eq((await chartsOf(page)).length, 3, 'all three');
-  // A history that was written anew is counted again from its start.
-  fake.history = historyOf(2).map((c) => Object.assign(c, { sha: 'n' + c.sha, parents: c.parents.map((x) => 'n' + x) }));
-  await updated(page);
-  eq((await chartsOf(page))[1], 'Lines of code: 2' + DAY(), 'the new history alone');
+  eq((await chartsOf(page))[1], 'Lines of code: 8' + DAY(), 'and with a small one they go on');
 });
 
-test('R5.e: each repository has its own numbers; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
+test('R5.e: an update that fails says why and keeps the numbers', async (b, fake) => {
+  seedStates(fake);
+  counted(fake, 3);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  fake.failFn = (r) => (/statistics\.json$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
+  await updated(page);
+  assert(/^Not updated: .*boom/.test(await page.textContent('#statistics .when')), await page.textContent('#statistics .when'));
+  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the numbers of before');
+});
+
+test('R5.e: each repository has its own numbers, and one with no count shows its burn-down; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
   fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
   fake.add({ number: 1, title: 'AA1 Mine' });
-  fake.history = historyOf(5);
+  counted(fake, 5);
   for (const viewport of [PHONE, { width: 360, height: 740 }]) {
     const { page, ctx } = await open(b, fake, { poll: 60000, view: 'statistics', viewport, touch: true, storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
     await ready(page);
@@ -5176,13 +5189,15 @@ test('R5.e: each repository has its own numbers; a finger on a chart shows its d
     eq(new Set(tabs).size + ' ' + wide, '1 true', 'the tabs in one line, no sideways scroll');
     const off = await page.$$eval('.chart svg', (l) => l.map((s) => { const r = s.getBoundingClientRect(); return Math.round(r.left - (innerWidth - r.right)); }));
     eq(off.every((x) => Math.abs(x) <= 1), true, 'in the middle: ' + off);
-    const at = await page.$eval('.chart:nth-child(2) svg', (s) => { const r = s.getBoundingClientRect(); s.scrollIntoView({ block: 'center' }); const now = s.getBoundingClientRect(); return [r.left + 50, now.top + 60]; });
+    const at = await page.$eval('.chart:nth-child(2) svg', (s) => { s.scrollIntoView({ block: 'center' }); const now = s.getBoundingClientRect(); return [now.left + 50, now.top + 60]; });
     await page.touchscreen.tap(...at);
-    assert((await chartsOf(page))[1].startsWith('Lines of code: 1'), 'the first day: ' + (await chartsOf(page))[1]);
+    eq((await chartsOf(page))[1], 'Lines of code: 1' + DAY(4), 'the first day');
     await page.click('#statistics .names button:nth-child(2)');
     eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'the other one has none');
+    await updated(page);
+    eq((await chartsOf(page)).join(), 'Burn-down: Open 1Finished 0' + DAY() + ',Lines of code: No count in Git yet,Tests: No count in Git yet', 'its issues at once');
     await page.click('#statistics .names button:nth-child(1)');
-    await until(async () => (await chartsOf(page)).length === 3, 5000, 'back');
+    await until(async () => (await chartsOf(page))[1].startsWith('Lines of code: 5'), 5000, 'back');
     await page.evaluate(() => document.getElementById('s-clear').click());
     await until(async () => (await chartsOf(page)).length === 0, 5000, 'gone');
     await ctx.close();
@@ -5255,7 +5270,7 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
   await look(page, 'Plan');
-  fake.history = historyOf(3);
+  counted(fake, 3);
   await page.click('#tabs [data-tab="statistics"]');
   await updated(page);
   await look(page, 'Statistics');
