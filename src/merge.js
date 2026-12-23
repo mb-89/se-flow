@@ -122,7 +122,7 @@ const comes = (card) => card.open && (card.state === 'done' || (card.state === '
 // has. What it changes only the merge can see, so an output that hangs on that alone counts.
 function moves(card, settings) {
   if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
-  if (card.state === 'done') return true;
+  if (card.state === 'done' || yesBefore(card, settings)) return true;
   return judge(card, { visible: settings.visible, marked: 'tool' }).why === UNSEEN;
 }
 // Whether its comments may still say so: without them an output is not asked about in vain.
@@ -159,12 +159,15 @@ function handedHead(comments) {
 // ---------- what comes after a merge that did not go ----------
 
 // How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
-// a plain comment asks for nothing, and a session writes with the token of the person.
+// a plain comment asks for nothing, and a session writes with the token of the person. A conflict over which their yes stood
+// counts no more, for the next one is of another change of the base. A red check counts still: it may be red for good.
 function tries(comments) {
   let n = 0;
+  let last = null;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
-    if (r && byTool(r)) n += r.act === 'send-back' && r.tab === 'output' ? 1 : 0;
+    if (r && byTool(r) && r.stands) n -= last && last.conflict ? 1 : 0;
+    else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output') { n += 1; last = r; }
     else if (r && ofPerson(r) && r.act !== 'bless') n = 0;
   }
   return n;
@@ -178,10 +181,57 @@ function waitsFor(comments) {
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
-// The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other. It
-// says why, and what is different since: the newest row of its Versions, and each deviation from what was blessed.
-function again(card) {
-  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body)) return '';
+// ---------- a yes that outlives a join ----------
+
+// The yes of the person that an output had when the tool sent it back for its merge, and that may still stand now that a worker
+// handed it in again: { yes: its comment, rows, head: the commit that had it }, or null. The merge looks (standing). Null too
+// where nothing could let it stand: a yes with changes, the mark with-person, a project that does not say what a person sees.
+function yesBefore(card, settings) {
+  if (card.state !== 'wait-output' || settings.merge !== 'on' || !String(settings.visible || '').trim() || card.marks.withPerson || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
+  const said = answers.records(card.comments).filter((r) => !r.bad);
+  const [had, back] = said.slice(-2);
+  if (!back || !byTool(back) || back.act !== 'send-back' || !back.rows || had.tab !== 'output' || had.act !== 'bless') return null;
+  // After a join before this one the newest yes is the tool's, and it names that of the person.
+  const yes = byTool(had) ? said.find((r) => had.stands && r.c.id === had.stands) : had;
+  if (!yes || !ofPerson(yes) || yes.act !== 'bless') return null;
+  return { yes: yes.c, rows: back.rows, head: blessedHead(card.comments) };
+}
+
+// Whether that yes stands, by what the worker did since: { text: one sentence, asks: whether the person must say it again }.
+// `byHand`: the files that differ from git's own merge of the blessed commit with the `base` that was joined, as `visible` reads
+// them, each with `same`: whether the card changes the same lines of it as before; null where git cannot say it.
+// `narrow(files)`: why the setting by_rule leaves them to the person, or ''.
+function standing(card, before, byHand, { visible: setting, base, narrow = () => '' }) {
+  const ask = (why) => ({ asks: true, text: `Bless it again: ${why.replace(/\.$/, '')}.` });
+  // The words of a worker bring no mark and no line of their own into the sentence.
+  const name = (list, q = '') => `${list.slice(0, 3).map((x) => q + x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ') + q).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
+  if (!byHand) return ask('the tool cannot say what changed since, for its branch is not at the commit of the hand-in, or does not hold the one that you blessed');
+  const now = bless.rowsOf(card.body);
+  if (now.design !== before.rows.design) return ask('its Design is not the one that you blessed');
+  const w = checks.workItem(card.body);
+  const { lines } = checks.bottomLine(w, 'implementation');
+  const points = Object.values(w.chapters).flatMap((c) => c.points).filter((p) => now[p.id] !== before.rows[p.id]);
+  if (points.length) return ask(`the worker decided something new, ${name(points.map(word))}`);
+  const lost = Object.keys(before.rows).filter((id) => !now[id]);
+  if (lost.length) return ask(`${name(lost)} is gone from its text`);
+  const red = lines.filter((l) => l.kind === 'question' && !l.fact && l.met !== 'yes' && now[l.id] !== before.rows[l.id]);
+  if (red.length) return ask(`${name(red.map((l) => l.id))} is not green any more`);
+  if (w.loose.length) return ask(`there is a text under ${w.loose[0].list} that is no row`);
+  const files = (list) => name(list.map((f) => f.file), '`');
+  const open = byHand.filter((f) => !f.same);
+  const seen = open.filter((f) => visible([f], setting).length);
+  if (seen.length) return ask(`the join with ${base} changed ${files(seen)} by hand, and you may see that`);
+  const left = byHand.length ? narrow(byHand.map((f) => f.file)) : '';
+  if (left) return ask(`the join with ${base} changed ${files(byHand)} by hand, and ${left}`);
+  const how = !open.length ? 'the issue changes the same lines there as before' : open.length < byHand.length ? 'nobody sees that, or it is the same change as before' : 'nobody sees that';
+  return { asks: false, text: `Your yes stands: the join with ${base} changed ${byHand.length ? `only ${files(byHand)} by hand, and ${how}` : 'nothing by hand'}.` };
+}
+
+// The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other, and
+// while the merge has yet to look whether the first one stands. It says why, and what is different since: the newest row of its
+// Versions, and each deviation from what was blessed.
+function again(card, settings) {
+  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body) || yesBefore(card, settings)) return '';
   const said = answers.records(card.comments).filter((r) => !r.bad && r.tab === 'output');
   const yes = said.findLastIndex((r) => !byTool(r));
   const back = said.slice(yes + 1).filter((r) => r.act === 'send-back').pop();
@@ -192,4 +242,4 @@ function again(card) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, tries, waitsFor };

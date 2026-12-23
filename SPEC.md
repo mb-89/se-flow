@@ -219,12 +219,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
   looks again. A yes with changes sends it back for the changes, and the new
-  output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
+  output waits for a yes. After a conflict or a red check the yes of the
+  person stands where the worker who handed it in again changed nothing that they see. The tool compares with git's own merge of the blessed commit and the
+  base that was joined: each file that differs is one nobody sees (`visible`), or the card changes the same lines of it as before. The Design is the one
+  they blessed, no row of Choices, Deviations or Open points is new or changed, and each check is green or as they blessed it. Then the tool says
+  so in one line, "Your yes stands: …", checks and merges. Else it asks for a second yes, and the sentence names the file or the row. A conflict over which the
+  yes stood counts no rework; a red check does. The same sentence comes with each merge the tool may not make: a branch that changed after the
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
   output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no
   code of the project. (UC4, UC5, UC7)
-- p. An output that went back to a worker after its yes needs a second one: the tool's comment says so, and `round` names the
-  card with why it went back, what the worker did since, and each deviation. What stands still without a session or the integrator is named by `round`, with one sentence for each card that says what
+- p. An output that went back to a worker after its yes needs a second one only where the first does not stand (o). While the merge has not looked
+  yet, nobody is asked; then `round` names the card with the sentence of the tool, or with why it went back, what the worker did since, and each deviation. What stands still without a session or the integrator is named by `round`, with one sentence for each card that says what
   sets it going again. The page does not show it. (UC6)
 - q. The repositories are one list on the device, at the top of the page. Closed, it shows how many there are and one light:
   green when all are green, else a yellow and a red one with their numbers. Open, each has a row: its light, one sentence

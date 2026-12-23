@@ -23,7 +23,7 @@
 //   park        { role, off? }       urgent { role, off? }                       marks, a person's
 //   plan        { role, milestone? } backlog { role, text? }                      a person's; of a design that waits: a drop
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
-//   pass { text }   merge { text }   merge fails { text }   merge waits { text, detail?, head? }    the tool's, on an output
+//   pass { text, stands? }   merge { text }   merge fails { text, conflict? }   merge waits { text, detail?, head? }    the tool's, on an output
 'use strict';
 const def = require('./definition.js');
 const B = require('./body.js');
@@ -330,7 +330,7 @@ const ACTS = {
   pass(card, o) {
     const t = transition(card.state, 'pass', 'tool');
     unchanged(card, o);
-    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
@@ -344,7 +344,9 @@ const ACTS = {
   },
   'merge fails'(card, o) {
     const t = transition(card.state, 'merge fails', 'tool');
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    // After a yes: what the text said then, so that the yes may stand for what comes back (src/merge.js yesBefore).
+    const rows = card.state === 'done' ? bless.rowsOf(card.body) : undefined;
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text, { rows, conflict: o.conflict }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
@@ -383,7 +385,7 @@ const ACTS = {
 const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
 // What a move of the tool takes off: the state, and its own mark with-person (`unmark`), which has had its answer.
 const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
-const byTool = (card, act, text) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text }));
+const byTool = (card, act, text, more = {}) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text, ...more }));
 
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {

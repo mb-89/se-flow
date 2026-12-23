@@ -22,24 +22,25 @@ const ASKS = body.replace('| partly | | Met:', '| yes | | Met:');
 const cardOf = (n, { blockedBy = [], plain = false, labels = [] } = {}) => ({
   ...issue(n, labels, { title: `ER1.${n} Part ${n}`, body: (plain ? PLAIN : ASKS).replace(/ER1\.4/g, `ER1.${n}`), blockedBy }), notes: [],
 });
-// The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both.
-const AGENT = (shared) => `id=$(sed -n 's/^id: //p' .flow-runner/in/card.md)
+// The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both,
+// and then does what `joins` says.
+const AGENT = (shared, joins) => `id=$(sed -n 's/^id: //p' .flow-runner/in/card.md)
 cp .flow-runner/in/card.md "$OUT/card.md"; echo "The work of $id is done." > "$OUT/report.md"
 case "$(git branch --show-current)" in work/*)
-  if grep -q '<<<<<<<' shared.txt; then grep -v '^[<=>]\\{7\\}' shared.txt > s; mv s shared.txt
+  if grep -q '<<<<<<<' shared.txt; then grep -v '^[<=>]\\{7\\}' shared.txt > s; mv s shared.txt; ${joins || ':'}
   elif [[ " ${shared.join(' ')} " == *" $id "* ]]; then echo "$id" > shared.txt
   else echo "$id" > "$id.txt"; fi
   git add -A; git commit -q -m "Build $id";;
 esac`;
 
-async function rehearsal(cards, { shared = [], settings = '', files = {} } = {}) {
+async function rehearsal(cards, { shared = [], joins = '', settings = '', files = {} } = {}) {
   const world = await github({ issues: Object.fromEntries(cards.map((c) => [c.number, c])), files: { 'flow.yaml': `batch: "off"\nvisible: "README.md !ER*.txt"\n${settings}`, 'shared.txt': 'base\n', ...files } });
   world.plumbing = true;
   world.log = [];
   world.lines = [];
   let nth = 100;
   const start = async (file, o, id) => {
-    const r = await runFlow(TEXT[file], { world, agent: AGENT(shared), runId: id, beside: true, ...o });
+    const r = await runFlow(TEXT[file], { world, agent: AGENT(shared, joins), runId: id, beside: true, ...o });
     world.log.push(`${file.replace(/flow-|\.yml/g, '')}${o.inputs && o.inputs.card ? ` #${o.inputs.card}` : ''}: ${Object.entries(r.jobs).map(([k, j]) => `${k} ${j.result}`).join(', ')}`);
     (world.printed = world.printed || {})[id] = Object.values(r.jobs).map((j) => j.log).join('\n');
     world.lines.push(...Object.values(r.jobs).map((j) => j.log));
@@ -196,6 +197,56 @@ const add = (w, branch, file) => {
   sh(['update-ref', `refs/heads/${branch}`, c], w.git);
   return c;
 };
+
+// Nobody sees the shared file: what a worker does there by hand is no news for the person.
+const UNSEEN = { settings: 'max_workers: 4\n', files: { 'flow.yaml': 'batch: "off"\nvisible: "README.md !*.txt"\nmax_workers: 4\n' } };
+const all = (n) => Array.from({ length: n }, (_, i) => cardOf(i + 1));
+const shares = (n) => all(n).map((c) => `ER1.${c.number}`);
+
+test('R5.o: a yes survives each join that changes nothing the person sees: four that meet in one file go in with one yes each, also the one that conflicts three times', async () => {
+  const w = await built({ ...UNSEEN, shared: shares(4) }, all(4));
+  try {
+    await Promise.all([1, 2, 3, 4].map((n) => w.answer(n, 'bless')));
+    await w.settle();
+    assert.deepStrictEqual(w.all(), { 1: 'closed', 2: 'closed', 3: 'closed', 4: 'closed' }, w.log.join('\n'));
+    const count = (n, re) => (w.words(n).match(re) || []).length;
+    assert.deepStrictEqual([1, 2, 3, 4].map((n) => count(n, /\*\*Sent back by the tool\*\*/g)).sort(), [0, 1, 2, 3], 'each conflict goes to a worker');
+    for (const n of [1, 2, 3, 4]) {
+      assert.strictEqual(count(n, /\*\*Blessed\*\* \(design output\)/g), 1, 'one yes');
+      assert.strictEqual(count(n, /Your yes stands: the join with main changed only `shared\.txt` by hand, and (nobody sees that|the issue changes the same lines there as before)\./g), count(n, /conflicts with main/g));
+      assert.doesNotMatch(w.words(n), /Waits for you|The yes of the person ends/);
+    }
+    assert.strictEqual(sh(['log', '--grep=blessed by the person', '--format=%h', 'main'], w.git).split('\n').length, 4, 'no word of the rule');
+    assert.deepStrictEqual(sh(['show', 'main:shared.txt'], w.git).split('\n').sort(), shares(4));
+    w.checked();
+  } finally { await w.close(); }
+});
+
+test('R5.o: a yes ends where the join changes what the person sees, and the sentence names the file; the next yes is for the new commit', async () => {
+  const w = await built({ shared: shares(2) }, all(2));
+  try {
+    await Promise.all([1, 2].map((n) => w.answer(n, 'bless')));
+    await w.settle();
+    const late = w.at(1) === 'closed' ? 2 : 1;
+    assert.strictEqual(w.at(late), OUTPUT, w.log.join('\n'));
+    assert.match(w.words(late), /Waits for you: Bless it again: the join with main changed `shared\.txt` by hand, and you may see that\./);
+    await w.answer(late, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(late), 'closed', w.words(late));
+  } finally { await w.close(); }
+});
+
+test('R5.o: a yes ends where the worker decided something new, and the sentence names the row', async () => {
+  const row = "sed -i '0,/^### Deviations/s//### Choices\\n\\n| ID | Choice | Instead of | Why |\\n|---|---|---|---|\\n| CH7 | Both lines stay. | One of them. | Both are asked for. |\\n\\n### Deviations/' \"$OUT/card.md\"";
+  const w = await built({ ...UNSEEN, shared: shares(2), joins: row }, all(2));
+  try {
+    await Promise.all([1, 2].map((n) => w.answer(n, 'bless')));
+    await w.settle();
+    const late = w.at(1) === 'closed' ? 2 : 1;
+    assert.strictEqual(w.at(late), OUTPUT, w.log.join('\n'));
+    assert.match(w.words(late), /Waits for you: Bless it again: the worker decided something new, CH7: Both lines stay\./);
+  } finally { await w.close(); }
+});
 
 test('R5.o: a branch that got commits after the hand-in is not what the person blessed: it waits, says so, and the next yes is for the new commit', async () => {
   const w = await built();

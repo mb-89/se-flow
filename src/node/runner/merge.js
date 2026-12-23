@@ -64,6 +64,14 @@ function repository(ctx) {
     try { return run(args, { env }); } catch (e) { throw /rejected/.test(e.message) ? e : Object.assign(e, { fault: 'platform', passing: true }); }
   }, { wait: ctx.wait });
   const at = (ref) => { try { return run(['rev-parse', '-q', '--verify', `${ref}^{commit}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+  // The lines of a file that two commits or trees differ in, and all their files with these lines.
+  const changed = (from, to, file) => run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '-U0', from, to, '--', file]).split('\n').slice(1).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).join('\n');
+  const between = (from, to) => {
+    const names = run(['diff', '--name-only', '--no-renames', '-z', from, to]).split('\0').filter(Boolean);
+    if (names.length > MOST_FILES) return [{ file: `${names.length} files`, text: '', whole: '' }];
+    const show = (c, f) => { try { return run(['show', `${c}:${f}`]); } catch (e) { if (e.fault) throw e; return ''; } };
+    return names.map((file) => ({ file, text: changed(from, to, file), whole: `${show(from, file)}\n${show(to, file)}` }));
+  };
   return {
     fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', target, '+refs/heads/*:refs/remotes/origin/*']),
     tip: (branch) => at(`refs/remotes/origin/${branch}`),
@@ -97,16 +105,20 @@ function repository(ctx) {
       return c.startsWith(head);
     },
     // What `head` changes since it left the base: the files as src/merge.js `visible` reads them.
-    difference: (base, head) => {
-      const began = run(['merge-base', base, head]);
-      const names = run(['diff', '--name-only', '--no-renames', '-z', began, head]).split('\0').filter(Boolean);
-      if (names.length > MOST_FILES) return [{ file: `${names.length} files`, text: '', whole: '' }];
-      const show = (c, f) => { try { return run(['show', `${c}:${f}`]); } catch (e) { if (e.fault) throw e; return ''; } };
-      return names.map((file) => ({
-        file,
-        text: run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--text', '-U0', began, head, '--', file]).split('\n').slice(1).filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).join('\n'),
-        whole: `${show(began, file)}\n${show(head, file)}`,
-      }));
+    difference: (base, head) => between(run(['merge-base', base, head]), head),
+    // What somebody did by hand in the join of `base` into `had`, whose result is `tip`: the files where git's own merge of the two
+    // gives another text, as src/merge.js `standing` reads them. The base that was joined is the newest commit of it that the tip
+    // holds. null where the tip does not hold `had`.
+    byHand: (had, tip, base) => {
+      const from = at(had);
+      if (!from) return null;
+      try { run(['merge-base', '--is-ancestor', from, tip]); } catch (e) { if (e.fault) throw e; return null; }
+      const joined = run(['merge-base', tip, base]);
+      let tree;
+      // With a conflict the tree holds both sides, and each file in conflict differs from what the worker made of it.
+      try { tree = run(['merge-tree', '--write-tree', '--no-messages', '--name-only', from, joined]); } catch (e) { if (e.status !== 1) throw e; [tree] = e.out.split('\n'); }
+      const own = (c, f) => changed(run(['merge-base', joined, c]), c, f);
+      return between(tree, tip).map((f) => ({ ...f, same: !!f.text && own(from, f.file) === own(tip, f.file) }));
     },
   };
 }
@@ -189,6 +201,22 @@ async function inBase(ctx, card, branch, commit) {
 const plainer = (x) => x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ').slice(0, 300);
 const whereOf = (card) => checks.listOf(checks.workItem(card.body).front.where || []).map(String);
 
+// An output that comes back after a yes of the person: 'stands' where that yes holds over the join, 'asks' where the person hears
+// what is new, each said on the card; '' where there is nothing of the kind to say (src/merge.js yesBefore, standing).
+async function overJoin(ctx, card, branch) {
+  const [{ settings, git: repo }, n] = [ctx, card.number];
+  const base = settings.runner_base;
+  const before = merge.yesBefore(card, settings);
+  const tip = before && repo.tip(branch);
+  if (!tip || ((await inBase(ctx, card, branch, tip)) || {}).held) return '';
+  const head = merge.handedHead(card.comments);
+  const byHand = head && tip.startsWith(head) && before.head ? repo.byHand(before.head, tip, repo.tip(base)) : null;
+  const got = merge.standing(card, before, byHand, { visible: settings.visible, base, narrow: (files) => narrowed(settings.by_rule, files, groupOf(card)) });
+  ctx.say(`#${n}: ${ctx.dryRun ? 'a real look would say: ' : ''}${got.text}`);
+  if (!ctx.dryRun) await (got.asks ? act(ctx, card, 'merge waits', { text: got.text, head: tip }) : act(ctx, card, 'pass', { text: got.text, stands: before.yes.id }));
+  return got.asks ? 'asks' : 'stands';
+}
+
 // One card: true where something has changed on it.
 async function one(ctx, n) {
   const { gh, settings, say } = ctx;
@@ -197,8 +225,11 @@ async function one(ctx, n) {
   let card = await read(ctx, n);
   const branch = acts.branchOf(card);
   await repo.fetch();
+  if (card.state === 'wait-output' && card.marks.parked) return false;
+  const over = await overJoin(ctx, card, branch);
+  if (over && (ctx.dryRun || over === 'asks')) return !ctx.dryRun;
+  if (over) card = await read(ctx, n);
   if (card.state === 'wait-output') {
-    if (card.marks.parked) return false;
     const head = merge.handedHead(card.comments);
     const tip = repo.tip(branch);
     const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
@@ -274,10 +305,10 @@ async function one(ctx, n) {
   if (!ctx.ways.ways.length) return waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): no way of merging is left to the tool, for ${ctx.ways.why}.`, { head: start });
   let tip = start;
   // A merge that did not go: rework while one is left, else the person.
-  const failed = async (what, detail) => {
+  const failed = async (what, detail, conflict) => {
     if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or bless it to let the tool try once more.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
-    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nThe yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.` });
+    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\nWrite the join into the table Versions. A row of Deviations is only for what the result now does in another way. The yes of the person stands where the join changes nothing that they see and brings no new choice; else they read the output once more.`, conflict });
     return true;
   };
   const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });
@@ -288,7 +319,7 @@ async function one(ctx, n) {
     if (!repo.holds(tip, from)) {
       const m = repo.merge(tip, from, `Merge ${base} into ${branch}`);
       if (m.conflicts && there) { say(`#${n}: ${merge.UNPROVEN}: it conflicts with ${base}, and ${there.why}`); return false; }
-      if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`);
+      if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`, true);
       if (!ctx.dryRun) {
         try { await repo.push(m.commit, branch); } catch (e) { if (e.fault) throw e; return byHand(e); }
         tip = m.commit;
@@ -317,7 +348,7 @@ async function one(ctx, n) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them.
         const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip) });
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' && !yes.stands ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;
