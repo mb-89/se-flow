@@ -60,6 +60,10 @@ function defaults() {
 
 // The settings of text that may be a list of texts.
 const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
+// The settings that take one of two words, and those that take a word, or paths and groups (src/design-rule.js `narrowed`). A path has a
+// slash, a star or a dot: a bare word is a slip.
+const SWITCHES = ['merge', 'red_tests', 'batch', 'bless_frees'];
+const NARROWED = ['by_rule', 'provisional'];
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -88,6 +92,11 @@ function check(id, value, dflt) {
   if (LISTS.includes(id) && Array.isArray(value) && value.every((x) => typeof x === 'string')) return value;
   if (typeof dflt === 'string' && typeof value !== 'string') {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected text like the default "${dflt}"; remedy: write text`);
+  }
+  if (SWITCHES.includes(id) && !['on', 'off'].includes(value)) throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected on or off; remedy: write one of the two`);
+  if (NARROWED.includes(id) && !['on', 'off'].includes(value.trim())) {
+    const slip = filesOf(value).find((p) => !/[/*.]|^!?group:./.test(p));
+    if (slip) throw new Error(`the setting ${id} names ${JSON.stringify(slip)}; expected on, off, or paths and groups with spaces between them, like !src/api/ !group:ER1; remedy: write one of these; a folder ends with /`);
   }
   return value;
 }

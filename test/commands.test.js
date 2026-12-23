@@ -31,6 +31,13 @@ test('R3.d: with SE\'s order as settings (builds first, designs at the border), 
   assert.strictEqual(a.next.card.number, require(fixture).se_runner_first);
 });
 
+test('R3.a: waiting says how many more wait, and how to see them', () => {
+  const first = flow('waiting', '--fixture', fixture);
+  assert.strictEqual(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^ +1\. #206 [\s\S]*\n2 more wait for you: node \S*flow\.html waiting --all\n/);
+  assert.doesNotMatch(flow('waiting', '--fixture', fixture, '--all').stdout, /more wait/);
+});
+
 test('R3.a: pull --all gives the whole queue; an agent and the person get their own', () => {
   const all = json('pull', '--as', 'agent', '--fixture', fixture, '--all');
   assert.ok(all.order.length > 5);

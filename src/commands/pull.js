@@ -221,6 +221,7 @@ module.exports = {
         ...choices.map((c) => `     ${c.id} was chosen${x.card.marks.provisional ? ', provisional' : ''}: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
+    if (o.as === 'person' && list.length < r.order.length) console.log(`${r.order.length - list.length} more wait for you: node flow.html waiting --all`);
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
     for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
