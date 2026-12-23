@@ -20,7 +20,7 @@ function answer(query, git, how = {}, issues = []) {
   const history = /history\(([^)]*)\)/.exec(query);
   if (history) {
     if (!git.commits.length) return { data: { repository: { defaultBranchRef: null } } };
-    return { data: { repository: { defaultBranchRef: { target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
+    return { data: { repository: { defaultBranchRef: { name: 'main', target: { history: page(git.commits, history[1], git.commits[0].sha, (c) => ({ oid: c.sha, committedDate: c.date, parents: { nodes: c.parents.slice(0, 1).map((oid) => ({ oid })) } })) } } } } };
   }
   const repository = {}, errors = [];
   [...query.matchAll(/(o\d+):object\(oid:"(\w+)"\)\{\.\.\. on (Commit|Tree|Blob)/g)].forEach(([, alias, oid, kind], i, all) => {
@@ -28,7 +28,7 @@ function answer(query, git, how = {}, issues = []) {
     if (!part(oid, all.length, kind)) { errors.push({ type: 'RESOURCE_LIMITS_EXCEEDED', path: ['repository', alias], message: 'Resource limits for this query exceeded.' }); return; }
     // What a fragment asks of an object of another kind is nothing: an object without a field, and no null.
     const commit = git.commits.find((c) => c.sha === oid);
-    const tree = (id) => { const f = git.folder(id); return f && { oid: id, entries: f.map((x) => ({ name: x.name, type: x.text == null ? 'tree' : 'blob', oid: x.oid, size: x.text == null ? 0 : x.text.length, lineCount: x.text == null ? null : count(x.oid, lines(x.text, extra)) })) }; };
+    const tree = (id) => { const f = git.folder(id); return f && { oid: id, entries: f.map((x) => ({ name: x.name, type: x.text == null ? 'tree' : 'blob', oid: x.oid, lineCount: x.text == null ? null : count(x.oid, lines(x.text, extra)) })) }; };
     if (!!commit !== (kind === 'Commit')) { repository[alias] = {}; return; }
     if (commit) { repository[alias] = { tree: tree(commit.top) }; return; }
     if (kind === 'Tree') { repository[alias] = tree(oid); return; }

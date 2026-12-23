@@ -279,6 +279,16 @@ function createFake(opts = {}) {
       const said = (fake.graph || {}).says && fake.graph.says(rec);
       return send(res, rec, 200, said || graphql(query, fake.git, fake.graph, [...fake.repos.get(JSON.parse(`[${/owner:("[^"]*"),name:("[^"]*")/.exec(query).slice(1)}]`).join('/')).values()].map((i) => ({ ...i, created_at: i.created_at || BORN }))));
     }
+    // The runs of GitHub Actions (fake.runs, newest first, each with its jobs), by a workflow, a branch and since a time.
+    const run = /^\/repos\/([^/]+\/[^/]+)\/actions\/(?:workflows\/(\d+)\/)?runs(?:\/(\d+)\/jobs)?$/.exec(u.pathname);
+    if (run && req.method === 'GET') {
+      const all = fake.runs || [], q = u.searchParams;
+      if (run[3]) return sendGet(req, res, rec, { jobs: (all.find((r) => r.id === Number(run[3])) || { jobs: [] }).jobs });
+      if (run[2] && !all.some((r) => r.workflow_id === Number(run[2]))) return send(res, rec, 404, { message: 'Not Found' });
+      const since = (q.get('created') || '').replace(/^>=/, '');
+      const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === 'main' && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
+      return sendGet(req, res, rec, { total_count: some.length, workflow_runs: some.slice(0, Number(q.get('per_page'))).map(({ jobs, ...r }) => r) });
+    }
     const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
     if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);

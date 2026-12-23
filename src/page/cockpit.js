@@ -28,7 +28,8 @@ const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
+const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PERSONS } = require('./labels.js');
+const N = require('../statistics.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
@@ -2571,7 +2572,21 @@ function startCockpit() {
     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
   }
   // The views: MVP, the list, Plan and Statistics.
-  const stats = statistics({ $, el, gh, repoPath, nextLink, repos });
+  // Whose turn it is, by the open issues of the plan (SPEC R5.e); null while the repository was not read.
+  function turn(repo) {
+    if (!rs(repo).read) return null;
+    const out = { waits: 0, ready: 0, backlog: 0 };
+    for (const i of issues.values()) {
+      if (i._repo !== repo || i.state !== 'open') continue;
+      const labels = labelsOf(i), st = stateOf(i);
+      if (N.inBacklog(labels)) out.backlog += 1;
+      if (!N.inPlan(labels) || st.length > 1) continue;
+      if (PERSONS.includes(st[0])) out.waits += 1;
+      else if ((!st.length || ANSWERED[st[0]]) && !((i.issue_dependencies_summary || {}).blocked_by > 0) && !labels.includes(WITH_PERSON)) out.ready += 1;
+    }
+    return out;
+  }
+  const stats = statistics({ $, el, gh, repoPath, nextLink, repos, turn, list: () => showView('queues') });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
