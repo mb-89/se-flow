@@ -30,3 +30,11 @@ test('R5.n: the site holds the page and its worker, for dev and for the release,
   assert.notStrictEqual(run('Only these files').status, 0);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('R5.n: a deploy takes the artifact of its own attempt, and tries once more when it fails', () => {
+  assert.deepStrictEqual(yml.match(/^ +(?:artifact_)?name: github-pages-.*$/gm).map((l) => l.trim().replace(/^.*?: /, '')), Array(3).fill('github-pages-${{ github.run_attempt }}'));
+  const [, first, second] = yml.split(/^ {6}- id: (?:deploy|again)$/m);
+  assert.match(first, /continue-on-error: true\n {8}uses: actions\/deploy-pages@/);
+  assert.match(second, /^\n {8}if: steps\.deploy\.outcome == 'failure'\n {8}uses: actions\/deploy-pages@/);
+  assert.doesNotMatch(second, /continue-on-error/, 'the second failure is seen');
+});

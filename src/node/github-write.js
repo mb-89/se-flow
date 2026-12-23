@@ -34,7 +34,7 @@ function client(opts = {}) {
   const env = opts.env || process.env;
   const repo = repoOf(opts.repo, env);
   const api = door.github({
-    root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,
+    cache: opts.cache, root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,
     token: () => opts.token || need(env),
   });
   const request = async (method, path, body) => api(method, path.startsWith('/') ? path.slice(1) : `repos/${repo.full}/${path}`, body);

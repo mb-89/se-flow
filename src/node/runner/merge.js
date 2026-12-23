@@ -19,6 +19,7 @@ const { again } = require('../door.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
 const checks = require('../../template/checks.js');
+const { in_way: IN_WAY } = require('../../template/work-item.js');
 const held = require('./held.js');
 const { trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
@@ -214,12 +215,13 @@ async function one(ctx, n) {
       const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
       if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
       say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
-      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, say in that row what stands in the way: the person reads it then.` });
+      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, end the Evidence of that row with "${IN_WAY} <why>.": the person reads it then.` });
       return !ctx.dryRun;
     }
     if (got.to === 'ask') {
-      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, after a worker had it once more: ${got.why}`);
-      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: 'A worker had it once more, and a check of it is still not green. Bless it as it is, or send it back with a word on how to go on.', detail: got.why, head: tip || head });
+      const why = got.stands.length ? `A check of it is not green, and its worker says what stands in the way: ${plainer(got.stands.join('; '))}.` : 'A worker had it once more, and a check of it is still not green.';
+      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, ${got.stands.length ? 'its worker says what stands in the way' : 'after a worker had it once more'}: ${got.why}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: `${why} Bless it as it is, or send it back with a word on how to go on.`, detail: got.why, head: tip || head });
       return !ctx.dryRun;
     }
     const names = files.map((f) => `- \`${plain(f.file)}\``);
@@ -423,8 +425,20 @@ async function changedSince(gh, repo, ref, run) {
   const vars = gh.variables ? await gh.variables().catch((e) => { if (e.passing) throw e; return []; }) : [];
   return vars.some((v) => v.name.startsWith('FLOW_') && Date.parse(v.updated_at) > at(run));
 }
-// The round of the integrator starts the merge, and nothing else does: where an output may be merged: not while one is on its way, and not again within the hour where no such
-// card has changed since the last one, nor the settings, nor the tool. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
+// GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
+const underWay = (runs, now) => runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
+const newestOf = (runs) => runs.reduce((a, b) => (at(b) > at(a) ? b : a), {});
+// The outputs that a look has something to do with now: those that changed since the newest look began, for what a look leaves
+// to the person it leaves again. After an hour also each one with the yes, for its check may answer now, and each that a look
+// which failed, or ended at its limit, may not have come to. It is the one answer to "is there work for the merge": the
+// round starts a look by it, and `waiting` counts it. `cards`: [{ done, updatedAt }].
+function due(cards, runs, now) {
+  const last = newestOf(runs);
+  const whole = last.conclusion === 'success' && Date.parse(last.updated_at || '') - (Date.parse(last.run_started_at || '') || at(last)) < LOOK_MIN * 60000;
+  return underWay(runs, now) ? [] : cards.filter((c) => Date.parse(c.updatedAt) > at(last) || (at(last) <= now - HOUR && (c.done || !whole)));
+}
+// The round of the integrator starts the merge, and nothing else does: where an output is due, or the settings or the tool have
+// changed since the last look; not while one is on its way. Answers the run that is on its way: { id }, id null where GitHub names none; or null.
 async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended = () => {} }, now) {
   if (settings.merge !== 'on') return null;
   const cards = await candidates(gh, repo);
@@ -432,14 +446,12 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   const all = cards.map((i) => `#${i.number}`).join(', ');
   try {
     const runs = await gh.runs(WORKFLOWS.merge.file, 5);
-    // GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
-    const on = runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
+    const on = underWay(runs, now);
     if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
     if (mine && !runs.some((r) => r.id === mine.id)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: mine.id }; }
-    const newest = runs.reduce((a, b) => (at(b) > at(a) ? b : a), {});
-    const last = at(newest);
+    const newest = newestOf(runs);
     if (newest.id) ended(newest);
-    if (!cards.some((i) => Date.parse(i.updated_at) > last) && (last > now - HOUR || !cards.some(isDone)) && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
+    if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
     return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
@@ -450,4 +462,4 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   }
 }
 
-module.exports = { notes, told, look, start, candidates, isDone };
+module.exports = { notes, told, look, due, start, candidates, isDone };

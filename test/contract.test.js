@@ -13,7 +13,7 @@ const def = require('../flow.json');
 const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
-const file = path.join(root, 'flow.html');
+const file = require('./built.js');
 const cue = contract.cueBinary();
 // CI sets FLOW_CUE=required: there a missing cue binary is a failure, not a skip.
 const cueMode = process.env.FLOW_CUE === 'required' ? 'required' : 'auto';
@@ -72,7 +72,7 @@ test('R9.a: every command flow.json marks json answers JSON through serve', () =
   const r = spawnSync(process.execPath, [file, 'serve'], { input: lines.join('\n') + '\n', encoding: 'utf8', cwd: os.tmpdir() });
   const a = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
   for (const x of a) assert.ok(x.ok && x.answer && typeof x.answer === 'object', `${plain[x.id]} answers JSON`);
-  assert.deepStrictEqual(plain.sort(), ['flow', 'manifest', 'settings']);
+  assert.deepStrictEqual(plain.sort(), ['calls', 'flow', 'manifest', 'settings']);
 });
 
 test('R9.a: setupFiles of the contract are the files setup writes', { skip: !cue && 'no cue binary' }, () => {

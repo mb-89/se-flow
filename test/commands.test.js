@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const BUILT = require('./built.js');
 
-const root = path.join(__dirname, '..');
 const fixture = path.join(__dirname, 'fixtures', 'se-shaped.json');
-const flow = (...args) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', FLOW_FIXTURE: '' }) });
+const flow = (...args) => spawnSync(process.execPath, [BUILT, ...args], { encoding: 'utf8', cwd: __dirname, env: Object.assign({}, process.env, { GH_TOKEN: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', FLOW_FIXTURE: '' }) });
 const json = (...args) => {
   const r = flow(...args, '--json');
   assert.strictEqual(r.status, 0, r.stderr);
@@ -56,7 +56,7 @@ test('R8.a: why names the filter or the key that holds a card back', () => {
   const gone = flow('why', '215');
   assert.strictEqual(gone.status, 2);
   assert.match(gone.stderr, /unknown command "why".*remedy: .*help <card> says what keeps a card from being pulled/);
-  assert.match(flow('help').stdout, /help <card> +Which filter or key/);
+  assert.match(flow('help').stdout, /help <issue> +Which filter or key/);
   assert.strictEqual(json('help', '215', '--as', 'runner', '--fixture', fixture).held.id, 'within_depth');
   assert.strictEqual(json('help', '208', '--as', 'runner', '--fixture', fixture).held.id, 'box_may_take');
   assert.strictEqual(json('help', '210', '--as', 'runner', '--fixture', fixture).held.id, 'bless fits body');
@@ -67,7 +67,9 @@ test('R6.a, R1.d: how dispatcher and how integrator give their steps from flow.j
   const r = flow('how', 'dispatcher');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /Where none lives, start one, as a session of its own that the person sees/);
-  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(flow('how', role).stdout, /\bnode \S|flow\.html/, 'they use no shell');
+  for (const role of ['dispatcher', 'integrator']) assert.doesNotMatch(JSON.stringify(json('how', role).procedures), /\bnode \S|flow\.html/, 'their steps name tools');
+  assert.match(r.stdout, /mcp__flow__waiting: node \S+ waiting --now --json/, 'and a shell gets the command of each');
+  assert.doesNotMatch(flow('how', 'integrator').stdout, /\bnode \S|flow\.html/);
   // The older name of the dispatcher gives the same steps.
   const [old, now] = [json('how', 'loop-runner'), json('how', 'dispatcher')];
   assert.deepStrictEqual([old.role, old.procedures], ['loop-runner', now.procedures]);

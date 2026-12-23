@@ -15,7 +15,7 @@
 # Cockpit issue protocol, for agents
 
 > For agents, not for the person. This block tells an agent how to write and read GitHub issues so that its work
-> items show in this cockpit, and how to read the person's answers. It is complete: you need no other document.
+> issues show in this cockpit, and how to read the person's answers. It is complete: you need no other document.
 > The format follows llms.txt (Markdown). It sits inline in the page as `<script type="text/llms.txt"
 > id="for-agents">`, after Vercel's proposal for inline LLM instructions in HTML. Browsers do not show it.
 
@@ -23,11 +23,11 @@
 
 - It reads the issues of one or more GitHub repositories through the REST API. It shows only issues with the label
   `se:package`. It keeps no data of its own: the issues are the only shared state between agents and the person.
-- Its list is one table with a header for each queue: "Waiting for you" (items the person must answer), "Being worked on"
-  (items an agent holds now), "Buffer" (items a free worker can start now), "Blocked" and "Problems", each with its count. A header with no item is not there.
+- Its list is one table with a header for each queue: "Waiting for you" (issues the person must answer), "Being worked on"
+  (issues an agent holds now), "Buffer" (issues a free worker can start now), "Blocked" and "Problems", each with its count. A header with no issue is not there.
   A row shows the rank, the title, the shares of green, yellow and red lines, the group and the answer buttons; the opened row
   shows the rest. The group is `group` of the front matter as it stands, else the id before the first dot. A "Plan" view lists every
-  open package that is not done. Each heading of the page folds on a click. The page has one status light per
+  open issue that is not done. Each heading of the page folds on a click. The page has one status light per
   repository; it is yellow when the repository has no `se:package` issue.
 - It never shows done work. A closed issue and an `se:output-blessed` issue are done: the cockpit does not show, count
   or check them.
@@ -35,7 +35,7 @@
 
 ## Labels
 
-Every work item is one issue with these labels:
+Every issue of the flow has these labels:
 
 - `se:package`: required. Without it, the cockpit does not see the issue.
 - `se:iter-<n>`: the iteration, for example `se:iter-2`. The cockpit shows the newest iteration of each repository
@@ -56,12 +56,12 @@ Every work item is one issue with these labels:
 
 Older issues can carry `se:accepted`. It is the same state as `se:output-blessed`. Never set it.
 
-An item in the Buffer states (none, `se:input-blessed`, `se:sent-back`) with an open blocker is not in the Buffer: it
+An issue in the Buffer states (none, `se:input-blessed`, `se:sent-back`) with an open blocker is not in the Buffer: it
 is under "Blocked". Two state labels on one open issue are an error: the cockpit lists the issue under
 "Problems".
 
-One more label is no state: `se:parked`. The cockpit sets it when the person parks a waiting item, and removes it
-on Unpark or with the person's answer. It changes nothing for you: the item still waits for the person.
+One more label is no state: `se:parked`. The cockpit sets it when the person parks a waiting issue, and removes it
+on Unpark or with the person's answer. It changes nothing for you: the issue still waits for the person.
 
 ## Replying to the person
 
@@ -71,7 +71,7 @@ The person reads the cockpit, not your chat. When you answer a send back, or a q
 2. Where the design changes, update the body as well.
 3. Set the state back to `se:wait-input` (or `se:wait-output` for an output).
 
-The cockpit shows every comment written after the person's latest answer at the top of the item, as "Reply to
+The cockpit shows every comment written after the person's latest answer at the top of the issue, as "Reply to
 your note". Do not write plain confirmations ("done", "thanks"): they cost
 the person's attention and say nothing the state does not say.
 
@@ -86,7 +86,7 @@ estimate_min: 45
 ---
 ```
 
-Always give your own guess. Every open item carries `estimate_min`, also a plan card: an item without it is a
+Always give your own guess. Every open issue carries `estimate_min`, also a plan issue: an issue without it is a
 problem in the cockpit, and it is never counted as zero minutes.
 
 The person's cockpit calibrates the estimates with the file `.se/calibration.yaml` in the repository. Do not open
@@ -95,17 +95,17 @@ with mechanical numbers from the labels.
 
 ## Workers
 
-Take the buffer items in plan order: the cockpit marks the first one "next".
+Take the buffer issues in plan order: the cockpit marks the first one "next".
 
 ## Blocked
 
 An issue is blocked while GitHub reports open blockers for it, whatever its Buffer state. The cockpit reads
-`issue_dependencies_summary.blocked_by` with each card, and from the open list every five minutes. Set the order with GitHub's "blocked by"
+`issue_dependencies_summary.blocked_by` with each issue, and from the open list every five minutes. Set the order with GitHub's "blocked by"
 issue dependencies. When the last blocker closes, the issue becomes startable.
 
 ## The writer check
 
-Before you write an issue (create it, change its body, or set a state label), run the cockpit's own item checks
+Before you write an issue (create it, change its body, or set a state label), run the cockpit's own issue checks
 on the issue as it will be after the write:
 
 ```
@@ -125,7 +125,7 @@ id, in natural order. If the title has no id, put `id: <id>` in YAML front matte
 
 ## Body
 
-The body is the work item's document in Markdown. It starts with the versions list:
+The body is the issue's document in Markdown. It starts with the versions list:
 
 ```
 ## Versions
@@ -144,7 +144,7 @@ The body is the work item's document in Markdown. It starts with the versions li
 - One short sentence per row in "What changed".
 - Three events: `Initial version` (the first design input), `Changed after send-back` (a rework), `Design
   implemented` (the build; the Design output section is new).
-- Add a row each time you change the body for the person. The cockpit shows the list open at the top of the item,
+- Add a row each time you change the body for the person. The cockpit shows the list open at the top of the issue,
   newest first, and merges the person's own answers into it. It never folds it, and it shows no diff.
 
 Then the cockpit reads two sections:
@@ -169,12 +169,12 @@ section, `<details><summary>…</summary>…</details>` works too: it is the onl
 no image: an image shows as a link.
 
 Without the summary, the cockpit offers only "Send back". Keep the body under 65,536 characters (GitHub's limit
-for an issue body); split the work item if it does not fit.
+for an issue body); split the issue if it does not fit.
 
 ## The work item template
 
 A body whose front matter has `template: work-item` is a work item; so is a body with the chapter `## Overview`,
-and the check then asks for the line. The cockpit reads no "For the person" in a work item: it
+and the check then asks for the line. The cockpit reads no "For the person" there: it
 generates the Bottom line itself. Write no summary, do not argue choices the plan made, and do not type what the
 cockpit can read. The template's rows and values are se-flow's `src/template/work-item.js` (`node flow.html template work-item`); its source is SE's
 `se/process/templates/work-item/work-item.cue`. The writer check refuses a body that breaks the rules below.
@@ -195,6 +195,7 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
 - **Question rows**, one table per chapter, with the header `| ID | Question | Met | ! | Evidence |`. Every question
   of the template is a row, with its ID. Met is `yes`, `partly`, `no` or `n/a`; each Met but `yes` needs its
   explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
+  A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
   `!` marks an important row; leave it empty otherwise. The Field report has the header
   `| ID | Question | ! | Answer |`, and every row has an answer.
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
@@ -204,22 +205,22 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   choice the worker made that the person could have made. "Instead of" says what the person can have in its place. A
   choice is a row, never only text. IDs are `CH1`, `CH2`, ...
 - **Open points** (`### Open points` in Design and Implementation), with the header
-  `| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |`: only what the card cannot do itself and
+  `| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |`: only what the issue cannot do itself and
   the outside must address. A question to the person is a good hand-in: it needs `decision`, names its options and
   proposes one. Before any other open point, the worker asks: can I do it with the tools of this run (install a tool,
   write a file, tie a test)? Is it inside my area of work? Only where both answers are no is it an open point. Point says what it is; Problem says why it is a problem, for a
-  reader who does not know the card; Proposal says what is done when the person blesses the line. Needs is
+  reader who does not know the issue; Proposal says what is done when the person blesses the line. Needs is
   `decision` (the person's choice), `mechanism` (a part outside the module that does not exist, such as a collector),
   `access` (the run was refused a token, network or machine) or `design` (the Design is wrong). Why not you says who
   else must act, and the check holds it to the need: a decision names the options as `<a> or <b>`, in any cell of its
   row, and needs no Problem; a mechanism names
   the path outside `where` in backticks (a path inside `where` is refused); access quotes the refusal (a tool the
-  run can install is no access); design names the wrong row of the card (such as `D3`) or the issue. A bug of the
-  card's own work is no open point: fix it. A remark, or what a check or monitor already reports, is no open point
+  run can install is no access); design names the wrong row of the issue (such as `D3`) or the other issue. A bug of the
+  issue's own work is no open point: fix it. A remark, or what a check or monitor already reports, is no open point
   either. Where a deviation needs outside work, the Point is only its ID (`DV2`), never its text again. The worker
   leaves Disposition empty; the integrator writes the issue that takes it (`#12`, `owner/repo#12`), or `person`
   where it finds none. IDs are `OP1`, `OP2`, ...
-- **A hand-in drops no point.** Each choice, deviation and open point of the card before, and of each hand-in the check
+- **A hand-in drops no point.** Each choice, deviation and open point of the issue before, and of each hand-in the check
   refused, is there again, or a row of Choices or Deviations names it (`OP2: <what became of it>`). The same holds for
   a requirement in `serves`. A line the person answered may go. A refused hand-in leaves its points in a comment.
 - **Facts:** D2, D4 and D5 state facts, `yes` or `no`, grey and not counted unless marked `!`. D4 and D5 agree with
@@ -228,7 +229,7 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   design names are trivial. The check refuses `implementation_trivial: true` with open points in the Design, a
   changed contract (D2 `yes`) or kind `spike`.
 - **Trace (TR1):** `serves` names facets with a 6.5 sentence (the file that the project's setting `trace` names); O2 names
-  their units. Write a card only through `tools/card_write.py`; `se/process/templates/work-item/work-agent.md` has the rules.
+  their units. Write an issue only through `tools/card_write.py`; `se/process/templates/work-item/work-agent.md` has the rules.
 - **IDs are stable.** Every ID is unique in the body. Keep a row's ID when you edit it: the person's answer names
   the line by its ID, and the cockpit shows that answer on the line again after your edit.
 
@@ -249,11 +250,11 @@ the person sent back.
   `se:wait-output`.
 - The integrator blesses a design output that went to plan (DEC-U76, DEC-U89): it sets `se:output-blessed` and writes
   one comment that starts with `Blessed by the integrator (DEC-U76): `, then one line why. That comment has no
-  `se:answer` marker. The cockpit does not show the item: it is done. The integrator closes the issue when its design
+  `se:answer` marker. The cockpit does not show the issue: it is done. The integrator closes the issue when its design
   output is blessed and merged.
 - The cockpit writes the answer comments and sets `se:input-blessed`, `se:output-blessed` and `se:sent-back`.
 - An agent never writes an answer comment, and never sets an answer state label itself.
-- Change the body only while the item is yours (`se:design` or `se:build`). A body change after `se:wait-input` or
+- Change the body only while the issue is yours (`se:design` or `se:build`). A body change after `se:wait-input` or
   `se:wait-output` makes the person's answer refer to an older text.
 
 ## The answer comment
@@ -274,7 +275,7 @@ The cockpit writes exactly one comment per answer. Its first line is a machine l
   the bubble writes `bless-with-changes`; with an empty bubble, `bless`. Send back needs text in the bubble. A button on a
   folded row reads the issue first; `body_sha256` is then the hash of that read.
 - `body_sha256`: the SHA-256, in lowercase hex, of the issue body (UTF-8) that the person read.
-- `part_sha256` (a work item only): the SHA-256 of the part the answer covers, as `blessedPart` cuts it: for `input`
+- `part_sha256` (with the work item template only): the SHA-256 of the part the answer covers, as `blessedPart` cuts it: for `input`
   the front matter, Overview and Design; for `output` the Implementation and Field report. Writing outside that
   part (Versions rows, later chapters, a session's footer) leaves the answer standing. A chapter goes on to the next
   `## ` heading; a line in a code fence, an HTML comment or an HTML block is no heading.
@@ -287,7 +288,7 @@ An answer from any GitHub login counts. The cockpit shows who wrote it, and the 
 
 ## How an agent reads the answer and moves on
 
-1. Find the issues of your items with `se:input-blessed`, `se:sent-back` or `se:output-blessed`.
+1. Find your issues with `se:input-blessed`, `se:sent-back` or `se:output-blessed`.
 2. Read the issue's comments and take the newest one whose body starts with `<!-- se:answer `. Parse the JSON.
 3. The answer stands when `body_sha256` is the SHA-256 of the current body, or when `part_sha256`, where the answer
    has it, is the SHA-256 of the part it covers in the current body. If neither fits, the person answered another
@@ -364,7 +365,7 @@ and then, at the end:
 
 ### Details
 
-Files changed, test results and findings for later items.
+Files changed, test results and findings for later issues.
 ```
 </script>
 <style>
@@ -470,6 +471,8 @@ main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 .options-menu small { font-size: 14px; color: var(--muted); }
 .options-menu .pill[aria-pressed="true"], .options-menu .pill[aria-expanded="true"], .options-menu .pill[data-picked="1"], .filter-values button[aria-checked="true"] { border-color: var(--accent); background: var(--tint); }
 .options-menu .pill:disabled { cursor: default; }
+.list-why { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.list-why[hidden] { display: none; }
 .list-find { width: 100%; min-height: var(--tall); padding: 4px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; }
 .filter-values { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; max-width: min(20rem, calc(100vw - 16px)); max-height: 17.5rem; overflow-y: auto; border: 1px solid var(--line); background: var(--panel); color: var(--fg); box-shadow: 0 6px 14px rgba(0,0,0,.25); }
 .filter-values:popover-open { display: flex; flex-direction: column; }
@@ -477,14 +480,17 @@ main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 .filter-values button:first-child { border-top: 0; }
 .filter-values button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #queues button:focus-visible, #queues summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-#queues details > summary { list-style: none; }
-#queues details > summary::-webkit-details-marker { display: none; }
+#queues :is(.queue, .item) > summary { list-style: none; }
+#queues :is(.queue, .item) > summary::-webkit-details-marker { display: none; }
 .queue.bare > summary { display: none; }
 .queue:not(.bare) > summary { display: flex; align-items: center; gap: 4px; min-height: var(--tall); padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--tint); font-weight: 600; cursor: pointer; }
 .queue > summary::before { content: '\25B8' / ''; width: 14px; flex: none; color: var(--muted); }
 .queue[open] > summary::before { content: '\25BE' / ''; }
+.queue[data-empty="1"] > summary { cursor: default; }
+.queue[data-empty="1"] > summary::before { visibility: hidden; }
 .queue .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue .count::before { content: '('; } .queue .count::after { content: ')'; }
+.queue .done { margin-left: 6px; color: var(--muted); font-weight: normal; white-space: nowrap; }
 details.item { border-bottom: 1px solid var(--line); }
 details.item > summary { position: relative; display: grid; grid-template-columns: var(--cols); }
 details.item > summary > .fold-btn { grid-column: 1 / -2; display: grid; grid-template-columns: subgrid; padding: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -593,20 +599,20 @@ dialog h3 { font-size: 17px; }
 .ticket details.fold { border-top: 1px solid var(--line); padding: 4px 0; }
 .ticket details.fold > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .ticket details.fold > .section-body { padding-left: 12px; }
-.ticket .table-wrap { overflow-x: auto; max-width: 100%; }
-.ticket table { border-collapse: collapse; margin: 6px 0; }
-.ticket th, .ticket td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
-.ticket .tight .long { overflow-wrap: anywhere; }
-.ticket .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
-.ticket .stacked tr:not(:has(> td)) { display: none; }
-.ticket .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
-.ticket .stacked :is(th, td) { border: 0; padding: 0; }
-.ticket .stacked td.in-line { display: inline; margin-right: 10px; }
-.ticket .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
-.ticket .stacked td.in-line:first-child { font-weight: 600; }
-.ticket .stacked td:empty { display: none; }
-.ticket .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
-.ticket pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+:is(.ticket, .reply) .table-wrap { overflow-x: auto; max-width: 100%; }
+:is(.ticket, .reply) table { border-collapse: collapse; margin: 6px 0; }
+:is(.ticket, .reply) :is(th, td) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+:is(.ticket, .reply) .tight .long { overflow-wrap: anywhere; }
+:is(.ticket, .reply) .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
+:is(.ticket, .reply) .stacked tr:not(:has(> td)) { display: none; }
+:is(.ticket, .reply) .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
+:is(.ticket, .reply) .stacked :is(th, td) { border: 0; padding: 0; }
+:is(.ticket, .reply) .stacked td.in-line { display: inline; margin-right: 10px; }
+:is(.ticket, .reply) .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
+:is(.ticket, .reply) .stacked td.in-line:first-child { font-weight: 600; }
+:is(.ticket, .reply) .stacked td:empty { display: none; }
+:is(.ticket, .reply) .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
+:is(.ticket, .reply) pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }
 .ticket .summary { border-left: 0; padding: 0; background: none; }
 .ticket > details.group { border-top: 0; }
@@ -629,6 +635,7 @@ dialog h3 { font-size: 17px; }
   .bubble::before { content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--wait); border-bottom: 1px solid var(--wait); transform: rotate(45deg); }
 }
 .ticket details.chapter.bottom-line { border-top: 0; }
+.ticket details.chapter { scroll-margin-top: calc(var(--head-h, 0px) + 64px); }
 .sbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 4px 0 8px; }
 .sbar > span.g, .dot.g { background: var(--ok); }
 .sbar > span.y, .dot.y { background: var(--warn); }
@@ -700,6 +707,7 @@ button.t-box { cursor: pointer; }
   details.item > summary > .fold-btn > .title { -webkit-line-clamp: 2; line-clamp: 2; }
   details.item > summary > .row-acts { grid-column: 1 / -1; border-left: 0; padding: 2px 8px 8px 26px; }
   details.item > summary > .row-acts button { min-height: 44px; min-width: 6em; }
+  .answer-text, dialog :is(input, select, textarea) { font-size: 16px; }
 }
 @media (max-width: 600px) {
   header { gap: 8px; padding: 6px 12px; }
@@ -773,7 +781,7 @@ button.t-box { cursor: pointer; }
   </div>
   <div id="swipe" hidden>
     <div id="sw-bar" class="sw-bar">
-      <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the card">
+      <div id="sw-acts" class="buttons row-acts" role="group" aria-label="Answer the issue">
         <button type="button" data-act="send-back" title="Send back needs a comment (Left arrow)">Send back</button><button type="button" data-act="park">Park</button><button type="button" data-act="comment" aria-expanded="false" aria-controls="sw-reason">Comment</button><button type="button" data-act="bless" title="Bless with a comment = bless with these changes (Right arrow)">Bless</button>
       </div>
       <p id="sw-msg" class="msg" role="status"></p>
@@ -841,7 +849,7 @@ button.t-box { cursor: pointer; }
           lets in. <b>Settings</b> show each token by its last four characters, with its repositories.</li>
     </ol>
     <p><b>Where the token is kept.</b> In this browser's local storage, on this computer only, under the key
-       <code>se-flow.token</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
+       <code>se-flow.tokens</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
        Other HTML files that you open from disk in this browser can read the same storage. Open only files you trust,
        or serve the page with GitHub Pages (chapter 3), where it has its own storage.</p>
     <p><b>How to remove it.</b> In the menu, click <b>Forget token</b>; that removes it from this browser.
@@ -874,7 +882,7 @@ button.t-box { cursor: pointer; }
 
   <section data-chapter-body="pages" hidden>
     <h3>3. Serve it with GitHub Pages</h3>
-    <p><b>The SE address.</b> SE publishes this page to <code>https://mb-89.github.io/SE/cockpit/</code> on each
+    <p><b>The address.</b> se-flow publishes this page to <code>https://mb-89.github.io/se-flow/dev/</code> on each
        change in <code>main</code>. Open that address on your phone, set up the token there (chapter 1), and work
        on the MVP tab.</p>
     <p><b>Your own copy.</b> You can also serve the page from a GitHub repository of your own. Then you open it with an https address, also on
@@ -901,56 +909,56 @@ button.t-box { cursor: pointer; }
           is missing. Red (■): the page cannot read or write it, or GitHub does not answer. Grey (○): not
           asked yet; on a reload, the saved state shows at once, and the lights stay grey until GitHub has confirmed it.
           <b>Remove</b> takes a repository off the list and keeps its token. <b>+</b> adds one.
-          Then the list fills one item at a time: first "Waiting for you", then "Being worked on", then the
+          Then the list fills one issue at a time: first "Waiting for you", then "Being worked on", then the
           Buffer.</li>
-      <li><b>The list</b> (the tab at the top) is one table. A folded row shows the rank, the ticket, its green, yellow and red
+      <li><b>The list</b> (the tab at the top) is one table. A folded row shows the rank, the issue, its green, yellow and red
           percentages, its group and the answer buttons. Open the row for everything else: its state, the issue on GitHub, the
-          repository, the time, the buffer, the dependencies and the ticket itself.</li>
+          repository, the time, the buffer, the dependencies and the issue itself.</li>
       <li><b>Rank</b> (# on a phone): 1 is the most important. First what waits for you, in the order of MVP; then what
           workers can start, in the order in which they get it; then what is being worked on; then what is blocked, and the
-          problems. The parked items come last.</li>
+          problems. The parked issues come last.</li>
       <li><b>Sort:</b> click a column head: ascending, then descending. The rows sort under their header. With Shift, the
           column sorts next after the first one. <b>%</b> sorts by green, the least green first.</li>
       <li><b>Table options</b> (☷ at the end of the heads). <b>Filter:</b> words, and the values of each field with their
           counts; "Filtered ×" over the table ends it. <b>Group / Sort:</b> what the headers stand for, or none.
-          <b>Properties:</b> the columns. MVP shows its card whatever the filter.</li>
+          <b>Properties:</b> the columns. MVP shows its issue whatever the filter.</li>
       <li><b>The version</b> at the left of the repositories: the version of this file. An asterisk (*) means a newer se-flow is
           released; click the version to open its release, then take the new file. A question mark (?) means the page could not
           compare itself with Git; point at it for the reason.</li>
       <li><b>An error part-way:</b> what has loaded stays, the error shows at the top, and the bottom line says
           "Not read yet: n". The next poll reads the rest.</li>
       <li><b>Every header folds:</b> click it. The list keeps its folds and its table options on this device. "Blocked"
-          and "Problems" are folded until you open them. A header with no card to show is not there.</li>
-      <li><b>Waiting for you:</b> the items of most value first, as in MVP; the parked ones, marked "parked", last. The
-          value of an item is the number of open cards that wait on it, by the "blocked by" links on GitHub. Ties go to
-          the shorter estimate (<code>estimate_min</code>), then to the longer wait. An item that waits for an open card comes
+          and "Problems" are folded until you open them. A header with no issue to show is not there.</li>
+      <li><b>Waiting for you:</b> the issues of most value first, as in MVP; the parked ones, marked "parked", last. The
+          value of an issue is the number of open issues that wait on it, by the "blocked by" links on GitHub. Ties go to
+          the shorter estimate (<code>estimate_min</code>), then to the longer wait. An issue that waits for an open issue comes
           after those that do not. The opened row says its state: "design input" is what an agent wants to build, "design
-          output" is finished work. In an open item, the design input and the design output are each one fold group;
-          the design input of a finished item, which you blessed before, is folded below the design output. The count is
-          what the agents wait for, parked items included.</li>
+          output" is finished work. In an open issue, the design input and the design output are each one fold group;
+          the design input of a finished issue, which you blessed before, is folded below the design output. The count is
+          what the agents wait for, parked issues included.</li>
       <li><b>Done work never shows:</b> a blessed design output (by you or by the integrator) and a closed issue are not
           shown, counted or checked. There is no Done count.</li>
-      <li><b>Being worked on:</b> packages an agent designs or builds now.</li>
+      <li><b>Being worked on:</b> issues an agent designs or builds now.</li>
       <li><b>Buffer:</b> work a free worker can start now: in the order in which workers get it (the first has the
           state "next"). A big buffer means you can step away. Open a row there to
-          see your answer, the replies and the ticket, read only.</li>
-      <li><b>Blocked:</b> packages with an open blocker, also blessed or sent-back ones. A new
+          see your answer, the replies and the issue, read only.</li>
+      <li><b>Blocked:</b> issues with an open blocker, also blessed or sent-back ones. A new
           dependency link shows within five minutes, while List or Plan is open.</li>
-      <li><b>Problems:</b> items with an error; the opened row names it. Chapter 5 tells what each problem means.</li>
-      <li><b>After you answer:</b> after Bless, Send back or Park, the item folds to its row and leaves its list at
+      <li><b>Problems:</b> issues with an error; the opened row names it. Chapter 5 tells what each problem means.</li>
+      <li><b>After you answer:</b> after Bless, Send back or Park, the issue folds to its row and leaves its list at
           once. The rows below move up, and the next row takes its place on the screen, so you go on without
-          scrolling back. For half a second, a tap on a button that moved does nothing, whatever moved it. A parked item goes to the end.</li>
-      <li><b>Answer to:</b> when an agent answers a note you wrote, its answer stands folded at the top of the item, under
+          scrolling back. For half a second, a tap on a button that moved does nothing, whatever moved it. A parked issue goes to the end.</li>
+      <li><b>Answer to:</b> when an agent answers a note you wrote, its answer stands folded at the top of the issue, under
           the first words of your note. Messages of the tool do not show there.</li>
-      <li><b>Versions</b> at the top of an open item: a table with one line per version, its number and the first words of
+      <li><b>Versions</b> at the top of an open issue: a table with one line per version, its number and the first words of
           what changed, and your own answers ("Your action"), newest first. Click a row for its date, event, author and the
           whole sentence.</li>
-      <li><b>Buffer</b> in an opened row: done, this item frees so many packages (those whose only open blocker
-          it is). <b>Dependencies:</b> so many open packages depend on it, directly or through others. The Plan shows both
+      <li><b>Buffer</b> in an opened row: done, this issue frees so many issues (those whose only open blocker
+          it is). <b>Dependencies:</b> so many open issues depend on it, directly or through others. The Plan shows both
           as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>
       <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
           the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
-      <li><b>Plan</b> (the tab at the top): every open package of the iteration that is not done, in plan order, with its state.
+      <li><b>Plan</b> (the tab at the top): every open issue of the iteration that is not done, in plan order, with its state.
           Tick the states you want to see.</li>
     </ul>
     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
@@ -960,38 +968,38 @@ button.t-box { cursor: pointer; }
           those changes; with an empty bubble, a plain yes.</li>
       <li><b>Send back</b>: no. Type why in the comment bubble. With an empty bubble, nothing is written: the bubble
           opens and asks for the reason.</li>
-      <li><b>Park</b>: not now. The item goes to the end, for when you understand it better. The label
+      <li><b>Park</b>: not now. The issue goes to the end, for when you understand it better. The label
           <code>se:parked</code> keeps your phone and your desktop in step; no comment is written, and the agents
-          see no change. <b>Unpark</b> puts it back. An answer to a parked item ends the park.</li>
+          see no change. <b>Unpark</b> puts it back. An answer to a parked issue ends the park.</li>
       <li><b>Comment</b>: opens the comment bubble at the right of the row, with the cursor in it, as a PDF reader
           shows a note. On a narrow screen, the bubble is under the row. Escape, Close or the comment of another row closes it; the text
           stays until you answer.</li>
     </ul>
     <p>The keyboard: Tab goes to each button; Enter or Space presses it. The first button of a row opens and
        folds it. A button on a folded row reads the issue first, so you can answer without opening the row.</p>
-    <p><b>A work item</b> (its body says <code>template: work-item</code>) opens on its <b>Bottom line</b>: a status
+    <p><b>An issue with the work item template</b> (its body says <code>template: work-item</code>) opens on its <b>Bottom line</b>: a status
        bar with the share of green, yellow and red lines, the yellow and red lines that need your answer, most
        critical first (the grey ones, such as deviations, are behind their count: tap it to see them), and
        each chapter's bottom line with a link to the chapter. The chapters Overview, Design, Implementation and Field
        report are folded below. Each line has Bless, Send back and Comment; click a pressed answer again to take it
-       back. A red line you have not blessed, or a line you sent back, greys out the Bless of the item; point at it to
+       back. A red line you have not blessed, or a line you sent back, greys out the Bless of the issue; point at it to
        read which lines wait. With no line answered and nothing red, Bless blesses every line. Your answer per line
-       goes with the answer of the item, and shows on that line again after the agent edits it.</p>
+       goes with the answer of the issue, and shows on that line again after the agent edits it.</p>
     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
-       after the merge) is not shown and not read, also not in the Plan. Each answered item shows who answered, and through which app, if any.</p>
-    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one card, the most important one now.
-       That is the first waiting card of the list in its own order; the parked ones come
-       last. Answer it, and the next one comes up. The card opens on its Bottom line; answer its lines there. The page
+       after the merge) is not shown and not read, also not in the Plan. Each answered issue shows who answered, and through which app, if any.</p>
+    <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one issue, the most important one now.
+       That is the first waiting issue of the list in its own order; the parked ones come
+       last. Answer it, and the next one comes up. The issue opens on its Bottom line; answer its lines there. The page
        scrolls as any page, and the buttons Send back, Park, Comment and Bless float at the top. No move of a finger
        answers: up and down only scroll. Each button writes the same answer as the button of a row in the list.
-       <b>Comment</b> opens your comment as a speech bubble over the card; tap it again to close it. Bless with a
+       <b>Comment</b> opens your comment as a speech bubble over the issue; tap it again to close it. Bless with a
        comment blesses with these changes; Send back needs a comment, and opens the bubble without one. Bless waits
-       while a line waits, and names it. Park on a parked card moves it to the end. The arrow keys Right and Left
-       bless and send back. MVP reads the comments only of the card on screen and the next one, and no dependency
+       while a line waits, and names it. Park on a parked issue moves it to the end. The arrow keys Right and Left
+       bless and send back. MVP reads the comments only of the issue on screen and the next one, and no dependency
        links, so the phone spends little of the rate limit. <b>List</b> and <b>Plan</b> show everything else.</p>
     <p><b>No network:</b> go on. Your answers stay on this device and go out when it is back, also if you close the page and
-       open it again. If a card changed somewhere else after you read it, your answer is not written, and the page says so.
+       open it again. If an issue changed somewhere else after you read it, your answer is not written, and the page says so.
        The page opens with no network only where its host serves the file <code>sw.js</code> beside it; else keep the tab open.</p>
   </section>
 
@@ -1009,17 +1017,17 @@ button.t-box { cursor: pointer; }
           token does not cover it. Only that repository stops; the others still work (chapter 6).</li>
       <li><b>owner/name: GitHub refused the access (403):</b> the token covers the repository, but without
           "Issues: Read and write". Only that repository stops.</li>
-      <li><b>A yellow light, "It has no card of the flow":</b> the repository has no issue with the label
+      <li><b>A yellow light, "It has no issue of the flow":</b> the repository has none with the label
           <code>se:package</code>. Most often the name is wrong: remove it from the list at the top, and add the right one.</li>
       <li><b>The API address was refused:</b> the page address had a test setting. Open the plain file.</li>
       <li><b>Problems</b> (the last header of the list): the opened row names what is wrong:
         <ul>
           <li><b>two state labels:</b> the issue has two of the <code>se:</code> state labels. Remove one on GitHub.</li>
-          <li><b>has no estimate_min in its front matter:</b> every open item carries its estimate. The item is not
+          <li><b>has no estimate_min in its front matter:</b> every open issue carries its estimate. The issue is not
               offered and never counts as zero minutes. The agent that owns it adds the estimate.</li>
           <li><b>state se:sent-back has no answer comment</b> (or <code>se:input-blessed</code>): the label says that someone answered, but the issue has no answer comment
               from the cockpit. Most often the label was set by hand. Set the label that fits the real state, for
-              example <code>se:design</code>, or answer the item again in the cockpit.</li>
+              example <code>se:design</code>, or answer the issue again in the cockpit.</li>
           <li><b>does not fit the newest answer comment:</b> the label and the newest answer disagree, for example
               <code>se:sent-back</code> after a bless. Set the label that fits the answer.</li>
         </ul>
@@ -1029,8 +1037,8 @@ button.t-box { cursor: pointer; }
 
   <section data-chapter-body="repos" hidden>
     <h3>6. Several repositories</h3>
-    <p>Each work item lives in the repository it belongs to. The cockpit reads a list of repositories and shows
-       their items in one list. An opened row names its repository; the Plan tab has one group per repository.</p>
+    <p>Each issue lives in the repository it belongs to. The cockpit reads a list of repositories and shows
+       their issues in one list. An opened row names its repository; the Plan tab has one group per repository.</p>
     <ul>
       <li>The list is at the top of the page: <b>+</b> adds a repository, and shows what the flow needs there, step by step, with a link for each;
           <b>Remove</b> takes one off. It stays on this
@@ -1050,21 +1058,21 @@ button.t-box { cursor: pointer; }
 
   <section data-chapter-body="cache" hidden>
     <h3>7. The cache</h3>
-    <p>The page keeps the last read in this browser (IndexedDB): each card and its comments whole, as GitHub sent
+    <p>The page keeps the last read in this browser (IndexedDB): each issue and its comments whole, as GitHub sent
        them, the dependency links, and the ETag of each request. Nothing is cut and nothing the page computed is
        kept.</p>
     <ul>
       <li>On a reload, the page shows the saved state at once. The lights stay grey until GitHub has confirmed it.
           Then it asks each repository once, with its ETag. Nothing changed: GitHub answers 304, which costs no
           rate.</li>
-      <li>On a change, the page reads only the cards that changed since the last read, and their comments and links. It
+      <li>On a change, the page reads only the issues that changed since the last read, and their comments and links. It
           writes only their records into the cache.</li>
-      <li>The whole list of open cards is read again every five minutes at most, for the dependency links, and only while
+      <li>The whole list of open issues is read again every five minutes at most, for the dependency links, and only while
           List or Plan is open. It and the calibration file are asked with their ETags; a 304 keeps the saved copy.</li>
       <li>Offline, the saved state shows with the reason at the top. The page tries again by itself.</li>
-      <li>A new version of the page uses the same cache: at each start it checks every card afresh from its saved
-          copy, with no request. Each card is checked by the template version it names.</li>
-      <li>A card the page has not read in full counts as not read yet, never as a problem.</li>
+      <li>A new version of the page uses the same cache: at each start it checks every issue afresh from its saved
+          copy, with no request. Each issue is checked by the template version it names.</li>
+      <li>An issue the page has not read in full counts as not read yet, never as a problem.</li>
       <li>Another repository list or another token makes the cache unfit; the page then reads everything once and
           keeps it again.</li>
       <li><b>Clear cache</b> in Settings deletes the cache and reads everything again.</li>

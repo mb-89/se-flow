@@ -2,11 +2,11 @@
   "version": 2,
   "roles": {
     "person": "a person, in the page or with node",
-    "agent": "a worker: an agent in a session the integrator starts, given one card; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the card's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: when the bell rings, once an hour, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no card itself",
+    "agent": "a worker: an agent in a session the integrator starts, given one issue; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the issue's repository",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: when they speak to it, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for: the round picks the work and decides the box of each card, a run or a session; it works no card itself",
-    "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one card of the repository it runs in",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for, looks by a timer of its own between them, and closes down after some looks with no work and no worker: the round picks the work and decides the box of each issue, a run or a session; it works no issue itself",
+    "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one issue of the repository it runs in",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -101,7 +101,7 @@
       "by": [
         "person"
       ],
-      "means": "a person wants it done first, ready or not: it and every open card it depends on, directly or through others, go first",
+      "means": "a person wants it done first, ready or not: it and every open issue it depends on, directly or through others, go first",
       "label": "se:urgent"
     },
     "with-person": {
@@ -114,7 +114,7 @@
     }
   },
   "github": {
-    "note": "How a card is kept on GitHub. A card is an open issue with the card label; its state is its one state label, ready has none, and a closed card is done. A milestone is an issue with the milestone label. The claim is its state, design or build, and a comment that names its owner: a run of a workflow or a session; a runner's claim has the claim label too. A claim ends with its owner. The suspect label is of an earlier version: a pull, a push and a release take it off. A comment by a trusted writer that starts with one of the stop words says a run stopped on the card: the runner leaves it to a session.",
+    "note": "How the flow keeps its issues on GitHub. An open issue with the label of the flow is one of them; its state is its one state label, ready has none, and a closed issue is done. A milestone is an issue with the milestone label. The claim is its state, design or build, and a comment that names its owner: a run of a workflow or a session; a runner's claim has the claim label too. A claim ends with its owner. The suspect label is of an earlier version: a pull, a push and a release take it off. A comment by a trusted writer that starts with one of the stop words says a run stopped on the issue: the runner leaves it to a session.",
     "card": "se:package",
     "milestone": "se:milestone",
     "claim": "se:runner",
@@ -414,12 +414,12 @@
       "by": [
         "person"
       ],
-      "takes": "cards that wait for a person",
+      "takes": "issues that wait for a person",
       "order": "review",
       "filters": [
         {
           "id": "good_form",
-          "label": "its form holds: a broken card is named apart",
+          "label": "its form holds: a broken issue is named apart",
           "new": true
         }
       ]
@@ -453,7 +453,7 @@
         },
         {
           "id": "good_form",
-          "label": "its form holds: a broken card is named apart",
+          "label": "its form holds: a broken issue is named apart",
           "new": true
         },
         {
@@ -464,16 +464,16 @@
       ],
       "order": "work",
       "claim": "label, and a comment that names its owner",
-      "gives": "the card and the chapters to deliver"
+      "gives": "the issue and the chapters to deliver"
     }
   },
   "order": {
-    "algorithm": "the work: tiers first; inside a tier, cost of delay divided by size: the card whose wait costs most per hour of work goes first. The person's queue: the first key in which two cards differ decides",
+    "algorithm": "the work: tiers first; inside a tier, cost of delay divided by size: the issue whose wait costs most per hour of work goes first. The person's queue: the first key in which two issues differ decides",
     "work": {
       "tiers": [
         {
           "id": "urgent",
-          "label": "urgent, or on the path to an urgent card",
+          "label": "urgent, or on the path to an urgent issue",
           "best": "high"
         },
         {
@@ -485,7 +485,7 @@
       "terms": [
         {
           "id": "behind",
-          "label": "open cards behind it, up to 10",
+          "label": "open issues behind it, up to 10",
           "weight": 3
         },
         {
@@ -517,8 +517,13 @@
           "best": "high"
         },
         {
+          "id": "phone",
+          "label": "not a design for a human, which is done in a session (with-person)",
+          "best": "high"
+        },
+        {
           "id": "urgent",
-          "label": "urgent, or on the path to an urgent card",
+          "label": "urgent, or on the path to an urgent issue",
           "best": "high"
         },
         {
@@ -528,7 +533,7 @@
         },
         {
           "id": "opens",
-          "label": "the most open cards wait on it",
+          "label": "the most open issues wait on it",
           "best": "high"
         },
         {
@@ -542,7 +547,7 @@
           "best": "low"
         }
       ],
-      "ties": "plan order: repository, package id, number"
+      "ties": "plan order: repository, the issue's id, number"
     },
     "ties": "plan order, then the lower issue number",
     "sample": [
@@ -617,7 +622,7 @@
     {
       "id": "price_urgent_behind",
       "value": 5,
-      "does": "For the price only: a card with this many open cards behind it goes on the standard API at once, not in a batch. It does not change the order."
+      "does": "For the price only: an issue with this many open issues behind it goes on the standard API at once, not in a batch. It does not change the order."
     },
     {
       "id": "depth",
@@ -627,13 +632,13 @@
     {
       "id": "review_floor",
       "value": 3,
-      "does": "The low mark of the person's queue. Fewer cards than this wait for the person: a design may run one step further out than depth.",
+      "does": "The low mark of the person's queue. Fewer issues than this wait for the person: a design may run one step further out than depth.",
       "new": true
     },
     {
       "id": "review_ceiling",
       "value": 10,
-      "does": "The high mark of the person's queue: the cards that wait for the person, parked ones too, and those a worker has now, which will wait too. Above it no new design starts. Builds of blessed inputs, cards the person sent back and urgent cards still go. --lift leaves the mark out for one run, when the person asks for it.",
+      "does": "The high mark of the person's queue: the issues that wait for the person, parked ones too, and those a worker has now, which will wait too. Above it no new design starts. Builds of blessed inputs, issues the person sent back and urgent issues still go. --lift leaves the mark out for one run, when the person asks for it.",
       "new": true
     },
     {
@@ -644,31 +649,43 @@
     },
     {
       "id": "max_workers",
-      "value": 3,
+      "value": 10,
       "does": "How many worker sessions the integrator keeps going at once, and how many runs of the runner beside them.",
       "new": true
     },
     {
       "id": "integrators_per_repo",
       "value": 1,
-      "does": "How many integrator sessions the dispatcher keeps for each repository with open cards on the plan.",
+      "does": "How many integrator sessions the dispatcher keeps for each repository with open issues on the plan.",
+      "new": true
+    },
+    {
+      "id": "idle_looks",
+      "value": 4,
+      "does": "After so many looks in a row with no work and no worker at work an integrator closes down.",
+      "new": true
+    },
+    {
+      "id": "idle_look_min",
+      "value": 45,
+      "does": "Minutes after which an integrator looks by itself, for work and at its workers. Less than an hour keeps the saved context of the session, which makes a look cheap.",
       "new": true
     },
     {
       "id": "claim_silent_min",
       "value": 90,
-      "does": "Minutes without a change on a card that a session holds, before the round asks the integrator to look whether that session still lives.",
+      "does": "Minutes without a change on an issue that a session holds, before the round asks the integrator to look whether that session still lives.",
       "new": true
     },
     {
       "id": "sent_back_limit",
       "value": 2,
-      "does": "A card the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
+      "does": "An issue the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
     },
     {
       "id": "batch",
       "value": "on",
-      "does": "The API box sends cards that are not urgent to the Message Batches API at half the price; the answer comes within 24 h.",
+      "does": "The API box sends issues that are not urgent to the Message Batches API at half the price; the answer comes within 24 h.",
       "new": true
     }
   ],
@@ -682,13 +699,13 @@
         },
         {
           "id": "fits_open",
-          "label": "A find of an agent that fits an open card?",
+          "label": "A find of an agent that fits an open issue?",
           "kind": "decision",
           "new": true
         },
         {
           "id": "attach",
-          "label": "It goes on that card as a comment; no new card",
+          "label": "It goes on that issue as a comment; no new issue",
           "new": true
         },
         {
@@ -786,7 +803,7 @@
         [
           "kind",
           "linked",
-          "package"
+          "issue"
         ],
         [
           "linked",
@@ -820,27 +837,28 @@
         },
         {
           "id": "talk",
-          "label": "The person comes first. They want to work on a project or its issues? That sentence is the go: do the look at once, with no question. Else answer them, put what they want done in as a card, tell them what waits for them. Work no card, claim none, merge none",
+          "label": "The person comes first. They want to work on a project or its issues? That sentence is the go: do the look at once, with no question. Else answer them, put what they want done in as an issue, tell them what waits for them. Work no issue, claim none, merge none",
           "new": true
         },
         {
-          "id": "bell",
-          "label": "Only when the person asks for the bell: make it, one scheduled task that writes to this session every hour. Nothing else starts by itself",
+          "id": "look",
+          "label": "The person wants to work on a project, says look or go on, or asks later how it stands: look first, before any integrator",
           "new": true
         },
         {
           "id": "work",
-          "label": "The bell rings (the person wants to work on a project, says look or go on, asks later how it stands, or the timer they switched on): which repositories have work for an agent?",
+          "label": "Does a repository have work that an agent can do now?",
+          "kind": "decision",
           "new": true
         },
         {
           "id": "wake",
-          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: the bell was the go",
+          "label": "Only for each repository that has work: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: their word was the go",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Tell the person in one line what you started or replaced, else nothing, and end your turn, so you are free",
+          "label": "Tell the person in a few lines what you started, woke or replaced, or that agents have nothing to do, and which issues wait for them in the cockpit, with its link. End your turn, so you are free",
           "new": true
         }
       ],
@@ -851,15 +869,21 @@
         ],
         [
           "talk",
-          "bell"
+          "look"
         ],
         [
-          "bell",
+          "look",
           "work"
         ],
         [
           "work",
-          "wake"
+          "wake",
+          "yes"
+        ],
+        [
+          "work",
+          "sleep",
+          "no"
         ],
         [
           "wake",
@@ -875,13 +899,13 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started by the integrator with the worker agent: one card, its phase, and the integrator's session",
+          "label": "Started by the integrator with the worker agent: one issue, its phase, and the integrator's session",
           "kind": "end",
           "new": true
         },
         {
           "id": "claimed",
-          "label": "Claimed the card?",
+          "label": "Claimed the issue?",
           "kind": "decision",
           "new": true
         },
@@ -897,7 +921,7 @@
         },
         {
           "id": "work",
-          "label": "Work your card: the chapters pull names; read your own card and what it links, no other card",
+          "label": "Work your issue: the chapters pull names; read your own issue and what it links, no other issue",
           "new": true
         },
         {
@@ -907,7 +931,7 @@
         },
         {
           "id": "report",
-          "label": "Message the integrator: the card, its state now, what you checked, what is open; then end",
+          "label": "Message the integrator: the issue, its state now, what you checked, what is open; then end",
           "new": true
         }
       ],
@@ -961,7 +985,7 @@
         },
         {
           "id": "round",
-          "label": "Ask for the round: it picks the work, decides between an API run and a session for each card, lets in what the rule allows, and answers with a short list",
+          "label": "Ask for the round: it picks the work, decides between an API run and a session for each issue, lets in what the rule allows, and answers with a short list",
           "new": true
         },
         {
@@ -986,8 +1010,26 @@
           "new": true
         },
         {
-          "id": "sleep",
-          "label": "End your turn, in one line. The dispatcher's message or a worker's report starts the next round. Set no wake, make no scheduled task and never end yourself: the person closes you",
+          "id": "last",
+          "label": "Was it your last look, each with no work and with no worker of yours at work?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "timer",
+          "label": "Set one timer to yourself, unless the person said otherwise (another time, more looks, none, stay open). End your turn, in one line. Each message that comes before it starts a round, also a worker's word that it has claimed",
+          "new": true
+        },
+        {
+          "id": "rings",
+          "label": "The timer rings: look for work, and at each worker of yours. Is there work, or has a worker died?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "close",
+          "label": "Tell the dispatcher in one line that you found no work, and close down",
+          "kind": "end",
           "new": true
         }
       ],
@@ -1029,12 +1071,32 @@
         ],
         [
           "again",
-          "sleep",
+          "last",
           "no"
         ],
         [
-          "sleep",
-          "round"
+          "last",
+          "close",
+          "yes"
+        ],
+        [
+          "last",
+          "timer",
+          "no"
+        ],
+        [
+          "timer",
+          "rings"
+        ],
+        [
+          "rings",
+          "round",
+          "yes"
+        ],
+        [
+          "rings",
+          "last",
+          "no"
         ]
       ]
     },
@@ -1042,13 +1104,13 @@
       "nodes": [
         {
           "id": "started",
-          "label": "Started for one card, by the integrator's round or by a person: the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
+          "label": "Started for one issue, by the integrator's round or by a person: the inputs card and ask (the run's name carries ask). It first ends the claims whose owner has ended",
           "kind": "end",
           "new": true
         },
         {
           "id": "may_take",
-          "label": "May the runner take the card now? (pull --as runner --card <n>)",
+          "label": "May the runner take the issue now? (pull --as runner --card <n>)",
           "kind": "decision",
           "new": true
         },
@@ -1059,7 +1121,7 @@
         },
         {
           "id": "claim",
-          "label": "Claim the card: a comment that names this run, and the claim label",
+          "label": "Claim the issue: a comment that names this run, and the claim label",
           "new": true
         },
         {
@@ -1070,18 +1132,18 @@
         },
         {
           "id": "acknowledged",
-          "label": "The agent acknowledged? (Claude Code installed, the project's agent_setup ran, one short answer on the card's model)",
+          "label": "The agent acknowledged? (Claude Code installed, the project's agent_setup ran, one short answer on the issue's model)",
           "kind": "decision",
           "new": true
         },
         {
           "id": "work",
-          "label": "The agent works the card under work_minutes, in a job that may not write on GitHub; the log of the run shows its steps",
+          "label": "The agent works the issue under work_minutes, in a job that may not write on GitHub; the log of the run shows its steps",
           "new": true
         },
         {
           "id": "hand_in",
-          "label": "Hand in: push, or stop on the card; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the card. The integrator reads the outcome (watch) and the card's comment",
+          "label": "Hand in: push, or stop on the issue; or release it with the kind (api-closed, sign-in, setup, platform), never a failure of the issue. The integrator reads the outcome (watch) and the issue's comment",
           "new": true
         }
       ],
@@ -1133,8 +1195,8 @@
     "overview": {
       "nodes": [
         {
-          "id": "bell",
-          "label": "The bell: the person says look, or a timer rings once an hour, where they switched it on",
+          "id": "go",
+          "label": "The person says that the work goes on",
           "kind": "end",
           "person": true
         },
@@ -1144,7 +1206,7 @@
         },
         {
           "id": "integrator",
-          "label": "One integrator for each repository, always a session: it is woken or started, and does its round"
+          "label": "One integrator for each repository, always a session: it is woken or started, does its round, and looks again by its own timer"
         },
         {
           "id": "box",
@@ -1210,7 +1272,7 @@
       ],
       "edges": [
         [
-          "bell",
+          "go",
           "dispatcher"
         ],
         [
@@ -1326,31 +1388,31 @@
     {
       "cmd": "new <kind> <file>",
       "who": "person, agent",
-      "says": "Checks it like the page form; refused with every missing field at once. With attach, puts a find on an open card that it fits instead.",
+      "says": "Checks it like the page form; refused with every missing field at once. With attach, puts a find on an open issue that it fits instead.",
       "json": true
     },
     {
       "cmd": "pull --as <role>",
       "who": "person, agent, runner",
-      "says": "The next card for that role and the chapters to deliver, or why there is none. For a review: its questions to the person first, then the choices the worker made.",
+      "says": "The next issue for that role and the chapters to deliver, or why there is none. For a review: its questions to the person first, then the choices the worker made.",
       "json": true
     },
     {
       "cmd": "waiting",
       "who": "person, dispatcher, integrator",
-      "says": "What waits for the person, most valuable first: each card's questions, then the choices the worker made. It only lists; the answers are the person's.",
+      "says": "What waits for the person, most valuable first: each issue's questions, then the choices the worker made. It only lists; the answers are the person's.",
       "json": true,
       "new": true
     },
     {
-      "cmd": "claim <card>",
+      "cmd": "claim <issue>",
       "who": "agent",
-      "says": "A worker session claims its card once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
+      "says": "A worker session claims its issue once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
       "json": true,
       "new": true
     },
     {
-      "cmd": "release <card>",
+      "cmd": "release <issue>",
       "who": "agent, integrator, person",
       "says": "Ends a claim the tool cannot judge: your own when you stop, or with --owner that of a session you know has ended. A claim of a run that lives stays.",
       "json": true,
@@ -1359,40 +1421,47 @@
     {
       "cmd": "end-dead-claims",
       "who": "integrator, person",
-      "says": "One look at the claims: ends those of runs that GitHub says have ended, so their cards go back to the queue, and names those it cannot judge, such as a session's.",
+      "says": "One look at the claims: ends those of runs that GitHub says have ended, so their issues go back to the queue, and names those it cannot judge, such as a session's.",
       "json": true,
       "new": true
     },
     {
       "cmd": "round",
       "who": "integrator",
-      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, starts the merge of blessed outputs, decides for each ready card between a run, the batch and a session, starts the runs, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
+      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, starts the merge of blessed outputs, decides for each ready issue between a run, the batch and a session, starts the runs, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "calls",
+      "who": "person, agent",
+      "says": "Which door of this machine (the commands, the server of an agent, a job) asked GitHub how often in the last hour, how many of the calls cost nothing, and what is left of GitHub's hour.",
       "json": true,
       "new": true
     },
     {
       "cmd": "propose",
       "who": "integrator",
-      "says": "What to start now: for each card a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
+      "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
       "json": true,
       "new": true
     },
     {
       "cmd": "start",
       "who": "integrator",
-      "says": "Start the runner for one card with an ask, and watch it until it runs or start_check_min passes: started, or why not.",
+      "says": "Start the runner for one issue with an ask, and watch it until it runs or start_check_min passes: started, or why not.",
       "json": true,
       "new": true
     },
     {
-      "cmd": "close <card>",
+      "cmd": "close <issue>",
       "who": "integrator",
-      "says": "Closes a card that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
+      "says": "Closes an issue that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
       "json": true,
       "new": true
     },
     {
-      "cmd": "look <card>",
+      "cmd": "look <issue>",
       "who": "agent",
       "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it).",
       "json": true,
@@ -1413,55 +1482,55 @@
       "new": true
     },
     {
-      "cmd": "push <card> <file>",
+      "cmd": "push <issue> <file>",
       "who": "person, agent, runner",
-      "says": "Checks the chapters of the target state; refused with every gap, and with every point of a refused hand-in or of the card before that is gone without an answer. A refused push leaves its points on the card.",
+      "says": "Checks the chapters of the target state; refused with every gap, and with every point of a refused hand-in or of the issue before that is gone without an answer. A refused push leaves its points on the issue.",
       "json": true
     },
     {
-      "cmd": "bless <card>",
+      "cmd": "bless <issue>",
       "who": "person",
       "reserved": true,
       "says": "Blesses what waits for the person; with --text, with changes. The comment is the record.",
       "json": true
     },
     {
-      "cmd": "send-back <card>",
+      "cmd": "send-back <issue>",
       "who": "person",
       "reserved": true,
       "says": "Sends back what waits for the person, with --text and the reason.",
       "json": true
     },
     {
-      "cmd": "park <card>",
+      "cmd": "park <issue>",
       "who": "person",
       "reserved": true,
-      "says": "Parks a card that waits for the person, or unparks it with --off.",
+      "says": "Parks an issue that waits for the person, or unparks it with --off.",
       "json": true
     },
     {
-      "cmd": "urgent <card>",
+      "cmd": "urgent <issue>",
       "who": "person",
       "reserved": true,
-      "says": "Marks a card urgent, or takes the mark off with --off.",
+      "says": "Marks an issue urgent, or takes the mark off with --off.",
       "json": true
     },
     {
       "cmd": "gate --event <file>",
       "who": "tool",
-      "says": "The gate on writes from outside: undoes a card write that fails its template, and says why.",
+      "says": "The gate on writes from outside: undoes a write on an issue that fails its template, and says why.",
       "json": false
     },
     {
-      "cmd": "moves <card>",
+      "cmd": "moves <issue>",
       "who": "everyone",
-      "says": "Where the card stands, the moves open from there, and who may make each.",
+      "says": "Where the issue stands, the moves open from there, and who may make each.",
       "json": true
     },
     {
-      "cmd": "help <card>",
+      "cmd": "help <issue>",
       "who": "everyone",
-      "says": "Which filter or key keeps the card from being pulled now. Without a card: every command.",
+      "says": "Which filter or key keeps the issue from being pulled now. Without an issue: every command.",
       "json": true
     },
     {
@@ -1473,13 +1542,13 @@
     {
       "cmd": "check <file>",
       "who": "person, agent, runner",
-      "says": "The page's own checks on a card, before anyone writes it; every problem at once.",
+      "says": "The page's own checks on an issue, before anyone writes it; every problem at once.",
       "json": true
     },
     {
       "cmd": "red <file>",
       "who": "agent, person",
-      "says": "Runs the tests that the Design of a card's text brings, in a scratch worktree of the base (--base, else where the checkout left runner_base): each must fail at its own check before anything is built.",
+      "says": "Runs the tests that the Design of an issue's text brings, in a scratch worktree of the base (--base, else where the checkout left runner_base): each must fail at its own check before anything is built.",
       "json": true,
       "new": true
     },
@@ -1492,13 +1561,13 @@
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner for one card (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the card and writes nothing. --stage watchdog ends the claims whose owner has ended, and names the ones it cannot judge.",
+      "says": "One run of the runner for one issue (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the issue and writes nothing. --stage watchdog ends the claims whose owner has ended, and names the ones it cannot judge.",
       "json": true
     },
     {
       "cmd": "sweep",
       "who": "runner",
-      "says": "The cards that are not urgent, in one batch at half the price; each answer is checked, and pushed as soon as it passes. --resume goes on with a sweep that ended before its cards did.",
+      "says": "The issues that are not urgent, in one batch at half the price; each answer is checked, and pushed as soon as it passes. --resume goes on with a sweep that ended before its issues did.",
       "json": true
     },
     {
@@ -1547,6 +1616,7 @@
     "integrator": [
       "how",
       "round",
+      "waiting",
       "close",
       "watch",
       "settings"

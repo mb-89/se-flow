@@ -6,6 +6,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { propose } = require('../src/node/runner/propose.js');
 const { mk, world } = require('./helpers.js');
+const BUILT = require('./built.js');
 
 const blessed = { comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] };
 const run = (cards, section) => {
@@ -42,7 +43,7 @@ test('R7.d: batch off leaves designs to either box', () => {
 });
 
 test('R8.a: propose --json names the starts', () => {
-  const flow = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'propose', ...a], { encoding: 'utf8', cwd: __dirname });
+  const flow = (...a) => spawnSync(process.execPath, [BUILT, 'propose', ...a], { encoding: 'utf8', cwd: __dirname });
   const r = flow('--fixture', path.join(__dirname, 'fixtures', 'se-shaped.json'), '--json');
   assert.strictEqual(r.status, 0, r.stderr);
   const a = JSON.parse(r.stdout);

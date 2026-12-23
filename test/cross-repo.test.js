@@ -11,6 +11,7 @@ const card = require('../src/card.js');
 const bless = require('../src/template/bless.js');
 const sha256 = require('../src/sha256.js');
 const { tmp } = require('./tmp.js');
+const BUILT = require('./built.js');
 
 const values = settings.resolve(null).values;
 const API = 'https://api.github.com/repos/';
@@ -91,12 +92,12 @@ test('R3.a: pull names the card\'s repository first, and how agent says that is 
   const fs = require('node:fs');
   const file = path.join(tmp(), 'world.json');
   fs.writeFileSync(file, JSON.stringify({ repo: 'mb-89/SE', responses: world() }));
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [BUILT, 'pull', '--as', 'agent', '--fixture', file, '--json'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const a = JSON.parse(r.stdout);
   assert.deepStrictEqual([a.next.card.repo, a.next.card.number, a.next.card.ref], ['mb-89/se-flow', 9, 'mb-89/se-flow#9']);
   assert.strictEqual(Object.keys(a.next.card)[0], 'repo');
-  assert.match(roles.text(roles.how('agent', values)), /clones, branches and opens the pull request in the card's repository/);
+  assert.match(roles.text(roles.how('agent', values)), /clones, branches and opens the pull request in the issue's repository/);
 });
 
 test('R3.c: the provider sees the consumer\'s urgent card: its own blocker goes first', async () => {
@@ -128,11 +129,11 @@ test('R3.a: an issue of another repository that cannot be read still blocks, and
 
 test('R6.e: the dispatcher looks at each repository where an agent has work, and how says so', () => {
   const steps = roles.how('dispatcher', values).procedures[0].steps.join('\n');
-  assert.match(steps, /"work" in the answer of mcp__flow__waiting: for each repository, the cards an agent may take now, those a worker holds, and the outputs that a round can merge/);
+  assert.match(steps, /look first, before any integrator \(mcp__flow__waiting\. [\s\S]*"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge/);
 });
 
 test('R7.b: the card is checked as late as possible, at the claim; how runner says so', () => {
   const t = roles.text(roles.how('runner', values));
   assert.match(t, /pull --as runner --card <n>, at the claim, right before the agent starts/);
-  assert.match(t, /the integrator's round, or a person, starts it for one card of the repository it runs in/);
+  assert.match(t, /the integrator's round, or a person, starts it for one issue of the repository it runs in/);
 });

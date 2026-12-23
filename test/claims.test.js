@@ -66,6 +66,16 @@ test('R3.f: a fresh claim lives through any number of looks, whatever an earlier
   assert.strictEqual(gh.labels(7), 'se:build', 'session two works; no pass ends its claim');
 });
 
+test('R5.a: a label that the person sets while an act writes stays: labels go out one by one, never as a whole list', async () => {
+  const acts = [['pull', [], { role: 'agent' }, 'se:design'], ['push', ['se:design'], { role: 'agent', body: require('../src/template/versions.js').stamp(CARD, CARD, { date: '2026-12-21', event: 'Design', model: 'opus', what: 'The design.' }) }, 'se:wait-input'], ['lease ends', ['se:design'], { role: 'tool', owner: 'session:session_a', note: 'It ended.' }, ''], ['bless', ['se:wait-input'], { role: 'person' }, 'se:input-blessed'], ['send back', ['se:wait-input'], { role: 'person', text: 'Name the file.' }, 'se:sent-back']];
+  for (const [name, labels, opts, left] of acts) {
+    const gh = github([[7, labels]]);
+    gh.before = async (method) => { if (method !== 'GET') { gh.before = null; await gh.request('POST', 'issues/7/labels', { labels: ['mine'] }); } };
+    await gh.act(7, name, opts);
+    assert.strictEqual(gh.labels(7), ['mine', left].filter(Boolean).sort().join(' '), name);
+  }
+});
+
 test('R3.f: a pull and a push take the old mark of the watchdog off', async () => {
   const gh = github([[1, ['se:suspect']], [2, ['se:design', 'se:suspect']]]);
   await gh.act(1, 'pull', { role: 'agent' });

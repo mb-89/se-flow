@@ -81,11 +81,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   card has waited is not a term. A project sets the weights; the tiers and terms are code. (UC3)
 - e. The cards that wait for the person have one order, on the page, in `waiting` and in `pull --as person`: one function, whose
   keys `flow.json` names. The first key in which two cards differ decides. Parked cards come after every unparked one.
-  Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards with no open blocker, those
-  that open most other cards first. Then the shorter estimate, then the card that has not changed for longer, then the
-  plan order. The links are those that GitHub keeps, never the text of a card. Where a text names an open blocker that
-  has no link, `round` and `check --issue` say so. Only a ref, or the id of an open card, counts as a name; any other text is
-  said in one line. (UC5)
+  Then a design with the mark with-person comes after every other card, urgent or not: "everything that we mark as for a
+  human, that probably is something that we do in a session like this and not on the phone" (the person, 23 Dec). The
+  page says on it "for a human: in a session", and it can be blessed there as any other. On a result the mark says only
+  how the work was done. Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards
+  with no open blocker, those that open most other cards first. Then the shorter estimate, then the card that has not
+  changed for longer, then the plan order. The links are those that GitHub keeps, never the text of a card. Where a text
+  names an open blocker that has no link, `round` and `check --issue` say so. Only a ref, or the id of an open card,
+  counts as a name; any other text is said in one line. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the
@@ -97,7 +100,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   GitHub counts the questions of the person's page and of all their sessions together. Once 4,000 are used in an hour, a
   session's reads answer from the copy until the hour is over, and the answer says so: the rest is the person's.
   Each read of all cards also writes the cards that wait for the person, with the time, into a small file beside the
-  copy: another program shows them from there and never asks GitHub. (UC3, UC5)
+  copy: another program shows them from there and never asks GitHub. Each door, which is the page, the commands, the server of
+  an agent and a job, counts its own calls of the last hour as totals: how many, how many were conditional, and how many GitHub
+  answered with "not changed", and it keeps what GitHub said last of the hour. `calls` says it for the doors of a machine, and a
+  job writes it into its log. A read of all cards takes a blocker from the card's text where GitHub's counts at both ends agree
+  with it. A round's own questions are conditional too. Labels go out as those to add and those to remove,
+  never as the whole list: a label that the person sets in that moment stays. (UC3, UC5)
 - h. A card whose form is broken is in no queue, on the page as in every command, and each names it apart. A worker still
   takes one that was sent back, to repair it. (UC3, UC5)
 
@@ -105,7 +113,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - a. `push` checks the chapters of the target state and refuses with every gap. `check` with the card asks the same function, so
   it names everything that push would refuse, and the template holds every part push asks for. Each update adds a row to
   `## Versions`: the date, what changed, and who made it, which push fills in. Nothing asks an agent for its model, and
-  the tool writes none into a card's text. (UC4)
+  the tool writes none into a card's text. A line that a hand-in adds or changes holds no secret, no email address, no
+  name of a machine or of a company's own GitHub, and no home path with the name of a user; an invented value and code
+  stop nothing. The refusal names the line and the kind, never the text. The same holds for the text and the title of a new
+  issue, and for a find, an answer and the evidence of a second look that a command writes. The one door of the commands and the jobs reads each
+  text once more before it goes to GitHub: a comment goes out with a … in the place of private data. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a branch through GitHub's
   API, so there the claim makes it with `git push`. Each text that an agent gets names the project's own base
@@ -157,7 +169,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - g. The person's answer is for the text it was given on. A line whose text has changed has no answer, in any view. What the
   person typed stays with its card: over a write that failed, and over Park. (UC5)
 - h. When an agent answers a note of the person, its answer stands folded over the card, headed "Answer to:" and the first
-  words of the note. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
+  words of the note. A find that an agent put on the card since its last hand-in (R2.d) stands there too, headed by its first
+  sentence, so the person knows of it before they answer. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
   blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)
@@ -176,6 +189,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   restart of the page, and go out by themselves when it is back. So does what the person has typed. Right before it writes, the page
   reads the card. If its state or its text is no longer the one the answer was given on, the page writes nothing, throws
   the answer away and says so in one short sentence.
+  The tabs of a browser share the answers: one tab sends each of them once, and every tab hears what became of it, also one that
+  opens later. An answer that GitHub refuses brings its card back with the reason. A card stays away only while its answer waits or
+  is written. Where the browser cannot keep an answer, the page sends it from its memory, and one sentence says to leave it open.
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
   under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
@@ -197,7 +213,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   output waits for the person where they see the change, where an open point asks them for a decision, where they set the
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
-  second time it waits for them, with the reason. At most `max_workers` cards wait for a rework at once, the one that most
+  second time it waits for them, with the reason. Where each row that is not green ends with `In the way: <why>`, it waits for
+  them at once, with that sentence: a worker could do no more. What is `Missing:` alone is no reason, and neither is the text of the
+  template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. At most `max_workers` cards wait for a rework at once, the one that most
   others wait for first.
   A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
   or the tool on the base, or a repository variable `FLOW_<NAME>`; and each
@@ -217,7 +235,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
-  most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
+  most; then it waits for the person with one sentence. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
+  looks again. A yes with changes sends it back for the changes, and the new
   output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
   output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no
@@ -238,14 +257,20 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 - s. The list is one table with one level of headers, from the start by the state of the card: what waits for the
   person, what is being worked on, the buffer, what is blocked, and the problems. They fold, and one with no card to
-  show is not there. A folded row shows the rank, the title, the shares of green, yellow and red, the group, the
+  show is not there. Only the header of the buffer stands with no card too, as "Buffer (0)", once every repository is read; it has nothing to unfold. A folded row shows the rank, the title, the shares of green, yellow and red, the group, the
   buttons, and "parked" on a parked card. The opened row shows every other attribute, and the card. The group is an
   attribute of the card: `group` in its front matter as it stands, else its ID up to the first dot. Rank 1 is the most
   important: what waits for the person in the order of m, what a worker can start in the order of R3.c, then what is
-  being worked on, what is blocked and the problems; the parked cards last. A number that is not read yet shows as "?", never as 0, and
+  being worked on, what is blocked and the problems; the parked cards last. The header of the buffer also says how many
+  issues the agents finished a step of in the last 60 minutes, "N done in the last hour", with 0 too: a design or a result handed in, or
+  the issue closed as completed, each issue once; what the person does counts nothing. It asks for the new comments only where an issue has changed, goes down by
+  the clock, and is not there while the page cannot read each repository. A number that is not read yet shows as "?", never as 0, and
   a count of cards that are not all read has a plus; both fill in by themselves. The list starts by rank, and sorts by each
   column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
-  nothing, filters by the values of each field and by words, and picks the columns. The device remembers all of it,
+  nothing, filters by the values of each field and by words, and picks the columns. The words are the filter language of SE and
+  obs-html: a word, `name: value` with the name of a column, and, or, not, brackets and `*`. It reads no `/pattern/`: no text of a
+  filter may lock the page. Another word before a colon is a word like each other. A text that cannot be
+  read keeps the last filter that could, and one line says why. The device remembers all of it,
   and the folds. A filter only hides rows: it loses no typed text and no answer, and changes nothing in MVP. A tap
   beside the open menu only closes it. Park, a sort and a new grouping leave the page where it is. One comment box is
   open at a time. (UC5)
@@ -292,17 +317,21 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and a run or a sweep that was started for one does not take it. Below the mark, only as many designs start as it
   leaves places for. The answer says why and what to do instead. Builds of blessed inputs, cards the person sent back
   and urgent cards still go. `--lift` leaves the mark out for one run, when the person asks for it. (UC3, UC5, UC6, UC7)
-- e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. A plain session does as well: told to work on the project or its issues, it
-  becomes the dispatcher by itself, by what the tool's server says to every session (R8.d); for a small direct question it stays what it is. The person may name several
+- e. The person starts one agent, the dispatcher (`how dispatcher`), and talks to it. A plain session does as well: told to work on the project or its issues, or only to go on
+  ("let's continue", "what's next"), it goes by the flow before any other tool's next step and becomes the dispatcher by itself, by what the tool's server says to every session (R8.d); for a small direct question it stays what it is. The person may name several
   projects: `waiting` looks into each, and one that the session may not read gets its integrator all the same. Their sentence that they want to work is the go, as is a
   later "look" or "go on": the look comes at once, and where there is work the integrator starts with no question before it, unless they said to start nothing. No agent asks for
   a go-ahead for a step of its `how`; it asks only for the person's acts and answers. It stays free for them: it works no card
-  and waits for no other agent. For each repository with work it starts one integrator, as a session of its own titled
-  `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
-  hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
-  the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work, an output that a round can merge too; the dispatcher wakes the
-  integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
-  and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
+  and waits for no other agent. At the end of a look it says what it started, and which issues wait for them in the page, with its link. For each repository with work it starts one integrator, as a session of its own titled
+  `integrator <owner>/<name>`, so the person sees it. The dispatcher looks when the person speaks to it, and nothing
+  else starts an integrator. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work now: an issue
+  that a worker may take, a claim that nobody seems to work any more, an output for the merge. An output that a finished look of
+  the merge left to the person is no work until it changes. The look comes before any integrator: only where there is work does
+  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one. Where there is none, it starts
+  none and wakes none, and says so, with what waits for the person. That message and the reports of its workers start the rounds of the integrator.
+  It also ends each turn with one timer to itself, of `idle_look_min`: then it looks for work and at its workers. Work or a dead worker starts a round. After
+  `idle_looks` looks in a row with no work and no worker at work it tells the dispatcher and closes itself. The person may say it another way, to either of the two. No scheduled
+  task rings: the session it starts has no session tools, so it can start and wake nobody (tried; to try again when the tools change). A session keeps the tool of its checkout. So `round` compares it with the one
   on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
   tells the dispatcher, which starts a new one in its place. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
@@ -395,7 +424,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one table: one tool for each act, with what `flow.json` says of it, and whether it writes and what. An act that is the
   person's (`reserved`: bless, send back, park, urgent) is no tool, and the server speaks for an agent whatever its
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool works on
-  the project's repository. (UC3, UC4, UC8)
+  the project's repository. A session that starts in a folder above several checkouts has no such server. There the dispatcher
+  runs the commands of `how` in the shell, and the file of a checkout finds its project by its own place. (UC3, UC4, UC6, UC8)
 - f. The server serves one role: `how` sets it, or `mcp --role`. Then it has the tools `flow.json` names for that role, and
   refuses any other, with whose it is. It keeps the role for its session, so a server that starts again knows it; another
   session, and a server with `--role`, never take it from there. The rules of a project may not count in a cloud session, and an agent file is only a

@@ -34,6 +34,6 @@ const LABEL_COLOR = 'ededed';
 const SECRET = 'ANTHROPIC_API_KEY';
 const CREDITS = 'In claude.ai, open Settings, Billing, "API credits", and link the plan to a Console organization.';
 const PULLS = 'In the repository, open Settings, Actions, General. Under "Workflow permissions", tick "Allow GitHub Actions to create and approve pull requests". Without it a build is handed in without its pull request.';
-const rule = (base) => `A rule of ${base} (Settings, Rules) may ask for a pull request, for the jobs of that workflow as required checks, and for branches that are up to date: the tool meets these three, and needs no place in the list of who may pass the rule by. It cannot meet a required approval, or a check of another workflow: then each blessed card waits for you, and says so.`;
+const rule = (base) => `A rule of ${base} (Settings, Rules) may ask for a pull request, for the jobs of that workflow as required checks, and for branches that are up to date: the tool meets these three, and needs no place in the list of who may pass the rule by. It cannot meet a required approval, or a check of another workflow: then each blessed issue waits for you, and says so.`;
 
 module.exports = { DEV_URL, WORKFLOWS, labelsOf, LABEL_COLOR, SECRET, CREDITS, PULLS, rule };

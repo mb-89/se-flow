@@ -58,6 +58,30 @@ test('R3.g: with no copy, a command asks 107 answers, and not one for each of th
   assert.deepStrictEqual(out, all([107, 0], [151, 0]), '[counted, free]');
 });
 
+test('R3.g, R3.e: the links decide what a card waits for, never its text: two cards whose texts name the blocker of the other', async () => {
+  const w = begin();
+  const first = await source.cardsFor({ repo: w.h.repo });
+  const [a, b, c, d] = ready(w.h).map((i) => i.number).filter((n) => { const x = first.plan.card(n); return x && !x.blockedBy.length && !x.blocking.length; }).slice(0, 4);
+  const text = (n, v) => w.h.edit(n, { body: `---\nid: X${n}\nblocked_by: ["#${v}"]\n---\n` });
+  const blockers = async () => { const src = await source.cardsFor({ repo: w.h.repo, now: true }); return [c, d].map((n) => src.plan.card(n).blockedBy.map((r) => Number(r.split('#')[1]))); };
+  assert.deepStrictEqual(await blockers(), [[], []]);
+  w.h.link(c, a);
+  w.h.link(d, b);
+  text(c, b);
+  text(d, a);
+  assert.deepStrictEqual(await blockers(), [[a], [b]], 'every count agrees with the texts, and the texts are wrong');
+});
+
+test('R3.g, R5.o: the look for the person asks for no comment of an output whose repository has other work already', async () => {
+  const w = begin('depth: 2\nmerge: "on"\nvisible: "README.md"\n');
+  const free = (await source.cardsFor({ repo: w.h.repo })).cards.filter((c) => c.state === 'ready' && !c.blockedBy.length).slice(0, 8).map((c) => c.number);
+  for (const n of free) { w.h.label(n, 'none', 'se:wait-output'); w.h.edit(n, { comments: 1 }); }
+  w.h.counted = [];
+  const { work } = await w.run([...COMMANDS.waiting, '--now']);
+  assert.ok(work['mb-89/se'] >= 1);
+  assert.deepStrictEqual(w.h.counted.filter((p) => free.some((n) => p.endsWith(`/${n}/comments`))), []);
+});
+
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
   const w = begin();
   await w.each();
@@ -192,7 +216,7 @@ test('R3.g: a repository has one copy, whatever the case of its name, and a writ
   assert.deepStrictEqual(await again('mb-89/se'), [0, 0]);
   await write('mb-89/se', ready(w.h)[0].number);
   assert.deepStrictEqual(await again('MB-89/SE'), [0, 7]);
-  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
+  assert.deepStrictEqual(fs.readdirSync(process.env.FLOW_CACHE).filter((f) => f !== 'calls').sort(), ['last-write', 'mb-89__se.json', 'mb-89__se.waiting.json']);
   const { storeOf } = require('../src/node/round.js');
   storeOf('mb-89/SE').set({ told: ['x'] });
   assert.deepStrictEqual(storeOf('mb-89/se').get(), { told: ['x'] });
@@ -296,7 +320,7 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     const w = begin();
     await w.run(COMMANDS.waiting);
     fs.writeFileSync(w.file('last-write'), '');
-    fs.writeFileSync(w.file('usage.json'), '{}');
+    fs.writeFileSync(w.file('calls'), '');
     fs.utimesSync(w.file('last-write'), new Date(0), new Date(0));
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, true, 'the copy is fresh');
     // As the kernel answers for a file that is not ours, and for a folder that is not.
@@ -304,7 +328,7 @@ test('R3.g: a last-write of another user stops no mark: a new file takes its pla
     await write(w.h.repo, ready(w.h)[0].number);
     t.mock.restoreAll();
     assert.strictEqual((await source.cardsFor({ repo: w.h.repo })).copied, false, locked.join());
-    assert.ok(fs.existsSync(w.file('usage.json')), 'the count of the hour is no copy');
+    assert.ok(fs.existsSync(w.file('calls')), 'the count of the hour is no copy');
   }
 });
 
@@ -315,7 +339,9 @@ test('R3.g: the copy that an older version left under the name in GitHub\'s case
   await w.run(COMMANDS.waiting);
   assert.strictEqual(mode(), 0o700);
   fs.rmSync(process.env.FLOW_CACHE, { recursive: true });
-  require('../src/node/cache.js').count(100, Date.now() / 1000 + 1800);
+  const calls = require('../src/node/calls.js');
+  calls.count({}, null);
+  calls.lastHour();
   assert.strictEqual(mode(), 0o700, 'also where the count of the hour is the first file');
   await w.run(COMMANDS.waiting);
   fs.writeFileSync(w.file('mb-89__SE.json'), '{}');
@@ -466,7 +492,7 @@ test('R3.g: once 4,000 questions of the hour are used, a session reads the copy 
   await write(w.h.repo, ready(w.h)[0].number);
   assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0, 'what this machine wrote itself, it reads');
   // The hour is over: the count of the last one says nothing.
-  fs.writeFileSync(w.file('usage.json'), JSON.stringify({ used: 4900, reset: Date.now() - 1000 }));
+  fs.writeFileSync(w.file('calls'), JSON.stringify({ door: 'commands', minutes: [], rates: { core: { used: 4900, reset: Date.now() - 1000 } } }) + '\n');
   w.later();
   assert.ok(await asked(() => w.run(COMMANDS.waiting)) > 0);
 });

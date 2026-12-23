@@ -65,6 +65,16 @@ test('R3.e: one list for the page, waiting and pull --as person', async () => {
   }
 });
 
+test('R3.e: a design for a human comes after every other card, urgent or not, and before the parked ones; a result with the same mark keeps its place', async () => {
+  const mark = 'se:with-person';
+  const list = [...issues([[1, [], 10, 20, mark, 'se:urgent'], [2, [], 20, 20, mark], [3, [], 90, 20], [4, [], 10, 20, 'se:parked'], [5, [], 10, 20, mark, 'se:parked']], 'se:wait-input'), ...issues([[6, [], 30, 20, mark]], 'se:wait-output')];
+  const want = [6, 3, 1, 2, 4, 5];
+  assert.deepStrictEqual(page(list), want, 'the page');
+  const a = await says(waiting.run, [], list);
+  assert.deepStrictEqual(a.order.map((x) => x.card.number), want, 'waiting');
+  assert.strictEqual(a.next.card.number, 6, 'and its first');
+});
+
 test('R3.e: on the recorded plan of SE the page and the queue give the same order, for all 125 cards that wait', async () => {
   const rec = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))));
   const { plan: p } = await github.read(rec.repo, github.fixtureApi(rec));

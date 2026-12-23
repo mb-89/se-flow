@@ -56,6 +56,21 @@ test('R5.o: a check that is not green, and a branch that is not there, go back t
   assert.match(why(c('se:wait-output', red, [blessed, back, asked])), /^wait: the tool asked/, 'asked once');
 });
 
+test('R5.o: a check that is not green goes to the person at once where its row says what stands in the way, and only then', () => {
+  const M1 = /(\| M1 \|[^|]*\|) yes \| \| Met:[^|]*\|/;
+  assert.match(PLAIN, M1);
+  const row = (met, evidence) => PLAIN.replace(M1, `$1 ${met} | | ${evidence} |`);
+  const look = (body, o) => why(c('se:wait-output', body, [yes('input', body, 1)]), o);
+  const told = 'Met: the tests; the gate. Missing: a run of an agent. In the way: the case is written and needs a paid run; nobody has started it.';
+  assert.match(look(row('partly', told)), /^ask: M1 is not green \(partly: Missing: a run of an agent\. In the way: the case is written/, 'the reason, not what is met');
+  assert.match(look(row('no', 'It ran nowhere. In the way: no machine here has Windows.')), /^ask: M1 /);
+  assert.deepStrictEqual(merge.judge(c('se:wait-output', row('partly', told), [yes('input', row('partly', told), 1)])).stands, ['M1: the case is written and needs a paid run; nobody has started it']);
+  // What is missing is no reason, and an empty reason is none.
+  for (const e of ['It ran nowhere, in the way: no machine here has Windows.', 'in the way: no licence', 'IN THE WAY: no licence']) assert.match(look(row('no', e)), /^ask: M1 /, e);
+  for (const e of ['In the way: <why it cannot be done now>.', 'In the way: <why>', 'In the way: -', 'In the way: ...', 'In the way: n/a.', 'Nothing stands in the way: the tests ran.', 'Met: the tests. Missing: a run of an agent.', 'Met: the tests. Missing: a run, for the case has not run.', 'Met: the tests. Missing: a run. In the way:', 'Met: the tests. Missing: a run. In the way: nothing.']) assert.match(look(row('partly', e)), /^back: M1 /, e);
+  assert.match(look(row('partly', told), { branch: false }), /^back: it has no branch, so there is nothing to merge$/, 'the worker gets only what it can do');
+});
+
 test('R5.o: only a mark with-person that the person set waits; one the tool set ends with the bless of the design', () => {
   const marked = c('se:wait-output', PLAIN, [yes('input', PLAIN, 1)], ['se:with-person']);
   const event = (login, n, e = 'labeled') => ({ event: e, label: { name: 'se:with-person' }, actor: { login }, created_at: `2026-12-22T0${n}:00:00Z` });
@@ -139,6 +154,8 @@ test('R5.o: the tool passes, sends back and hands over only by the moves of flow
   const note = { ...BOT, ...at(3), body: waits.steps[0].body.body };
   assert.strictEqual(merge.waitsFor([note]), 'Say which way.');
   assert.strictEqual(merge.waitsFor([note, yes('output', BODY, 4)]), '', 'the person has answered');
+  assert.strictEqual(merge.waitsFor([note, { ...OWNER, ...at(4), body: 'I look at it tomorrow.' }]), 'Say which way.', 'a plain comment is no answer: the tool asks once');
+  assert.strictEqual(merge.waitsFor([note, head(SHA, 4)]), '', 'a new hand-in is judged anew');
   assert.strictEqual(merge.blessedHead([note, yes('output', BODY, 4)]), SHA, 'the next bless is for the commit the note names');
 
   const done = acts.steps(c('se:output-blessed', BODY, []), 'merge', { text: 'Merged.' });
@@ -146,10 +163,12 @@ test('R5.o: the tool passes, sends back and hands over only by the moves of flow
   assert.throws(() => acts.steps(c('se:wait-output', BODY, []), 'merge', { text: 'x' }), /no move "merge"/);
 });
 
-test('R5.o: two reworks of the tool, then the person; a word of the person starts the count again', () => {
+test('R5.o: two reworks of the tool, then the person; an answer of the person starts the count again', () => {
   const back = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: BODY, text: 'red' }) });
   assert.strictEqual(merge.tries([back(1), yes('output', BODY, 2), back(3)]), 2);
-  assert.strictEqual(merge.tries([back(1), back(2), { ...OWNER, ...at(3), body: 'Try once more.' }, back(4)]), 1);
+  const note = (n) => ({ ...OWNER, ...at(n), body: 'I read this later.' });
+  assert.strictEqual(merge.tries([back(1), back(2), note(3), back(4)]), 3, 'a plain comment is no answer, and a session writes with the token of the person');
+  assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'send-back', text: 'Do it the other way.' }), note(4)]), 0);
   assert.strictEqual(merge.tries([back(1), back(2), yes('output', BODY, 3, { act: 'bless-with-changes', text: 'Shorter.' }), back(4)]), 1, 'changes the person asks for are a word of theirs');
   const g = engine.guards['a rework is left'];
   assert.strictEqual(g(c('se:output-blessed', BODY, [back(1)])), null);
@@ -174,6 +193,45 @@ test('R6.e: an output that the merge may move with no word of the person is work
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), S), true, 'only what it changes decides');
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, [yes('input', PLAIN, 1)]), { ...S, visible: '' }), false, 'every output waits for the person');
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, []), S), false);
+});
+
+test('R6.e, R6.g: what a look of the merge left to the person is no work until it changes; `waiting` and the round ask one function', () => {
+  const { due } = require('../src/node/runner/merge.js');
+  const now = Date.parse('2026-12-23T10:00:00Z');
+  const run = (from, to, o = {}) => ({ status: 'completed', conclusion: 'success', created_at: `2026-12-${from}:00Z`, run_started_at: `2026-12-${from}:00Z`, updated_at: `2026-12-${to}:00Z`, ...o });
+  const left = { n: 'left', done: false, updatedAt: '2026-12-22T19:00:00Z' };
+  const fresh = { n: 'fresh', done: false, updatedAt: '2026-12-22T22:00:00Z' };
+  const blessed = { n: 'blessed', done: true, updatedAt: '2026-12-22T19:00:00Z' };
+  const got = (runs, at = now) => due([left, fresh, blessed], runs, at).map((c) => c.n).join(' ');
+  const look = run('22T21:48', '22T21:52');
+  assert.strictEqual(got([]), 'left fresh blessed', 'no look yet');
+  assert.strictEqual(got([look]), 'fresh blessed', 'one with the yes is tried again after an hour');
+  assert.strictEqual(got([look], Date.parse('2026-12-22T22:10:00Z')), 'fresh');
+  assert.strictEqual(got([run('20T21:00', '20T21:04'), look]), 'fresh blessed', 'the newest look counts');
+  assert.strictEqual(got([{ ...look, conclusion: 'failure' }]), 'left fresh blessed', 'a look that failed may not have come to each');
+  assert.strictEqual(got([run('22T21:48', '23T01:30')]), 'left fresh blessed', 'nor one that ended at its limit');
+  assert.strictEqual(got([run('23T09:58', '23T09:58', { status: 'in_progress', conclusion: null }), look]), '', 'one is on its way, and sees them all');
+});
+
+test('R6.e: `work` names only what an agent can do now, and stays empty where every issue waits for the person', async () => {
+  const { workOf } = require('../src/commands/pull.js');
+  const values = require('../src/settings.js').resolve({ merge: 'on', visible: 'README.md !a*' }).values;
+  const now = Date.parse('2026-12-23T10:00:00Z');
+  const mk = (n, label, o = {}) => card.fromIssue({ ...issue(n, [label], o), body: o.text || PLAIN }, { repo: o.repo || 'o/r', comments: o.comments, blockedBy: o.blockedBy });
+  const work = (cards, runs = []) => workOf({ plan: plan.build(cards, { repo: 'o/r' }), repo: 'o/r', api: async (m, p) => {
+    if (/flow-merge\.yml\/runs/.test(p)) return { workflow_runs: runs };
+    return [];
+  } }, values, values, now);
+  const look = { status: 'completed', conclusion: 'success', created_at: '2026-12-22T21:48:00Z', updated_at: '2026-12-22T21:50:00Z' };
+  const output = (o) => mk(7, 'se:wait-output', { comments: [yes('input', PLAIN, 1)], ...o });
+  assert.deepStrictEqual(await work([output()]), { 'o/r': 1 }, 'the merge has not looked at it');
+  assert.deepStrictEqual(await work([output()], [look]), {}, 'it has, and left it to the person');
+  assert.deepStrictEqual(await work([output({ updated_at: '2026-12-23T09:00:00Z' })], [look]), { 'o/r': 1 }, 'handed in anew');
+  assert.deepStrictEqual(await work([mk(8, 'se:wait-input'), mk(9, 'se:backlog')], [look]), {});
+  assert.deepStrictEqual(await work([mk(5, 'se:build', { updated_at: '2026-12-23T09:30:00Z' })]), {}, 'a worker has it');
+  assert.deepStrictEqual(await work([mk(5, 'se:build', { updated_at: '2026-12-23T07:00:00Z' })]), { 'o/r': 1 }, 'nobody seems to work it any more');
+  assert.deepStrictEqual(await work([mk(5, '', { text: BODY })]), { 'o/r': 1 }, 'ready');
+  assert.deepStrictEqual(await work([output(), mk(6, '', { repo: 'o/other', text: BODY })], [look]), { 'o/other': 1 }, 'only the repository that has some');
 });
 
 test('R5.p: an output that went back after its yes asks for a second one, with why, and what is different since', () => {

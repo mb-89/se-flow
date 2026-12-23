@@ -10,6 +10,7 @@ const answers = require('./answers.js');
 const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
 const versions = require('./template/versions.js');
+const { partly: PARTLY } = require('./template/work-item.js');
 const def = require('./definition.js');
 const { TESTS } = require('./test-files.js');
 
@@ -76,8 +77,8 @@ const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed
-//   back    a check that is not green, or no branch: a worker gets it back, once
-//   ask     the same once more: the person gets it, with why
+//   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
+//   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
 //   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
@@ -91,8 +92,12 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
   const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
-  const bad = red.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${String(l.evidence || '').slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']);
-  if (bad.length) return { to: tries(card.comments) ? 'ask' : 'back', why: bad.join('; '), notes: [] };
+  // What is missing comes first: what is met would fill the line.
+  const says = (l) => { const s = String(l.evidence || ''); return l.met === 'partly' && checks.partsOf(s) ? s.slice(s.indexOf(PARTLY[1])) : s; };
+  const bad = (rows) => rows.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${says(l).slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']).join('; ');
+  const undone = red.filter((l) => !checks.inWay(l.evidence));
+  if ((undone.length || !branch) && !tries(card.comments)) return { to: 'back', why: bad(undone), notes: [] };
+  if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
@@ -153,22 +158,23 @@ function handedHead(comments) {
 
 // ---------- what comes after a merge that did not go ----------
 
-// How often the tool sent the output back since the person last wrote something other than a yes.
+// How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
+// a plain comment asks for nothing, and a session writes with the token of the person.
 function tries(comments) {
   let n = 0;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (r && byTool(r)) n += r.act === 'send-back' && r.tab === 'output' ? 1 : 0;
-    else if (!answers.ofTool(c) && !(r && r.act === 'bless')) n = 0;
+    else if (r && ofPerson(r) && r.act !== 'bless') n = 0;
   }
   return n;
 }
 
-// The sentence the tool asks the person with, or '' where it asks nothing or somebody has written since.
+// The sentence the tool asks the person with, or '' where it asks nothing, or an answer or a new hand-in came since.
 function waitsFor(comments) {
   const all = (comments || []).filter(answers.trusted);
   const i = all.findLastIndex((c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS));
-  if (i < 0 || all.slice(i + 1).some((c) => !answers.ofTool(c) || answers.parse(c))) return '';
+  if (i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c))) return '';
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 

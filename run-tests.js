@@ -37,4 +37,7 @@ async function run(args, { base = os.tmpdir(), stdio = 'inherit', env = process.
 }
 
 module.exports = { run };
-if (require.main === module) run(process.argv.slice(2)).then((c) => { process.exitCode = c; });
+if (require.main === module) {
+  require('./test/built.js'); // stops the run when flow.html is not built
+  run(process.argv.slice(2)).then((c) => { process.exitCode = c; });
+}

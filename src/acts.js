@@ -40,6 +40,7 @@ const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
 const tests = require('./template/tests.js');
 const built = require('./template/built.js');
+const { gaps: privateGaps, clean } = require('./private.js');
 const sha256 = require('./sha256.js');
 
 // ---------- the card and its labels: card A2 ----------
@@ -100,6 +101,7 @@ const from = (ref) => new From(ref);
 class Text { constructor(parts) { this.parts = parts; } }
 // A value that is made of the answers so far.
 class Made { constructor(make) { this.make = make; } }
+// Labels change one by one, never as a whole list: a list drops the label that the person sets between our read and our write.
 const unlabel = (n, label) => ({ method: 'DELETE', path: `issues/${n}/labels/${enc(label)}`, ok404: true });
 function relabel(n, add, remove) {
   const out = [];
@@ -119,13 +121,13 @@ const pathOf = (r) => `${R.repoOf(r) ? `/repos/${R.repoOf(r)}/` : ''}issues/${R.
 const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean).map((x) => pathOf(R.ref(x)));
 
 // What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on, and a mark trivial of an
-// agent that does not hold.
-const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`));
+// agent that does not hold; and private data.
+const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`), privateGaps(body));
 
 // What the check of a hand-in finds: the gaps of the target state, and what it dropped (src/template/kept.js). opts:
-// { comments, earlier, tests, red }. The sweep asks the same before it pushes.
+// { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
 const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts),
-  opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : []);
+  opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : []).map(clean).concat(privateGaps(body, card.body));
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
@@ -383,7 +385,7 @@ const ACTS = {
   attach(card, o) {
     if (!String(o.text || '').trim()) throw refuse('the find has no text', 'what is wrong, where, and how it shows', 'write it into the file');
     if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
-    return { from: card.state, to: null, steps: [comment(card.number, `A find for this card, by the ${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
+    return { from: card.state, to: null, steps: [comment(card.number, `${answers.FIND}${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {

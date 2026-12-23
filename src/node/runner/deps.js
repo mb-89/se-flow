@@ -58,14 +58,14 @@ const { batchOf } = require('./tries.js');
 
 const TARGET = { design: 'wait-input', build: 'wait-output' };
 
-function make({ mods = modules(), request = null, env = process.env } = {}) {
+function make({ mods = modules(), request = null, env = process.env, cache = null } = {}) {
   const clients = new Map();
   function door(repo) {
     if (request) {
       const [owner, name] = String(repo).split('/');
       return { request, repo: { owner, name, full: repo } };
     }
-    if (!clients.has(repo)) clients.set(repo, need(mods, 'write', 'src/node/github-write.js', 'A3').client({ repo, env }));
+    if (!clients.has(repo)) clients.set(repo, need(mods, 'write', 'src/node/github-write.js', 'A3').client({ repo, env, cache }));
     return clients.get(repo);
   }
   const act = () => need(mods, 'act', 'src/node/act.js', 'A3');

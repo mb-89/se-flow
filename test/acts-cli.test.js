@@ -7,13 +7,14 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { tmp } = require('./tmp.js');
+const BUILT = require('./built.js');
 
 const root = path.join(__dirname, '..');
 const hasChecks = fs.existsSync(path.join(root, 'src', 'template', 'checks.js'));
 const needsChecks = hasChecks ? {} : { skip: 'src/template/checks.js (card A1) is not in yet' };
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'acts', 'card.md'), 'utf8');
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDECODE', 'GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'].includes(k)));
-const flow = (args, env = {}) => spawnSync(process.execPath, [path.join(root, 'flow.html'), ...args], { encoding: 'utf8', env: Object.assign({}, clean, env) });
+const flow = (args, env = {}) => spawnSync(process.execPath, [BUILT, ...args], { encoding: 'utf8', env: Object.assign({}, clean, env) });
 function file(text) {
   const f = path.join(tmp(), 'card.md');
   fs.writeFileSync(f, text);

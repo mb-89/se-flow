@@ -5,6 +5,7 @@ const roles = require('../roles.js');
 const tools = require('../node/tools.js');
 const { toolName } = require('../manifest.js');
 const { repoOf } = require('../node/github-write.js');
+const { self } = require('../node/calls.js');
 const def = require('../definition.js');
 
 module.exports = {
@@ -19,8 +20,10 @@ module.exports = {
     let repo = o.repo;
     if (!repo) try { repo = repoOf('', process.env, o.dir).full; } catch (e) { /* outside a project */ }
     const h = roles.how(role, project.load(o.dir).values, repo || undefined);
-    // The tools a worker's text names, each as the command it is: the other two agents use no shell.
-    h.commands = role !== 'agent' ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
+    // The tools the text names, each as the command it is: for a worker, and for a dispatcher that asks from a shell.
+    const shell = role === 'agent' || (role === 'dispatcher' && self.door !== 'mcp');
+    h.commands = !shell ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))]);
+    if (shell && role !== 'agent') h.commands.push('A further input of a tool is an option of its command: "repos" is --repos="<owner>/<name> <owner>/<name>", "attach" is --attach=<n>.');
     console.log(o.json ? JSON.stringify(h, null, 2) : roles.text(h));
     return 0;
   },

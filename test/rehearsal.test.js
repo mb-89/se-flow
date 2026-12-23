@@ -357,14 +357,16 @@ test('R5.o: held means now: work that was merged and taken out again closes no c
   } finally { await w.close(); }
 });
 
-test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it', async () => {
+test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it; a check that GitHub shows late is no refusal', async () => {
   const w = await built({ settings: 'runner_check_jobs: ["real (ubuntu-latest, 22)", check]\n' });
   try {
     w.jobs = (r) => [{ id: r.id, name: 'real (ubuntu-latest, 22)', conclusion: 'success', steps: [] }, { id: r.id, name: 'check', conclusion: 'success', steps: [] }, { id: r.id, name: 'windows', conclusion: 'failure', steps: [{ name: 'Tests', conclusion: 'failure' }] }];
     w.check = () => 'failure';
+    w.late = 1;
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), 'closed', w.words(1));
+    assert.strictEqual(w.late, 0);
     assert.match(w.words(1), /The check was green .*Red, and not required \(runner_check_jobs\): windows: Tests\./);
     assert.deepStrictEqual([...new Set(w.statuses.map((s) => s.context))].sort(), ['check', 'real (ubuntu-latest, 22)']);
   } finally { await w.close(); }
@@ -503,6 +505,22 @@ test('R5.o: a check that is not green goes back to a worker before the person se
     assert.match(w.words(1), /Not ready for the person: M1 is not green \(partly: /);
     assert.match(w.words(1), /Waits for you: A worker had it once more, and a check of it is still not green\./);
     assert.deepStrictEqual(w.main(), ['shared.txt']);
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', 'the person takes it as it is');
+  } finally { await w.close(); }
+});
+
+test('R5.o: a check that is not green waits for the person at once where its row says what stands in the way', async () => {
+  const card = cardOf(1, { plain: true, labels: ['se:wait-input'] });
+  card.body = card.body.replace(/\| yes \| \| Met:[^|]*\|/, '| partly | | Met: the tests. Missing: a run of an agent. In the way: the case needs a paid run. |');
+  const w = await rehearsal([card]);
+  try {
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), OUTPUT, w.log.join('\n'));
+    assert.doesNotMatch(w.words(1), /Sent back by the tool/);
+    assert.match(w.words(1), /Waits for you: A check of it is not green, and its worker says what stands in the way: M1: the case needs a paid run\. Bless it as it is, or send it back with a word on how to go on\./);
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), 'closed', 'the person takes it as it is');

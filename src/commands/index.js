@@ -13,6 +13,7 @@ module.exports = [
   require('./moves.js'),
   require('./how.js'),
   require('./settings.js'),
+  require('./calls.js'),
   require('./check.js'),
   require('./template.js'),
   require('./new.js'),

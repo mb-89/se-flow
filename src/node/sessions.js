@@ -26,8 +26,8 @@ const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mc
 // The tools a role's text names: what it needs, and nothing else.
 const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
 const flowTools = () => tools.list().map((t) => toolName(t.command));
-// What ends a session gets no rule: the check of Auto mode looks at each one.
-const CHECKED = /__archive_session$/;
+// What ends a session or takes away a scheduled task gets no rule: the check of Auto mode looks at each one.
+const CHECKED = /__(archive_session|delete_trigger)$/;
 const sessionTools = () => named(...Object.keys(roles.STOPS)).filter((t) => !t.startsWith(toolName('')) && !CHECKED.test(t));
 
 // The rules (Claude Code's pages, permission-modes: a rule that names a tool counts in Auto mode, a wildcard on an
@@ -38,7 +38,7 @@ const deny = () => def.commands.filter((c) => c.reserved).map((c) => `Bash(node 
 // Rules that setup once asked for, and that Auto mode drops.
 const DROPPED = ['Bash(node:*)', 'Bash(npm:*)', 'Bash(node /tmp/flow.html:*)', 'Bash(sh RUNME.cmd:*)', 'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)'];
 // The tools of a session that setup once allowed, and that no agent's steps name any more.
-const UNUSED = ['list_events', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
+const UNUSED = ['list_events', 'list_triggers', 'create_trigger', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
 // The environment that setup once asked for: the tool finds the proxy and its CAs by itself, and the path is one of a container.
 const OLD_ENV = { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' };
 // Rules that setup once asked for, and that let more through than the three agents need.
@@ -49,7 +49,7 @@ const BY = '<!-- Written by se-flow (setup --write). It only starts the role: ch
 // starts reads this file as a text, so a list of tools in it would hold nobody.
 const AGENTS = {
   dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself.' },
-  integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until the person closes you.' },
+  integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until no work is left for some hours, or the person closes you.' },
   worker: { as: 'agent', says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
 };
 function agentFile(name) {
@@ -68,11 +68,12 @@ starts one integrator, as a session of its own, so I see it. The integrator keep
 The work of the loop is done by worker agents, which the integrator starts.
 
 - The dispatcher, by itself: starts one integrator for each repository with work, wakes it where there is work,
-  when the bell rings, or I say that I want to work on the project or that it shall look, and asks me nothing before it, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
+  when I say that I want to work on the project or that it shall look, and asks me nothing before it, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
 - The integrator, by itself: starts workers and runs for the cards the flow tool names, ends dead claims, and has the tool merge the
-  outputs that have my yes, or that the rule accepts, once their checks are green. It sets no wake of its own.
+  outputs that have my yes, or that the rule accepts, once their checks are green. It looks
+  again by a timer, for work and at its workers, and closes itself after ${def.settings.find((s) => s.id === 'idle_looks').value} looks with no work and no worker. I may tell it another way.
 - A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.
-- Nothing runs by itself but the bell, once an hour, and that only when I asked for it.
+- Nothing else runs by itself: once the integrator has closed itself, the work goes on when I tell the dispatcher.
 - Only I bless, send back, park, mark urgent, plan a card out of the backlog, and answer the questions on a card. No agent
   does it for me or answers in my place.
 - When a call of an agent is refused, it tells me once, in one sentence, and goes on with the rest.

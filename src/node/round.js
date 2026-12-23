@@ -221,8 +221,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!owner.startsWith(SESSION)) continue;
     held += 1;
     holding.add(owner.slice(SESSION.length));
-    const silent = now() - (Date.parse(c.updatedAt) || 0);
-    if (silent > settings.claim_silent_min * MIN) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round(silent / MIN)} min` });
+    if (engine.silent(c, settings, now())) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round((now() - (Date.parse(c.updatedAt) || 0)) / MIN)} min` });
   }
   for (const [n, s] of Object.entries(st.sessions)) {
     // Handed in between two rounds, or gone from the queue.
@@ -425,16 +424,20 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', (merging || asking) && 'wait'].filter(Boolean).join(', ');
   const handOver = old && !Object.keys(st.sessions).length;
   const tidy = done.length ? 'Archive the sessions of "archive".' : '';
-  const then = handOver ? `${tidy ? `${tidy} ` : ''}The tool on ${ref} is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, and do no more rounds.` : [
+  // It ends each turn with one timer. How it counts hangs on its workers.
+  const rest = `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
+  const then = handOver ? `${tidy ? `${tidy} ` : ''}The tool on ${ref} is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
     start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
-    !say ? 'End your turn: only sessions, runs or the person are waited for.'
+    !say ? rest
       : merging || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
-        : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? End your turn.`,
+        : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.
   const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: 'its second look is over: it holds no card, and has no work to keep, whatever its list says' }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
+  // The comments that this round read are the next one's too.
+  if (src.save) src.save();
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, ...(cut ? { began: [...st.began, ...done] } : {}) });
   return {
     repo, did, start, look, archive, released: [...released, ...designs.weak], tell,

@@ -14,22 +14,25 @@ const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
+const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
+const { forHuman } = require('../card.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
 const TRACE = require('./trace.js');
+const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
 const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -41,7 +44,8 @@ function startCockpit() {
   // The estimate calibration, in Git in each repository (DEC-U72). The page reads it; the integrator writes it.
   const CALIBRATION = '.se/calibration.yaml';
   function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  // Whether the browser kept it: its storage may be blocked, or full.
+  function store(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } }
   const loadJson = (k, empty) => { try { const v = JSON.parse(load(k) || 'null'); return v == null ? empty : v; } catch (e) { return empty; } };
   // The list of tokens. The old single token of this page is read as its first entry, once. An empty list takes the one
   // of SE's cockpit, whatever emptied it, except the person: "Forget tokens", or Remove of the last one.
@@ -131,15 +135,15 @@ function startCockpit() {
   // The connection state of the whole page (idle, live, paused, offline, error) is on <body data-conn>. It shows only
   // in the light of each repository (CP1.6): the page has no second light.
   const statusEl = document.body;
-  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); }
+  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); drawDone(); }
   let emptyRepos = [];
   const banner = $('#banner');
   // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, from the start by the state of the card,
-  // which classify() names. A header folds; with no card to show it hides. Blocked and Problems start folded.
+  // which classify() names. A header folds; with no card to show it hides, but the one of the buffer stands. Blocked and Problems start folded.
   const QUEUES = [
     { id: 'waiting', name: 'Waiting for you' },
     { id: 'working', name: 'Being worked on' },
-    { id: 'buffer', name: 'Buffer' },
+    { id: 'buffer', name: 'Buffer', stands: true },
     { id: 'blocked', name: 'Blocked', closed: true },
     { id: 'problem', name: 'Problems', closed: true },
   ];
@@ -148,15 +152,18 @@ function startCockpit() {
   const table = listTable({ el, root: $('#queues'), state: loadJson(KEY.list, {}), keep: (st) => store(KEY.list, JSON.stringify(st)), changed: (sort) => (sort ? inPlace(render) : render()), last: 'Answer', by: 'status',
     columns: [
       { key: 'rank', label: 'Rank', short: '#', shown: true, unique: true, value: (i) => at(i).rank },
-      { key: 'title', label: 'Ticket', cls: 'title', shown: true, stays: true, value: (i) => i.title },
+      { key: 'title', label: 'Issue', cls: 'title', shown: true, stays: true, also: 'ticket', value: (i) => i.title,
+        // Its number too, so that the filter `issue: 2512` finds it.
+        marks: (i) => ['#' + i.number] },
       // By green: the least green first, for the work is there.
       { key: 'shares', label: '%', menu: '% green', name: 'Green, yellow and red lines', cls: 'flow', shown: true, value: (i) => (sharesOf(i) || {}).g, draw: (cell, i) => drawShares(cell, i) },
       { key: 'group', label: 'Group', cls: 'group', shown: true, pick: true, groups: true, value: (i) => groupOf(i) },
-      { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name },
+      { key: 'status', label: 'Status', pick: true, groups: QUEUES, em: 9, value: (i) => (QUEUES.find((q) => q.id === at(i).c.q) || {}).name,
+        also: 'state', marks: (i) => [[PARKED, 'parked'], [URGENT, 'urgent']].filter(([l]) => labelsOf(i).includes(l)).map(([, word]) => word) },
       { key: 'step', label: 'Step', pick: true, groups: true, value: (i) => stepOf(i) },
       { key: 'repo', label: 'Repository', pick: true, groups: true, em: 10, value: (i) => i._repo },
       { key: 'held', label: 'Held by', pick: true, value: (i) => i.assignee && i.assignee.login },
-      { key: 'issue', label: 'Issue', em: 5, value: (i) => i.number, text: (i) => '#' + i.number },
+      { key: 'issue', label: 'Number', em: 7, value: (i) => i.number, text: (i) => '#' + i.number },
       { key: 'time', label: 'Time', em: 7, value: (i) => rowMin(i), text: (i) => (rowMin(i) == null ? '' : fmtMin(rowMin(i))) },
       { key: 'buffer', label: 'Buffer', em: 5, value: (i) => flowOf(i).buf, text: (i) => orUnread(flowOf(i).buf) },
       { key: 'depends', label: 'Dependencies', em: 8, value: (i) => flowOf(i).dep, text: (i) => orUnread(flowOf(i).dep) },
@@ -174,7 +181,7 @@ function startCockpit() {
   const rowTexts = new Map();      // key -> [the comment typed in its row on an earlier visit, whether its box is open]
   const opened = new Map();        // key -> {etag, issue} of the copy the person reads
   const proof = new Map();         // key -> {ok, why, etag, updated}
-  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn}
+  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn, done, doneAt}
   let me = null;                   // token user
   let polls = 0;
   let timer = null;
@@ -239,6 +246,9 @@ function startCockpit() {
     try {
       r = await fetch(api + path, { method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch (e) { throw new HttpError(-1, 'network: ' + e.message); }
+    // The page's own count (src/calls.js), on this device: { minutes, rate }. It stands nowhere on the page.
+    const was = loadJson(KEY.calls, {});
+    store(KEY.calls, JSON.stringify({ minutes: CALLS.add(was.minutes || [], { conditional: !!o.etag, unchanged: r.status === 304 }), rate: CALLS.rateOf((h) => r.headers.get(h)) || was.rate }));
     if (r.status === 304) return { status: 304, etag: r.headers.get('ETag') || o.etag };
     if (!r.ok) {
       let msg = r.statusText;
@@ -257,7 +267,7 @@ function startCockpit() {
   // ---------- Classification ----------
   const baseLabels = (i) => SEChecks.canon(i.labels.map((l) => (typeof l === 'string' ? l : l.name)));
   // An answer moves its item at once: the page shows the new state label until a poll confirms it.
-  const overrides = new Map();     // key -> {remove, add}
+  const overrides = new Map();     // key -> {id: of the answer, remove, add}
   function labelsOf(i) {
     const ls = baseLabels(i);
     const o = overrides.get(i._key);
@@ -348,6 +358,12 @@ function startCockpit() {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
   }
+  // The finds that an agent put on a card since its last hand-in, newest first: the text the person reads does not hold them.
+  function findsIn(comments) {
+    const at = comments.map(ANSWERS.handedIn).lastIndexOf(true);
+    return comments.slice(at + 1).filter((c) => ANSWERS.isFind(c) && ANSWERS.trusted(c)).reverse();
+  }
+  const saidIn = (comments) => [...new Set([...findsIn(comments), ...repliesIn(comments)])];
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
     const s = stateOf(i);
@@ -360,7 +376,7 @@ function startCockpit() {
     if (ANSWERED[s[0]]) {
       const j = SEChecks.judge(comments, s[0]);
       proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
-    } else notes.set(i._key, repliesIn(comments));
+    } else notes.set(i._key, saidIn(comments));
   }
 
   // ---------- Reading and polling (D4) ----------
@@ -436,6 +452,43 @@ function startCockpit() {
   // second; so after a change it asks once more, for the ETag of the next poll. Returns true when a card changed.
   async function readChanges(repo) {
     const st = rs(repo);
+    // The first one asks from an hour back: the open list does not tell what closed in it.
+    if (!st.done) {
+      st.done = FINISHED.none();
+      if (st.since > hourAgo()) { st.since = hourAgo(); st.sinceEtag = null; }
+    }
+    const changed = await changesOf(repo);
+    await readDone(repo);
+    return changed;
+  }
+  // What the agents finished in the last hour (SPEC R5.s, src/page/done.js): the new comments of the repository, one conditional
+  // ask, and only where an issue has changed since the last one. A failure costs the number, never the page.
+  const hourAgo = () => new Date(Date.now() - CALLS.HOUR).toISOString().slice(0, 19) + 'Z';
+  async function readDone(repo) {
+    const st = rs(repo), d = st.done, back = hourAgo(), upTo = st.since;
+    try {
+      if (upTo > back && d.upTo !== upTo) {
+        const from = d.since > back ? d.since : back;
+        let p = repoPath(repo) + '/issues/comments?since=' + encodeURIComponent(from) + '&sort=updated&direction=asc&per_page=100';
+        for (let first = true; p; first = false) {
+          const r = await gh(p, { etag: first && d.from === from && d.etag });
+          if (r.status === 304) break;
+          if (first) Object.assign(d, { since: from, from, etag: r.etag });
+          FINISHED.hear(d, repo, r.data);
+          for (const c of r.data) if (c.updated_at > d.since) d.since = c.updated_at;
+          p = nextLink(r.link);
+        }
+        d.upTo = upTo;
+      }
+      st.doneAt = Date.now();
+    } catch (e) {
+      if (e.status === -1 || rateLimited(e) || e.status === 401) throw e;
+      st.doneAt = 0;
+    }
+    drawDone();
+  }
+  async function changesOf(repo) {
+    const st = rs(repo);
     // No card yet: nothing to count from. The open list is as small as it gets.
     if (!st.since) return openList(repo);
     let changed = false;
@@ -452,6 +505,7 @@ function startCockpit() {
           if (i.pull_request) continue;
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
+          if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
@@ -545,6 +599,7 @@ function startCockpit() {
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
+      await hearOthers();
       let changed = false;
       let last = 304;
       // One repository per tick, in turn; the ticks spread the repositories evenly over the poll interval.
@@ -588,13 +643,13 @@ function startCockpit() {
     if (text && chapter) banner.append(' ', el('button', { type: 'button', 'data-help': chapter, text: 'Help: ' + CHAPTERS[chapter] }));
     sayKept();
   }
-  // While GitHub cannot be asked: what becomes of the answers that the person gives.
+  // While GitHub cannot be asked: what becomes of the answers that the person gives. Where the browser cannot keep them, always.
   function sayKept() {
     const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
-    const text = n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
     if (was && was.textContent === text) return;
     if (was) was.remove();
-    if (n) banner.append(el('span', { class: 'kept', text }));
+    if (text) banner.append(el('span', { class: 'kept', text }));
   }
   // Without a token nothing is asked: the page shows the copy it saved, if there is one (SPEC R5.k).
   function noToken() {
@@ -613,7 +668,8 @@ function startCockpit() {
       const wait = ra ? Number(ra) || 60 : h && h.get('X-RateLimit-Remaining') === '0' ? Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000)) : 60;
       pausedUntil = Date.now() + wait * 1000;
       setConn('paused');
-      setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message + ').', 'paused');
+      // Its first sentence says it; the rest is about its support and its terms.
+      setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message.replace(/\.(\s.*)?$/s, '') + ').', 'paused');
       return;
     }
     if (e.status === 403) {
@@ -683,12 +739,14 @@ function startCockpit() {
   // the API box leaves (sent back twice, a stopped run, or work that needs the person): a cloud session or the
   // integrator takes it, else the person (20 Dec).
   let nextKey = null;
+  const HUMAN_WORDS = 'for a human: in a session';
   const STATE_WORD = { [LABEL['wait-input']]: 'design input', [LABEL['wait-output']]: 'design output', [LABEL['input-blessed']]: 'blessed' };
   function drawAttrs(d) {
     const i = issues.get(d.dataset.key);
     if (!i) return;
     const c = classify(i), pr = proof.get(i._key), m = rowMin(i), f = flowOf(i);
     const state = [STATE_WORD[stateOf(i)[0]] || planState(i)[1]];
+    if (forHuman(labelsOf(i))) state.push(HUMAN_WORDS);
     if (i._key === nextKey) state.push('next');
     // The state of a card with no answer says it by itself.
     if (c.q === 'blocked' && ANSWERED[stateOf(i)[0]]) { const n = i.issue_dependencies_summary.blocked_by; state.push(n + ' open ' + (n === 1 ? 'blocker' : 'blockers')); }
@@ -785,8 +843,22 @@ function startCockpit() {
     // "Ready": the full read of this start is drawn. While it runs, the queues fill item by item.
     if (!loading && !partial) document.body.dataset.ready = '1';
     drawSwipe();
+    drawDone();
     info();
   }
+  // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
+  // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
+  const DONE_TITLE = 'Issues with a design or a result that an agent handed in, or closed as completed, in the last 60 minutes';
+  function drawDone() {
+    const head = $('#queues [data-queue="buffer"] > summary');
+    if (!head) return;
+    const all = repos().map(rs), fresh = Date.now() - 2 * pollMs() - 60000;
+    const known = statusEl.dataset.conn === 'live' && allRead() && all.every((st) => !st.error && st.doneAt > fresh);
+    const text = known ? FINISHED.count(all.map((st) => st.done)) + ' done in the last hour' : '';
+    if (!$('.done', head)) head.append(el('span', { class: 'done', title: DONE_TITLE }));
+    if ($('.done', head).textContent !== text) $('.done', head).textContent = text;
+  }
+  setInterval(drawDone, 5000);
   // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
   const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
   let unjudged = 0;                // cards whose text is not read: each may wait for the person
@@ -812,8 +884,8 @@ function startCockpit() {
     if (!st.read) return { state: 'checking', why: 'Not read yet.' };
     const lacks = setupOf(repo).missing || [];
     if (lacks.length) return { state: 'warn', why: 'Its setup lacks ' + lacks.join(', ') + '.', fix: { text: 'Finish the setup', run: () => showAdd(repo) } };
-    if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no card of the flow. Is this the right repository?' };
-    if (trace.why) return { state: 'warn', why: 'Its cards are not checked against the trace. ' + trace.why };
+    if (emptyRepos.includes(repo)) return { state: 'warn', why: 'It has no issue of the flow. Is this the right repository?' };
+    if (trace.why) return { state: 'warn', why: 'Its issues are not checked against the trace. ' + trace.why };
     return { state: 'ok', why: 'All in place.' };
   }
   const where = repoList({ $, el, repos, status: repoStatus, remove: removeRepo, add: () => showAdd(), opened: () => lookAround(true),
@@ -931,7 +1003,7 @@ function startCockpit() {
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
-      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' package' : ' packages') : 'not read yet') })));
+      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' issue' : ' issues') : 'not read yet') })));
       const box = el('div', { class: 'plan-list' });
       group.append(box);
       list.append(group);
@@ -1120,10 +1192,14 @@ function startCockpit() {
   // An older card has no table of open points: it lists them under a heading "Open", "Open points" or "Open questions",
   // folded far below. They stand at the top too, in the order of the Bottom line: red, or yellow where an issue took it.
   const OPEN_HEAD = /^open( points| questions)?$/;
+  // What a text starts with: its words in bold, else its first sentence.
+  function leadOf(node) {
+    const strong = node.nodeType === 1 && node.querySelector('strong');
+    const text = node.textContent.replace(/\s+/g, ' ').trim();
+    return strong && text.startsWith(strong.textContent) ? strong.textContent : (/^(.+?[.?!])(\s|$)/.exec(text) || [text, text])[1];
+  }
   function openRow(x) {
-    const strong = x.node.nodeType === 1 && x.node.querySelector('strong');
-    const text = x.node.textContent.replace(/\s+/g, ' ').trim();
-    const name = strong && text.startsWith(strong.textContent) ? strong.textContent : (/^(.+?[.?!])(\s|$)/.exec(text) || [text, text])[1];
+    const name = leadOf(x.node);
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': 'false' },
       el('span', { class: 'dot ' + x.colour, role: 'img', 'aria-label': COLOUR_WORD[x.colour] }), el('span', { class: 'ltext', text: name }));
     const ln = el('details', { class: 'ln', 'data-open-point': '1', 'data-colour': x.colour }, el('summary', { tabindex: '-1' }, fold), el('div', { class: 'detail' }, clean(inert(x.node))));
@@ -1213,7 +1289,7 @@ function startCockpit() {
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
         if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the card cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
     } else {
@@ -1238,7 +1314,7 @@ function startCockpit() {
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': String(ln.open), 'aria-controls': 'ln-' + id },
       el('span', { class: 'dot ' + l.colour, role: 'img', 'aria-label': COLOUR_WORD[l.colour] }), el('span', { class: 'lid', text: l.id }),
       el('span', { class: 'ltext', text: l.kind === 'point' ? l.text : l.question }));
-    const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the item.' });
+    const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
     ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
     const bubble = el('div', { class: 'bubble', role: 'group', 'aria-label': 'Comment on ' + l.id },
@@ -1425,10 +1501,12 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, done: st.done, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
         far: [...far], miles: [...miles],
+        // The answers that are out, and that no read has shown yet: a start before the next one lists none of them again.
+        moved: [...overrides].filter(([, ov]) => isOut(ov.id)),
         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
@@ -1491,15 +1569,17 @@ function startCockpit() {
     for (const [k, v] of snap.far || []) far.set(k, v);
     for (const [k, v] of snap.miles || []) miles.set(k, v);
     for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
+    for (const [k, ov] of snap.moved || []) if (issues.has(k) && !overrides.has(k) && isOut(ov.id)) overrides.set(k, ov);
     computeFlow();
     calibrate();
-    // Answers and replies come from the cached comments; no request.
+    // Answers and replies come from the cached comments; no request. The saved comments lack the answers just given.
     for (const i of issues.values()) {
       const s = stateOf(i);
       const c = ccache.get(i._key);
+      if (overrides.has(i._key) && ANSWERED[s[0]]) { proof.set(i._key, ownProof()); continue; }
       if (!c || i.state !== 'open' || s.length !== 1) continue;
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
-      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, saidIn(c.comments));
     }
   }
   // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues
@@ -1622,7 +1702,7 @@ function startCockpit() {
     drawShares(span, i);
     // Like the status band's cells (DEC-U61): label and two digits, 99 means 99 or more.
     const two = (n) => (n == null ? '?' : String(Math.min(99, n)).padStart(2, '0')), tag = (name, n, title) => el('span', { class: name + (n ? '' : ' zero'), title: n == null ? 'Not read yet' : title, text: name.toUpperCase() + two(n) });
-    span.append(tag('buf', f.buf, 'Done, this frees ' + f.buf + ' package(s)'), ' ', tag('dep', f.dep, f.dep + ' open package(s) depend on this'));
+    span.append(tag('buf', f.buf, 'Done, this frees ' + f.buf + ' issue(s)'), ' ', tag('dep', f.dep, f.dep + ' open issue(s) depend on this'));
     return span;
   }
 
@@ -1633,11 +1713,14 @@ function startCockpit() {
     const last = body.lastElementChild;
     if (last && FOOTER.test(last.textContent.trim())) { const rule = last.previousElementSibling; last.remove(); if (rule && rule.tagName === 'HR') rule.remove(); }
   }
-  // One folded line above the card; its head says which note it answers.
+  // Folded lines above the card. The answers are one; its head says which note they answer. Each find is one, headed by its
+  // own first sentence.
   function repliesEl(k) {
     const list = notes.get(k);
     if (!list || !list.length) return null;
-    const box = el('details', { class: 'replies' }, el('summary', { class: 'replies-head', text: 'Answer to: ' + firstWords(REPLIES.noteOf(personAnswers(ccache.get(k).comments).pop())) }));
+    const all = document.createDocumentFragment();
+    const fold = (head) => { const d = el('details', { class: 'replies' }, el('summary', { class: 'replies-head', text: head })); all.append(d); return d; };
+    let answers = null;
     for (const c of list) {
       const app = c.performed_via_github_app;
       const who = ((c.user && c.user.login) || 'unknown') + (app ? ' via ' + (app.slug || app.name || 'an app') : '');
@@ -1645,9 +1728,10 @@ function startCockpit() {
       const body = el('div', { class: 'reply-body' });
       body.append(clean(doc.getElementById('r')));
       withoutFooter(body);
+      const box = ANSWERS.isFind(c) ? fold(leadOf(body.children[1] || body)) : answers = answers || fold('Answer to: ' + firstWords(REPLIES.noteOf(personAnswers(ccache.get(k).comments).pop())));
       box.append(el('div', { class: 'reply' }, el('p', { class: 'reply-meta', text: who + ' · ' + new Date(c.created_at).toLocaleString() }), body));
     }
-    return box;
+    return all;
   }
 
   // ---------- Estimates and the calibration in Git (DEC-U72) ----------
@@ -1854,7 +1938,8 @@ function startCockpit() {
     if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
     p.textContent = 'Loading…';
     try {
-      const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
+      // Its comments too: a find in them may say that the text is not the last word (SPEC R5.h).
+      const [r] = await Promise.all([gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }), needsComments(i) && commentTask(i, false)]);
       opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
       drawPanel(k);
     } catch (e) { p.textContent = tokens().length ? 'Could not read the issue: ' + e.message : unreadText(); handleError(e); }
@@ -2087,6 +2172,8 @@ function startCockpit() {
     const r = await going;
     if (r.ok || r.gone) return;
     if (r.fresh || o.etag) opened.set(k, r.fresh || o);
+    // Another tab has read the new text of the card, and this one has not.
+    if (r.other && r.note === CHANGED) { opened.delete(k); try { await ensureRead(k, msg); } catch (e) { opened.set(k, o); } }
     if (ui) { ui.back(k, o.issue.title, r.note, typed); return; }
     // The move back folds the row and clears its panel; draw the ticket again, with the person's text.
     drawPanel(k, r.note, typed);
@@ -2188,7 +2275,7 @@ function startCockpit() {
       const d = itemEls.get(swTop);
       const tab = tabOf(o ? o.issue : i);
       const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
-      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (parked ? ' · parked' : '');
+      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '');
       $('#sw-title').textContent = i.title;
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
@@ -2304,22 +2391,87 @@ function startCockpit() {
     }[e.act]();
   }
   function move(e) {
-    overrides.set(e.k, planOf(e).ov);
-    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, { ok: true, by: me, via: null, updated: null });
+    overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
+    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, ownProof());
   }
+  // The proof of an answer that the page itself gave: its record is not read yet.
+  const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   // The acts that write a label and no record.
   const NO_RECORD = ['later', 'unpark'];
-  let memory = [];
-  const earlier = new Set();       // the answers an earlier visit left: no card on screen says why one was not written
   const outbox = OUTBOX.makeOutbox({
     // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, memory).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
-    // An empty list stays stored: with no list there, a tab falls back on its own memory, for a browser that keeps nothing.
-    write: (l) => { memory = l; store(KEY.outbox, JSON.stringify(l)); },
-    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); },
+    read: () => loadJson(KEY.outbox, []).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
+    // With no room for all, those that it holds already stay, and one that is over goes.
+    write: (l) => {
+      if (store(KEY.outbox, JSON.stringify(l))) return true;
+      const had = new Set(loadJson(KEY.outbox, []).map((e) => e.id));
+      store(KEY.outbox, JSON.stringify(l.filter((e) => had.has(e.id))));
+      return false;
+    },
+    now: () => Date.now(), send: (e) => sendAnswer(e), changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
+    over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
+  // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
+  // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
+  // write still holds.
+  async function oneTab(f) {
+    let on = false;
+    try { return await navigator.locks.request(KEY.outbox, { signal: AbortSignal.timeout(30000) }, () => { on = true; return f(); }); } catch (e) { if (on) throw e; return f(); }
+  }
+  // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
+  // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
+  const RESULTS = 'answers';
+  const results = new Map();       // id -> { id, k, title, act, text, ok, gone, note, seen: whether a page in sight has said it }
+  const isOut = (id) => (results.get(id) || {}).ok === true;
+  const inSightNow = () => document.visibilityState === 'visible';
+  // The list; undefined where the browser keeps none.
+  const readResults = async () => { try { return (await stateDo('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
+  // Changed in one transaction, so no other tab comes between.
+  const changeResults = async (f) => { try { await stateDo('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
+  const fromOther = (r) => Object.assign({ other: true }, r);
+  // This tab has sent an answer, and it is over.
+  async function tellAll(e, r) {
+    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
+    results.set(x.id, x);
+    if (!x.ok) comeBack(x);
+    // What the top of the page said of an earlier try is over.
+    else if (banner.dataset.kind === 'error' && banner.textContent.startsWith(e.title + ': ')) setBanner('');
+    await changeResults((l) => l.concat(x));
+  }
+  // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
+  // answer, at the top, and the card keeps the words.
+  function comeBack(r) {
+    const mine = outbox.mine(r.id);
+    if ((overrides.get(r.k) || {}).id === r.id) { overrides.delete(r.k); proof.delete(r.k); }
+    if (r.gone) sayLost(r);
+    else if (!mine) {
+      if (r.text && r.k !== swTop && !swTexts.has(r.k)) swTexts.set(r.k, r.text);
+      sayAtTop(r.title, r.note);
+    }
+    render();
+  }
+  // What other tabs have sent: at the start of the page, when the outbox changes, before each answer goes out and with each poll.
+  // Whether the browser could tell.
+  async function hearOthers() {
+    const all = await readResults(), said = [];
+    for (const r of all || []) {
+      if (results.has(r.id)) continue;
+      results.set(r.id, r);
+      const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
+      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) lineState.delete(r.k); opened.delete(r.k); }
+      if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
+      outbox.hear(r.id, fromOther(r));
+    }
+    if (said.length && inSightNow()) await changeResults((l) => l.map((r) => (said.includes(r.id) ? Object.assign(r, { seen: true }) : r)));
+    let back = false;
+    const waits = new Set(outbox.list().map((e) => e.id));
+    for (const [k, ov] of [...overrides]) if (!waits.has(ov.id) && !isOut(ov.id)) { overrides.delete(k); proof.delete(k); back = true; }
+    if (back) renderSoon();
+    return !!all;
+  }
+  window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
-  const CHANGED = 'This card changed somewhere else, your answer was not sent. Reload.';
+  const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
   function sayLost(e) {
     $('#lost').hidden = false;
     $('#lost > ul').append(el('li', {}, el('b', { text: e.title }), ' ' + CHANGED));
@@ -2332,8 +2484,7 @@ function startCockpit() {
   async function sendAnswer(e) {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
-    // Drawn at once: the view finds the card in the deck again, with its new text beside the old one.
-    const back = (note, more) => { overrides.delete(k); proof.delete(k); if (earlier.has(e.id) && note) setBanner(e.title + ': ' + note, 'error'); render(); return Object.assign({ ok: false, note }, more); };
+    const back = (note, more) => Object.assign({ ok: false, note }, more);
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
@@ -2343,9 +2494,7 @@ function startCockpit() {
         overrides.delete(k);
         merge(e.repo, [now]);
         if (e.sent) return done();
-        const away = !here || earlier.has(e.id);
-        if (away) sayLost(e);
-        return back(away ? '' : CHANGED, { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
+        return back(here ? CHANGED : '', { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
       }
       const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
       const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body })).data;
@@ -2357,7 +2506,9 @@ function startCockpit() {
       for (const s of steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
-        if (!record) outbox.note(e, { sent: true });
+        // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
+        if (record && now.comments > e.had && await isWritten(path, e.seen, s.body.body)) { outbox.note(e, { sent: true }); continue; }
+        outbox.note(e, record ? { had: now.comments, seen: now.updated_at } : { sent: true });
         await ACTS.perform([s], ask);
       }
       mayWrite(e.repo, true);
@@ -2376,19 +2527,31 @@ function startCockpit() {
     function done() {
       if (!NO_RECORD.includes(e.act)) lineState.delete(k);
       opened.delete(k);
+      saveSoon();
       return { ok: true };
     }
   }
-  function enqueue(e, title) {
+  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
+  // try: an earlier yes with the same words is another one.
+  async function isWritten(path, seen, words) {
+    for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
+      const r = await gh(p);
+      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
+      p = nextLink(r.link);
+    }
+    return false;
+  }
+  function enqueue(x, title) {
+    const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
     move(e);
     renderSoon();
-    return outbox.add(Object.assign({ title }, e));
+    return outbox.add(e);
   }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
   window.addEventListener('online', () => { if (document.body.dataset.ready) schedule(0); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else if (timer) schedule(0);
+    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else { drawDone(); if (timer) schedule(0); }
   });
   window.addEventListener('pagehide', () => keepTyped());
   // What the person typed and has not sent: the comments of MVP and of the rows, and the answers to the lines with the text they are for.
@@ -2692,6 +2855,7 @@ function startCockpit() {
     }
     if (!tokens().length || !repos().length) {
       const snap = issues.size ? null : await loadSnap();
+      await hearOthers();
       if (snap && snap.repos === repos().join('\n')) restore(snap);
       render();
       if (tokens().length) { $('#first').close(); showHelp(); } else { noToken(); showFirst(); }
@@ -2705,6 +2869,7 @@ function startCockpit() {
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = await loadSnap();
+      await hearOthers();
       if (!fresh && snap && snap.repos === repos().join('\n') && snap.tokenTag === tag) {
         restore(snap);
         // Drawn at once. Until GitHub confirms it, the lights stay grey: that is the only sign of an old state.
@@ -2733,7 +2898,7 @@ function startCockpit() {
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
-  for (const e of outbox.list()) { earlier.add(e.id); move(e); }
+  for (const e of outbox.list()) move(e);
   start();
 }
 

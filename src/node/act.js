@@ -16,6 +16,7 @@ const acts = require('../acts.js');
 const template = require('../template/index.js');
 const kept = require('../template/kept.js');
 const forwards = require('../forward.js');
+const privates = require('../private.js');
 const github = require('./github-write.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
@@ -92,8 +93,16 @@ function io(opts) {
 // A card as its worker reads it. A comment of somebody the repository does not trust is no word for a worker.
 const read = (card, notes) => ({ text: card.body, comments: notes.filter(trusted).map((c) => ({ by: (c.user || {}).login || '', at: c.created_at, text: c.body })) });
 
+// Refuses a text that somebody typed and that holds private data (SPEC R4.a), before anything is written. The text of a card has its
+// own check (src/acts.js), and the door reads everything once more (door.js).
+function mayGoOut(...texts) {
+  const found = texts.flatMap((t) => privates.gaps(t));
+  if (found.length) throw new Error(`the text holds private data; expected one that everybody may read: ${found.join('; ')}`);
+}
+
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
+  if (['agent', 'person'].includes(opts.role)) mayGoOut(opts.title, opts.text, ...Object.values(opts.notes || {}));
   const { request, repo } = io(how);
   let card = null;
   let notes = [];
@@ -173,7 +182,8 @@ async function gate(event, how = {}) {
     did = 'The new card is closed as not planned: fix it and write it again.';
   } else if (problems.length && event.action === 'edited' && event.changes && event.changes.body) {
     const before = event.changes.body.from || '';
-    if (!problemsOf(before, card.state).length) {
+    if (privates.gaps(before, issue.body).length) did = 'The edit stays: the body before it holds private data.';
+    else if (!problemsOf(before, card.state).length) {
       await request('PATCH', `issues/${n}`, { body: before });
       did = 'The edit is undone: the body is back to the one before it, which passed.';
     } else did = 'The body before the edit failed too, so it stays.';
@@ -185,4 +195,4 @@ async function gate(event, how = {}) {
   return problems;
 }
 
-module.exports = { read, parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };
+module.exports = { read, mayGoOut, parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };

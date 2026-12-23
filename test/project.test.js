@@ -17,7 +17,7 @@ const template = require('../src/template/index.js');
 const { tmp } = require('./tmp.js');
 
 const root = path.join(__dirname, '..');
-const FLOW = path.join(root, 'flow.html');
+const FLOW = require('./built.js');
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
 // A project with SE's se.yaml section.
 function seProject(section) {
@@ -228,4 +228,29 @@ test('R9.d: setup asks GitHub for the default branch once, and writes runner_bas
   assert.deepStrictEqual([plain.s.status, plain.base], ['ok', 'main']);
   const wrong = await look({ 'flow.yaml': 'runner_base: gone\n' }, { has: () => false });
   assert.match(wrong.s.says[0], /runner_base names gone, and the repository has no such branch.*remedy: correct it in flow\.yaml/);
+});
+
+test('R9.c: a session above several checkouts runs the file of one: the file names its project', () => {
+  const above = tmp();
+  const at = (name) => path.join(above, name);
+  for (const name of ['rig', 'pump']) {
+    fs.mkdirSync(path.join(at(name), '.flow'), { recursive: true });
+    fs.copyFileSync(FLOW, path.join(at(name), '.flow', 'flow.html'));
+    fs.writeFileSync(path.join(at(name), 'flow.yaml'), `max_workers: ${name === 'rig' ? 7 : 6}\n`);
+    spawnSync('git', ['init', '-q', at(name)]);
+    spawnSync('git', ['-C', at(name), 'remote', 'add', 'origin', `https://github.com/acme/${name}.git`]);
+  }
+  const env = { ...process.env, GITHUB_REPOSITORY: '', GITHUB_ACTIONS: '', FLOW_PROJECT: '', FLOW_FIXTURE: path.join(__dirname, 'fixtures', 'se-shaped.json') };
+  const run = (cwd, ...args) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env });
+  const workers = (cwd, file, extra = []) => JSON.parse(run(cwd, file, 'settings', '--json', ...extra).stdout);
+  const value = (x) => JSON.stringify(x).match(/"max_workers"[^}]*?(\d+)/)[1];
+  assert.strictEqual(value(workers(above, 'rig/.flow/flow.html')), '7');
+  assert.strictEqual(value(workers(above, 'pump/.flow/flow.html')), '6');
+  assert.strictEqual(value(workers(at('pump'), '../rig/.flow/flow.html')), '6', 'inside a checkout the folder decides');
+  const how = run(above, 'rig/.flow/flow.html', 'how', 'dispatcher');
+  assert.strictEqual(how.stderr, '');
+  for (const re of [/integrator acme\/rig/, /the command that stands below/, /mcp__flow__waiting: node rig\/\.flow\/flow\.html waiting --now --json/, /mcp__flow__new: node rig\/\.flow\/flow\.html new /, /dev\/#repos=acme\/rig/]) assert.match(how.stdout, re);
+  const looked = JSON.parse(run(above, 'rig/.flow/flow.html', 'waiting', '--json', '--repo', 'mb-89/SE').stdout);
+  assert.ok(looked.waiting > 0 && looked.first.length === Math.min(3, looked.waiting));
+  assert.deepStrictEqual(looked.first[0], { ref: looked.next.card.ref, title: looked.next.card.title });
 });

@@ -3,12 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { makeOutbox } = require('../src/page/outbox.js');
 
-function world(send, disk = { v: null }) {
+function world(send, disk = { v: null }, alone) {
   const w = { t: 0, sent: [], disk };
   w.box = makeOutbox({
     read: () => JSON.parse(w.disk.v || '[]'), write: (l) => { w.disk.v = JSON.stringify(l); },
     now: () => w.t,
-    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {},
+    send: async (e) => { w.sent.push(e.k); return send ? send(e) : { ok: true }; }, changed: () => {}, alone,
   });
   return w;
 }
@@ -56,4 +56,39 @@ test('R5.l: an answer that another page sent is not sent again', async () => {
   w.disk.v = JSON.stringify(JSON.parse(w.disk.v).filter((e) => e.k !== 'r#1'));
   await w.box.pump();
   assert.deepStrictEqual(w.sent, ['r#2']);
+});
+
+test('R5.l: two pages that look at the same moment send each answer once', async () => {
+  const disk = { v: null };
+  let last = Promise.resolve();
+  const alone = (f) => { const r = last.then(f); last = r.catch(() => {}); return r; };
+  const slow = () => new Promise((ok) => setTimeout(() => ok({ ok: true }), 5));
+  const [one, two] = [world(slow, disk, alone), world(slow, disk, alone)];
+  one.box.add({ k: 'r#1', act: 'bless' }); one.box.add({ k: 'r#2', act: 'bless' });
+  await Promise.all([one.box.pump(), two.box.pump()]);
+  assert.deepStrictEqual([...one.sent, ...two.sent].sort(), ['r#1', 'r#2']);
+  assert.deepStrictEqual(one.box.list(), []);
+});
+
+test('R5.l: a storage that is full, or that another page wrote at the same moment, loses no answer', async () => {
+  const w = world();
+  const full = makeOutbox({ read: () => [], write: () => false, now: () => 0, over: async () => null, send: async (e) => { w.sent.push(e.k); return { ok: true }; }, changed: () => {} });
+  const p = full.add({ k: 'r#1', act: 'bless' });
+  assert.strictEqual(full.unkept(), 1);
+  assert.deepStrictEqual([await p, w.sent, full.unkept(), full.list()], [{ ok: true }, ['r#1'], 0, []]);
+  // The other page read the list before this one wrote it.
+  const disk = { v: null }, sent = [];
+  const one = makeOutbox({ read: () => JSON.parse(disk.v || '[]'), write: (l) => { disk.v = JSON.stringify(l); }, now: () => 0, over: async () => null, send: async (e) => { sent.push(e.k); return { ok: true }; }, changed: () => {} });
+  one.add({ k: 'r#2', act: 'bless' });
+  disk.v = JSON.stringify([{ id: 'x', k: 'r#3', act: 'bless' }]);
+  await one.pump();
+  assert.deepStrictEqual(sent.sort(), ['r#2', 'r#3']);
+});
+
+test('R5.l: an answer that another page ended is not sent again, and the page that gave it hears the result', async () => {
+  const w = world(async () => ({ wait: true }));
+  const p = w.box.add({ id: 'a', k: 'r#1', act: 'bless' });
+  await w.box.pump();
+  w.box.hear('a', { ok: false, note: 'Not written.' });
+  assert.deepStrictEqual([await p, w.box.list(), w.disk.v], [{ ok: false, note: 'Not written.' }, [], '[]']);
 });

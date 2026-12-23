@@ -94,12 +94,29 @@ function build(max = MAX_BYTES) {
   if (bytes > max) {
     throw new Error(`build: flow.html would be ${bytes} bytes; expected at most ${max} (MAX_BYTES, 5 MB: the person's decision of 21 Dec 2026); remedy: take out what is copied or unused, or ask the person to change MAX_BYTES`);
   }
-  fs.writeFileSync(path.join(root, 'flow.html'), out);
+  put(path.join(root, 'flow.html'), out);
   return out.length;
+}
+
+// Another start may read the file now, or build it too (RUNME.cmd builds before each start): so it changes only when its text
+// changed, and then in one step. Windows refuses that step while another program has the file open: a start closes it soon.
+function put(file, text, rename = fs.renameSync) {
+  const next = `${file}.${process.pid}`;
+  for (let tries = 1; ; tries++) {
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
+    try {
+      fs.writeFileSync(next, text);
+      return rename(next, file);
+    } catch (e) {
+      fs.rmSync(next, { force: true });
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || tries === 50) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 
 if (require.main === module) {
   const n = build();
   console.log(`flow.html: ${Math.round(n / 1024)} KB`);
 }
-module.exports = { build, MAX_BYTES };
+module.exports = { build, put, MAX_BYTES };

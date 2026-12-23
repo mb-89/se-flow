@@ -1,6 +1,8 @@
 // The saved copy of GitHub's answers (node only): one file per repository, each answer with its ETag. The reader
 // asks again with If-None-Match, and GitHub answers "304 Not Modified" for what has not changed, which costs no
-// request of the rate limit. The folder: FLOW_CACHE, else $XDG_CACHE_HOME/se-flow, else ~/.cache/se-flow.
+// request of the rate limit. Not so for the lists of the links of an issue (dependencies/...): each entry holds its
+// repository with `pushed_at`, so a push to any branch there changes every such list, and it is paid again. The mark of the
+// card spares them (github.js). The folder: FLOW_CACHE, else $XDG_CACHE_HOME/se-flow, else ~/.cache/se-flow.
 // FLOW_CACHE=off keeps no copy. A copy that cannot be read or written is no error: the reader asks in full, and no function
 // here throws. The time of the file is the time at which the last read of all cards began. A file is never replaced by an
 // older one. The names of the files are in lower case, as GitHub's names are case-blind.
@@ -63,9 +65,9 @@ function dropOlder(file) {
 // The copy of one repository: at, written, get(path), set(path, etag, data, mark), save(at). `at`: when all cards were read
 // last, in ms; 0 for never. `written`: when this machine wrote to GitHub last. `mark`: the change of the card that the answer
 // belongs to (github.js); while the card has it, the answer needs no request. Save drops an answer that no command used today
-// or yesterday: each command uses its own ones. Its `at` names the read of all cards that ends here; without it the time stays.
-function open(repo, env) {
-  const file = fileOf(repo, 'json', env);
+// or yesterday: each command uses its own ones. `what`: another copy than that of the cards (`round`). Its `at` names the read of all cards that ends here; without it the time stays.
+function open(repo, env, what = 'json') {
+  const file = fileOf(repo, what, env);
   let old = {};
   let at = 0;
   let written = 0;
@@ -145,27 +147,10 @@ function stale(env) {
   }
 }
 
-// How many questions of GitHub's hour are used, as the last answers said: { used, reset } (reset in ms), or null when that hour
-// is over. All that work with the sign-in of one person count together: their page and each session. The file is written
-// again after some more, so that a read of many cards does not write it each time.
-const STEP = 25;
-const usageFile = (env) => { const dir = folder(env); return dir && path.join(dir, 'usage.json'); };
-function usage(env) {
-  try { const u = JSON.parse(fs.readFileSync(usageFile(env), 'utf8')); return u.reset > Date.now() && u.used >= 0 ? u : null; } catch (e) { return null; }
-}
-let last = { used: 0, reset: 0 };
-function count(used, resetS, env) {
-  const now = { used: Number(used), reset: Number(resetS) * 1000 };
-  if (!(now.used > 0 && now.reset > 0) || !usageFile(env)) return;
-  if (now.reset === last.reset && Math.abs(now.used - last.used) < STEP) return;
-  last = now;
-  try { const tmp = `${usageFile(env)}.${process.pid}.tmp`; makeFolder(tmp); fs.writeFileSync(tmp, JSON.stringify(now)); fs.renameSync(tmp, usageFile(env)); } catch (e) { /* nobody spares then */ }
-}
-
 // The cards that wait for the person, for other programs: [{ card: ref, state }], as they were at the time `at`.
 function waiting(repo, at, cards, env) {
   const file = fileOf(repo, 'waiting.json', env);
   try { if (file) write(file, JSON.stringify({ repo: repo.toLowerCase(), read: new Date(at).toISOString(), waiting: cards }), at); } catch (e) { /* the readers see the time of the last one */ }
 }
 
-module.exports = { open, folder, fileOf, stale, waiting, usage, count };
+module.exports = { open, folder, fileOf, stale, waiting };

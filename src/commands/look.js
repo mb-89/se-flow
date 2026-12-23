@@ -40,6 +40,7 @@ module.exports = {
     }
     if (!rule.FOUND[a.found]) throw refuse(`--found is "${a.found}"`, `one of ${Object.keys(rule.FOUND).join(', ')}`, 'say one of them');
     if (String(a.evidence || '').trim().length < 20) throw refuse('the evidence is missing', 'one or two sentences: what you looked at, and why nobody notices it, or what they would', 'give it with --evidence');
+    act.mayGoOut(a.evidence);
     const me = act.ownerHere();
     const author = rule.authorOf({ ...card, comments: await act.comments(request, n) });
     if (!me) throw refuse('nobody knows which session this is', 'a session or a run, for the look must come from another agent than the design', 'look from a cloud session');

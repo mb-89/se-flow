@@ -79,7 +79,9 @@ test('R7.h: the agent finds what asks for the job\'s identity in no environment,
       assert.match(job.log, /Signed in \(identity\)/, name);
       const said = last(world);
       assert.match(said, /ANTHROPIC_FEDERATION_RULE_ID=fdrl_1/, 'the environment was read');
-      assert.strictEqual(/runtime-token/.test(said), shows, name);
+      // The report goes out without the value (R4.a), so the name of the variable tells whether the agent saw it.
+      assert.strictEqual(/ACTIONS_ID_TOKEN_REQUEST_TOKEN=/.test(said), shows, name);
+      assert.doesNotMatch(said, /runtime-token/, 'and no report publishes it');
     } finally { await world.close(); }
   }
 });
@@ -372,13 +374,14 @@ test('R7.h: the check of this repository reads only', () => {
   assert.match(text, /^permissions:\n {2}contents: read$/m);
 });
 
-test('R8.a: the check runs every test in two jobs, and the job a rule asks for is green only when both are', () => {
+test('R8.a: the check runs every test in two jobs and the start on Windows, and the job a rule asks for is green only when all are', () => {
   const at = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
-  const [, page, rest, both] = at('check.yml').split(/^ {2}(?:page|tests|check):$/m);
+  const [, page, rest, windows, all] = at('check.yml').split(/^ {2}(?:page|tests|windows|check):$/m);
   assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
   assert.match(rest, /run: npm test$/m);
-  assert.match(both, /needs: \[page, tests\]\n {4}if: always\(\)/);
-  assert.match(both, /"\$PAGE \$TESTS" = "success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result/);
+  assert.match(windows, /runs-on: windows-latest$[\s\S]*\\RUNME\.cmd help/m);
+  assert.match(all, /needs: \[page, tests, windows\]\n {4}if: always\(\)/);
+  assert.match(all, /"\$PAGE \$TESTS \$WINDOWS" = "success success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result[\s\S]*needs\.windows\.result/);
   assert.strictEqual(/PLAYWRIGHT: (\S+)/.exec(page)[1], /playwright@(\S+)/.exec(at('release.yml'))[1], 'one version of Playwright');
 });
 

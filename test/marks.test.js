@@ -16,6 +16,7 @@ const { sweep } = require('../src/node/runner/sweep.js');
 const { fromIssue } = require('../src/card.js');
 const { mk, issue, world } = require('./helpers.js');
 const { tmp } = require('./tmp.js');
+const BUILT = require('./built.js');
 
 const blessed = { comments: [{ body: 'Blessed by the integrator', author_association: 'OWNER' }] };
 const many = (n, labels, from) => Array.from({ length: n }, (_, i) => mk(from + i, labels));
@@ -159,7 +160,7 @@ test('R6.d: the runner\'s job in flow.html holds a design of SE\'s recorded plan
     fs.writeFileSync(file, JSON.stringify({ inputs: { card: '2447', lift } }));
     const env = { ...process.env, GITHUB_EVENT_PATH: file, GITHUB_REPOSITORY: 'mb-89/SE', FLOW_PROJECT: dir, FLOW_FIXTURE: path.join(__dirname, 'fixtures', 'se-recorded.json.gz') };
     for (const k of Object.keys(env)) if (/^(GH_TOKEN|GITHUB_TOKEN|GITHUB_STEP_SUMMARY|GITHUB_OUTPUT|VARS|ANTHROPIC_.*)$/.test(k)) delete env[k];
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'flow.html'), 'run', '--job', 'runner', '--step', 'claim'], { encoding: 'utf8', cwd: dir, env });
+    const r = spawnSync(process.execPath, [BUILT, 'run', '--job', 'runner', '--step', 'claim'], { encoding: 'utf8', cwd: dir, env });
     assert.strictEqual(r.status, status, r.stdout + r.stderr);
     assert.match(r.stdout, says);
   }

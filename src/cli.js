@@ -3,6 +3,7 @@
 const commands = require('./commands/index.js');
 
 async function main(argv) {
+  require('./node/project.js').ofFile();
   // The project's trace (the setting trace) reaches every check a command runs, read when a check needs it.
   require('./template/index.js').useTrace(() => require('./node/project.js').trace());
   // What a command prints names the file as it was run, so a printed command runs as it is printed.
@@ -19,6 +20,10 @@ async function main(argv) {
   }
   try {
     const code = await cmd.run(rest);
+    // A job's machine goes with its count, so its log keeps it.
+    const { self, lastHour } = require('./node/calls.js');
+    const asked = self.door === 'job' && name !== 'calls' && lastHour().doors.job;
+    if (asked) console.error(`flow: this job asked GitHub ${asked.asked} times in the last hour; ${asked.unchanged} of the answers cost nothing.`);
     return typeof code === 'number' ? code : 0;
   } catch (e) {
     console.error(`flow: ${name}: ${e.message}`);

@@ -65,5 +65,5 @@ test('R5.a, R5.o: a comment that the tool wrote with the token of a person is no
     assert.ok(answers.ofTool(owner(t, 2)), t);
     assert.strictEqual(merge.tries([back(1), owner(t, 2), back(3)]), 2, t.slice(0, 60));
   }
-  for (const t of ['Released the brake: go on.', 'Handed in to me by mistake, redo it.', 'Claimed by nobody? Then try again.']) assert.strictEqual(merge.tries([back(1), owner(t, 2), back(3)]), 1, t);
+  for (const t of ['Released the brake: go on.', 'Handed in to me by mistake, redo it.', 'Claimed by nobody? Then try again.']) assert.ok(!answers.ofTool(owner(t, 2)), t);
 });

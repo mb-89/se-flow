@@ -9,6 +9,7 @@
 const ORDER = require('./order.js');
 const { optionsMenu } = require('./options-menu.js');
 const { filterFields } = require('./filter-fields.js');
+const { compile } = require('./query.js');
 
 // Two texts that differ only in capitals are one value: "tf" and "TF" are one group.
 const small = (v) => String(v).toLowerCase();
@@ -36,13 +37,31 @@ function sorted(cards, levels) {
 //      columns, last: the head over the buttons, by: the key of the group the table starts with }.
 // A column: { key, label, value(card): what it sorts by; and where it needs them: short: its head on a phone, menu: its name
 // in the menu, name: its name for a reader of the screen, text(card) or draw(cell, card): what it shows, cls, em: its width, unique: no two cards have one value, shown: from the
-// start, stays: cannot be hidden, pick: the filter offers it, groups: true, or its values [{ id, name, closed }] in order }.
+// start, stays: cannot be hidden, pick: the filter offers it, groups: true, or its values [{ id, name, closed, stands: its header is there with no card too }] in order,
+// also: a second name of it for the filter, marks(card): words that the filter finds in it beside what it shows }.
 function listTable({ el, root, state, keep, changed, columns, last, by }) {
   const lead = columns.filter((c) => c.shown);
-  const st = Object.assign({ folds: {}, group: { key: by, dir: 'asc' }, sorts: [{ key: lead[0].key, dir: 'asc' }], picked: {}, words: '', shown: lead.map((c) => c.key) }, state);
+  const st = Object.assign({ folds: {}, group: { key: by, dir: 'asc' }, sorts: [{ key: lead[0].key, dir: 'asc' }], picked: {}, words: '', good: '', shown: lead.map((c) => c.key) }, state);
   const of = (key) => columns.find((c) => c.key === key);
   const nameOf = (c) => c.menu || c.label;
   const textOf = (c, card) => { const v = c.text ? c.text(card) : c.value(card); return none(v) ? '' : String(v); };
+  // The filter language reads the words. A text that it cannot read keeps the filter of the last one that it could (`good`).
+  const names = columns.flatMap((c) => [nameOf(c), c.also]).filter(Boolean).map(small);
+  // The device may remember anything: what is no filter, or one that this version cannot read, filters nothing.
+  for (const k of ['words', 'good']) if (typeof st[k] !== 'string') st[k] = '';
+  st.picked = Object.fromEntries(Object.entries(st.picked || {}).filter(([k, vs]) => of(k) && Array.isArray(vs)));
+  let query = compile(''), unread;
+  function read(text) {
+    try { query = compile(text, names); st.good = text; unread = ''; } catch (e) { unread = e.message; }
+  }
+  // What the filter finds in a card: each column by its name in the menu; one with nothing in it is not there.
+  function record(card) {
+    const all = columns.map((c) => [c, [textOf(c, card), ...(c.marks ? c.marks(card) : [])].filter(Boolean).join(' ')]);
+    return { text: all.map(([, t]) => t).join(' '), fields: Object.fromEntries(all.filter(([, t]) => t).flatMap(([c, t]) => [nameOf(c), c.also].filter(Boolean).map((n) => [small(n), t]))) };
+  }
+  read(st.good);
+  if (unread) st.good = '';
+  read(st.words);
   // One more sort level. No two cards have one rank, so a level after it would sort nothing: the rank stays the last one.
   const also = (key, dir) => { const isLast = (s) => !!of(s.key).unique; return [...st.sorts.filter((s) => !isLast(s)), { key, dir }, ...st.sorts.filter(isLast)]; };
   const redraw = (sort) => { keep(st); drawHead(); drawOrder(); drawColumns(); changed(sort); };
@@ -73,10 +92,10 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
   head.append(menu.toggle, menu.panel);
   const clear = el('button', { type: 'button', class: 'list-clear', 'aria-label': 'Clear the filter', text: '×' });
   const filtered = el('div', { class: 'list-filtered' }, el('span', {}, funnel(), 'Filtered', clear));
-  clear.addEventListener('click', () => { st.picked = {}; st.words = find.value = ''; menu.close(); redraw(); menu.toggle.focus({ preventScroll: true }); });
+  clear.addEventListener('click', () => { st.picked = {}; find.value = ''; typed(); menu.close(); redraw(); menu.toggle.focus({ preventScroll: true }); });
   root.append(filtered, head);
 
-  const isFiltered = () => !!st.words.trim() || Object.keys(st.picked).length > 0;
+  const isFiltered = () => !!st.good.trim() || Object.keys(st.picked).length > 0;
   const isShown = (c) => st.shown.includes(c.key);
   // While the menu is open the sign takes and gives no room: nothing moves under the finger that picks.
   const drawFiltered = () => { if (menu.panel.hidden) filtered.hidden = !isFiltered(); };
@@ -138,9 +157,14 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
   const filterBox = panel('Filter');
   const find = el('input', { type: 'search', class: 'list-find', 'aria-label': 'Filter table', placeholder: 'Filter table', autocomplete: 'off', 'data-dictate': 'off' });
   find.value = st.words;
-  find.addEventListener('input', () => { st.words = find.value; redraw(); });
+  // Why the text cannot be read. It stands there only then.
+  const why = el('p', { class: 'list-why', id: 'list-why', role: 'status' });
+  const drawWhy = () => { why.textContent = unread; why.hidden = !unread; if (unread) { find.setAttribute('aria-invalid', 'true'); find.setAttribute('aria-describedby', why.id); } else for (const a of ['aria-invalid', 'aria-describedby']) find.removeAttribute(a); };
+  const typed = () => { st.words = find.value; read(st.words); drawWhy(); };
+  drawWhy();
+  find.addEventListener('input', () => { typed(); redraw(); });
   const fieldBox = el('div', { class: 'pills' });
-  filterBox.append(find, fieldBox);
+  filterBox.append(find, why, fieldBox);
   const isPicked = (key, v) => (st.picked[key] || []).some((x) => small(x) === small(v));
   const fields = filterFields({ el, container: fieldBox, isSelected: isPicked, onSelect(key, v) {
     const was = st.picked[key] || [], now = isPicked(key, v) ? was.filter((x) => small(x) !== small(v)) : was.concat(v);
@@ -195,6 +219,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
       d = el('details', { class: 'queue' + (caption ? '' : ' bare'), 'data-queue': id }, el('summary', {}, el('span', { class: 'name', text: caption, title: caption }), ' ', el('span', { class: 'count' })), el('div', { class: 'items' }));
       const start = () => (id in st.folds ? st.folds[id] : !closed);
       d.open = start();
+      d.firstElementChild.addEventListener('click', (e) => { if (d.dataset.empty) e.preventDefault(); });
       d.addEventListener('toggle', () => { if (d.open !== start()) { st.folds[id] = d.open; keep(st); } });
       sections.set(id, d);
     }
@@ -209,7 +234,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
     const listed = Array.isArray(c.groups) ? c.groups : facet(cards, c.value).map(([v]) => ({ id: c.key + ':' + small(v), value: v, name: c.label + ': ' + v }));
     const out = turned ? [...listed].reverse() : [...listed];
     if (listed !== c.groups && cards.some((x) => none(c.value(x)))) out.push({ id: c.key + ':', value: '', name: c.label + ': none' });
-    return out.map((g) => ({ el: section(g.id, g.name, g.closed), cards: cards.filter((x) => small(c.value(x) || '') === small('value' in g ? g.value : g.name)) }));
+    return out.map((g) => ({ el: section(g.id, g.name, g.closed), stands: g.stands, cards: cards.filter((x) => small(c.value(x) || '') === small('value' in g ? g.value : g.name)) }));
   }
 
   return {
@@ -234,10 +259,13 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
       for (let n = still - 1; n >= 0; n--) if (rows[n + 1].previousElementSibling !== rows[n]) rows[n + 1].before(rows[n]);
       for (let n = still + 1; n < rows.length; n++) if (rows[n - 1].nextElementSibling !== rows[n]) rows[n - 1].after(rows[n]);
     },
-    // A header says how many rows it shows; one that shows none is not there.
-    count({ el: d }, more) {
-      const n = d.querySelectorAll('.items > :not([hidden])').length;
-      d.hidden = !n;
+    // A header says how many rows it shows; one that shows none is not there. One that stands says 0 once all is read, and
+    // has nothing to unfold then.
+    count({ el: d, cards, stands }, more) {
+      const n = d.querySelectorAll('.items > :not([hidden])').length, empty = !!stands && !cards.length && !more;
+      d.hidden = !n && !empty;
+      d.dataset.empty = empty ? '1' : '';
+      if (empty) d.firstElementChild.tabIndex = -1; else d.firstElementChild.removeAttribute('tabindex');
       d.querySelector('.count').textContent = n + (more ? '+' : '');
     },
     // The cells of a row, into `box`, before what else is in it.
@@ -257,13 +285,10 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
         else if (x.textContent !== textOf(c, card)) x.textContent = textOf(c, card);
       }
     },
-    // Whether the filter lets a card through: one of the picked values of each field, and each word somewhere in it.
+    // Whether the filter lets a card through: one of the picked values of each field, and what the words ask.
     lets(card) {
       if (!Object.entries(st.picked).every(([key, vs]) => vs.some((v) => small(of(key).value(card) || '') === small(v)))) return false;
-      const words = small(st.words).split(/\s+/).filter(Boolean);
-      if (!words.length) return true;
-      const all = small(columns.map((c) => textOf(c, card)).join(' '));
-      return words.every((w) => all.includes(w));
+      try { return query.match(record(card)); } catch (e) { return true; } // a fault of the filter hides nothing
     },
   };
 }

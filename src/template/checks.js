@@ -179,6 +179,17 @@ function partsOf(text) {
   const met = items(s.slice(i + a.length, j)), missing = items(s.slice(j + b.length));
   return met.length && missing.length ? { before: s.slice(0, i).trim(), met, missing } : null;
 }
+// What a row says stands in the way of its check, or '' where it says nothing: what is missing is not yet why, and the text of
+// the template in place of a reason is none. In other letters the words count only where a sentence or a part of one starts.
+const IN_WAY = new RegExp(`(?:^|[^\\p{L}\\p{N}\\s]\\s*)${TEMPLATE.in_way}`, 'iu');
+function inWay(text) {
+  const s = String(text || '');
+  const i = s.indexOf(TEMPLATE.in_way);
+  const m = i < 0 && IN_WAY.exec(s);
+  if (i < 0 && !m) return '';
+  const why = s.slice(i < 0 ? m.index + m[0].length : i + TEMPLATE.in_way.length).trim().replace(/[.\s]+$/, '');
+  return /^(none|nothing|n\/a)$/i.test(why) || !/\p{L}/u.test(why.replace(/<[^>]*>/g, '')) ? '' : why;
+}
 // Whether a path lies inside one of the card's `where` entries: the entry itself, or under a folder entry.
 function inWhere(path, where) {
   const p = String(path).replace(/^\.\//, '');
@@ -215,7 +226,7 @@ function whyNotProblems(p, w) {
   } else if (p.needs === 'design') {
     const ids = new Set(Object.values(w.chapters).flatMap((c) => c.rows.map((r) => r.id)));
     const named = (why.match(/\b[ODM]\d+\b/g) || []).filter((x) => ids.has(x));
-    if (!named.length && !/#\d+/.test(why)) need('name the row of this card that is wrong (such as D3), or the issue');
+    if (!named.length && !/#\d+/.test(why)) need('name the row of this issue that is wrong (such as D3), or the other issue');
   } else if (p.needs === 'access') {
     if (INSTALL.test(why) && !REFUSED.test(why)) need('to install something, install it yourself and report it in the Field report; an access point quotes what refused the run');
   }
@@ -223,7 +234,7 @@ function whyNotProblems(p, w) {
 }
 const TRUE = (v) => String(v).trim().toLowerCase() === 'true';
 const FACET_REMEDY = 'else add one to the verification column of the trace the project keeps';
-const O2_UNTIED = 'row O2: tie each test to a requirement the card serves (such as F56.c or R4.a), not a sentence on the card; ' + FACET_REMEDY;
+const O2_UNTIED = 'row O2: tie each test to a requirement the issue serves (such as F56.c or R4.a), not a sentence on the issue; ' + FACET_REMEDY;
 // The trace (SE's TR1): `serves` names facets with a sentence in the trace; O2 names only their units. trace is
 // { facets: { <unit>: <sentence> } }, given by the project (SE: ch6/i2/trace65.json). With no trace, nothing is judged.
 function traceProblems(body, trace) {
@@ -236,7 +247,7 @@ function traceProblems(body, trace) {
   const o2 = w.chapters.Overview && w.chapters.Overview.rows.find((r) => r.id === 'O2');
   if (o2 && o2.met !== 'n/a') {
     for (const u of new Set(String(o2.evidence).match(UNITS) || [])) {
-      if (!serves.includes(u)) out.push('row O2 names ' + u + ', which is not a facet the card serves');
+      if (!serves.includes(u)) out.push('row O2 names ' + u + ', which is not a facet the issue serves');
     }
   }
   return out;
@@ -302,7 +313,7 @@ function workItemProblems(body, st) {
         if (!TEMPLATE.needs.includes(p.needs)) out.push('open point ' + p.id + ': needs "' + p.needs + '" is not one of ' + TEMPLATE.needs.join(', ') + '; a bug of your own work you fix, it is no open point');
         if (p.disp && !ISSUE.test(p.disp) && norm(p.disp) !== 'person') out.push('open point ' + p.id + ': disposition "' + p.disp + '" is not an issue (#12, owner/repo#12) or person; the worker leaves it empty');
         out.push(...whyNotProblems(p, w));
-        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this card');
+        if (/^DV\d+$/.test(p.text.trim()) && !deviationOf(w, p)) out.push('open point ' + p.id + ' names ' + p.text.trim() + ', which is no deviation of this issue');
       }
     }
   }
@@ -396,4 +407,4 @@ function lineAnswers(comments) {
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
-  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWhere };
+  byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };

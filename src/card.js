@@ -123,6 +123,10 @@ function fromIssue(issue, more) {
   };
 }
 
+// A design that waits for the person and is marked with-person: they look at it in a session, not on the phone (SPEC R3.e). On a
+// result the mark says only how the work was done. `labels`: the names of the labels of an open card.
+const forHuman = (labels) => stateOf(labels, true) === 'wait-input' && labels.includes(labelOf('with-person'));
+
 module.exports = {
-  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, trusted, unmarked, sizeOf, sentBacksOf,
+  fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, forHuman, trusted, unmarked, sizeOf, sentBacksOf,
 };

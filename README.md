@@ -19,13 +19,13 @@ through the same checks: the workflow `flow-gate` undoes a write that fails them
 
 **2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
 (`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
-session titled `integrator <owner>/<name>`, which the person sees in the list. When the bell rings it looks where work is, wakes the
+session titled `integrator <owner>/<name>`, which the person sees in the list. When you speak to it, it looks where work is, wakes the
 integrator there, and replaces one that is dead. The integrator
 starts the workers, keeps the hard cases moving (`how integrator`). Woken by
 the dispatcher or by the report of a worker, it asks for one `round`: the tool ends dead claims, starts the merge, picks the work, decides for each card between a run
 and a session, starts the runs, at most `max_workers` sessions and as many runs at once, and answers with the few things that only a session can do: which worker to start, which session to look
 at, what to tell the person. It works no card, and neither it nor the dispatcher uses a shell. The person can start an
-integrator by hand too, and only the person closes one.
+integrator by hand too. It ends each turn with a timer of `idle_look_min`: then it looks for work and at its workers. After `idle_looks` looks with no work and no worker it closes itself.
 *Today's limits:* a GitHub Actions run cannot message a session, so a run reports on the card's issue and its pull
 request, and the next round reads them. Why: PLAN.md, "Limits of today".
 
@@ -58,9 +58,9 @@ merge. A card sent back goes
 back to its phase; after `sent_back_limit` send-backs a worker session on the next stronger model takes it. `node flow.html help <card>`
 says what keeps a card from being pulled now.
 
-**What starts by itself.** Nothing, until you ask the dispatcher for the bell: one scheduled task that writes to it once an
-hour, so it looks for work. Tell it to stop the bell, or delete the task, and nothing looks. Without the bell, tell it to look, or that you want to
-work on the project: that starts the work.
+**What starts by itself.** Nothing, until you tell the dispatcher to look, or that you want to work on the project. Then an integrator
+runs, and picks up what you answer in the page: at the next report of a worker, or at its timer. It closes itself after some hours with no work.
+From then on nothing looks until you speak to the dispatcher again. You want it another way? Tell either of the two.
 On an event only one thing runs: when a card changes, the workflow `flow-gate` judges it and undoes a write that breaks its
 template. It starts nothing. Switch it off in the Actions tab. A merge comes with a round: it takes the outputs that have
 your yes, those that need none (only where the project sets `visible`), and gives one with a check that is not green back
@@ -121,8 +121,9 @@ agent does when a call is refused is in its `how`.
 | Call | Who | What Claude Code's pages say |
 |---|---|---|
 | Start a session (create_session) | dispatcher, integrator | The check decides. A session that another session started may have to ask each time |
-| Archive a worker that is done (archive_session) | integrator | The check decides, each time: setup writes no allow rule for it |
-| Send a message, set a wake (send_message, send_later) | all three | The check decides |
+| Archive a worker that is done, or itself (archive_session) | integrator | The check decides, each time: setup writes no allow rule for it |
+| Take away its own timer (delete_trigger) | integrator | The same |
+| Send a message, set a timer (send_message, send_later) | all three; the integrator | The check decides |
 | The flow's own tools (`mcp__flow__...`) | all three | The check decides, by what the tool says it does. The server gives each role only its own tools |
 | Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |
 | Open a pull request | worker | The tool `push` opens it |
@@ -132,11 +133,14 @@ What no file of the project can take away, and what you do about it:
 
 - **The mode.** A session you start yourself is in the mode you pick. Pick Auto: Claude Code ignores `defaultMode: auto` in a project's settings. The sessions that agents start are in
   Auto mode already.
-- **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. Start a session
-  with one repository, and name the other projects in the chat.
+- **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. The dispatcher works there
+  from the shell: `node <checkout>/.flow/flow.html how dispatcher` finds its project by the file. Nothing tells a plain session so, unless SE is installed: say "Run that command and follow it".
 - **The first merge.** Until a merge has worked once, look at what `setup` says of its rules: a rule of the branch that the job cannot meet makes each output wait for you.
 
 ## For the people who build se-flow
+
+`./RUNME.cmd <command>` (on Windows `.\RUNME.cmd <command>`) in a checkout builds `flow.html` from it and runs the
+command. It installs Node when it is missing.
 
 - [SPEC.md](SPEC.md): stories, use cases, requirements.
 - [flow.json](flow.json): the flow definition. It is part of the spec, and the tool runs from it.

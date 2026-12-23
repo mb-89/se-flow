@@ -3,16 +3,24 @@
 // the errors are the one door's (src/node/door.js).
 const { github } = require('../door.js');
 
-function door(repo, token, { fetchImpl, wait } = {}) {
+function door(repo, token, { fetchImpl, wait, cache } = {}) {
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw new Error(`runner: the repository is "${repo || ''}"; expected owner/name; remedy: pass --repo owner/name or set GITHUB_REPOSITORY`);
   }
-  const api = github({ token, fetchImpl, wait });
+  const api = github({ token, fetchImpl, wait, cache });
   const r = `repos/${repo}`;
+  // The runs this door started and has not read yet. GitHub knows a new run a moment after it gave its id.
+  const fresh = new Set();
   return {
     api,
     runs: async (workflow, n = 10) => ((await api('GET', `${r}/actions/workflows/${workflow}/runs?per_page=${n}`)) || {}).workflow_runs || [],
-    run: (id) => api('GET', `${r}/actions/runs/${id}`),
+    // Null: started here, and GitHub does not show it yet. Look again. Any other run that is not there is an error.
+    run: async (id) => {
+      let got;
+      try { got = await api('GET', `${r}/actions/runs/${id}`); } catch (e) { if (e.status === 404 && fresh.has(String(id))) return null; throw e; }
+      fresh.delete(String(id));
+      return got;
+    },
     jobs: async (id) => ((await api('GET', `${r}/actions/runs/${id}/jobs?per_page=100`)) || {}).jobs || [],
     // A job's annotations: each part of the runner signs its state there (the title is the state).
     annotations: async (jobId) => (await api('GET', `${r}/check-runs/${jobId}/annotations?per_page=100`)) || [],
@@ -22,7 +30,10 @@ function door(repo, token, { fetchImpl, wait } = {}) {
     dispatch: async (workflow, ref, inputs) => {
       const url = `${r}/actions/workflows/${workflow}/dispatches`;
       try {
-        return await api('POST', url, { ref, inputs, return_run_details: true });
+        const answer = await api('POST', url, { ref, inputs, return_run_details: true });
+        const id = answer && (answer.workflow_run_id || answer.id);
+        if (id) fresh.add(String(id));
+        return answer;
       } catch (e) {
         if (e.status !== 422 || !/return_run_details/.test(e.message)) throw e;
         return api('POST', url, { ref, inputs });

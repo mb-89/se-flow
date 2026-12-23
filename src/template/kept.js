@@ -6,12 +6,14 @@
 //   gaps(card, body, { comments, earlier })  the points that are gone without an answer, and what the hand-in adds that
 //                                            hides a point from the person. earlier: the refused bodies of this run,
 //                                            which no comment holds yet
-//   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none
+//   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none.
+//                                            Private data in them is what a hand-in may be refused for: it goes out as "…"
 'use strict';
 const { trusted, unmarked } = require('../card.js');
 const template = require('./index.js');
 const C = require('./checks.js');
 const { inheritedOf, sourceOf } = require('../forward.js');
+const { clean } = require('../private.js');
 
 const { TEMPLATE } = C;
 const HEAD = 'The check refused a hand-in with the points below. The next hand-in keeps each one, or names it in a row of its Choices.';
@@ -59,7 +61,7 @@ function gaps(card, body, { comments = [], earlier = [] } = {}) {
   const said = C.lineAnswers(news);
   const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(HEAD));
   const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
-    .concat([...refused, ...earlier].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
+    .concat([...refused, ...earlier.map(clean)].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
   // What the hand-in has in its place, if anything.
   const fate = (p) => { const x = now.find((y) => y.shape === p.shape && y.id === p.id); return !x ? 'is gone' : says(x, p) ? 'asks the person no more' : 'says something else now'; };
   const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and ${fate(p)}: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
@@ -89,7 +91,8 @@ function gaps(card, body, { comments = [], earlier = [] } = {}) {
   return [...new Set(out)];
 }
 
-function record(bodies) {
+function record(refused) {
+  const bodies = refused.map(clean);
   const last = pointsOf(bodies[bodies.length - 1] || '');
   const points = bodies.slice(0, -1).reduce((all, b) => all.concat(gone(pointsOf(b), all)), last);
   if (!points.length) return '';

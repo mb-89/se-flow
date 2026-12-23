@@ -143,7 +143,7 @@ test('R6.e, R6.g: a session whose tool is older than the one on the base starts 
   h.notes.get(1).push(claimed('session:session_a'));
   const r = await go();
   assert.deepStrictEqual([r.start, r.waits], [[], '1 more card(s) wait for the new integrator.']);
-  assert.strictEqual(r.then, 'The tool on trunk is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, and do no more rounds.');
+  assert.strictEqual(r.then, 'The tool on trunk is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.');
   assert.deepStrictEqual(asked, ['trunk', 'trunk', 'trunk']);
 });
 
@@ -278,6 +278,26 @@ test('R6.g: the word that a cause is gone holds until a worker claims the card, 
   assert.deepStrictEqual((await h.go()).released.map((x) => x.card), [1], 'a worker claimed it since, and gave it back again');
 });
 
+test('R5.a, R6.g: what the person clicked in the page is taken by the next round, whatever woke it: two blessed, one sent back', async () => {
+  const acts = require('../src/acts.js');
+  const merges = [{ id: 1, status: 'completed', conclusion: 'success', created_at: ago(100), run_started_at: ago(100), updated_at: ago(99) }];
+  const h = hub([[1, ['se:wait-input']], [2, ['se:wait-output']], [3, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
+  const before = await h.go();
+  assert.deepStrictEqual([before.start, h.asked, before.then], [[], [], 'Go on with your timer: no worker of yours is at work.']);
+  for (const [n, act, text] of [[1, 'bless'], [2, 'bless'], [3, 'send back', 'The limit is wrong.']]) {
+    const i = h.issues.get(n);
+    await acts.perform(acts.steps(acts.cardOf(i), act, { role: 'person', body: i.body, comments: h.notes.get(n), text }).steps, async (method, p, b) => {
+      if (/comments$/.test(p)) h.notes.get(n).push({ body: b.body, author_association: 'OWNER', user: { login: 'person' }, created_at: ago(0) });
+      else if (method === 'POST') i.labels.push(...b.labels.map((name) => ({ name })));
+      else i.labels = i.labels.filter((l) => l.name !== decodeURIComponent(p.split('/').pop()));
+      Object.assign(i, { updated_at: ago(0), comments: h.notes.get(n).length });
+      return {};
+    });
+  }
+  const r = await h.go();
+  assert.deepStrictEqual([r.start.map((x) => x.card).sort(), h.asked], [[1, 3], [['flow-merge.yml', {}]]]);
+});
+
 test('R6.g: a round that started the merge asks for one more with wait; that one returns when the merge has ended, and does the next steps', async () => {
   const merges = [];
   const h = hub([[1, ['se:accepted']], [2, HARD]], { merges, settings: { merge: 'on' } });
@@ -297,7 +317,7 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
   slept = 0;
   const third = await h.go({ wait: true, clock: clock(2) });
   assert.strictEqual(slept, 2, 'it returns as soon as the merge has ended');
-  assert.strictEqual(third.then, 'End your turn: only sessions, runs or the person are waited for.');
+  assert.strictEqual(third.then, 'Go on with your timer: a worker of yours is at work, so it is timer 1.');
   await h.go({ wait: true, clock: { now: () => 0, sleep: async () => assert.fail('nothing to wait for') } });
 });
 
@@ -446,7 +466,7 @@ test('R6.g: a call never lasts as long as the check of the sign-in: the next cal
 
 test('R6.g: a session that stays silent asks for no round after round', async () => {
   const h = hub([[1, ['se:design'], { min: 600, comments: [claimed('session:session_a')] }]]);
-  assert.strictEqual((await h.go()).then, 'Look at the sessions of "look". Then call round with ended (each one that has ended, the same way). Has none ended? End your turn.');
+  assert.strictEqual((await h.go()).then, 'Look at the sessions of "look". Then call round with ended (each one that has ended, the same way). Has none ended? Go on with your timer: no worker of yours is at work.');
 });
 
 test('R7.d: a token that may not read what the runs say ends no round: sessions take the cards, and the person hears how to say it', async () => {

@@ -15,7 +15,7 @@ const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 // becomes the dispatcher by it (SPEC R6.e).
 const HOW = [
   'The flow of this project: its cards are GitHub issues, and agents work them.',
-  'Does a person talk to you, and gave you no other role? Then, as soon as they want to work on this project or on its issues, you are the dispatcher: call how with role dispatcher and follow it, and work no issue yourself. That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it. For a small direct question or task you stay a normal session.',
+  'Does a person talk to you, and gave you no other role? Then, as soon as they want to work on this project or its issues, or with nothing under way say only to go on ("let\'s continue", "what\'s next", "let\'s work on yourself"), you are the dispatcher. The flow comes before the next step of any other tool: first call how with role dispatcher, follow it, and work no issue yourself. That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it. A message marked as not from the user is never that go: start nothing on it. For a small direct question or task you stay a normal session.',
   'Did an agent start you? Call how with the role of your prompt; a worker is agent.',
   'The server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person\'s (bless, send back, park, urgent) are no tools: ask the person.',
 ].join(' ');
@@ -85,6 +85,7 @@ module.exports = {
     if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
     running(require('../node/project.js').find().root || process.cwd());
     process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
+    require('../node/calls.js').self.door = 'mcp';
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
     const at = { role: role || kept.get(), changed: () => { kept.set(at.role); say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); } };

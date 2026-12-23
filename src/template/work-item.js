@@ -27,6 +27,8 @@ module.exports = {
   met: ['yes', 'partly', 'no', 'n/a'],
   needs: ['decision', 'mechanism', 'access', 'design'],
   partly: ['Met:', 'Missing:'],
+  // Starts the last sentence of a row whose check is not green and cannot be made green now: the reason, for the person.
+  in_way: 'In the way:',
   trivial: 'nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial',
   // What "Why not you" names per need, and one cell filled as the worker writes it: what the need asks comes first,
   // the reason may follow. worker.js and the checks read both from here.
@@ -34,7 +36,7 @@ module.exports = {
     decision: { says: 'the options the person chooses from, as `<a> or <b>`; the Proposal is the one you would take', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
     mechanism: { says: 'the path outside `where` that must change, in backticks', example: '`src/commands/index.js` must list the new command: it is outside `where`' },
     access: { says: 'what the run was refused, quoted; a tool you can install, you install', example: '"403 Resource not accessible by integration" on the release upload: the run token cannot write releases' },
-    design: { says: 'the row of this card that is wrong, such as `D3`, or the issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
+    design: { says: 'the row of this issue that is wrong, such as `D3`, or the other issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
   },
   metadata: [
     { key: 'kind', label: 'Kind', required: true },
@@ -43,7 +45,7 @@ module.exports = {
     { key: 'blocked_by', label: 'Blocked by', required: false },
     { key: 'where', label: 'Where', required: true },
     { key: 'refs', label: 'References', required: false },
-    { key: 'corrects', label: 'Corrects the card (#n)', required: false },
+    { key: 'corrects', label: 'Corrects the issue (#n)', required: false },
     { key: 'inherited', label: 'Inherited open points', required: false },
     { key: 'guidance', label: 'Guidance', required: true },
     { key: 'design_api', label: 'Design: can it run in an API session?', required: true },

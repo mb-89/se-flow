@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { CLAUDE_CODE } = require('../src/node/runner/agent.js');
 const { tmp } = require('./tmp.js');
 
-const FLOW_HTML = path.join(__dirname, '..', 'flow.html');
+const FLOW_HTML = require('./built.js');
 const sh = (args, cwd) => {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
@@ -105,6 +105,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
       if (act[2]) return [200, { workflow_runs: world.runs.filter((r) => r.path.endsWith(`/${act[1]}`)) }];
       const r = world.runs.find((x) => String(x.id) === act[3]);
+      // GitHub shows a new run a moment after it gave its id (`late`: the reads of a check that come too early).
+      if (r && world.late && !act[4] && r.path.endsWith('/check.yml')) { world.late -= 1; return [404, { message: 'Not Found' }]; }
       return act[4] ? [200, { jobs: world.jobs && r.path.endsWith('/check.yml') ? world.jobs(r) : [{ id: r.id, name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
     }
     // The annotations of a job, from the lines it printed (`printed`: by the run's id).
