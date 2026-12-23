@@ -167,12 +167,15 @@ test('R5.o: a red check sends the card back twice; then it waits for the person 
   const w = await built();
   try {
     w.check = () => (w.merging() ? 'failure' : 'success');
+    w.logs = '2026-12-23T10:00:00.1Z not ok 3 - R1.a: the list is sorted\n2026-12-23T10:00:00.2Z want 1, got 2\n2026-12-23T10:00:00.3Z ##[error]Process completed with exit code 1.\n2026-12-23T10:00:00.4Z Cleaning up\n';
     for (const n of [1, 2]) {
       await w.answer(1, 'bless');
       await w.settle();
       assert.strictEqual(w.at(1), OUTPUT, `reworked ${n}: ${w.log.join('\n')}`);
     }
     assert.strictEqual(w.words(1).match(/\*\*Sent back by the tool\*\*/g).length, 2);
+    assert.match(w.words(1), /- check: Tests\n\ncheck:\n\nFailed tests:\n\n- `R1\.a: the list is sorted`[\s\S]*want 1, got 2/, 'the worker reads why');
+    assert.doesNotMatch(w.words(1), /Cleaning up/);
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), OUTPUT);

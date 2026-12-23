@@ -100,6 +100,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   };
   const answer = (method, p, body) => {
     if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes) : []];
+    const log = /^actions\/jobs\/(\d+)\/logs$/.exec(p);
+    if (log) return [200, world.logs || '', true];
     const act = /^actions\/(?:workflows\/([\w-]+\.yml)\/(dispatches|runs)|runs\/(\d+)(\/jobs)?)/.exec(p);
     if (act) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
@@ -185,7 +187,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     let text = '';
     req.on('data', (d) => { text += d; });
     req.on('end', () => {
-      const say = ([status, body]) => { res.writeHead(status); res.end(JSON.stringify(body)); };
+      const say = ([status, body, raw]) => { res.writeHead(status); res.end(raw ? body : JSON.stringify(body)); };
       const host = req.headers['x-host'];
       if (host === 'api.anthropic.com') { say(/oauth/.test(req.url) ? [200, { access_token: 'sk-ant-oat01-x', expires_in: 600 }] : [world.api.status, world.api.body]); return; }
       if (host === 'identity') { say([200, { value: 'jwt' }]); return; }
