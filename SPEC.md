@@ -502,6 +502,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   refuses any other, with whose it is. It keeps the role for its session, so a server that starts again knows it; another
   session, and a server with `--role`, never take it from there. The rules of a project may not count in a cloud session, and an agent file is only a
   text there, so the server keeps each agent to its work. The dispatcher's claim takes nothing but a step that is done with the person. (UC6, UC8)
+- g. `comments <issue>` gives an issue, open or closed, with its text and all its comments as GitHub has them now, and nothing from a
+  saved copy: a release of SE reads the person's yes there. For each answer it says who wrote it. `tool` and `session`: the
+  record says so, or GitHub names an app; GitHub sets that name, and no writer can leave it out. `person`: nothing speaks against the person. That
+  is no proof. The author of the comment says nothing, for a session writes with the person's token; a record without
+  `by` says nothing either; and a program that holds the token which the page uses writes the same comment as the page. (UC8)
 - e. A command with no `--repo` works on the project's repository: `GITHUB_REPOSITORY`, else the Git remote. A command that
   `how` lists for a session runs as it is printed, in the project. (UC8)
 

@@ -1684,6 +1684,13 @@
       "json": true
     },
     {
+      "cmd": "comments <issue>",
+      "who": "everyone",
+      "says": "An issue, open or closed, with all its comments as GitHub gives them now, never from a saved copy; and for each answer who wrote it, as far as GitHub tells.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "help <issue>",
       "who": "everyone",
       "says": "Which filter or key keeps the issue from being pulled now. Without an issue: every command.",
