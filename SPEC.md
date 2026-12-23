@@ -186,13 +186,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   Plan and Statistics. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
   drop-down of the repositories, the menu and the buttons, and no other text. Statistics (23 Dec: "a list of statistics ... over time
   filled from Git", "you would not update automatically") shows three charts of a repository over its days: the open and the finished issues,
-  the lines of code, and the tests. Code is what people of the project write to run, so documents, pages, generated and foreign files
-  are left out, and tests have their own number. It asks GitHub only when the person clicks Update, says when that was last, and keeps
-  the numbers on the device. A click costs little: the lines and the tests of each day stand in one file, which the command `statistics`
-  counts from a clone and keeps on the branch `flow/statistics`; the integrator runs it at its first round and after a merge. It counts
-  only new days, and a clone without the history it needs changes nothing. Where Git does not take the file, it says so in one line, and
-  the round goes on. What came after the file the page takes from one comparison,
-  where GitHub gives that whole; else these charts end at the day of the file and say so. With no file, the burn-down is there. (UC5)
+  the lines of code and of the tests, and the number of tests. Code is what people of the project write to run, so documents, pages,
+  generated and foreign files are left out. It asks GitHub only when the person clicks Update, says when that was last, and keeps
+  the numbers on the device, never in Git: the issues tell the burn-down, and Git the rest at the last commit of each day. A click loads only
+  what the charts need (23 Dec: "you only download what you need"): times of issues, the numbers of lines that GitHub has, the folders that no
+  other day had. Only the number of tests needs texts, so a click counts it for its newest day, and that chart grows by the days of the clicks.
+  The lines are GitHub's own count, which may take one more for the end of a text: the texts that the page reads tell that. A last line without
+  an end is a line, but where GitHub takes one more, it is none. Where GitHub does not give the lines or the tests, the burn-down is there, the
+  old numbers end at their day, and one line says why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
   person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
   of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to its date, event, author

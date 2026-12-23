@@ -5266,143 +5266,280 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
 // ---------- Statistics (SPEC R5.e) ----------
 const STATS = require('../../src/statistics.js');
 const daysAgo = (n) => STATS.dayOf(Date.now() - n * 86400000);
-// The file of the command `statistics`: `days` days up to `last` days ago, each with a line more and a test more; and a newest commit.
-function counted(fake, days, last = 0) {
-  const points = Array.from({ length: days }, (_, i) => ({ day: daysAgo(days - 1 - i + last), lines: i + 1, tests: i + 1 }));
-  fake.files.set('acme/proj@' + STATS.BRANCH + ':' + STATS.FILE, STATS.write({ points, last: 'c1', files: { 'src/a.js': [days, 0], 'test/a.js': [days, days] } }));
-  fake.head = { sha: 'c1', date: new Date(Date.now() - last * 86400000).toISOString() };
+const idOf = (x) => crypto.createHash('sha1').update(x).digest('hex');
+// A repository with a commit for each of these: { path: text }, the last one today, or `last` days ago. A path in a folder of one level.
+function inGit(fake, commits, last = 0) {
+  const texts = new Map(), folders = new Map();
+  const list = commits.map((files, i) => {
+    const by = { '': [] };
+    for (const [path_, text] of Object.entries(files)) {
+      const oid = text === '' ? STATS.EMPTY : idOf(text), dir = path_.includes('/') ? path_.split('/')[0] : '';
+      texts.set(oid, Buffer.from(text));
+      (by[dir] = by[dir] || []).push({ name: path_.split('/').pop(), oid, text: Buffer.from(text) });
+    }
+    const add = (all) => { const oid = idOf('tree ' + JSON.stringify(all.map((x) => [x.name, x.oid]))); folders.set(oid, all); return oid; };
+    for (const dir of Object.keys(by)) if (dir) by[''].push({ name: dir, oid: add(by[dir]), text: null });
+    return { sha: idOf('commit ' + i + JSON.stringify(files)), top: add(by['']) };
+  });
+  fake.git = { commits: list.map(({ sha, top }, i) => ({ sha, top, date: new Date(Date.now() - (commits.length - 1 - i + last) * 86400000).toISOString(), parents: i ? [list[i - 1].sha] : [] })).reverse(), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
 }
-const newer = (fake, files) => { fake.head = { sha: 'c2', date: new Date().toISOString(), base: 'c1', files }; };
-const MORE = [{ filename: 'src/a.js', status: 'modified', sha: 'x', additions: 5, deletions: 0, changes: 5 }];
+// `days` days: each one line of code and one test more.
+const growing = (days) => Array.from({ length: days }, (_, i) => ({ 'src/a.js': 'x\n'.repeat(i + 1), 'test/a.js': "test('x', f);\n".repeat(i + 1), 'README.md': 'r\n' }));
 const UPDATE = '#statistics [data-act="update-statistics"]';
 const updated = async (page) => { await page.click(UPDATE); await page.waitForSelector(UPDATE + ':not([disabled])'); };
 const chartsOf = (page) => page.$$eval('.chart', (l) => l.map((f) => f.querySelector('figcaption').textContent + ': ' + f.querySelector('.chart-read').textContent.replace(/\s+/g, ' ').trim()));
-const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b|statistics\.json$/.test(r.path) || (r.query.sort === 'created' && r.query.state === 'all'));
-const pathsOf = (fake, from) => ofStatistics(fake).slice(from).map((r) => r.path.replace('/repos/acme/proj', '') + (r.status === 304 ? ' 304' : '')).sort().join();
+const whenOf = (page) => page.textContent('#statistics .when');
+// What an update asked, in short.
+const askedBy = (r) => (r.path === '/graphql' ? /\{(?:last:)?issues\(/.test(r.query.graphql) ? 'issues' : /history/.test(r.query.graphql) ? 'commits' : /on (Commit|Tree)/.test(r.query.graphql) ? 'lines' : 'texts' : /\/git\/blobs\//.test(r.path) ? 'blobs' : r.query.sort === 'created' && r.query.state === 'all' ? 'whole issues' : '');
+const ofStatistics = (fake, from = 0) => fake.log.slice(from).map(askedBy).filter(Boolean);
 const DAY = (n = 0) => { const [y, m, d] = daysAgo(n).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); };
 
 test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at once after a restart, and then asks only for what is new', async (b, fake) => {
   seedStates(fake);
   fake.change(10, (i) => { i.closed_at = new Date().toISOString(); });
-  counted(fake, 3);
+  inGit(fake, growing(3));
   const { page, errors } = await open(b, fake, { poll: 100, view: 'mvp', viewport: PHONE });
   await ready(page);
   const p0 = await polls(page);
   await page.click('#tabs [data-tab="statistics"]');
   await until(async () => (await polls(page)) > p0 + 2, 5000, 'polls go on beside it');
   eq(ofStatistics(fake).length, 0, 'nothing is asked');
-  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'and it says so');
+  eq(await whenOf(page), 'Not updated yet', 'and it says so');
   await updated(page);
-  eq(pathsOf(fake), '/commits,/contents/statistics.json,/issues', 'three calls');
+  eq(ofStatistics(fake).join(), 'issues,commits,lines,lines,texts,texts', 'the folders at the top, those below, the tests of today, and some code that tells how GitHub counts');
   const open1 = [...fake.issues.values()].filter((i) => i.state === 'open' && i.labels.includes('se:package')).length;
-  eq(JSON.stringify(await chartsOf(page)), JSON.stringify(['Burn-down: Open ' + open1 + 'Finished 1' + DAY(), 'Lines of code: 3' + DAY(), 'Tests: 3' + DAY()]), 'the numbers of today');
-  assert(/^Last updated /.test(await page.textContent('#statistics .when')), 'when');
-  const n0 = ofStatistics(fake).length;
+  eq(JSON.stringify(await chartsOf(page)), JSON.stringify(['Burn-down: Open ' + open1 + 'Finished 1' + DAY(), 'Lines of code: Code 3Tests 3' + DAY(), 'Number of tests: 3' + DAY()]), 'the numbers of today');
+  assert(/^Last updated /.test(await whenOf(page)), 'when');
+  let n0 = fake.log.length;
   await page.reload();
   await ready(page);
   await page.click('#tabs [data-tab="statistics"]');
   await until(async () => (await chartsOf(page)).length === 3, 5000, 'the saved numbers');
-  eq(ofStatistics(fake).length, n0, 'with no question');
-  newer(fake, MORE);
+  eq(ofStatistics(fake, n0).length, 0, 'with no question');
   await updated(page);
-  eq(pathsOf(fake, n0), '/commits,/compare/c1...c2,/contents/statistics.json 304,/issues', 'the file is not sent again');
-  assert(ofStatistics(fake).slice(n0).find((r) => r.path.endsWith('/issues')).query.since, 'only the issues that changed');
-  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 8' + DAY() + ',Tests: 3' + DAY(), 'the new lines');
-  eq(writes(fake).length + JSON.stringify(errors), '0[]', 'nothing written, no page errors');
+  eq(ofStatistics(fake, n0).join(), 'issues,commits', 'where nothing is new');
+  // A new day: a new text of code, and the tests as they were.
+  n0 = fake.log.length;
+  const old = fake.git, days = growing(3);
+  inGit(fake, [...days, { ...days[2], 'src/b.js': 'y\ny\n' }]);
+  fake.git.commits.slice(1).forEach((c, i) => { c.sha = old.commits[i].sha; c.parents = old.commits[i].parents; });
+  fake.git.commits[0].parents = [old.commits[0].sha];
+  await updated(page);
+  eq(ofStatistics(fake, n0).join(), 'issues,commits,lines,lines', 'the new day alone, and no text: the tests are as they were');
+  const sent = fake.log.slice(n0).filter((r) => askedBy(r) === 'lines').map((r) => (r.query.graphql.match(/object/g) || []).length).join();
+  eq(sent, '1,1', 'only the folder that changed');
+  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: Code 5Tests 3' + DAY() + ',Number of tests: 3' + DAY(), 'the new lines');
+  eq(fake.log.filter((r) => r.method !== 'GET' && r.path !== '/graphql').length + JSON.stringify(errors), '0[]', 'nothing written, no page errors');
 });
 
-test('R5.e: where the days after the file are too much for one comparison, or have another history, the lines and tests end there and say so', async (b, fake) => {
-  seedStates(fake);
-  counted(fake, 3, 2);
-  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
-  await ready(page);
-  const ends = async (what) => { await updated(page); eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 3Last updated ' + DAY(2) + ',Tests: 3Last updated ' + DAY(2), what); };
-  newer(fake, Array.from({ length: 300 }, (_, i) => ({ ...MORE[0], filename: 'src/' + i + '.js' })));
-  await ends('300 files');
-  newer(fake, MORE);
-  fake.head.base = 'other';
-  await ends('another history');
-  assert((await chartsOf(page))[0].endsWith(DAY()), 'the issues are those of today');
-  newer(fake, MORE);
-  await updated(page);
-  eq((await chartsOf(page))[1], 'Lines of code: 8' + DAY(), 'and with a small one they go on');
+test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, and a text that is too big comes by itself', async (b, fake) => {
+  const files = {};
+  for (let i = 0; i < 30; i++) { files['src/a' + i + '.js'] = 'x\n'.repeat(i + 2); files['test/t' + i + '.js'] = "test('" + i + "', f);\n"; }
+  files['test/big.js'] = "test('big', f);\n" + 'x'.repeat(600000) + "\ntest('end', f);";
+  files['src/blind.js'] = 'q\nq\nq';
+  files['src/odd.test.js'] = "test('odd', f);\n";
+  const lines = 30 * 2 + 29 * 15 + 3;
+  // With the extra line GitHub's count says of the last line without an end that it is none (SPEC R5.e): one less.
+  for (const [what, graph, less = 0] of [
+    ['no more than four at once', { part: (oid, n, kind) => kind === 'Tree' || n <= 4 }, 1],
+    ['a refusal of the whole question', { says: (r) => ((r.query.graphql.match(/object/g) || []).length > 8 ? { data: null, errors: [{ type: 'RESOURCE_LIMITS_EXCEEDED', message: 'Resource limits for this query exceeded.' }] } : null) }, 1],
+    ['no lineCount for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? null : n) }],
+    ['no line in one text of code, and a wrong count for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? 0 : oid === idOf(files['src/odd.test.js']) ? 9 : n) }],
+    ['a lineCount without the extra line', { extra: 0 }],
+  ]) {
+    fake.graph = graph;
+    inGit(fake, [files]);
+    const { page, ctx } = await open(b, fake, { poll: 60000, view: 'statistics' });
+    await ready(page);
+    await updated(page);
+    assert(/^Last updated /.test(await whenOf(page)), what + ': ' + await whenOf(page));
+    eq((await chartsOf(page)).slice(-2).join(), 'Lines of code: Code ' + (lines - less) + 'Tests 34' + DAY() + ',Number of tests: 33' + DAY(), what);
+    await ctx.close();
+  }
 });
 
-test('R5.e: an update that fails says why and keeps the numbers', async (b, fake) => {
-  seedStates(fake);
-  counted(fake, 3);
+test('R5.e: a click asks no more than 50 texts one by one, says so also after a restart, and the next click goes on', async (b, fake) => {
+  inGit(fake, [Object.fromEntries(Array.from({ length: 80 }, (_, i) => ['test/t' + i + '.js', "test('" + i + "', f);\n"]))]);
+  fake.graph = { count: () => null };
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
   await ready(page);
   await updated(page);
-  fake.failFn = (r) => (/statistics\.json$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
+  eq(await whenOf(page), 'Lines and tests not updated: GitHub does not say how many lines 80 of the files have.', 'that would be too much to read');
+  eq(ofStatistics(fake).filter((x) => x === 'texts').length, 0, 'no text is read');
+  fake.graph = { part: (oid, n, kind) => kind !== 'Blob' };
   await updated(page);
-  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: boom.', 'why');
-  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the numbers of before');
-  // A label that went takes its issue out of the burn-down; an answer that fails for the issues changes nothing.
-  const at = Number(/Open (\d+)/.exec((await chartsOf(page))[0])[1]);
+  const blobs = (from) => ofStatistics(fake, from).filter((x) => x === 'blobs').length;
+  const why = 'Lines and tests not updated: GraphQL, the texts: more than 50 did not come; the next click goes on.';
+  eq(await whenOf(page) + blobs(0), why + 50, 'it stops');
+  assert(ofStatistics(fake).filter((x) => x === 'texts').length < 65, 'and asks GraphQL no more either');
+  await page.reload();
+  await ready(page);
+  await until(async () => (await whenOf(page)) === why, 5000, 'the reason stands after a restart');
+  const n0 = fake.log.length;
+  await updated(page);
+  eq(blobs(n0) + (await chartsOf(page)).pop(), '30Number of tests: 80' + DAY(), 'the rest');
+  assert(/^Last updated /.test(await whenOf(page)), 'and the reason is gone');
+});
+test('R5.e: a click that sees no text does not guess how GitHub counts; one that gets the objects one by one asks no more than 400 times', async (b, fake) => {
+  inGit(fake, [{ 'README.md': 'r\n' }]);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const next = (files) => {
+    const was = fake.git;
+    inGit(fake, [files]);
+    const { commits: [c], folder } = fake.git;
+    fake.git.commits = [{ ...c, parents: [was.commits[0].sha] }, ...was.commits];
+    fake.git.folder = (oid) => folder(oid) || was.folder(oid);
+  };
+  next({ 'README.md': 'r\n', 'src/a.js': 'x\nx\n' });
+  await updated(page);
+  eq((await chartsOf(page))[0], 'Lines of code: Code 2Tests 0' + DAY(), 'no line too much');
+  // 500 texts, never two at once.
+  next(Object.fromEntries(Array.from({ length: 500 }, (_, i) => ['test/t' + i + '.js', "test('" + i + "', f);\n"])));
+  fake.graph = { part: (oid, n) => n === 1 };
+  const n0 = fake.log.length;
+  await updated(page);
+  eq(await whenOf(page) + ofStatistics(fake, n0).length, 'Lines and tests not updated: GraphQL, the texts: this click asked 400 questions, and there are more.400', 'it ends');
+  await updated(page);
+  assert(/^Last updated /.test(await whenOf(page)), 'the next click goes on: ' + await whenOf(page));
+  eq((await chartsOf(page)).pop(), 'Number of tests: 500' + DAY(), 'to the end');
+});
+test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old lines and tests end at their day, and the next click goes on', async (b, fake) => {
+  seedStates(fake);
+  // More code than the page reads as a text.
+  inGit(fake, growing(3).map((f, d) => Object.assign(f, ...Array.from({ length: 12 }, (_, i) => ({ ['src/c' + i + '.js']: 'c' + d + '\n'.repeat(i + 1) })))), 2);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  const why = async (graph, text) => { fake.graph = graph; await updated(page); eq(await whenOf(page), 'Lines and tests not updated: ' + text, 'why'); assert((await chartsOf(page))[0].startsWith('Burn-down: Open'), 'the burn-down stands'); };
+  const says = (type, message, on = /./) => ({ says: (r) => (on.test(r.query.graphql) ? { data: { repository: null }, errors: [{ type, message }] } : null) });
+  await why(says('FORBIDDEN', 'Resource not accessible by personal access token'), 'the token may not read Contents.');
+  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: Not counted yet,Number of tests: Not counted yet', 'nothing was counted');
+  await why(says('RATE_LIMITED', 'API rate limit exceeded'), 'GraphQL, the commits: API rate limit exceeded.');
+  await why(says('SOMETHING_NEW', "Field 'lineCount' doesn't exist on type 'TreeEntry'", /on Tree/), "GraphQL, the lines: Field 'lineCount' doesn't exist on type 'TreeEntry'.");
+  await why({ says: (r) => (/history/.test(r.query.graphql) ? { data: { repository: { defaultBranchRef: { target: null } } } } : null) }, 'GraphQL, the commits: the main branch came without its history.');
+  fake.graph = { count: (oid, n) => n * 3 };
+  await updated(page);
+  assert(/^Lines and tests not updated: GitHub counts lines in another way \(\d.* more than there are\)\.$/.test(await whenOf(page)), await whenOf(page));
+  const n0 = fake.log.length;
+  fake.graph = { says: (r) => (/history/.test(r.query.graphql) ? null : { data: null, errors: [{ message: 'Something went wrong while executing your query.' }] }) };
+  await updated(page);
+  assert(/^Lines and tests not updated: GraphQL, the (lines|texts): Something went wrong while executing your query\.$/.test(await whenOf(page)), await whenOf(page));
+  assert(ofStatistics(fake, n0).length < 25, 'it does not ask for ever: ' + ofStatistics(fake, n0).length);
+  // What was read stays read.
+  fake.graph = {};
+  fake.failFn = (r) => (r.path === '/graphql' ? { status: 401, body: { message: 'Bad credentials..' } } : null);
+  await updated(page);
+  eq(await whenOf(page), 'Lines and tests not updated: GraphQL, the commits: Bad credentials.', 'one full stop');
   fake.failFn = null;
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: Code 81Tests 3' + DAY(), 'then all is there');
+  // Later it fails again: the old numbers stay, and say of which day they are.
+  await why(says('FORBIDDEN', 'x'), 'the token may not read Contents.');
+  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: Code 81Tests 3Last updated ' + DAY(2) + ',Number of tests: 3Last updated ' + DAY(2), 'the last known day');
+  // An issue that lost its label leaves the burn-down; one that cannot be read changes nothing.
+  const at = Number(/Open (\d+)/.exec((await chartsOf(page))[0])[1]);
+  fake.graph = {};
   fake.change(1, (i) => { i.labels = ['other']; });
   await updated(page);
   assert((await chartsOf(page))[0].includes('Open ' + (at - 1) + 'Finished'), 'one less than ' + at + ': ' + (await chartsOf(page))[0]);
-  fake.failFn = (r) => (r.query.sort === 'created' ? { status: 502, body: { message: 'Bad gateway..' } } : null);
+  fake.graph = { says: (r) => (/issues\(/.test(r.query.graphql) ? { data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [null] } } } } : null) };
   await updated(page);
-  eq(await page.textContent('#statistics .when'), 'Not updated: Bad gateway.', 'one full stop');
+  eq(await whenOf(page), 'Issues read whole: GraphQL, the issues: one came empty.', 'in words');
+  // While GraphQL does not give the issues, REST does.
+  fake.graph = says('SOMETHING_NEW', 'no issues', /issues\(/);
+  fake.change(2, (i) => { i.labels = ['other']; });
+  await updated(page);
+  eq(await whenOf(page), 'Issues read whole: GraphQL, the issues: no issues.', 'and the page says so');
+  assert((await chartsOf(page))[0].includes('Open ' + (at - 2) + 'Finished'), 'the numbers are right: ' + (await chartsOf(page))[0]);
+  fake.failFn = (r) => (r.query.sort === 'created' ? { status: 502, body: { message: 'boom' } } : null);
+  await updated(page);
+  eq(await whenOf(page), 'Not updated: boom.', 'the issues');
+});
+
+test('R5.e: a history that was written anew is counted from its start; a repository with no commit has no lines', async (b, fake) => {
+  fake.add({ number: 1, title: 'AA1 Mine', created_at: new Date().toISOString() });
+  inGit(fake, growing(3));
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const n0 = fake.log.length;
+  inGit(fake, growing(2).map((f) => ({ ...f, 'z.js': 'z\n' })));
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: Code 3Tests 2' + DAY(), 'two lines and one, of a file at the top');
+  eq(ofStatistics(fake, n0).filter((x) => x === 'lines').length, 2, 'the days, then the folders below that are new');
+  eq(await page.$eval('.chart:nth-child(2) path', (x) => (x.getAttribute('d').match(/[ML]/g) || []).length), 2, 'two days');
+  fake.git.commits = [];
+  const { page: other } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(other);
+  await updated(other);
+  eq((await chartsOf(other)).slice(1).join(), 'Lines of code: Not counted yet,Number of tests: Not counted yet', 'none');
 });
 
 test('R5.e, R5.a: Update never changes which token writes an answer, and says which right a token lacks', async (b, fake) => {
   fake.add(card(1));
-  counted(fake, 3);
+  inGit(fake, growing(3));
   fake.tokens['tok-b'] = 'other-person';
   fake.tokens['tok-a'] = 'person';
-  const contents = (r) => /\/(commits|compare|contents)\b/.test(r.path);
-  fake.failFn = (r) => (contents(r) && /tok-a/.test(r.auth || '') ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const inside = (r) => /graphql|\/git\//.test(r.path);
+  const no = { status: 403, body: { message: 'Resource not accessible by personal access token' } };
+  fake.failFn = (r) => (inside(r) && /tok-a/.test(r.auth || '') ? no : null);
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.token': '', 'se-flow.tokens': '["tok-a","tok-b"]' } });
   await ready(page);
   const serves = () => page.evaluate(() => localStorage.getItem('se-flow.token-for'));
   const was = await serves();
   assert(/tok-a/.test(was), 'the first one serves: ' + was);
   await updated(page);
-  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the second token reads the file');
+  eq((await chartsOf(page))[1], 'Lines of code: Code 3Tests 3' + DAY(), 'the second token reads Git');
   eq(await serves(), was, 'and serves nothing else');
-  fake.failFn = (r) => (contents(r) ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  // GraphQL says it in an answer with the status 200, too.
+  fake.failFn = null;
+  let asked = 0;
+  fake.graph = { says: (r) => { asked += 1; return /tok-a/.test(r.auth) ? { data: { repository: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a Repository' }] } : null; } };
   await updated(page);
-  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: the token may not read Contents.', 'which right');
+  assert(/^Last updated/.test(await whenOf(page)) && asked >= 2, 'the next token is asked: ' + await whenOf(page));
+  eq(await serves(), was, 'and still serves nothing else');
+  fake.graph = {};
+  fake.failFn = (r) => (inside(r) ? no : null);
+  await updated(page);
+  eq(await whenOf(page), 'Lines and tests not updated: the token may not read Contents.', 'which right');
   await page.click('#tabs [data-tab="queues"]');
   await page.click(act(1, 'bless'));
   await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the answer');
-  eq(writes(fake).every((r) => /tok-a/.test(r.auth)), true, 'with the first token');
+  eq(writes(fake).filter((r) => r.path !== '/graphql').every((r) => /tok-a/.test(r.auth)), true, 'with the first token');
 });
 
 test('R5.e: Clear cache during an update brings nothing back; another repository shows its own state; a removed one goes', async (b, fake) => {
   fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
   fake.add({ number: 1, title: 'AA1 Mine' });
-  counted(fake, 3);
+  inGit(fake, growing(3));
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
   await ready(page);
   let go; const held = new Promise((r) => { go = r; });
-  fake.delayFn = (r) => (/statistics\.json$/.test(r.path) ? held : 0);
+  fake.delayFn = (r) => (r.path === '/graphql' ? held : 0);
   await page.click(UPDATE);
-  await until(() => ofStatistics(fake).length === 2, 5000, 'on its way');
+  await until(() => fake.log.some((r) => r.path === '/graphql'), 5000, 'on its way');
   await page.click('#statistics .names button:nth-child(2)');
-  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'the other one is not read');
+  eq(await whenOf(page), 'Not updated yet', 'the other one is not read');
   await page.click('#statistics .names button:nth-child(1)');
-  assert(/^Reading 1 of 3/.test(await page.textContent('#statistics .when')), 'this one is');
+  assert(/^Reading 0 of \d/.test(await whenOf(page)), 'this one is: ' + await whenOf(page));
   await page.evaluate(() => document.getElementById('s-clear').click());
   go();
   await page.waitForSelector(UPDATE + ':not([disabled])');
-  eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'nothing came back');
+  eq((await chartsOf(page)).length + ' ' + await whenOf(page), '0 Not updated yet', 'nothing came back');
   await page.click('#where > summary');
   await page.click('#where [data-remove="acme/proj"]');
   await until(async () => await page.isHidden('#statistics .names'), 5000, 'one repository is left');
+  const n0 = fake.log.length;
   await updated(page);
-  assert(ofStatistics(fake).slice(-1)[0].path.startsWith('/repos/acme/obs/'), 'and it is the one that is asked');
+  assert(fake.log.slice(n0).find((r) => askedBy(r) === 'issues').query.graphql.includes('owner:"acme",name:"obs"'), 'and it is the one that is asked');
 });
 
-test('R5.e: each repository has its own numbers, and one with no count shows its burn-down; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
+test('R5.e: each repository has its own numbers; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
   const created_at = new Date().toISOString();
   fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs', created_at });
   fake.add({ number: 1, title: 'AA1 Mine', created_at });
-  counted(fake, 5);
+  inGit(fake, growing(5));
   for (const viewport of [PHONE, { width: 360, height: 740 }]) {
     const { page, ctx } = await open(b, fake, { poll: 60000, view: 'statistics', viewport, touch: true, storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
     await ready(page);
@@ -5414,13 +5551,11 @@ test('R5.e: each repository has its own numbers, and one with no count shows its
     eq(off.every((x) => Math.abs(x) <= 1), true, 'in the middle: ' + off);
     const at = await page.$eval('.chart:nth-child(2) svg', (s) => { s.scrollIntoView({ block: 'center' }); const now = s.getBoundingClientRect(); return [now.left + 50, now.top + 60]; });
     await page.touchscreen.tap(...at);
-    eq((await chartsOf(page))[1], 'Lines of code: 1' + DAY(4), 'the first day');
+    eq((await chartsOf(page))[1], 'Lines of code: Code 1Tests 1' + DAY(4), 'the first day');
     await page.click('#statistics .names button:nth-child(2)');
-    eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'the other one has none');
-    await updated(page);
-    eq((await chartsOf(page)).join(), 'Burn-down: Open 1Finished 0' + DAY() + ',Lines of code: No count in Git yet,Tests: No count in Git yet', 'its issues at once');
+    eq((await chartsOf(page)).length + ' ' + await whenOf(page), '0 Not updated yet', 'the other one has none');
     await page.click('#statistics .names button:nth-child(1)');
-    await until(async () => (await chartsOf(page))[1].startsWith('Lines of code: 5'), 5000, 'back');
+    await until(async () => ((await chartsOf(page))[1] || '').startsWith('Lines of code: Code 5'), 5000, 'back');
     await page.evaluate(() => document.getElementById('s-clear').click());
     await until(async () => (await chartsOf(page)).length === 0, 5000, 'gone');
     await ctx.close();
@@ -5498,7 +5633,7 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
   await look(page, 'Plan');
-  counted(fake, 3);
+  inGit(fake, growing(3));
   await page.click('#tabs [data-tab="statistics"]');
   await updated(page);
   await look(page, 'Statistics');
