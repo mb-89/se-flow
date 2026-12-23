@@ -67,6 +67,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - d. An agent attaches a find to an open card that it fits (`new --attach`): one comment, which the next worker of the card and the
   person read. A card that no worker starts again takes none. (UC1)
 
+- e. `streams` says for each stream how much is left and when it probably ends. A stream is a line of issues that runs beside the
+  others: the file that the setting `streams` names has the elements of each; without it, the group of an issue is its stream. The open
+  issues of the current iteration stand in rounds of at most `max_workers`, each after its blockers: what a worker has now first, then what
+  is urgent, then what most others wait for. One issue takes as long as one took in the last 14 days, its waiting too; fewer than 3
+  finished ones give no day. The setting `deadline`, else SE's `plan.deadline`, adds the days to spare. An issue that waits for work of
+  another stream is a sync point, and both are named. One that waits, directly or through others, for an open milestone or for another
+  iteration crosses a gate: it is refused, and counts in no stream. What gets no round, such as a parked issue, is named with
+  why. The command only reads, and writes the measured time nowhere. (UC2)
+
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only reads,
   and nobody acts as the person by asking (`pull --as person` is its older spelling). `pull --card <n>` gives one card to read, and a claim gives the same:
