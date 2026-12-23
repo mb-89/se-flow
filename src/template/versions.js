@@ -55,10 +55,11 @@ function check(before, after) {
 }
 
 const whatOf = (t, row) => { const i = t.head.findIndex((x) => B.same(x, 'What changed')); return i < 0 ? '' : row.cells[i]; };
-// The new rows of an update that say more than a label; an old row stays as it is.
+// The new rows of an update that say more than a label. An old row stays as it is, also where the writer gave it another number.
 function long(before, after) {
   const t = parse(after), was = top(before);
-  return (t ? t.rows : []).filter((r) => r.v > was && wordsOf(whatOf(t, r)).length > WORDS)
+  const old = new Set(B.lines(before).filter((l) => l.row).flatMap((l) => B.cells(l.text)));
+  return (t ? t.rows : []).filter((r) => r.v > was && !old.has(whatOf(t, r)) && wordsOf(whatOf(t, r)).length > WORDS)
     .map((r) => `the Versions row v${r.v} has ${wordsOf(whatOf(t, r)).length} words in What changed; expected at most ${WORDS}; remedy: name the change in ${WORDS} words, and write the rest into its chapter`);
 }
 
@@ -97,6 +98,9 @@ function stamp(before, after, row) {
   if (last && last.v > was) {
     const cells = last.cells.slice();
     cells[t.by] = row.by;
+    // A run has nobody who writes the row anew, so its words are cut; a session is told (long).
+    const at = t.head.findIndex((x) => B.same(x, 'What changed'));
+    if (row.what !== undefined && at >= 0) cells[at] = firstWords(cells[at]);
     lines[last.i] = lineOf(cells);
   } else {
     const cells = new Array(t.head.length).fill('');

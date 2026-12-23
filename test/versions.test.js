@@ -67,6 +67,12 @@ test('R5.f: a new row of Versions with seven words is refused, by a hand-in and 
   assert.doesNotThrow(() => push('old', seven.replace(' seven', '')));
   assert.doesNotThrow(() => push(seven, versions.stamp(seven, seven, ROW)), 'the old row stays');
   assert.match(acts.newGaps(seven, 'person').join(), /7 words/);
+  // The rows of an issue that is there are its past, also with another number or in a table whose rows had none.
+  const odd = seven.replace('| v1 |', '| 1 |');
+  assert.doesNotThrow(() => push(odd, versions.stamp(seven, seven, ROW)));
+  // A run is paid, and nobody writes its row anew: it is cut, and no reason to refuse.
+  assert.deepStrictEqual(acts.handInGaps(cardOf('old'), seven, 'wait-input', {}).filter((g) => /words/.test(g)), []);
+  assert.match(versions.stamp('old', seven, { ...ROW, by: 'run:7/1' }), /\| run:7\/1 \| One two three four five six… \|/);
   assert.match(versions.stamp('', BODY, { ...ROW, what: 'One two three four five six seven eight' }), /\| One two three four five six… \|/);
 });
 
