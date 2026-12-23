@@ -12,7 +12,6 @@ module.exports = [
   require('./retro.js'),
   require('./end-dead-claims.js'),
   require('./moves.js'),
-  require('./comments.js'),
   require('./how.js'),
   require('./settings.js'),
   require('./calls.js'),

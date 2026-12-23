@@ -12,8 +12,6 @@
 //   handedIn(comment)  whether the tool wrote it for a hand-in
 //   ahead(comments)    whether the newest hand-in was provisional: only such a one says what goes first (src/provisional.js)
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
-//   said(comments)     each answer of a trusted writer, oldest first, for a reader outside: { comment: its id, at, writer, association,
-//                      edited, tab, act }, or bad: true in the place of the last two. writer: a key of WRITER
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -58,12 +56,4 @@ const both = (r) => (r.design ? [{ ...r, tab: 'input', part_sha256: r.design, li
 const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).flatMap((x) => both(Object.assign(x.r, { c: x.c })));
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-// Who wrote an answer. The author of the comment says nothing, for a session writes with the person's token. Two things speak against
-// the person: the app that GitHub itself names, and a `by` in the record. Where neither is there, nothing speaks against them, and
-// that is no proof: a program with the token of the person writes the same comment.
-const WRITER = { tool: 'the tool', session: 'a session or an app', person: 'a person, as far as GitHub tells' };
-const writerOf = (c, r) => (r.by === 'tool' || gh.bots.includes((c.user || {}).login) ? 'tool' : r.by || r.integrator || c.performed_via_github_app || (c.user || {}).type === 'Bot' ? 'session' : 'person');
-const said = (comments) => comments.filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r)
-  .map(({ c, r }) => ({ comment: c.id, at: c.created_at, writer: writerOf(c, r), association: c.author_association, edited: c.updated_at !== c.created_at, ...(r.bad ? { bad: true } : { tab: r.tab, act: r.act }) }));
-
-module.exports = { WRITER, said, MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest };
