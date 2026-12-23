@@ -54,7 +54,7 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`));
   // Each tool the three roles' texts name is allowed, and each session tool that is allowed is named there.
   const named = new Set(Object.keys(roles.STOPS).flatMap((r) => roles.text(roles.how(r, require('../src/settings.js').defaults())).match(/mcp__[\w-]+__[a-z_]+/g)));
-  for (const n of named) assert.strictEqual(allow.includes(n), !/archive/.test(n), n);
+  for (const n of named) assert.strictEqual(allow.includes(n), !/archive|delete/.test(n), n);
   for (const r of allow.filter((x) => /remote/.test(x))) assert.ok(named.has(r), `${r} is used`);
   assert.ok(!allow.some((r) => /delete|archive|update_trigger|fire/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);
@@ -100,7 +100,7 @@ test('R9.f: setup merges: what the project has stays; only the wildcard rules th
 });
 
 test('R9.f: setup takes out what it once wrote and no agent needs: rules, the environment with the path of a container; what is the project\'s own stays', () => {
-  const old = ['list_events', 'send_later', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
+  const old = ['list_events', 'list_triggers', 'create_trigger', 'subscribe_pr_activity', 'unsubscribe_pr_activity'].map((t) => `mcp__claude-code-remote__${t}`);
   const settings = { env: { NODE_USE_ENV_PROXY: '1', NODE_EXTRA_CA_CERTS: '/root/.ccr/ca-bundle.crt' }, permissions: { allow: [...old, 'mcp__flow__gone', 'mcp__mine__x', 'mcp__claude-code-remote__archive_session'] } };
   const at = (env) => { const p = project({ files: { '.claude/settings.json': JSON.stringify({ ...settings, env }) } }); setup(p, '--write'); return p; };
   const p = at(settings.env);

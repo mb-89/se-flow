@@ -33,8 +33,7 @@ function open(opts) {
   if (file) {
     const raw = fs.readFileSync(file);
     const fixture = JSON.parse((file.endsWith('.gz') ? require('zlib').gunzipSync(raw) : raw).toString('utf8'));
-    // A recording of several repositories names none: then it is the one of the checkout.
-    return { repo: opts.repo || fixture.repo || repoOf(undefined, process.env, opts.dir).full, api: github.fixtureApi(fixture) };
+    return { repo: opts.repo || fixture.repo, api: github.fixtureApi(fixture) };
   }
   const repo = repoOf(opts.repo, process.env, opts.dir).full;
   const copy = cache.open(repo);

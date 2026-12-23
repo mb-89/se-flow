@@ -83,7 +83,7 @@ const MARKUP = `
 </ul>
 
 <h2>1. The whole way</h2>
-<div class="panel"><figure><svg id="f-overview" role="img" aria-label="The whole way: from the bell over the dispatcher, the integrator and the work to the merge, the retro and the brake"></svg></figure></div>
+<div class="panel"><figure><svg id="f-overview" role="img" aria-label="The whole way: from the word of the person over the dispatcher, the integrator and the work to the merge, the retro and the brake"></svg></figure></div>
 
 <h2>2. The life of an issue</h2>
 <div class="panel"><figure><svg id="f-life" role="img" aria-label="The states of an issue from creation to merge, with each act, who may do it and its guard"></svg></figure></div>
@@ -108,7 +108,7 @@ const MARKUP = `
 
 <h2>6. The dispatcher and the integrators</h2>
 <div class="panel"><figure><svg id="f-loop" role="img" aria-label="What the dispatcher does: it answers the person, and keeps one living integrator for each repository with work"></svg></figure></div>
-<p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). The bell, one hourly task that the person asks for, is all that rings. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
+<p class="note">The person starts one agent, the dispatcher, and talks to it. It asks <code>how dispatcher</code> and gets these steps. Each repository with work has one integrator, a session of its own, which does one round when it is woken: the tool picks the work and decides between a run and a session (<code>how integrator</code>). Between the reports of its workers it looks by a timer of its own, and it closes itself after some looks with no work and no worker. No number splits designers from builders: every worker pulls, and the order decides. Builds go first, so blessed designs are built first. Designs run further ahead only while too little waits for the person, who is the bottleneck.</p>
 
 <h2>7. The runner on GitHub</h2>
 <div class="panel"><figure><svg id="f-runner" role="img" aria-label="How a run of the runner workflow takes the one issue it was started for: the claim, the sign-in, the agent's acknowledgement, the work and the hand-in"></svg></figure></div>

@@ -3,9 +3,9 @@
   "roles": {
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one issue; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the issue's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: when the bell rings, once an hour, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: when they speak to it, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for: the round picks the work and decides the box of each issue, a run or a session; it works no issue itself",
+    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for, looks by a timer of its own between them, and closes down after some looks with no work and no worker: the round picks the work and decides the box of each issue, a run or a session; it works no issue itself",
     "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one issue of the repository it runs in",
     "tool": "the flow tool itself"
   },
@@ -655,6 +655,18 @@
       "new": true
     },
     {
+      "id": "idle_looks",
+      "value": 4,
+      "does": "After so many looks in a row with no work and no worker at work an integrator closes down.",
+      "new": true
+    },
+    {
+      "id": "idle_look_min",
+      "value": 45,
+      "does": "Minutes after which an integrator looks by itself, for work and at its workers. Less than an hour keeps the saved context of the session, which makes a look cheap.",
+      "new": true
+    },
+    {
       "id": "claim_silent_min",
       "value": 90,
       "does": "Minutes without a change on an issue that a session holds, before the round asks the integrator to look whether that session still lives.",
@@ -824,13 +836,8 @@
           "new": true
         },
         {
-          "id": "bell",
-          "label": "Only when the person asks for the bell: make it, one scheduled task that writes to this session every hour. Nothing else starts by itself",
-          "new": true
-        },
-        {
           "id": "look",
-          "label": "The bell rings (the person wants to work on a project, says look or go on, asks later how it stands, or the timer they switched on): look first, before any integrator",
+          "label": "The person wants to work on a project, says look or go on, or asks later how it stands: look first, before any integrator",
           "new": true
         },
         {
@@ -841,12 +848,12 @@
         },
         {
           "id": "wake",
-          "label": "Only for each repository that has work: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: the bell was the go",
+          "label": "Only for each repository that has work: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: their word was the go",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Tell the person in a few lines what you started, woke or replaced, or that agents have nothing to do, and which issues wait for them in the cockpit, with its link; where only the timer rang, one line, and nothing where you started nothing. End your turn, so you are free",
+          "label": "Tell the person in a few lines what you started, woke or replaced, or that agents have nothing to do, and which issues wait for them in the cockpit, with its link. End your turn, so you are free",
           "new": true
         }
       ],
@@ -857,10 +864,6 @@
         ],
         [
           "talk",
-          "bell"
-        ],
-        [
-          "bell",
           "look"
         ],
         [
@@ -1002,8 +1005,26 @@
           "new": true
         },
         {
-          "id": "sleep",
-          "label": "End your turn, in one line. The dispatcher's message or a worker's report starts the next round. Set no wake, make no scheduled task and never end yourself: the person closes you",
+          "id": "last",
+          "label": "Was it your last look, each with no work and with no worker of yours at work?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "timer",
+          "label": "Set one timer to yourself, unless the person said otherwise (another time, more looks, none, stay open). End your turn, in one line. Each message that comes before it starts a round, also a worker's word that it has claimed",
+          "new": true
+        },
+        {
+          "id": "rings",
+          "label": "The timer rings: look for work, and at each worker of yours. Is there work, or has a worker died?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "close",
+          "label": "Tell the dispatcher in one line that you found no work, and close down",
+          "kind": "end",
           "new": true
         }
       ],
@@ -1045,12 +1066,32 @@
         ],
         [
           "again",
-          "sleep",
+          "last",
           "no"
         ],
         [
-          "sleep",
-          "round"
+          "last",
+          "close",
+          "yes"
+        ],
+        [
+          "last",
+          "timer",
+          "no"
+        ],
+        [
+          "timer",
+          "rings"
+        ],
+        [
+          "rings",
+          "round",
+          "yes"
+        ],
+        [
+          "rings",
+          "last",
+          "no"
         ]
       ]
     },
@@ -1149,8 +1190,8 @@
     "overview": {
       "nodes": [
         {
-          "id": "bell",
-          "label": "The bell: the person says look, or a timer rings once an hour, where they switched it on",
+          "id": "go",
+          "label": "The person says that the work goes on",
           "kind": "end",
           "person": true
         },
@@ -1160,7 +1201,7 @@
         },
         {
           "id": "integrator",
-          "label": "One integrator for each repository, always a session: it is woken or started, and does its round"
+          "label": "One integrator for each repository, always a session: it is woken or started, does its round, and looks again by its own timer"
         },
         {
           "id": "box",
@@ -1226,7 +1267,7 @@
       ],
       "edges": [
         [
-          "bell",
+          "go",
           "dispatcher"
         ],
         [
@@ -1563,6 +1604,7 @@
     "integrator": [
       "how",
       "round",
+      "waiting",
       "close",
       "watch",
       "settings"

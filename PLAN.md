@@ -79,11 +79,10 @@ file. SE takes it in through one dependency list, with no second mechanism:
 One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
 picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
 
-1. **The bell, the dispatcher and the integrator** (the person, 22 Dec). The person starts one agent, the dispatcher, and
-   talks to it. The bell is one scheduled task that writes to the dispatcher every hour; it is made only when the person asks for it.
-   When it rings, the dispatcher looks which repositories have work and wakes or starts their integrators. An integrator is
+1. **The dispatcher and the integrator** (the person, 22 and 23 Dec). The person starts one agent, the dispatcher, and
+   talks to it. When they do, the dispatcher looks which repositories have work and wakes or starts their integrators. An integrator is
    always a cloud session, one per repository, titled `integrator <owner>/<name>`, on opus, with the repository as its only
-   source. It does one round when it is woken (SPEC R6.e, R6.g). Steps: `node flow.html how dispatcher`, `how integrator`, `how agent`.
+   source. It does one round when it is woken, looks by a timer of its own between them, and closes itself after some looks with no work and no worker (SPEC R6.e, R6.g). Steps: `node flow.html how dispatcher`, `how integrator`, `how agent`.
 2. **Every session runs in Auto mode**, the workers too (the person, 21 Dec, 21:35; SE #2957). In Accept edits,
    `create_session` always asks (`server_policy_ask_only`). In Auto mode a child session started sessions without a question
    (21 Dec, 21:33). Auto mode drops broad interpreter rules such as `Bash(node:*)`, and in a cloud session no allow rule of
@@ -121,14 +120,15 @@ against a GitHub on this machine. Only GitHub itself shows:
   session"; the body takes only `text` (https://platform.claude.com/docs/en/api/claude-code/routines-fire).
 - That session has no `list_sessions`, `create_session` or `send_message`. No routine setting adds them; the docs name
   only connectors.
-- A routine a session makes for itself (`create_trigger`, default mode) delivers its cron runs into that session. The bell
-  works this way.
+- So there is no bell, a scheduled task that looks every hour: a scheduled agent has no session
+  tools. Try it again when the tools change, and not before.
+- A message that a session sends to itself for later (`send_later`) comes into that same session. The timer of the integrator works this way.
 - `claude -p "…" --cloud <session-id>` queues a message into an existing session, but only with a claude.ai login
   holding the scope `user:sessions:claude_code`, which lasts 30 days at most. A `claude setup-token` token (1 year,
   inference only) is refused: "can't be used for cloud sessions". The docs name no long-lived CI token for it, so a
   host would need `claude auth login` again every 30 days
   (https://code.claude.com/docs/en/self-hosted-environments-testing.md, "Authenticate from CI").
-- So the wake paths are: the bell, the dispatcher's message to an integrator, and a worker's report.
+- So the wake paths are: the dispatcher's message to an integrator, a worker's report, and the integrator's own timer.
 - A rule for every credential `setup` names: write down when it ends and who renews it, and `setup` warns before it
   ends. A doorbell that comes back on a 30-day login falls under it.
 
