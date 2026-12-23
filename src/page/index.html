@@ -597,20 +597,20 @@ dialog h3 { font-size: 17px; }
 .ticket details.fold { border-top: 1px solid var(--line); padding: 4px 0; }
 .ticket details.fold > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .ticket details.fold > .section-body { padding-left: 12px; }
-.ticket .table-wrap { overflow-x: auto; max-width: 100%; }
-.ticket table { border-collapse: collapse; margin: 6px 0; }
-.ticket th, .ticket td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
-.ticket .tight .long { overflow-wrap: anywhere; }
-.ticket .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
-.ticket .stacked tr:not(:has(> td)) { display: none; }
-.ticket .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
-.ticket .stacked :is(th, td) { border: 0; padding: 0; }
-.ticket .stacked td.in-line { display: inline; margin-right: 10px; }
-.ticket .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
-.ticket .stacked td.in-line:first-child { font-weight: 600; }
-.ticket .stacked td:empty { display: none; }
-.ticket .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
-.ticket pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+:is(.ticket, .reply) .table-wrap { overflow-x: auto; max-width: 100%; }
+:is(.ticket, .reply) table { border-collapse: collapse; margin: 6px 0; }
+:is(.ticket, .reply) :is(th, td) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+:is(.ticket, .reply) .tight .long { overflow-wrap: anywhere; }
+:is(.ticket, .reply) .stacked :is(table, thead, tbody, tr, th, td) { display: block; }
+:is(.ticket, .reply) .stacked tr:not(:has(> td)) { display: none; }
+:is(.ticket, .reply) .stacked tr { margin: 0 0 8px; padding: 4px 8px; border: 1px solid var(--line); }
+:is(.ticket, .reply) .stacked :is(th, td) { border: 0; padding: 0; }
+:is(.ticket, .reply) .stacked td.in-line { display: inline; margin-right: 10px; }
+:is(.ticket, .reply) .stacked td.in-line[data-head]:not(:empty) { display: inline-block; }
+:is(.ticket, .reply) .stacked td.in-line:first-child { font-weight: 600; }
+:is(.ticket, .reply) .stacked td:empty { display: none; }
+:is(.ticket, .reply) .stacked td[data-head]::before { content: attr(data-head) ': '; color: var(--muted); }
+:is(.ticket, .reply) pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .ticket a.image-link { color: var(--accent); }
 .ticket .summary { border-left: 0; padding: 0; background: none; }
 .ticket > details.group { border-top: 0; }

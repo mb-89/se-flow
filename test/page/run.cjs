@@ -10,7 +10,8 @@ const { tmp } = require('../tmp.js');
 // Playwright is no dependency of se-flow: where it is not installed (as in CI), the page's tests are skipped.
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
-const { createFake } = require('./fake-github.cjs');
+const { createFake, renderMarkdown } = require('./fake-github.cjs');
+const ANSWERS = require('../../src/answers.js');
 const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
 const { MAX_BYTES } = require('../../build.js');
@@ -3173,6 +3174,53 @@ test('R5.k: only an agent\'s answer to a note of the person shows, folded, under
     '["1 folded Answer to: Why do we need this? > The release check reads it."]', 'one answer, with no footer; a bless with no note has none');
   await page.click('#tabs [data-tab="mvp"]');
   await until(async () => (await page.textContent('#sw-body')).includes('Answer to: Why do we need this?'), 3000, 'in MVP too');
+});
+
+test('R5.h: a find since the last hand-in stands over the card, headed by its first sentence, before the person answers; an older one does not', async (b, fake) => {
+  const find = (text, more = '') => { const c = byTool(ANSWERS.FIND + 'agent:\n\n' + text); return Object.assign(c, { body_html: renderMarkdown(c.body) + more }); };
+  fake.add(card(1, CALM, [find('An old remark. The hand-in took it in.'), byTool('Handed in (wait-input).\n\n<!-- flow:tool -->'),
+    find('This text replaces the design above: there is no server. A bless holds for this text.\n\nOne file.', '<pre>where: [' + 'se/internal/pages/forms/read.go, '.repeat(9) + ']</pre><table><tbody><tr><td>D1</td><td>' + 'NoRoomToBreakThisName'.repeat(6) + '</td></tr></tbody></table>'),
+    Object.assign(find('A stranger wrote this.'), { author_association: 'NONE' }), find('**OP1, corrected.** The answer is no.')]));
+  const { page } = await inSwipe(b, fake, { viewport: PHONE, touch: true });
+  const folds = (box) => page.$$eval(box + ' .replies', (es) => es.map((e) => (e.open ? 'open ' : 'folded ') + e.querySelector('summary').textContent));
+  const both = JSON.stringify(['folded OP1, corrected.', 'folded This text replaces the design above: there is no server.']);
+  await until(async () => JSON.stringify(await folds('#sw-body')) === both, 5000, 'both finds, the newest first');
+  const top = async (s) => (await page.locator(s).first().boundingBox()).y;
+  assert(await top('#sw-body .replies') < await top('#sw-body .ticket'), 'over the card');
+  await page.tap('#sw-body .replies:nth-of-type(2) > summary');
+  assert((await page.innerText('#sw-body .replies:nth-of-type(2)')).includes('One file.'), 'a tap opens the whole text');
+  await until(async () => (await page.evaluate(() => document.documentElement.scrollWidth)) <= PHONE.width, 3000, 'and nothing scrolls to the side');
+  await page.click('#tabs [data-tab="queues"]');
+  await openItem(page, 1);
+  eq(JSON.stringify(await folds('[data-item="1"]')), both, 'in the list too');
+});
+
+test('R5.h: a row opened before the page has read the comments of all cards waits for its own, so its find shows', async (b, fake) => {
+  for (let n = 1; n <= 8; n++) fake.add(card(n, CALM, [byTool(ANSWERS.FIND + 'agent:\n\nThis text replaces the design above.')]));
+  // The first five fill the reads that go at once.
+  let go;
+  const held = new Promise((ok) => { go = ok; });
+  fake.delayFn = (r) => (/issues\/[1-5]\/comments$/.test(r.path) ? held : 0);
+  const { page } = await open(b, fake, { show: 100 });
+  await page.waitForSelector('[data-item="8"]');
+  await openItem(page, 8);
+  eq(await page.textContent('[data-item="8"] .replies > summary'), 'This text replaces the design above.', 'the find of the opened row');
+  go();
+});
+
+test('R5.l: the top of the page says no more that an answer is not written once it is', async (b, fake) => {
+  fake.add(card(1)); fake.add(card(2));
+  let refuse = true;
+  fake.failFn = (r) => (refuse && r.method === 'POST' ? { status: 502, body: { message: 'Bad Gateway' } } : null);
+  const { page } = await inSwipe(b, fake, { viewport: PHONE, touch: true });
+  await page.tap('#sw-acts [data-act="bless"]');
+  await until(async () => /Not written: Bad Gateway/.test(await page.textContent('#banner')), 5000, 'the page says it');
+  refuse = false;
+  for (const n of [1, 2]) {
+    await page.tap('#sw-acts [data-act="bless"]');
+    await until(async () => [1, 2].filter((k) => fake.issues.get(k).labels.includes('se:input-blessed')).length === n, 5000, n + ' blessed');
+  }
+  await until(async () => (await page.textContent('#banner')) === '', 3000, 'the message goes');
 });
 
 test('R5.k: a token that GitHub refuses asks for a new one, in one short dialog, and the page goes on where it was', async (b, fake) => {

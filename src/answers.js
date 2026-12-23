@@ -9,6 +9,7 @@
 //   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`
 //   newest(comments)   the newest of them that can be read, or null
 //   handedIn(comment)  whether the tool wrote it for a hand-in
+//   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -30,6 +31,8 @@ const BEFORE = /^(?:Claimed by [^\n]*\((?:design|build)\)|Handed in \((?:wait-in
 const ofTool = (c) => { const t = String(c.body || ''); return gh.bots.includes((c.user || {}).login) || MARKS.test(t) || BEFORE.test(t); };
 // Whether it is the comment of a hand-in.
 const handedIn = (c) => ofTool(c) && String(c.body || '').startsWith('Handed in');
+const FIND = 'A find for this card, by the ';
+const isFind = (c) => String(c.body || '').startsWith(FIND);
 const marked = (text) => (MARKS.test(text) || text.startsWith(`<!-- ${MARK}`) ? text : text.replace(/\s+$/, '') + TOOL);
 
 function parse(comment) {
@@ -49,4 +52,4 @@ function parse(comment) {
 const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).map((x) => Object.assign(x.r, { c: x.c }));
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, trusted, ofTool, handedIn, marked, parse, records, newest };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, isFind, marked, parse, records, newest };

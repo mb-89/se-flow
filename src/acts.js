@@ -357,7 +357,7 @@ const ACTS = {
   attach(card, o) {
     if (!String(o.text || '').trim()) throw refuse('the find has no text', 'what is wrong, where, and how it shows', 'write it into the file');
     if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
-    return { from: card.state, to: null, steps: [comment(card.number, `A find for this card, by the ${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
+    return { from: card.state, to: null, steps: [comment(card.number, `${answers.FIND}${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
   },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {

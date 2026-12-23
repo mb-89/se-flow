@@ -148,7 +148,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - g. The person's answer is for the text it was given on. A line whose text has changed has no answer, in any view. What the
   person typed stays with its card: over a write that failed, and over Park. (UC5)
 - h. When an agent answers a note of the person, its answer stands folded over the card, headed "Answer to:" and the first
-  words of the note. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
+  words of the note. A find that an agent put on the card since its last hand-in (R2.d) stands there too, headed by its first
+  sentence, so the person knows of it before they answer. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
   blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)

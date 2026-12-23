@@ -356,6 +356,12 @@ function startCockpit() {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
   }
+  // The finds that an agent put on a card since its last hand-in, newest first: the text the person reads does not hold them.
+  function findsIn(comments) {
+    const at = comments.map(ANSWERS.handedIn).lastIndexOf(true);
+    return comments.slice(at + 1).filter((c) => ANSWERS.isFind(c) && ANSWERS.trusted(c)).reverse();
+  }
+  const saidIn = (comments) => [...new Set([...findsIn(comments), ...repliesIn(comments)])];
   // Comments of one item: who answered (answered items), or the agent's reply after the person's answer (waiting).
   function needsComments(i) {
     const s = stateOf(i);
@@ -368,7 +374,7 @@ function startCockpit() {
     if (ANSWERED[s[0]]) {
       const j = SEChecks.judge(comments, s[0]);
       proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at });
-    } else notes.set(i._key, repliesIn(comments));
+    } else notes.set(i._key, saidIn(comments));
   }
 
   // ---------- Reading and polling (D4) ----------
@@ -1182,10 +1188,14 @@ function startCockpit() {
   // An older card has no table of open points: it lists them under a heading "Open", "Open points" or "Open questions",
   // folded far below. They stand at the top too, in the order of the Bottom line: red, or yellow where an issue took it.
   const OPEN_HEAD = /^open( points| questions)?$/;
+  // What a text starts with: its words in bold, else its first sentence.
+  function leadOf(node) {
+    const strong = node.nodeType === 1 && node.querySelector('strong');
+    const text = node.textContent.replace(/\s+/g, ' ').trim();
+    return strong && text.startsWith(strong.textContent) ? strong.textContent : (/^(.+?[.?!])(\s|$)/.exec(text) || [text, text])[1];
+  }
   function openRow(x) {
-    const strong = x.node.nodeType === 1 && x.node.querySelector('strong');
-    const text = x.node.textContent.replace(/\s+/g, ' ').trim();
-    const name = strong && text.startsWith(strong.textContent) ? strong.textContent : (/^(.+?[.?!])(\s|$)/.exec(text) || [text, text])[1];
+    const name = leadOf(x.node);
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': 'false' },
       el('span', { class: 'dot ' + x.colour, role: 'img', 'aria-label': COLOUR_WORD[x.colour] }), el('span', { class: 'ltext', text: name }));
     const ln = el('details', { class: 'ln', 'data-open-point': '1', 'data-colour': x.colour }, el('summary', { tabindex: '-1' }, fold), el('div', { class: 'detail' }, clean(inert(x.node))));
@@ -1559,7 +1569,7 @@ function startCockpit() {
       if (overrides.has(i._key) && ANSWERED[s[0]]) { proof.set(i._key, ownProof()); continue; }
       if (!c || i.state !== 'open' || s.length !== 1) continue;
       if (ANSWERED[s[0]]) { const j = SEChecks.judge(c.comments, s[0]); proof.set(i._key, { ok: j.ok, why: j.why, by: j.by, via: j.via, updated: i.updated_at }); }
-      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, repliesIn(c.comments));
+      if (s[0] === LABEL['wait-input'] || s[0] === LABEL['wait-output']) notes.set(i._key, saidIn(c.comments));
     }
   }
   // One ask per repository for what changed since the saved state, with its ETag; on a change, comments and links of the changed issues
@@ -1693,11 +1703,14 @@ function startCockpit() {
     const last = body.lastElementChild;
     if (last && FOOTER.test(last.textContent.trim())) { const rule = last.previousElementSibling; last.remove(); if (rule && rule.tagName === 'HR') rule.remove(); }
   }
-  // One folded line above the card; its head says which note it answers.
+  // Folded lines above the card. The answers are one; its head says which note they answer. Each find is one, headed by its
+  // own first sentence.
   function repliesEl(k) {
     const list = notes.get(k);
     if (!list || !list.length) return null;
-    const box = el('details', { class: 'replies' }, el('summary', { class: 'replies-head', text: 'Answer to: ' + firstWords(REPLIES.noteOf(personAnswers(ccache.get(k).comments).pop())) }));
+    const all = document.createDocumentFragment();
+    const fold = (head) => { const d = el('details', { class: 'replies' }, el('summary', { class: 'replies-head', text: head })); all.append(d); return d; };
+    let answers = null;
     for (const c of list) {
       const app = c.performed_via_github_app;
       const who = ((c.user && c.user.login) || 'unknown') + (app ? ' via ' + (app.slug || app.name || 'an app') : '');
@@ -1705,9 +1718,10 @@ function startCockpit() {
       const body = el('div', { class: 'reply-body' });
       body.append(clean(doc.getElementById('r')));
       withoutFooter(body);
+      const box = ANSWERS.isFind(c) ? fold(leadOf(body.children[1] || body)) : answers = answers || fold('Answer to: ' + firstWords(REPLIES.noteOf(personAnswers(ccache.get(k).comments).pop())));
       box.append(el('div', { class: 'reply' }, el('p', { class: 'reply-meta', text: who + ' · ' + new Date(c.created_at).toLocaleString() }), body));
     }
-    return box;
+    return all;
   }
 
   // ---------- Estimates and the calibration in Git (DEC-U72) ----------
@@ -1914,7 +1928,8 @@ function startCockpit() {
     if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
     p.textContent = 'Loading…';
     try {
-      const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' });
+      // Its comments too: a find in them may say that the text is not the last word (SPEC R5.h).
+      const [r] = await Promise.all([gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }), needsComments(i) && commentTask(i, false)]);
       opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
       drawPanel(k);
     } catch (e) { p.textContent = tokens().length ? 'Could not read the issue: ' + e.message : unreadText(); handleError(e); }
@@ -2407,6 +2422,8 @@ function startCockpit() {
     const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
     results.set(x.id, x);
     if (!x.ok) comeBack(x);
+    // What the top of the page said of an earlier try is over.
+    else if (banner.dataset.kind === 'error' && banner.textContent.startsWith(e.title + ': ')) setBanner('');
     await changeResults((l) => l.concat(x));
   }
   // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
