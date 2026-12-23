@@ -278,6 +278,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
+- v. The Plan shows the streams of each repository (R2.e) as a progress map: for each stream how many issues are left, the day it
+  probably ends, and how that stands to the deadline, with a bar of what is in work, waits, is ready or is blocked. It is folded,
+  and its one line says whether all streams are in time. An opened stream lists its issues in the order of the schedule, each with its
+  day. The green points that the file names stand below, and an issue that crosses a gate stands apart, with its reason. The page asks
+  for the finished issues only while the Plan is open, every five minutes at most. No measured time leaves the memory of the page:
+  neither its storage nor a request holds one. (UC5)
 
 - s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
   its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point

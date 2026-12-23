@@ -5771,6 +5771,200 @@ test('R5.s: with two repositories the number is of both, and there is none while
   await until(async () => (await doneText(page)) === '', 5000, 'one is not read');
 });
 
+// ---------- The progress map (SPEC R5.v) ----------
+const MAP = '#plan [data-plan-repo="acme/proj"] .stream-map';
+const dayIn = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); };
+const ago = (n) => new Date(Date.now() - n * 86400000).toISOString();
+const isDone = (r) => r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'closed';
+const STREAM_FILE = `streams:
+  S1: { title: Checks, elements: [Checks] }
+  S2: { title: Pages, elements: [Pages] }
+  S3: { title: Flow, elements: [Work] }
+points:
+  - { name: Story 12 runs, needs: [CK1, CK2] }
+  - { name: Story 11 runs, needs: [ZZ9] }
+`;
+// Three streams: Checks with an issue in each state, Pages with one that waits for Checks, Flow with nothing. Fourteen issues were
+// finished in 14 days: with one worker an issue takes a day.
+function seedStreams(fake, { deadline, file = STREAM_FILE, done = 14 } = {}) {
+  fake.base = Date.now() - 3600000;
+  const body = (id, element) => `---\nid: ${id}\nelement: ${element}\nestimate_min: 10\n---\n`;
+  const add = (number, id, element, over = {}) => fake.add({ number, title: `${id} Issue ${number}`, body: body(id, element), ...over, labels: ['se:package', 'se:iter-2', ...(over.labels || [])] });
+  add(1, 'CK1', 'Checks', { labels: ['se:build'] });
+  add(2, 'CK2', 'Checks', { labels: ['se:wait-input'] });
+  add(3, 'CK3', 'Checks');
+  add(4, 'CK4', 'Checks', { blockedBy: [3] });
+  add(5, 'PG1', 'Pages', { blockedBy: [4] });
+  for (let i = 0; i < done; i++) add(100 + i, `CK${50 + i}`, 'Checks', { state: 'closed', state_reason: 'completed', created_at: ago(30), closed_at: ago(2), updated_at: ago(2) });
+  if (file) fake.files.set('acme/proj@:plan/streams.yaml', file);
+  fake.files.set('acme/proj@:flow.yaml', `streams: plan/streams.yaml\nmax_workers: 1\n${deadline ? `deadline: ${deadline}\n` : ''}`);
+}
+const mapHead = async (page) => (await page.textContent(MAP + ' > summary .sm-head')).trim();
+const mapSays = (page, text) => until(async () => { const t = await mapHead(page); if (t === text) return true; throw new Error('it says "' + t + '"'); }, 5000, 'the map says "' + text + '"');
+const cells = (page, stream) => page.$$eval(`${MAP} [data-stream="${stream}"] > summary .sm-row > span`, (l) => l.map((x) => x.textContent));
+const openMap = async (page) => { await page.click(MAP + ' > summary'); await page.waitForSelector(MAP + ' .sm-names', { state: 'attached' }); };
+const short = (day) => { const [y, m, d] = day.split('-').map(Number); return `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}${y === new Date().getFullYear() ? '' : ' ' + y}`; };
+
+test('R5.v: the map shows for each stream what is left, when it ends and whether that is in time; it opens to its issues in their order (F58.b)', async (b, fake) => {
+  const until4 = dayIn(4);
+  seedStreams(fake, { deadline: until4 });
+  const { page, errors, outside } = await open(b, fake, { view: 'plan' });
+  await ready(page);
+  await mapSays(page, `1 of 2 streams ends after ${short(until4)}`);
+  eq(await page.$eval(MAP, (d) => d.open), false, 'folded at first');
+  await openMap(page);
+  eq(JSON.stringify(await cells(page, 'S1')), JSON.stringify(['Checks', '4', short(dayIn(4)), '0 d']), 'Checks');
+  eq(JSON.stringify(await cells(page, 'S2')), JSON.stringify(['Pages', '1', short(dayIn(5)), '1 d late']), 'Pages');
+  eq(JSON.stringify(await cells(page, 'S3')), JSON.stringify(['Flow', '0', '', '']), 'Flow has nothing left');
+  eq(await page.$$eval(MAP + ' [data-stream="S1"] .sm-fill > span', (l) => l.map((x) => x.dataset.part).join()), 'working,waiting,ready,blocked', 'the parts of the bar');
+  eq(await page.$$eval(MAP + ' .sm-until', (l) => l.length), 2, 'the line of the deadline in each bar');
+  await page.click(MAP + ' [data-stream="S1"] > summary');
+  await page.waitForSelector(MAP + ' [data-stream="S1"] .sm-words');
+  eq((await page.textContent(MAP + ' [data-stream="S1"] .sm-words')).trim(), '1 in work, 1 waits for you, 1 ready, 1 blocked, 14 finished in 14 days', 'the bar in words');
+  eq(await page.$$eval(MAP + ' [data-stream="S1"] .plan-row', (l) => l.map((x) => x.dataset.planItem)[0]), '1', 'what is in work comes first');
+  assert((await page.textContent(MAP + ' [data-stream="S1"] [data-plan-item="1"] .state')).includes(`building · about ${short(dayIn(1))}`), 'its state and its day');
+  await page.click(MAP + ' [data-stream="S2"] > summary');
+  await page.waitForSelector(MAP + ' [data-stream="S2"] .state');
+  assert((await page.textContent(MAP + ' [data-stream="S2"] .state')).endsWith('waits for #4 of Checks'), 'it names the other stream: ' + await page.textContent(MAP + ' [data-stream="S2"] .state'));
+  // A new draw keeps what is open.
+  fake.change(3, (i) => { i.labels.push('se:design'); });
+  await until(async () => { const t = await page.textContent(MAP + ' [data-stream="S1"] .sm-words'); if (t.startsWith('2 in work')) return true; throw new Error(t); }, 5000, 'the map follows the poll');
+  eq(await page.$eval(MAP + ' [data-stream="S2"]', (d) => d.open), true, 'the other stream is still open');
+  eq(JSON.stringify(await page.$$eval('#plan .plan-repo > .plan-list [data-plan-item]', (l) => l.map((x) => Number(x.dataset.planItem)))), '[1,2,3,4,5]', 'the list below keeps its order');
+  eq(errors.join() + outside.join(), '', 'no error, no other host');
+});
+
+test('R5.v: without a deadline the map says when the last stream ends; with too few finished issues it gives no day (F58.b)', async (b, fake) => {
+  seedStreams(fake);
+  const { page, ctx } = await open(b, fake, { view: 'plan' });
+  await ready(page);
+  await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
+  await openMap(page);
+  eq(await page.$(MAP + ' .sm-until'), null, 'no line');
+  eq((await cells(page, 'S1'))[3], '', 'nothing to spare');
+  await ctx.close();
+  for (const i of [...fake.issues.values()]) if (i.state === 'closed' && i.number > 101) fake.issues.delete(i.number);
+  const two = await open(b, fake, { view: 'plan' });
+  await ready(two.page);
+  await mapSays(two.page, '2 streams, no date yet');
+  await openMap(two.page);
+  eq((await two.page.textContent(MAP + ' .sm-note')).trim(), 'Too few finished issues for a date: 2 of 3.', 'why');
+});
+
+test('R5.v: an issue behind an open gate stands apart with its reason, and in no stream (F58.a)', async (b, fake) => {
+  seedStreams(fake);
+  fake.add({ number: 40, title: 'Gate 7', labels: ['se:milestone'], blockedBy: [1] });
+  fake.add({ number: 6, title: 'PG2 Later', body: '---\nid: PG2\nelement: Pages\nestimate_min: 10\n---\n', blockedBy: [40] });
+  const { page } = await open(b, fake, { view: 'plan' });
+  await ready(page);
+  await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
+  await openMap(page);
+  const said = await page.textContent(MAP + ' [data-refused="acme/proj#6"]');
+  for (const w of ['#6 PG2 Later', '#6 waits for the open gate #40 Gate 7', 'expected', 'remedy']) assert(said.includes(w), 'refused says ' + w + ': ' + said);
+  eq((await cells(page, 'S2'))[1], '1', 'the stream goes on without it');
+});
+
+test('R5.v: a green point is not reached while an issue is open; then the check of main colours it (F58.b)', async (b, fake) => {
+  seedStreams(fake);
+  fake.actions['acme/proj'] = { workflows: [{ id: 7, name: 'check', file: 'check.yml' }], runs: { 7: [{ conclusion: 'success', at: ago(1), says: [] }] } };
+  const { page, ctx } = await open(b, fake, { view: 'plan' });
+  await ready(page);
+  await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
+  await openMap(page);
+  const point = (p, n) => p.$$eval(`${MAP} [data-point="${n}"] > summary .sm-row > span`, (l) => l.map((x) => x.textContent).join('|'));
+  eq((await point(page, 'Story 12 runs')).replace(/\|\d+ [^|]*\|/, '|day|'), 'Story 12 runs|2|day|not reached', 'two are open');
+  await until(async () => (await point(page, 'Story 11 runs')) === 'Story 11 runs|0||green', 5000, 'reached and green');
+  await page.click(MAP + ' [data-point="Story 12 runs"] > summary');
+  await page.waitForSelector(MAP + ' [data-point="Story 12 runs"] li');
+  eq(await page.$$eval(MAP + ' [data-point="Story 12 runs"] li a', (l) => l.map((x) => x.href).join()), 'https://github.com/acme/proj/issues/1,https://github.com/acme/proj/issues/2', 'what it needs');
+  await page.click(MAP + ' [data-point="Story 11 runs"] > summary');
+  assert((await page.textContent(MAP + ' [data-point="Story 11 runs"] li')).includes('ZZ9 · no open issue'), 'an ID that nobody has shows');
+  await ctx.close();
+  fake.actions['acme/proj'].runs[7].unshift({ conclusion: 'failure', at: ago(0), says: ['x'] });
+  const two = await open(b, fake, { view: 'plan' });
+  await ready(two.page);
+  await until(async () => two.page.$(MAP), 5000, 'the map');
+  await openMap(two.page);
+  await until(async () => (await point(two.page, 'Story 11 runs')) === 'Story 11 runs|0||red', 5000, 'red');
+});
+
+test('R5.v: the finished issues are asked only while the Plan is open, and no measured time is stored or sent (F58.b)', async (b, fake) => {
+  seedStreams(fake);
+  const { page } = await open(b, fake);
+  await ready(page);
+  const n = await polls(page);
+  await until(async () => (await polls(page)) > n + 3, 5000, 'some polls');
+  eq(fake.log.filter(isDone).length, 0, 'the list asks for none');
+  await page.click('#tabs [data-tab="plan"]');
+  await mapSays(page, `The last stream ends about ${short(dayIn(5))}`);
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="plan"]');
+  await page.waitForSelector(MAP);
+  await openMap(page);
+  await page.click(MAP + ' [data-stream="S1"] > summary');
+  eq(fake.log.filter(isDone).length, 1, 'a second look within five minutes asks nothing');
+  eq(fake.log.filter((r) => r.method !== 'GET').length, 0, 'only reads');
+  const asked = fake.log.filter(isDone)[0].query;
+  eq(JSON.stringify(Object.keys(asked).sort()), '["labels","per_page","since","state"]', 'what the address holds');
+  await page.waitForTimeout(1200);
+  const kept = await page.evaluate(async () => {
+    const out = [JSON.stringify(localStorage)];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((ok, no) => { const r = indexedDB.open(name); r.onsuccess = () => ok(r.result); r.onerror = no; });
+      for (const s of db.objectStoreNames) out.push(JSON.stringify(await new Promise((ok) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => ok(r.result); })));
+      db.close();
+    }
+    return out.join('\n');
+  });
+  assert(!/closed_at":"|"each"|CK5\d Issue|"spare"/.test(kept), 'nothing measured is kept: ' + (/.{40}(closed_at":"|"each"|CK5\d Issue|"spare").{40}/.exec(kept) || [''])[0]);
+});
+
+test('R5.v: with no streams file the groups are the streams; a file that is not there or has another form gives the reason, and the list stays (F58.b)', async (b, fake) => {
+  seedStreams(fake);
+  fake.files.set('acme/proj@:flow.yaml', 'max_workers: 1\n');
+  let r = await open(b, fake, { view: 'plan' });
+  await ready(r.page);
+  await mapSays(r.page, `The last stream ends about ${short(dayIn(5))}`);
+  await openMap(r.page);
+  eq(await r.page.$$eval(MAP + ' .sm-stream', (l) => l.map((x) => x.dataset.stream).join()), 'CK1,CK2,CK3,CK4,PG1', 'the groups');
+  await r.ctx.close();
+  for (const [text, says] of [[null, 'plan/streams.yaml is not there'], ['streams: [1, 2]\n', 'has no map "streams"'], ['points: 3\nstreams: {}\n', 'points in another form']]) {
+    fake.files.delete('acme/proj@:plan/streams.yaml');
+    seedFile(fake, text);
+    r = await open(b, fake, { view: 'plan' });
+    await ready(r.page);
+    await until(async () => (await mapHead(r.page)).includes(says), 5000, says);
+    eq((await planRows(r.page)).length, 5, 'the list stays');
+    await r.ctx.close();
+  }
+});
+function seedFile(fake, text) {
+  fake.files.set('acme/proj@:flow.yaml', 'streams: plan/streams.yaml\nmax_workers: 1\n');
+  if (text != null) fake.files.set('acme/proj@:plan/streams.yaml', text);
+}
+
+test('R5.v: nothing scrolls to the side at 360, 412 and 1280 px, folded and open, with and without a deadline; without a token the map says so (F58.b)', async (b, fake) => {
+  seedStreams(fake, { deadline: dayIn(400) });
+  fake.add({ number: 7, title: 'CK7 ' + 'A_very_long_name_without_a_space'.repeat(4), body: '---\nid: CK7\nelement: Checks\nestimate_min: 10\n---\n', labels: ['se:package', 'se:iter-2', 'se:build', 'se:wait-input'] });
+  for (const deadline of [true, false]) {
+    if (!deadline) fake.files.set('acme/proj@:flow.yaml', 'streams: plan/streams.yaml\nmax_workers: 1\n');
+    for (const width of [360, 412, 1280]) {
+      const { page, ctx } = await open(b, fake, { view: 'plan', viewport: { width, height: 800 }, touch: width < 1000 });
+      await ready(page);
+      await until(async () => /^(The last|2 streams in time)/.test(await mapHead(page)), 5000, 'the map');
+      await phoneCheck(page, `${width} folded`);
+      await openMap(page);
+      for (const s of await page.$$(MAP + ' .sm-stream > summary')) await s.click();
+      await phoneCheck(page, `${width} open`);
+      if (process.env.FLOW_SHOTS) await page.screenshot({ path: `${process.env.FLOW_SHOTS}/map-${width}-${deadline}.png`, fullPage: true });
+      await ctx.close();
+    }
+  }
+  const { page } = await open(b, fake, { view: 'plan', storage: { 'se-flow.token': '' } });
+  await until(async () => page.$(MAP), 5000, 'a map with no token');
+  eq(await mapHead(page), 'Not read yet', 'no token');
+});
+
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
 // One browser serves them all, one after the other; each test gets a fresh fake GitHub.
 const nodeTest = require('node:test');

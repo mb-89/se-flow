@@ -1,7 +1,7 @@
 // The runs of the workflows on main that are red (SPEC R5.q, R6.g): the page, the round and `waiting` read them here. Shared: runs in
 // node and in the browser, and holds no token: the caller gives the function that asks GitHub.
 //
-//   read({ ask, waits, now })   { red: [entry] }, or { unread: true } where GitHub refuses the runs to the token
+//   read({ ask, waits, now })   { red: [entry], stands: { 'check.yml': 'green' or 'red' } }, or { unread: true } where GitHub refuses the runs to the token
 //     ask(path, pick, opts)   the answer below the repository, through pick (the few fields that are used, so a caller can
 //                             keep it). opts.done: the run has ended, so its answer never changes; opts.open: a refusal to the token may be asked again without it
 //     waits(error)            whether GitHub asks to wait, which says nothing of a right
@@ -77,7 +77,7 @@ async function read({ ask, waits = () => false, now = Date.now() }) {
   let workflows, base, branch, failed;
   try {
     workflows = await ask('/actions/workflows?per_page=100', (d) => d.workflows.map(({ id, name, path, state, html_url }) => ({ id, name, path, state, html_url })));
-    if (!workflows.length) return { red: [] };
+    if (!workflows.length) return { red: [], stands: {} };
     base = await ask('', (d) => d.default_branch);
     branch = `branch=${encodeURIComponent(base)}`;
     failed = await Promise.all(RED.map((s) => ask(`/actions/runs?${branch}&status=${s}&per_page=100`, (d) => [...new Set(d.workflow_runs.map((r) => r.workflow_id))])));
@@ -99,7 +99,7 @@ async function read({ ask, waits = () => false, now = Date.now() }) {
     const said = await messagesOf(ask, x.run, waits);
     Object.assign(x, { reason: (said || [])[0] || '', task: ownerTask(said || []) });
   }
-  return { red };
+  return { red, stands: Object.fromEntries(workflows.filter((w) => w.state === 'active').map((w) => [fileOf(w), red.some((x) => x.id === w.id) ? 'red' : 'green'])) };
 }
 
 // The sentence where GitHub does not show the runs, and the word of a session for one entry.

@@ -61,7 +61,7 @@ test('R5.q: a quiet main costs five questions; the runs and the reason are asked
   assert.strictEqual(asked.length, 9);
   assert.ok(!asked.some((p) => /workflows\/[23]\/|check-runs\/51/.test(p)));
   const quiet = [];
-  assert.deepStrictEqual(await read({ ask: github({ ...ANSWERS, '/actions/runs?branch=main&status=failure': { workflow_runs: [] } }, quiet) }), { red: [] });
+  assert.deepStrictEqual((await read({ ask: github({ ...ANSWERS, '/actions/runs?branch=main&status=failure': { workflow_runs: [] } }, quiet) })).red, []);
   assert.strictEqual(quiet.length, 5);
 });
 

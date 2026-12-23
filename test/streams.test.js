@@ -151,3 +151,13 @@ test('R2.e: the command says one line for each stream, and writes nothing, neith
   p.sh('rm plan/streams.yaml');
   assert.match(p.flow(['streams']).stderr, /the streams plan\/streams\.yaml \(the setting streams, flow\.yaml\) cannot be read: .*remedy: /);
 });
+
+test('R5.v: a green point is not reached while one of its issues is open; with all closed it has the colour of the check (F58.b)', () => {
+  const file = { ...FILE, points: [{ name: 'Story 12', needs: ['AB1.1', 'AB1.2'] }] };
+  const at = (cards, check) => S.pointsOf({ file, result: ask(cards, { file }), cards, check })[0];
+  const one = at([card(1, 'Checks')], 'green');
+  assert.deepStrictEqual([one.state, one.left, one.due, one.needs], ['not reached', 1, '2027-01-06', [{ id: 'AB1.1', ref: 'o/r#1' }, { id: 'AB1.2', ref: null }]]);
+  for (const check of ['green', 'red', 'not read']) assert.deepStrictEqual((({ state, left, due }) => [state, left, due])(at([], check)), [check, 0, null]);
+  assert.deepStrictEqual(S.pointsOf({ file: FILE, result: ask([]), cards: [], check: 'green' }), [], 'a file with no points has none');
+  assert.throws(() => S.pointsOf({ file: { points: [{ name: 'x' }] }, result: ask([]), cards: [], check: 'green' }), /remedy/);
+});

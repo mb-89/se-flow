@@ -195,4 +195,24 @@ function project({ plan, issues, file, workers, finished: done, deadline, now })
   };
 }
 
-module.exports = { ITER, DAYS, iterationsOf, finished, schedule, crossing, project };
+// ---------- The green points ----------
+
+// The goals that the project's file names: points: [{ name, needs: [ids] }], each { name, state, left, due, needs: [{ id, ref }] }.
+// `result`: the answer above; `cards`: the open ones; `check`: how the project's check stands on the main branch, 'green', 'red', or a word
+// why it is not known. A point is not reached while an issue that it needs is open; then the check colours it. `ref` is null for an ID
+// that no open issue has: finished, or never there.
+function pointsOf({ file, result, cards, check }) {
+  const list = (file && file.points) || [];
+  if (!Array.isArray(list) || list.some((p) => !p || !p.name || !Array.isArray(p.needs))) {
+    throw new Error('the file of the streams has points in another form; expected points: [{ name: Story 12, needs: [PL1.4, PG7] }]; remedy: write them so');
+  }
+  const open = new Map(cards.filter((c) => c.kind === 'card' && c.open).map((c) => [ORDER.packageId(c), c.ref]));
+  const end = new Map(result.streams.flatMap((s) => s.issues.map((i) => [i.ref, i.end])));
+  return list.map(({ name, needs }) => {
+    const all = needs.map((id) => ({ id: String(id), ref: open.get(String(id)) || null }));
+    const left = all.filter((n) => n.ref), days = left.map((n) => end.get(n.ref) || null);
+    return { name: String(name), state: left.length ? 'not reached' : check, left: left.length, due: left.length && days.every(Boolean) ? days.sort().pop() : null, needs: all };
+  });
+}
+
+module.exports = { pointsOf, ITER, DAYS, iterationsOf, finished, schedule, crossing, project };
