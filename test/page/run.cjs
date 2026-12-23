@@ -2640,8 +2640,8 @@ const LONG = (body) => body.replace('## Overview', '## Overview\n\n' + Array.fro
 test('T79 MVP is the first tab and the cockpit opens on it at every size: one card, the unparked ones by value, then the parked ones (CP1.16, F56.a)', async (b, fake) => {
   seedValues(fake);
   const { page, errors } = await inSwipe(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false"]', 'MVP is the first tab, and open; no Groups');
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","List","Plan"]', 'its name says what it is');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.dataset.tab + ':' + x.getAttribute('aria-selected')))), '["mvp:true","queues:false","plan:false","statistics:false"]', 'MVP is the first tab, and open; no Groups');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (bs) => bs.map((x) => x.textContent))), '["MVP","List","Plan","Statistics"]', 'its name says what it is');
   eq(await page.$('#q-mode'), null, 'no List or Swipe mode');
   eq(await page.isVisible('#view-queues'), false, 'the list is behind its tab');
   eq(await page.$$eval('#sw-card', (c) => c.length), 1, 'one card');
@@ -4068,7 +4068,7 @@ test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down
       while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (walk.currentNode.data.trim() && e.checkVisibility() && !e.closest('#sw-card, script, style')) out.push(walk.currentNode.data.trim()); }
       return out;
     });
-    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|List|Plan|Send back|Park|Comment|Bless', 'the page around the card');
+    eq(words.slice(1).join('|').replace(/^\?\|/, ''), '1 repo|●|Menu|MVP|List|Plan|Statistics|Send back|Park|Comment|Bless', 'the page around the card');
     eq((await page.$$('#sw-card')).length, 1, 'one card');
     const t = await page.innerText('#sw-card');
     assert(t.startsWith('acme/proj #1 · Design: bless the plan\n') && !/blessed it before|newest version:|the plan:|you get/i.test(t), 'the card has its head and its text only: ' + t.slice(0, 300));
@@ -5127,9 +5127,9 @@ test('R5.s: "the time and the repo are not really relevant": no folded row and n
   assert(!/acme|\d ?(min|h)\b/.test(t), 'neither a repository nor a time: ' + t);
 });
 
-test('R5.s: "we don\'t want queues and groups": the tabs are MVP, List and Plan', async (b, fake) => {
+test('R5.s: "we don\'t want queues and groups": the tabs are MVP, List, Plan and Statistics', async (b, fake) => {
   const { page } = await inTable(b, fake);
-  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (l) => l.map((x) => x.textContent))), '["MVP","List","Plan"]', 'the tabs');
+  eq(JSON.stringify(await page.$$eval('#tabs [data-tab]', (l) => l.map((x) => x.textContent))), '["MVP","List","Plan","Statistics"]', 'the tabs');
 });
 
 test('R5.s: the device keeps the folds, the sort and the filter; a poll changes none of them', async (b, fake) => {
@@ -5263,6 +5263,170 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
   assert(!faults.length, faults.length + ' faults:\n' + faults.join('\n'));
 });
 
+// ---------- Statistics (SPEC R5.e) ----------
+const STATS = require('../../src/statistics.js');
+const daysAgo = (n) => STATS.dayOf(Date.now() - n * 86400000);
+// The file of the command `statistics`: `days` days up to `last` days ago, each with a line more and a test more; and a newest commit.
+function counted(fake, days, last = 0) {
+  const points = Array.from({ length: days }, (_, i) => ({ day: daysAgo(days - 1 - i + last), lines: i + 1, tests: i + 1 }));
+  fake.files.set('acme/proj@' + STATS.BRANCH + ':' + STATS.FILE, STATS.write({ points, last: 'c1', files: { 'src/a.js': [days, 0], 'test/a.js': [days, days] } }));
+  fake.head = { sha: 'c1', date: new Date(Date.now() - last * 86400000).toISOString() };
+}
+const newer = (fake, files) => { fake.head = { sha: 'c2', date: new Date().toISOString(), base: 'c1', files }; };
+const MORE = [{ filename: 'src/a.js', status: 'modified', sha: 'x', additions: 5, deletions: 0, changes: 5 }];
+const UPDATE = '#statistics [data-act="update-statistics"]';
+const updated = async (page) => { await page.click(UPDATE); await page.waitForSelector(UPDATE + ':not([disabled])'); };
+const chartsOf = (page) => page.$$eval('.chart', (l) => l.map((f) => f.querySelector('figcaption').textContent + ': ' + f.querySelector('.chart-read').textContent.replace(/\s+/g, ' ').trim()));
+const ofStatistics = (fake) => fake.log.filter((r) => /\/(commits|compare)\b|statistics\.json$/.test(r.path) || (r.query.sort === 'created' && r.query.state === 'all'));
+const pathsOf = (fake, from) => ofStatistics(fake).slice(from).map((r) => r.path.replace('/repos/acme/proj', '') + (r.status === 304 ? ' 304' : '')).sort().join();
+const DAY = (n = 0) => { const [y, m, d] = daysAgo(n).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); };
+
+test('R5.e: Statistics asks GitHub only on the click, shows the last numbers at once after a restart, and then asks only for what is new', async (b, fake) => {
+  seedStates(fake);
+  fake.change(10, (i) => { i.closed_at = new Date().toISOString(); });
+  counted(fake, 3);
+  const { page, errors } = await open(b, fake, { poll: 100, view: 'mvp', viewport: PHONE });
+  await ready(page);
+  const p0 = await polls(page);
+  await page.click('#tabs [data-tab="statistics"]');
+  await until(async () => (await polls(page)) > p0 + 2, 5000, 'polls go on beside it');
+  eq(ofStatistics(fake).length, 0, 'nothing is asked');
+  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'and it says so');
+  await updated(page);
+  eq(pathsOf(fake), '/commits,/contents/statistics.json,/issues', 'three calls');
+  const open1 = [...fake.issues.values()].filter((i) => i.state === 'open' && i.labels.includes('se:package')).length;
+  eq(JSON.stringify(await chartsOf(page)), JSON.stringify(['Burn-down: Open ' + open1 + 'Finished 1' + DAY(), 'Lines of code: 3' + DAY(), 'Tests: 3' + DAY()]), 'the numbers of today');
+  assert(/^Last updated /.test(await page.textContent('#statistics .when')), 'when');
+  const n0 = ofStatistics(fake).length;
+  await page.reload();
+  await ready(page);
+  await page.click('#tabs [data-tab="statistics"]');
+  await until(async () => (await chartsOf(page)).length === 3, 5000, 'the saved numbers');
+  eq(ofStatistics(fake).length, n0, 'with no question');
+  newer(fake, MORE);
+  await updated(page);
+  eq(pathsOf(fake, n0), '/commits,/compare/c1...c2,/contents/statistics.json 304,/issues', 'the file is not sent again');
+  assert(ofStatistics(fake).slice(n0).find((r) => r.path.endsWith('/issues')).query.since, 'only the issues that changed');
+  eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 8' + DAY() + ',Tests: 3' + DAY(), 'the new lines');
+  eq(writes(fake).length + JSON.stringify(errors), '0[]', 'nothing written, no page errors');
+});
+
+test('R5.e: where the days after the file are too much for one comparison, or have another history, the lines and tests end there and say so', async (b, fake) => {
+  seedStates(fake);
+  counted(fake, 3, 2);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  const ends = async (what) => { await updated(page); eq((await chartsOf(page)).slice(1).join(), 'Lines of code: 3Last updated ' + DAY(2) + ',Tests: 3Last updated ' + DAY(2), what); };
+  newer(fake, Array.from({ length: 300 }, (_, i) => ({ ...MORE[0], filename: 'src/' + i + '.js' })));
+  await ends('300 files');
+  newer(fake, MORE);
+  fake.head.base = 'other';
+  await ends('another history');
+  assert((await chartsOf(page))[0].endsWith(DAY()), 'the issues are those of today');
+  newer(fake, MORE);
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: 8' + DAY(), 'and with a small one they go on');
+});
+
+test('R5.e: an update that fails says why and keeps the numbers', async (b, fake) => {
+  seedStates(fake);
+  counted(fake, 3);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  fake.failFn = (r) => (/statistics\.json$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
+  await updated(page);
+  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: boom.', 'why');
+  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the numbers of before');
+  // A label that went takes its issue out of the burn-down; an answer that fails for the issues changes nothing.
+  const at = Number(/Open (\d+)/.exec((await chartsOf(page))[0])[1]);
+  fake.failFn = null;
+  fake.change(1, (i) => { i.labels = ['other']; });
+  await updated(page);
+  assert((await chartsOf(page))[0].includes('Open ' + (at - 1) + 'Finished'), 'one less than ' + at + ': ' + (await chartsOf(page))[0]);
+  fake.failFn = (r) => (r.query.sort === 'created' ? { status: 502, body: { message: 'Bad gateway..' } } : null);
+  await updated(page);
+  eq(await page.textContent('#statistics .when'), 'Not updated: Bad gateway.', 'one full stop');
+});
+
+test('R5.e, R5.a: Update never changes which token writes an answer, and says which right a token lacks', async (b, fake) => {
+  fake.add(card(1));
+  counted(fake, 3);
+  fake.tokens['tok-b'] = 'other-person';
+  fake.tokens['tok-a'] = 'person';
+  const contents = (r) => /\/(commits|compare|contents)\b/.test(r.path);
+  fake.failFn = (r) => (contents(r) && /tok-a/.test(r.auth || '') ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.token': '', 'se-flow.tokens': '["tok-a","tok-b"]' } });
+  await ready(page);
+  const serves = () => page.evaluate(() => localStorage.getItem('se-flow.token-for'));
+  const was = await serves();
+  assert(/tok-a/.test(was), 'the first one serves: ' + was);
+  await updated(page);
+  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'the second token reads the file');
+  eq(await serves(), was, 'and serves nothing else');
+  fake.failFn = (r) => (contents(r) ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  await updated(page);
+  eq(await page.textContent('#statistics .when'), 'Lines and tests not updated: the token may not read Contents.', 'which right');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).comments.length === 1, 5000, 'the answer');
+  eq(writes(fake).every((r) => /tok-a/.test(r.auth)), true, 'with the first token');
+});
+
+test('R5.e: Clear cache during an update brings nothing back; another repository shows its own state; a removed one goes', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
+  fake.add({ number: 1, title: 'AA1 Mine' });
+  counted(fake, 3);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
+  await ready(page);
+  let go; const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/statistics\.json$/.test(r.path) ? held : 0);
+  await page.click(UPDATE);
+  await until(() => ofStatistics(fake).length === 2, 5000, 'on its way');
+  await page.click('#statistics .names button:nth-child(2)');
+  eq(await page.textContent('#statistics .when'), 'Not updated yet', 'the other one is not read');
+  await page.click('#statistics .names button:nth-child(1)');
+  assert(/^Reading 1 of 3/.test(await page.textContent('#statistics .when')), 'this one is');
+  await page.evaluate(() => document.getElementById('s-clear').click());
+  go();
+  await page.waitForSelector(UPDATE + ':not([disabled])');
+  eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'nothing came back');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/proj"]');
+  await until(async () => await page.isHidden('#statistics .names'), 5000, 'one repository is left');
+  await updated(page);
+  assert(ofStatistics(fake).slice(-1)[0].path.startsWith('/repos/acme/obs/'), 'and it is the one that is asked');
+});
+
+test('R5.e: each repository has its own numbers, and one with no count shows its burn-down; a finger on a chart shows its day; Clear cache takes them away', async (b, fake) => {
+  const created_at = new Date().toISOString();
+  fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs', created_at });
+  fake.add({ number: 1, title: 'AA1 Mine', created_at });
+  counted(fake, 5);
+  for (const viewport of [PHONE, { width: 360, height: 740 }]) {
+    const { page, ctx } = await open(b, fake, { poll: 60000, view: 'statistics', viewport, touch: true, storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
+    await ready(page);
+    await updated(page);
+    eq((await chartsOf(page)).length, 3, 'the first one');
+    const [tabs, wide] = await page.evaluate(() => [[...document.querySelectorAll('#tabs button')].map((x) => x.getBoundingClientRect().top), document.documentElement.scrollWidth <= innerWidth]);
+    eq(new Set(tabs).size + ' ' + wide, '1 true', 'the tabs in one line, no sideways scroll');
+    const off = await page.$$eval('.chart svg', (l) => l.map((s) => { const r = s.getBoundingClientRect(); return Math.round(r.left - (innerWidth - r.right)); }));
+    eq(off.every((x) => Math.abs(x) <= 1), true, 'in the middle: ' + off);
+    const at = await page.$eval('.chart:nth-child(2) svg', (s) => { s.scrollIntoView({ block: 'center' }); const now = s.getBoundingClientRect(); return [now.left + 50, now.top + 60]; });
+    await page.touchscreen.tap(...at);
+    eq((await chartsOf(page))[1], 'Lines of code: 1' + DAY(4), 'the first day');
+    await page.click('#statistics .names button:nth-child(2)');
+    eq((await chartsOf(page)).length + ' ' + await page.textContent('#statistics .when'), '0 Not updated yet', 'the other one has none');
+    await updated(page);
+    eq((await chartsOf(page)).join(), 'Burn-down: Open 1Finished 0' + DAY() + ',Lines of code: No count in Git yet,Tests: No count in Git yet', 'its issues at once');
+    await page.click('#statistics .names button:nth-child(1)');
+    await until(async () => (await chartsOf(page))[1].startsWith('Lines of code: 5'), 5000, 'back');
+    await page.evaluate(() => document.getElementById('s-clear').click());
+    await until(async () => (await chartsOf(page)).length === 0, 5000, 'gone');
+    await ctx.close();
+  }
+});
+
 // Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.
 const sideways = (page) => page.evaluate(() => {
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');
@@ -5334,6 +5498,10 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
   await menuShut(page);
   await page.click('#tabs [data-tab="plan"]');
   await look(page, 'Plan');
+  counted(fake, 3);
+  await page.click('#tabs [data-tab="statistics"]');
+  await updated(page);
+  await look(page, 'Statistics');
   await page.click('#where > summary');
   await look(page, 'the list of repositories');
   await page.click('#where [data-act="add"]');

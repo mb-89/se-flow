@@ -16,6 +16,7 @@ module.exports = [
   require('./how.js'),
   require('./settings.js'),
   require('./calls.js'),
+  require('./statistics.js'),
   require('./check.js'),
   require('./template.js'),
   require('./new.js'),

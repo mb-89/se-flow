@@ -182,9 +182,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   GitHub again for cards that have not changed. Nothing scrolls to the side, from 360 px up: "I never want to have to
   scroll to the side" (the person, 22 Dec). A drawing is laid out for the width it has, and stands in the middle:
   "figures and diagrams should be centered". (UC5, UC2)
-- e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List and
-  Plan. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
-  drop-down of the repositories, the menu and the buttons, and no other text. (UC5)
+- e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List,
+  Plan and Statistics. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
+  drop-down of the repositories, the menu and the buttons, and no other text. Statistics (23 Dec: "a list of statistics ... over time
+  filled from Git", "you would not update automatically") shows three charts of a repository over its days: the open and the finished issues,
+  the lines of code, and the tests. Code is what people of the project write to run, so documents, pages, generated and foreign files
+  are left out, and tests have their own number. It asks GitHub only when the person clicks Update, says when that was last, and keeps
+  the numbers on the device. A click costs little: the lines and the tests of each day stand in one file, which the command `statistics`
+  counts from a clone and keeps on the branch `flow/statistics`; the integrator runs it at its first round and after a merge. It counts
+  only new days, and a clone without the history it needs changes nothing. Where Git does not take the file, it says so in one line, and
+  the round goes on. What came after the file the page takes from one comparison,
+  where GitHub gives that whole; else these charts end at the day of the file and say so. With no file, the burn-down is there. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
   person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
   of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to its date, event, author

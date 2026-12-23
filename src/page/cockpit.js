@@ -18,6 +18,7 @@ const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
+const { statistics } = require('./statistics.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -114,7 +115,7 @@ function startCockpit() {
   }
   const linkNote = () => (LINK_BAD.length ? 'The link names ' + LINK_BAD.join(', ') + ', which is no owner/name; it is left out. Fix the link: #repos=owner/name,owner/name.' : '');
   // The view to open: MVP, unless the address names another (#view=queues or #view=plan).
-  const START_VIEW = ['mvp', 'queues', 'plan'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
+  const START_VIEW = ['mvp', 'queues', 'plan', 'statistics'].includes(hash.get('view')) ? hash.get('view') : 'mvp';
   let api = DEFAULT_API;
   let apiRefused = false;
   let pollFloorMs = 2000;
@@ -209,7 +210,8 @@ function startCockpit() {
   // a token cannot see, so while searching, a 404 tries the next token too. No token fits: the last refusal, with
   // noToken set. A call outside a repository (/user) takes the first token GitHub lets in. A file of a repository
   // (/contents/, or with `once`) needs a permission the cockpit's token need not have: it is read with the repository's token (or
-  // the first one) alone, and its refusal never changes which token serves the repository.
+  // the first one) alone, and its refusal never changes which token serves the repository. With `any` the other tokens are asked too, and
+  // still none is remembered.
   const refused = new Set();       // the tokens GitHub knows no more (401)
   async function gh(path, o = {}) {
     if (apiRefused) throw new HttpError(0, 'API address refused');
@@ -219,6 +221,13 @@ function startCockpit() {
     const repo = m ? decodeURIComponent(m[1]) : null;
     const map = tokenMap();
     const known = repo && list.includes(map[repo]) ? map[repo] : null;
+    if (repo && o.any) {
+      let last = null;
+      for (const t of [...new Set([known, ...list])].filter(Boolean)) {
+        try { return await ghWith(path, o, t); } catch (e) { if (rateLimited(e) || ![401, 403, 404].includes(e.status)) throw e; if (!last || e.status === 403) last = e; }
+      }
+      throw last || new HttpError(401, 'this browser has no token');
+    }
     if (repo && (o.once || /^\/repos\/[^/]+\/[^/]+\/contents\//.test(path))) return ghWith(path, o, known || list[0] || null);
     if (known) {
       try { return await ghWith(path, o, known); } catch (e) {
@@ -532,7 +541,7 @@ function startCockpit() {
   // true on a change.
   const LIST_MS = pollFloorMs < 2000 && hash.has('list') ? Number(hash.get('list')) : 5 * 60 * 1000;
   // MVP shows a card with no open blocker first, which moves when a blocker closes: then the list is asked soon, else seldom.
-  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : swipeOn() ? LIST_MS * 6 : LIST_MS);
+  const listDue = (st) => Date.now() - (st.listAt || 0) >= (st.left ? LIST_MS / 5 : readsFew() ? LIST_MS * 6 : LIST_MS);
   async function openList(repo, full) {
     const st = rs(repo);
     const old = st.pages || [];
@@ -869,6 +878,7 @@ function startCockpit() {
     drawSwipe();
     drawDone();
     info();
+    if (view === 'statistics') stats.listed();
   }
   // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
   // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
@@ -1742,6 +1752,7 @@ function startCockpit() {
     if (changed) saveSoon();
   }
   async function clearCache() {
+    stats.forget();
     store(OLD_KEY, null);
     savedCards.clear();
     try { await stateDo('readwrite', (st) => st.clear()); } catch (e) { /* not there */ }
@@ -1991,7 +2002,7 @@ function startCockpit() {
       const r = rank(i);
       // Swipe (CP1.13) reads comments only for the card on screen and the next one, and no dependency links (but see pathTasks):
       // a phone spends little of the rate limit. The list reads the rest when it opens.
-      const sw = swipeOn();
+      const sw = readsFew();
       if (needsComments(i) && (!sw || swKeys.includes(i._key))) tasks.push({ r, key: i._key, what: 'comments', run: () => commentTask(i, force) });
     }
     // A stable sort: in plan order inside each rank, so the rows fill from the top.
@@ -2034,7 +2045,7 @@ function startCockpit() {
     const asked = new Set();
     linksMissed = false;
     try {
-      await inPool(detailTasks(force).concat(swipeOn() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))), swipeOn() ? undefined : linkTasks());
+      await inPool(detailTasks(force).concat(readsFew() ? pathTasks(asked) : repos().filter((repo) => rs(repo).read && !rs(repo).error).map((repo) => () => readMilestones(repo))), readsFew() ? undefined : linkTasks());
       // The links just read may name one more card on the path.
       for (let more; (more = pathTasks(asked)).length;) await inPool(more);
     } catch (e) { partial = true; throw e; } finally { computeFlow(); } // whoever asked: the next poll reads the rest
@@ -2354,6 +2365,8 @@ function startCockpit() {
   // page (the person, after a scroll parked a card). Comment opens a speech bubble over the card; a second tap closes it.
   let view = 'mvp';                // the first tab: the one card that matters now (CP1.16)
   const swipeOn = () => view === 'mvp';
+  // Statistics shows no issue, so the polls read as little beside it as beside MVP.
+  const readsFew = () => swipeOn() || view === 'statistics';
   let swShown = null;              // the card the page last scrolled to the top for
   let swDeck = [];                 // the waiting items in swipe order (render)
   let swKeys = [];                 // the keys of the card on screen and the next one: the only comments Swipe reads
@@ -2716,13 +2729,16 @@ function startCockpit() {
     for (const [k, d] of itemEls) { const text = $('.answer-text', d).value; if (text.trim()) rows.push([k, text, !$('.bubble', d).hidden]); }
     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
   }
-  // The views: MVP, the list and Plan.
+  // The views: MVP, the list, Plan and Statistics.
+  const stats = statistics({ $, el, gh, repoPath, nextLink, repos });
   function showView(name) {
     view = name;
     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
     $('#view-queues').hidden = name !== 'queues';
     $('#swipe').hidden = name !== 'mvp';
     $('#plan').hidden = name !== 'plan';
+    $('#statistics').hidden = name !== 'statistics';
+    if (name === 'statistics') stats.show();
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     renderPlan();
@@ -2939,10 +2955,10 @@ function startCockpit() {
   $('#tabs').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-tab]');
     if (!b) return;
-    const was = swipeOn();
+    const was = readsFew();
     showView(b.dataset.tab);
     // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
-    if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+    if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   });
   $('#plan-filters').addEventListener('change', () => renderPlan());
 

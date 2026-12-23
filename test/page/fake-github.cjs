@@ -292,6 +292,13 @@ function createFake(opts = {}) {
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
     }
+    // The newest commit of a repository and what came after a commit of before (fake.head: { sha, date, base, files }).
+    const hist = /^\/repos\/[^/]+\/[^/]+\/(commits|compare\/(\w+)\.\.\.(\w+))$/.exec(u.pathname);
+    if (hist && req.method === 'GET' && fake.head) {
+      const h = fake.head;
+      if (hist[1] === 'commits') return sendGet(req, res, rec, [{ sha: h.sha, commit: { committer: { date: h.date } } }]);
+      return hist[2] === h.base && hist[3] === h.sha ? sendGet(req, res, rec, { status: 'ahead', files: h.files }) : send(res, rec, 404, { message: 'Not Found' });
+    }
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
     // GitHub's names are case-blind (fake.caseBlind); its answers have its own case.
