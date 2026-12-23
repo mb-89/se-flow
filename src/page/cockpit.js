@@ -10,6 +10,7 @@ const LINKS = require('./links.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
+const TRAVEL = require('../travel.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -2493,6 +2494,7 @@ function startCockpit() {
       const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body })).data;
       const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
       if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
+      if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
       const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
       // The fixes for later issues go first: a refusal stops the bless with nothing written.
       if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);

@@ -8,6 +8,7 @@
 //                                            which no comment holds yet
 //   record(bodies)                           the comment that keeps the points of refused bodies, newest last; '' for none.
 //                                            Private data in them is what a hand-in may be refused for: it goes out as "…"
+//   note(head, chapter, cells)               the same comment for one open point that came from outside
 'use strict';
 const { trusted, unmarked } = require('../card.js');
 const template = require('./index.js');
@@ -16,7 +17,9 @@ const { clean } = require('../private.js');
 const { inheritedOf, sourceOf } = require('../forward.js');
 
 const { TEMPLATE } = C;
-const HEAD = 'The check refused a hand-in with the points below. The next hand-in keeps each one, or names it in a row of its Choices.';
+// How every comment that keeps points says so; what comes before it is the reason.
+const KEEPS = 'The next hand-in keeps each one, or names it in a row of its Choices.';
+const HEAD = `The check refused a hand-in with the points below. ${KEEPS}`;
 const HANDED_IN = /^Handed in \(/;
 
 // A row that says only "none" is no point.
@@ -59,7 +62,7 @@ function gaps(card, body, { comments = [], earlier = [] } = {}) {
   const news = since(comments);
   // A line the person answered is the person's to close. An answer to an earlier hand-in says nothing of this one.
   const said = C.lineAnswers(news);
-  const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(HEAD));
+  const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(KEEPS));
   const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
     .concat([...refused, ...earlier.map(clean)].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
   // What the hand-in has in its place, if anything.
@@ -96,7 +99,14 @@ function record(refused) {
   const last = pointsOf(bodies[bodies.length - 1] || '');
   const points = bodies.slice(0, -1).reduce((all, b) => all.concat(gone(pointsOf(b), all)), last);
   if (!points.length) return '';
-  const out = [HEAD];
+  return written(HEAD, points);
+}
+
+// The comment that keeps one open point of a chapter, which came while somebody works on the card or before its rework. head: why.
+const note = (head, chapter, cells) => written(`${head} ${KEEPS}`, [{ chapter, shape: 'open points', cells }]);
+
+function written(head, points) {
+  const out = [head];
   for (const ch of TEMPLATE.chapters) {
     const lists = (ch.points || []).map((l) => [l, points.filter((p) => p.chapter === ch.name && p.shape === l.shape)]).filter(([, rows]) => rows.length);
     if (lists.length) out.push(`## ${ch.name}`);
@@ -107,4 +117,4 @@ function record(refused) {
   return unmarked(out.join('\n\n'));
 }
 
-module.exports = { gaps, record };
+module.exports = { gaps, record, note };

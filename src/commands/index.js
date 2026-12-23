@@ -17,6 +17,7 @@ module.exports = [
   require('./check.js'),
   require('./template.js'),
   require('./new.js'),
+  require('./changed.js'),
   require('./push.js'),
   require('./bless.js'),
   require('./send-back.js'),

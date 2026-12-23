@@ -17,6 +17,7 @@ const template = require('../template/index.js');
 const kept = require('../template/kept.js');
 const privates = require('../private.js');
 const forwards = require('../forward.js');
+const travel = require('../travel.js');
 const github = require('./github-write.js');
 
 // Flags: name -> true for a switch, 'value' for one with a value.
@@ -115,6 +116,8 @@ async function run(number, act, opts, how = {}) {
   // The lines of a bless that go to a later issue are no change of this one (src/forward.js).
   const fix = act === 'bless' ? forwards.split(opts.text) : { lines: [] };
   if (fix.lines.length) opts = { ...opts, text: fix.text, forwards: fix.lines };
+  // A result that goes back names what waits for it (src/travel.js).
+  if (act === 'send back' && card.state === 'wait-output') opts = { ...opts, waiting: await travel.waiting(request, card) };
   let plan;
   try {
     plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));

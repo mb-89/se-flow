@@ -288,6 +288,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   else of the plan changes, and a bless with only such lines is a plain bless. The named issue is an open work item that waits for the blessed
   one, directly or through others, and its design is not blessed yet; else the bless stops with the reason, and nothing is written. The same
   line again adds nothing. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that names its issue. (UC5)
+- w. A change of a requirement, a decision or a test travels to each open issue that rests on it (SE's F57.i): `changed F12 --what "<what it says now>"`.
+  An issue rests on an ID that its `serves`, `in` or `refs` name, or its Overview or Design; F37 finds F37.b. With `--wording` only words changed: the
+  issue gets a row in Versions, and a bless stands. With `--what` it gets one open point, or an entry of `inherited` where it has no Design yet. A design with
+  a yes that nobody builds yet then waits for the person again (the move `align`). An issue in work or sent back gets a comment, and its next hand-in keeps the point or
+  answers it (R4.d). The same change said again adds nothing, and with no option the command only lists the issues. A result that goes back names the open issues that wait for it. They keep
+  their state, for no build starts before what it waits for is done. (UC5, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each
