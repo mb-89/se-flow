@@ -274,6 +274,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   every card stands in the details of the card. A box shows its details on hover, focus or a tap, and lights each way
   through it. A step nobody names is an empty dashed box, and a line the file does not name is dashed, but
   not one to a value that every story serves without naming it (`implied`). (UC5)
+- x. The Plan is a road (23 Dec: "like either a skill tree that's filled in or like a process that's walked through", "when you open that plan, you get
+  jumped onto the level where we are currently at. And then you could see that maybe on one branch we're farther than on the other"). Each branch, the letters of
+  the ID, is a line from what is done at the top to its last open issue, and all lines end at one height: the one that stands higher has more to go. Two
+  borders cross them, how far it is built and how far it is designed. Provisional work stands under the first, with a look of its own that shows without
+  colour: it counts neither as built nor as done. Milestones stand under the lines as goals, with the number of issues to go. At the top stand the totals: done,
+  waiting for the person (the number and the order of MVP) and blocked behind that. The Plan opens with the band between the borders in the middle of the screen, unless the
+  person scrolls first; new data later moves neither the lines' places nor what they look at. A tap on a line, a stop, a goal or a number shows its issues, on a phone in a
+  sheet at the bottom: what blocks each, what it blocks, and the way to answer it in MVP. "All issues" is the list with the states, of the same issues. The issues that
+  are done are read for the Plan alone, once for each device and repository, then once in a visit what changed since; MVP and List never ask for them. (UC2, UC5)
 
 - s. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
   its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point

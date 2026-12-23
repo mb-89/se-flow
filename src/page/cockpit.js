@@ -16,6 +16,11 @@ const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const { statistics } = require('./statistics.js');
+const { roadMap } = require('./road.js');
+const { planDone } = require('./plan-done.js');
+const { phaseOf } = require('../road.js');
+const PLAN = require('../plan.js');
+const { front } = require('../body.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -28,11 +33,11 @@ const TRACE = require('./trace.js');
 const CALLS = require('../calls.js');
 const { LABEL_COLOR } = require('../parts.js');
 const VERSION = require('../version.js');
-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
+const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', planDone: 'se-flow.plan-done' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -513,7 +518,7 @@ function startCockpit() {
           if (i.pull_request) continue;
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
-          if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
+          if (baseLabels(i).includes(PACKAGE)) { FINISHED.see(st.done, k, i); finished.see(repo, i); }
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
@@ -923,6 +928,7 @@ function startCockpit() {
     setRepos(repos().filter((r) => r !== repo));
     for (const m of [issues, proof, notes, opened]) for (const k of [...m.keys()]) if (R.repoOf(k) === repo.toLowerCase()) m.delete(k);
     for (const m of [repoState, calFiles, traces]) m.delete(repo);
+    finished.forget(repo);
     computeFlow();
     calibrate();
     render();
@@ -960,7 +966,7 @@ function startCockpit() {
   }
 
   // ---------- The plan order and the review order: src/page/order.js ----------
-  const { packageId, groupOf, natural, planCmp } = ORDER;
+  const { packageId, groupOf, planCmp } = ORDER;
   // The review order of the waiting cards (SE CP1.12, CP1.13): the unparked ones by value, then the parked ones.
   function reviewOrder(cards) {
     const path = urgentPath();
@@ -996,19 +1002,60 @@ function startCockpit() {
     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
   }
-  // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+  // ---------- The Plan: the road (src/page/road.js), and under it the list of all issues ----------
+  // The open issues of the plan of a repository, in plan order. While the person set no iteration, one that has none belongs to it too.
+  function planIssues(repo) {
+    const it = currentIter(repo), loose = (i) => !load(KEY.iter) && !labelsOf(i).some((l) => l.startsWith(ITER));
+    return [...issues.values()].filter((i) => i._repo === repo && (inIter(i, it) || loose(i)) && planState(i)[0] !== 'done').sort(planCmp([repo]));
+  }
+  const finished = planDone({ gh, repoPath, nextLink, load: () => load(KEY.planDone), store: (text) => store(KEY.planDone, text), changed: () => renderPlan(), failed: (e) => { if (rateLimited(e)) handleError(e); } });
+  const settledRepo = (repo) => rs(repo).read || !!rs(repo).error;
+  // The plan over all repositories, made again only where an issue has changed.
+  let planWas = { cards: [], plan: null };
+  function planNow() {
+    const cards = [...issues.values()].map(cardOf);
+    if (!planWas.plan || cards.length !== planWas.cards.length || cards.some((c, n) => c !== planWas.cards[n])) planWas = { cards, plan: PLAN.build(cards, { repo: repos()[0] }) };
+    return planWas.plan;
+  }
+  function roadFacts() {
+    const list = repos(), plan = planNow(), turn = new Map(swDeck.map((i, n) => [i._key, n + 1]));
+    const isDone = (i) => planState(i)[0] === 'done';
+    // The first word of the title is its name, where the ID stands in it: "PS2.5a".
+    const named = (repo, i) => { const id = packageId(i), t = i.title || '', word = t.split(' ')[0], has = !!id && word.startsWith(id); return { key: keyOf(repo, i.number), repo, number: i.number, id, name: has ? word : id || '#' + i.number, title: has ? t.slice(word.length).trim() : t, url: 'https://github.com/' + repo + '/issues/' + i.number }; };
+    const stops = list.flatMap(planIssues).map((i) => {
+      const phase = phaseOf(cardOf(i), labelsOf(i).includes(PROVISIONAL)), you = turn.get(i._key) || 0, [cat, word] = planState(i), n = i.issue_dependencies_summary || {};
+      const blockers = plan.openDeps(i._key).filter((k) => !issues.has(k) || !isDone(issues.get(k)));
+      const at = you ? { built: 'result waits for you', design: 'design waits for you' }[phase] || 'waits for you' : (placed.get(i._key) || { c: {} }).c.q === 'problem' ? 'problem' : cat === 'blocked' && blockers.length ? '' : word;
+      return { ...named(i._repo, i), phase, you, blockers, waits: n.blocked_by || 0, total: n.total_blocked_by || 0, goal: labelsOf(i).includes(MILESTONE) || front(i.body).fields.kind === 'milestone',
+        level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: flowOf(i).dep != null, word: [phase === 'provisional' && phase, at, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ') };
+    });
+    // Done: what closed, and a blessed result that waits only for its merge.
+    const known = list.filter((repo) => finished.of(repo));
+    const done = known.flatMap((repo) => finished.of(repo).filter((d) => !issues.has(keyOf(repo, d.number))).concat([...issues.values()].filter((i) => i._repo === repo && isDone(i))).map((d) => named(repo, d)));
+    return { stops, done: known.length ? done : null, settled: list.length > 0 && list.every(settledRepo) };
+  }
+  // MVP with this issue on screen. What is typed there stays with its issue.
+  function answerInMvp(k) {
+    showView('mvp');
+    if (swTop !== k) { swGo(k); drawSwipe(); }
+  }
+  const road = roadMap({ $, el, facts: roadFacts, answer: answerInMvp });
+  // The groups of the list fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
   const planFolded = new Set();
   function renderPlan() {
     if ($('#plan').hidden) return;
+    road.draw();
+    $('#plan-unread').hidden = issues.size > 0 || (repos().length > 0 && repos().every(settledRepo));
+    finished.read(repos().filter((repo) => rs(repo).read && !rs(repo).error));
+    if ($('#plan-all').open) road.still(planList);
+  }
+  function planList() {
     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
     const list = $('#plan-list');
     list.textContent = '';
-    // Grouped by repository, in the order of the setting.
+    // Grouped by repository, in the order of the setting. Done work never shows in the list: a closed issue or a blessed design output (CP1.4).
     for (const repo of repos()) {
-      const it = currentIter(repo);
-      const rows = [];
-      // Done work never shows: a closed issue or a blessed design output (CP1.4).
-      for (const i of issues.values()) if (i._repo === repo && inIter(i, it) && planState(i)[0] !== 'done') rows.push({ i, id: packageId(i) });
+      const it = currentIter(repo), rows = planIssues(repo);
       const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
       group.open = !planFolded.has(repo);
       group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
@@ -1020,26 +1067,15 @@ function startCockpit() {
     }
   }
   function planRows(rows, list, show) {
-    rows.sort((a, b) => {
-      if (a.id && b.id) {
-        const g = natural(a.id.split('.')[0], b.id.split('.')[0]);
-        return g || natural(a.id, b.id) || a.i.number - b.i.number;
-      }
-      if (a.id || b.id) return a.id ? -1 : 1;
-      return a.i.number - b.i.number;
-    });
-    let shown = 0;
-    for (const { i, id } of rows) {
+    for (const i of rows) {
       const [cat, word] = planState(i);
-      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-cat': cat },
-        el('span', { class: 'pid', text: id || '#' + i.number }),
+      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-spot': 'all ' + i._key, 'data-cat': cat },
+        el('span', { class: 'pid', text: packageId(i) || '#' + i.number }),
         el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
         el('span', { class: 'state', text: word }), fillFlow(el('span', { class: 'flow' }), i));
       row.hidden = !show.has(cat);
-      if (!row.hidden) shown += 1;
       list.append(row);
     }
-    return shown;
   }
 
   // ---------- Sanitizer (D5) ----------
@@ -1621,6 +1657,7 @@ function startCockpit() {
   }
   async function clearCache() {
     stats.forget();
+    finished.forget();
     store(OLD_KEY, null);
     savedCards.clear();
     try { await stateDo('readwrite', (st) => st.clear()); } catch (e) { /* not there */ }
@@ -2582,6 +2619,7 @@ function startCockpit() {
     if (name === 'statistics') stats.show();
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
+    road.opened();
     renderPlan();
   }
   // The floating answer bar sits under the sticky header, whatever its height.
@@ -2801,7 +2839,8 @@ function startCockpit() {
     // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
     if (was && !readsFew()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
   });
-  $('#plan-filters').addEventListener('change', () => renderPlan());
+  $('#plan-filters').addEventListener('change', planList);
+  $('#plan-all').addEventListener('toggle', renderPlan);
 
   // ---------- The version mark (DEC-U69) ----------
   // The page shows its version. If cockpit.html in Git has a newer one, the version gets an asterisk; a click downloads

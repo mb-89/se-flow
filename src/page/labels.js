@@ -23,6 +23,8 @@ module.exports = {
   URGENT: card.labelOf('urgent'),
   // The next phase needs the person while it runs.
   WITH_PERSON: card.labelOf('with-person'),
+  // Built before the person blessed its design. The name stands here only until flow.json has the mark.
+  PROVISIONAL: (def.marks.provisional || { label: 'se:provisional' }).label,
   // The iteration: ITER + a number (SE's).
   ITER: 'se:iter-',
 };
