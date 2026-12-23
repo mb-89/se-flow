@@ -1,0 +1,302 @@
+seed 115 deps {"1":[],"2":[],"3":[2],"4":[2],"5":[],"6":[]}
+  sync: -
+0. claim #1
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-input
+1. claim #3
+  claim #3 refused: #3 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-input
+2. look
+  look: No blessed output waits for its merge.
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-input
+3. claim #6
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+4. claim #3
+  claim #3 refused: #3 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+5. claim #4
+  claim #4 refused: #4 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 build | #2 wait-input | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+6. plan #2
+  => #1 build | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+7. die look
+  (look dies after 8 requests)
+  "No blessed output waits for its merge."
+  => #1 build | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+8. hand #1
+  => #1 wait-output | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 build
+9. hand #6
+  => #1 wait-output | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-output
+10. main
+  => #1 wait-output | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-output
+11. no #1
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-output
+12. claim #3
+  claim #3 refused: #3 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-output
+13. design #6
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 wait-input | #5 wait-input | #6 wait-output
+14. plan #4
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 input-blessed | #5 wait-input | #6 wait-output
+15. red
+  look: #6: waits for the person: it is provisional: the person reviews its design, its decisions and its result together.
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 input-blessed | #5 wait-input | #6 wait-output
+16. claim #4
+  claim #4 refused: #4 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 input-blessed | #5 wait-input | #6 wait-output
+17. claim #5
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+18. claim #3
+  claim #3 refused: #3 is a build with open blockers #2; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card
+  => #1 sent-back | #2 input-blessed | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+19. claim #2
+  => #1 sent-back | #2 build | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+20. sync2
+  sync2: #1 went out of provisional/dev, for it was sent back.
+  sync2: 
+  => #1 sent-back | #2 build | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+21. die sync
+  (sync dies after 21 requests)
+  []
+  => #1 sent-back | #2 build | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+22. hand #2
+  => #1 sent-back | #2 wait-output | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+23. look
+  look: #2: waits for the person: a person may see what it changes: g.txt (no code, and nothing says whether a person sees it).
+        #6: waits for the person: it is provisional: the person reviews its design, its decisions and its result together.
+  => #1 sent-back | #2 wait-output | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+24. no #2
+  => #1 sent-back | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+25. claim #1
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+26. design #6
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+27. hand #1
+  => #1 wait-output | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+28. no #1
+  => #1 sent-back | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+29. claim #1
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 build | #6 wait-output
+30. hand #5
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 wait-output | #6 wait-output
+31. yes #5
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 wait-output
+32. no #6
+  => #1 build | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 sent-back
+33. hand #1
+  => #1 wait-output | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 sent-back
+34. die sync
+  (sync dies after 32 requests)
+  ["#6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (f.txt); its next hand-in goes on top."]
+  => #1 wait-output | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 sent-back
+35. die look
+  (look dies after 19 requests)
+  died: the machine is gone
+  => #1 wait-output | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 sent-back
+36. claim #6
+  => #1 wait-output | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 build
+37. no #1
+  => #1 sent-back | #2 sent-back | #3 wait-input | #4 input-blessed | #5 output-blessed | #6 build
+38. plan #3
+  => #1 sent-back | #2 sent-back | #3 input-blessed | #4 input-blessed | #5 output-blessed | #6 build
+39. claim #2
+  => #1 sent-back | #2 build | #3 input-blessed | #4 input-blessed | #5 output-blessed | #6 build
+--- end 0: #1 sent-back | #2 build | #3 input-blessed | #4 input-blessed | #5 output-blessed | #6 build
+  sync: #1 went out of provisional/dev, for it was sent back.
+  claim #3 refused: #3 waits for #2, which does not fit on provisional/dev, so nothing can be built on it yet; expected the work it stands on there; remedy: take another issue: this one goes on once that work is in main
+  claim #4 refused: #4 waits for #2, which does not fit on provisional/dev, so nothing can be built on it yet; expected the work it stands on there; remedy: take another issue: this one goes on once that work is in main
+  sync: #2: it is handed in and does not fit on provisional/dev (g.txt): nothing can be built on it before its merge.
+  look: #2: Merged into `main` as `26e57f5`. The check was green with the newest `main` merged in: https://github.com/o/r/actions/runs/7000
+        #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: conflicts with main; back for rework.
+        #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in g.txt, so provisional/dev goes on without it: the work of #6 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (f.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 1: #1 output-blessed | #2 closed | #3 input-blessed | #4 input-blessed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in g.txt, so provisional/dev goes on without it: the work of #6 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (f.txt); its next hand-in goes on top.
+  sync: #4 joined provisional/dev.
+        #3: it is handed in and does not fit on provisional/dev (f.txt): nothing can be built on it before its merge.
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #3: Merged into `main` as `c055128`. The check was green with the newest `main` merged in: https://github.com/o/r/actions/runs/7003
+        #4: Merged into `main` as `4ac97cc`. The check was green with the newest `main` merged in: https://github.com/o/r/actions/runs/7004
+        #6: conflicts with main; back for rework.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 2: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: waits for the person. The tool had it reworked 2 times, and it still conflicts with main. Send it back with a word on how to go on, or bless it to let the tool try once more.
+        #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: waits for the person: the tool asked the person about it.
+--- end 3: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 wait-output
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  the person sends #6 back with a word
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 4: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: conflicts with main; back for rework.
+        #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 5: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: conflicts with main; back for rework.
+        #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 6: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: waits for the person. The tool had it reworked 2 times, and it still conflicts with main. Send it back with a word on how to go on, or bless it to let the tool try once more.
+        #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: waits for the person: the tool asked the person about it.
+--- end 7: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 wait-output
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  the person sends #6 back with a word
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 8: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: conflicts with main; back for rework.
+        #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 9: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+  look: #5: its own work does not go alone; it goes into main after #1, #6.
+        #1: its own work does not go alone; it goes into main after #5, #6.
+        #6: conflicts with main; back for rework.
+        #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  look: #5: its own work does not go alone; it goes into main after #1, #6: bless #6 too.
+        #1: its own work does not go alone; it goes into main after #5, #6: bless #6 too.
+--- end 10: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 sent-back
+  sync: main conflicts with provisional/dev in f.txt, so provisional/dev goes on without it: the work of #6, #5, #1 is in these files, and its merge sends it back to a worker, who solves it; nothing to do here.
+        #6 was sent back and stays on provisional/dev: #5, #1 changed the same lines (g.txt); its next hand-in goes on top.
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 10: #1 is blessed and not in after two rounds: #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 10: #5 is blessed and not in after two rounds: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 10: #6 is blessed and not in after two rounds: #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+--- end 11: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 output-blessed
+  sync: -
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 11: #1 is blessed and not in after two rounds: #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 11: #5 is blessed and not in after two rounds: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 11: #6 is blessed and not in after two rounds: #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+--- end 12: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 output-blessed
+  sync: -
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 12: #1 is blessed and not in after two rounds: #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 12: #5 is blessed and not in after two rounds: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 12: #6 is blessed and not in after two rounds: #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+--- end 13: #1 output-blessed | #2 closed | #3 closed | #4 closed | #5 output-blessed | #6 output-blessed
+  sync: -
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+  sync: -
+  look: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+        #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 13: #1 is blessed and not in after two rounds: #1: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 13: #5 is blessed and not in after two rounds: #5: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #1. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! end 13: #6 is blessed and not in after two rounds: #6: nothing goes into main: the change holds what no yes covers: g.txt "+ main 10", of no issue; f.txt "lacks + #1 v5" of #6. It stays blessed; remedy: node flow.html provisional, or merge what is right by hand
+!!! #1 never ends: output-blessed
+!!! #5 never ends: output-blessed
+!!! #6 never ends: output-blessed
+!!! "#1 v6" is lost
+!!! "#1 v9" is lost
+!!! "#1 v1" is lost
+!!! "#5 v3" is lost
+!!! "#6 v2" is lost
+!!! "#6 v12" is lost
+!!! "#6 v19" is lost
+!!! "#6 v16" is lost
+!!! "#6 v14" is lost
+!!! "#6 v17" is lost
+!!! "#6 v18" is lost
+!!! "#6 v7" is lost
+!!! "#6 v13" is lost
+!!! "#6 v15" is lost
+done
