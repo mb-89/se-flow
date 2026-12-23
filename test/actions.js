@@ -121,6 +121,11 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       sh(['update-ref', method === 'POST' ? body.ref : `refs/heads/${name}`, body.sha], git);
       return [200, {}];
     }
+    // The newest commit of a path since a time, and the files of a commit with the moves that git sees.
+    const path_ = /^commits\?sha=([^&]*)&path=([^&]*)&since=([^&]*)&per_page=1$/.exec(p);
+    if (path_) { const [ref, file, since] = path_.slice(1).map(decodeURIComponent); return [200, quiet('log', '-1', '--format=%H', `--since=${since}`, ref, '--', file).split('\n').filter(Boolean).map((sha) => ({ sha }))]; }
+    const its = /^commits\/(\w+)\?page=1$/.exec(p);
+    if (its) return [200, { files: quiet('show', '-M', '--name-status', '--format=', its[1]).split('\n').filter(Boolean).map((l) => { const [s, a, b] = l.split('\t'); return b ? { status: 'renamed', previous_filename: a, filename: b } : { status: { A: 'added', D: 'removed' }[s] || 'modified', filename: a }; }) }];
     if (/^commits\?sha=/.test(p) && world.plumbing) return [200, quiet('log', '-z', '--format=%B', decodeURIComponent(/sha=([^&]*)/.exec(p)[1])).split('\0').map((message) => ({ commit: { message } }))];
     const one = /^issues\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^?]+))?)?/.exec(p);
     if (one) {
