@@ -137,11 +137,11 @@ function startCockpit() {
   let emptyRepos = [];
   const banner = $('#banner');
   // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, from the start by the state of the card,
-  // which classify() names. A header folds; with no card to show it hides. Blocked and Problems start folded.
+  // which classify() names. A header folds; with no card to show it hides, but the one of the buffer stands. Blocked and Problems start folded.
   const QUEUES = [
     { id: 'waiting', name: 'Waiting for you' },
     { id: 'working', name: 'Being worked on' },
-    { id: 'buffer', name: 'Buffer' },
+    { id: 'buffer', name: 'Buffer', stands: true },
     { id: 'blocked', name: 'Blocked', closed: true },
     { id: 'problem', name: 'Problems', closed: true },
   ];

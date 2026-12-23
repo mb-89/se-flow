@@ -5597,6 +5597,29 @@ test('R5.s, R5.i: the number of the last hour goes down with no read; a quiet po
   go();
 });
 
+test('R5.s: with an empty buffer its header stands with 0 and the number of the last hour, and has nothing to unfold; no other empty group does', async (b, fake) => {
+  lastHour(fake);
+  for (const n of [1, 3]) fake.issues.delete(n);
+  const { page } = await open(b, fake, { poll: 150, viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'the number');
+  const heads = () => page.$$eval('#queues .queue', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.querySelector('.name').textContent + ' ' + x.querySelector('.count').textContent).join());
+  eq(await heads(), 'Waiting for you 2,Buffer 0', 'the buffer alone stands empty');
+  const head = '[data-queue="buffer"] > summary', isOpen = () => page.$eval('[data-queue="buffer"]', (d) => d.open), was = await isOpen();
+  eq(await page.$eval(head, (s) => getComputedStyle(s, '::before').visibility), 'hidden', 'no sign of a fold');
+  await page.click(head);
+  eq(await isOpen(), was, 'a tap folds nothing');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing scrolls to the side');
+  await pill(page, 'Group / Sort', 'group-step');
+  eq((await heads()).includes('Buffer'), false, 'not in another grouping');
+  await pill(page, 'Group / Sort', 'group-status');
+  await menuShut(page);
+  fake.add({ number: 7, title: 'AA7 Ready' });
+  await until(async () => (await heads()) === 'Waiting for you 2,Buffer 1', 5000, 'a card comes');
+  await page.click(head);
+  eq(await isOpen(), !was, 'and it folds again');
+});
+
 test('R5.s: a repository where nothing changed in the last hour costs no read for its 0', async (b, fake) => {
   seedStates(fake);
   const { page } = await open(b, fake, { poll: 150 });

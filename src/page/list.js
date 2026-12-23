@@ -37,7 +37,7 @@ function sorted(cards, levels) {
 //      columns, last: the head over the buttons, by: the key of the group the table starts with }.
 // A column: { key, label, value(card): what it sorts by; and where it needs them: short: its head on a phone, menu: its name
 // in the menu, name: its name for a reader of the screen, text(card) or draw(cell, card): what it shows, cls, em: its width, unique: no two cards have one value, shown: from the
-// start, stays: cannot be hidden, pick: the filter offers it, groups: true, or its values [{ id, name, closed }] in order,
+// start, stays: cannot be hidden, pick: the filter offers it, groups: true, or its values [{ id, name, closed, stands: its header is there with no card too }] in order,
 // also: a second name of it for the filter, marks(card): words that the filter finds in it beside what it shows }.
 function listTable({ el, root, state, keep, changed, columns, last, by }) {
   const lead = columns.filter((c) => c.shown);
@@ -219,6 +219,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
       d = el('details', { class: 'queue' + (caption ? '' : ' bare'), 'data-queue': id }, el('summary', {}, el('span', { class: 'name', text: caption, title: caption }), ' ', el('span', { class: 'count' })), el('div', { class: 'items' }));
       const start = () => (id in st.folds ? st.folds[id] : !closed);
       d.open = start();
+      d.firstElementChild.addEventListener('click', (e) => { if (d.dataset.empty) e.preventDefault(); });
       d.addEventListener('toggle', () => { if (d.open !== start()) { st.folds[id] = d.open; keep(st); } });
       sections.set(id, d);
     }
@@ -233,7 +234,7 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
     const listed = Array.isArray(c.groups) ? c.groups : facet(cards, c.value).map(([v]) => ({ id: c.key + ':' + small(v), value: v, name: c.label + ': ' + v }));
     const out = turned ? [...listed].reverse() : [...listed];
     if (listed !== c.groups && cards.some((x) => none(c.value(x)))) out.push({ id: c.key + ':', value: '', name: c.label + ': none' });
-    return out.map((g) => ({ el: section(g.id, g.name, g.closed), cards: cards.filter((x) => small(c.value(x) || '') === small('value' in g ? g.value : g.name)) }));
+    return out.map((g) => ({ el: section(g.id, g.name, g.closed), stands: g.stands, cards: cards.filter((x) => small(c.value(x) || '') === small('value' in g ? g.value : g.name)) }));
   }
 
   return {
@@ -258,10 +259,13 @@ function listTable({ el, root, state, keep, changed, columns, last, by }) {
       for (let n = still - 1; n >= 0; n--) if (rows[n + 1].previousElementSibling !== rows[n]) rows[n + 1].before(rows[n]);
       for (let n = still + 1; n < rows.length; n++) if (rows[n - 1].nextElementSibling !== rows[n]) rows[n - 1].after(rows[n]);
     },
-    // A header says how many rows it shows; one that shows none is not there.
-    count({ el: d }, more) {
-      const n = d.querySelectorAll('.items > :not([hidden])').length;
-      d.hidden = !n;
+    // A header says how many rows it shows; one that shows none is not there. One that stands says 0 once all is read, and
+    // has nothing to unfold then.
+    count({ el: d, cards, stands }, more) {
+      const n = d.querySelectorAll('.items > :not([hidden])').length, empty = !!stands && !cards.length && !more;
+      d.hidden = !n && !empty;
+      d.dataset.empty = empty ? '1' : '';
+      if (empty) d.firstElementChild.tabIndex = -1; else d.firstElementChild.removeAttribute('tabindex');
       d.querySelector('.count').textContent = n + (more ? '+' : '');
     },
     // The cells of a row, into `box`, before what else is in it.

@@ -234,7 +234,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   GitHub token. What is missing turns the light yellow; the page looks once a day. (UC9)
 - s. The list is one table with one level of headers, from the start by the state of the card: what waits for the
   person, what is being worked on, the buffer, what is blocked, and the problems. They fold, and one with no card to
-  show is not there. A folded row shows the rank, the title, the shares of green, yellow and red, the group, the
+  show is not there. Only the header of the buffer stands with no card too, as "Buffer (0)", once every repository is read; it has nothing to unfold. A folded row shows the rank, the title, the shares of green, yellow and red, the group, the
   buttons, and "parked" on a parked card. The opened row shows every other attribute, and the card. The group is an
   attribute of the card: `group` in its front matter as it stands, else its ID up to the first dot. Rank 1 is the most
   important: what waits for the person in the order of m, what a worker can start in the order of R3.c, then what is
