@@ -195,6 +195,45 @@ test('R6.e: an output that the merge may move with no word of the person is work
   assert.strictEqual(merge.moves(it('se:wait-output', PLAIN, []), S), false);
 });
 
+test('R6.e, R6.g: what a look of the merge left to the person is no work until it changes; `waiting` and the round ask one function', () => {
+  const { due } = require('../src/node/runner/merge.js');
+  const now = Date.parse('2026-12-23T10:00:00Z');
+  const run = (from, to, o = {}) => ({ status: 'completed', conclusion: 'success', created_at: `2026-12-${from}:00Z`, run_started_at: `2026-12-${from}:00Z`, updated_at: `2026-12-${to}:00Z`, ...o });
+  const left = { n: 'left', done: false, updatedAt: '2026-12-22T19:00:00Z' };
+  const fresh = { n: 'fresh', done: false, updatedAt: '2026-12-22T22:00:00Z' };
+  const blessed = { n: 'blessed', done: true, updatedAt: '2026-12-22T19:00:00Z' };
+  const got = (runs, at = now) => due([left, fresh, blessed], runs, at).map((c) => c.n).join(' ');
+  const look = run('22T21:48', '22T21:52');
+  assert.strictEqual(got([]), 'left fresh blessed', 'no look yet');
+  assert.strictEqual(got([look]), 'fresh blessed', 'one with the yes is tried again after an hour');
+  assert.strictEqual(got([look], Date.parse('2026-12-22T22:10:00Z')), 'fresh');
+  assert.strictEqual(got([run('20T21:00', '20T21:04'), look]), 'fresh blessed', 'the newest look counts');
+  assert.strictEqual(got([{ ...look, conclusion: 'failure' }]), 'left fresh blessed', 'a look that failed may not have come to each');
+  assert.strictEqual(got([run('22T21:48', '23T01:30')]), 'left fresh blessed', 'nor one that ended at its limit');
+  assert.strictEqual(got([run('23T09:58', '23T09:58', { status: 'in_progress', conclusion: null }), look]), '', 'one is on its way, and sees them all');
+});
+
+test('R6.e: `work` names only what an agent can do now, and stays empty where every issue waits for the person', async () => {
+  const { workOf } = require('../src/commands/pull.js');
+  const values = require('../src/settings.js').resolve({ merge: 'on', visible: 'README.md !a*' }).values;
+  const now = Date.parse('2026-12-23T10:00:00Z');
+  const mk = (n, label, o = {}) => card.fromIssue({ ...issue(n, [label], o), body: o.text || PLAIN }, { repo: o.repo || 'o/r', comments: o.comments, blockedBy: o.blockedBy });
+  const work = (cards, runs = []) => workOf({ plan: plan.build(cards, { repo: 'o/r' }), repo: 'o/r', api: async (m, p) => {
+    if (/flow-merge\.yml\/runs/.test(p)) return { workflow_runs: runs };
+    return [];
+  } }, values, values, now);
+  const look = { status: 'completed', conclusion: 'success', created_at: '2026-12-22T21:48:00Z', updated_at: '2026-12-22T21:50:00Z' };
+  const output = (o) => mk(7, 'se:wait-output', { comments: [yes('input', PLAIN, 1)], ...o });
+  assert.deepStrictEqual(await work([output()]), { 'o/r': 1 }, 'the merge has not looked at it');
+  assert.deepStrictEqual(await work([output()], [look]), {}, 'it has, and left it to the person');
+  assert.deepStrictEqual(await work([output({ updated_at: '2026-12-23T09:00:00Z' })], [look]), { 'o/r': 1 }, 'handed in anew');
+  assert.deepStrictEqual(await work([mk(8, 'se:wait-input'), mk(9, 'se:backlog')], [look]), {});
+  assert.deepStrictEqual(await work([mk(5, 'se:build', { updated_at: '2026-12-23T09:30:00Z' })]), {}, 'a worker has it');
+  assert.deepStrictEqual(await work([mk(5, 'se:build', { updated_at: '2026-12-23T07:00:00Z' })]), { 'o/r': 1 }, 'nobody seems to work it any more');
+  assert.deepStrictEqual(await work([mk(5, '', { text: BODY })]), { 'o/r': 1 }, 'ready');
+  assert.deepStrictEqual(await work([output(), mk(6, '', { repo: 'o/other', text: BODY })], [look]), { 'o/other': 1 }, 'only the repository that has some');
+});
+
 test('R5.p: an output that went back after its yes asks for a second one, with why, and what is different since', () => {
   const DEV = BODY.replace(/^## Overview$/m, '## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-20 | Build | a | Built. |\n| v2 | 2026-12-22 | Rework | b | The new base is merged in. |\n\n## Overview');
   const back = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: DEV, text: 'The merge into `main` did not go: it conflicts with main.\n\nmore' }) });

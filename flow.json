@@ -829,18 +829,24 @@
           "new": true
         },
         {
+          "id": "look",
+          "label": "The bell rings (the person wants to work on a project, says look or go on, asks later how it stands, or the timer they switched on): look first, before any integrator",
+          "new": true
+        },
+        {
           "id": "work",
-          "label": "The bell rings (the person wants to work on a project, says look or go on, asks later how it stands, or the timer they switched on): which repositories have work for an agent?",
+          "label": "Does a repository have work that an agent can do now?",
+          "kind": "decision",
           "new": true
         },
         {
           "id": "wake",
-          "label": "For each of them: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: the bell was the go",
+          "label": "Only for each repository that has work: wake its integrator, found in the session list by its title. Where none lives, start one, as a session of its own that the person sees. Do not ask whether to: the bell was the go",
           "new": true
         },
         {
           "id": "sleep",
-          "label": "Tell the person in a few lines what you started, woke or replaced, and which issues wait for them in the cockpit, with its link; where only the timer rang, one line, and nothing where you started nothing. End your turn, so you are free",
+          "label": "Tell the person in a few lines what you started, woke or replaced, or that agents have nothing to do, and which issues wait for them in the cockpit, with its link; where only the timer rang, one line, and nothing where you started nothing. End your turn, so you are free",
           "new": true
         }
       ],
@@ -855,11 +861,21 @@
         ],
         [
           "bell",
+          "look"
+        ],
+        [
+          "look",
           "work"
         ],
         [
           "work",
-          "wake"
+          "wake",
+          "yes"
+        ],
+        [
+          "work",
+          "sleep",
+          "no"
         ],
         [
           "wake",

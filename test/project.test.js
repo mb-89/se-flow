@@ -253,4 +253,8 @@ test('R9.c: a session above several checkouts runs the file of one: the file nam
   const looked = JSON.parse(run(above, 'rig/.flow/flow.html', 'waiting', '--json', '--repo', 'mb-89/SE').stdout);
   assert.ok(looked.waiting > 0 && looked.first.length === Math.min(3, looked.waiting));
   assert.deepStrictEqual(looked.first[0], { ref: looked.next.card.ref, title: looked.next.card.title });
+  // A recording that names no repository speaks of each: the checkout says which.
+  env.FLOW_FIXTURE = path.join(above, 'recorded.json');
+  fs.writeFileSync(env.FLOW_FIXTURE, '{"responses": {}}');
+  for (const name of ['rig', 'pump']) assert.match(run(above, `${name}/.flow/flow.html`, 'waiting').stderr, new RegExp(`no answer to GET repos/acme/${name}/issues`));
 });

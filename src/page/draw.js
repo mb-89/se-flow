@@ -62,14 +62,18 @@ function byDagre(dagre, { nodes, edges }) {
   for (const e of edges) g.setEdge(e.from, e.to, { width: e.w, height: e.h, labelpos: 'c' }, 'e' + e.i);
   dagre.layout(g);
   for (const n of nodes) Object.assign(n, { x: g.node(n.id).x, y: g.node(n.id).y });
+  // dagre may bend a line outside the size it gives, so the drawing is as wide as its lines.
+  const xs = [0, g.graph().width];
   for (const e of edges) {
     const at = g.edge(e.from, e.to, 'e' + e.i), [from, to] = [e.from, e.to].map((id) => nodes.find((n) => n.id === id));
     // dagre takes each step for a box. A line leaves a decision at its lower tip, and reaches one at the tip it comes to.
     if (from.kind === 'decision') at.points[0] = { x: from.x, y: from.y + from.h / 2 };
     if (to.kind === 'decision') { const p = at.points; p[p.length - 1] = { x: to.x, y: to.y + Math.sign(p[p.length - 2].y - to.y) * to.h / 2 }; }
     Object.assign(e, { x: at.x, y: at.y, paths: [{ d: line(at.points), arrow: true }] });
+    for (const p of at.points) xs.push(p.x - 8, p.x + 8);
   }
-  return { w: Math.ceil(g.graph().width), h: Math.ceil(g.graph().height), nodes, edges };
+  const shift = -Math.min(...xs);
+  return { shift, w: Math.ceil(Math.max(...xs) + shift), h: Math.ceil(g.graph().height), nodes, edges };
 }
 
 // ---------- the column ----------

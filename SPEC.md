@@ -294,8 +294,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   and waits for no other agent. At the end of a look it says what it started, and which issues wait for them in the page, with its link. For each repository with work it starts one integrator, as a session of its own titled
   `integrator <owner>/<name>`, so the person sees it. The bell is one scheduled task that writes to the dispatcher every
   hour. The dispatcher makes it only when the person asks for it, and nothing else starts by itself; without it the person tells
-  the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work, an output that a round can merge too; the dispatcher wakes the
-  integrator there with a message, starts a missing one, and replaces a dead one. The integrator sets no wake: that message
+  the dispatcher to look. At a look `waiting` asks GitHub anew, never the saved copy, and names where an agent has work now: an issue
+  that a worker may take, a claim that nobody seems to work any more, an output for the merge. An output that a finished look of
+  the merge left to the person is no work until it changes. The look comes before any integrator: only where there is work does
+  the dispatcher wake the integrator with a message, start a missing one, or replace a dead one. Where there is none, it starts
+  none and wakes none, and says so, with what waits for the person. The integrator sets no wake: that message
   and the reports of its workers start its rounds. A session keeps the tool of its checkout. So `round` compares it with the one
   on the base: where that is newer, it starts no worker, and once the sessions it started hold their cards, the integrator
   tells the dispatcher, which starts a new one in its place. (UC6)

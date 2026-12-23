@@ -130,6 +130,8 @@ function act(c, actName, role, ctx) {
 const claimedStates = new Set(transitions.filter((t) => t.act === 'lease ends').map((t) => t.from));
 const claimedLabels = new Set([...claimedStates].map(card.labelOf));
 const held = (c) => c.claimed || c.labels.some((l) => claimedLabels.has(l));
+// Whether a claim is so old, with no change of its card, that somebody must look whether its owner still lives.
+const silent = (c, settings, now) => now - (Date.parse(c.updatedAt) || 0) > settings.claim_silent_min * 60000;
 
 // A card in two states: a move writes its new label, then takes the old one off, and it was cut short in between. The
 // moves from one of the two states to the other, that somebody makes; the same move again ends it.
@@ -142,4 +144,4 @@ const cutText = (c) => {
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, reworkPhase, claimedStates, claimedLabels };
+module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, reworkPhase, claimedStates, claimedLabels };

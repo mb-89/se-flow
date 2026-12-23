@@ -219,8 +219,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!owner.startsWith(SESSION)) continue;
     held += 1;
     holding.add(owner.slice(SESSION.length));
-    const silent = now() - (Date.parse(c.updatedAt) || 0);
-    if (silent > settings.claim_silent_min * MIN) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round(silent / MIN)} min` });
+    if (engine.silent(c, settings, now())) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round((now() - (Date.parse(c.updatedAt) || 0)) / MIN)} min` });
   }
   for (const [n, s] of Object.entries(st.sessions)) {
     // Handed in between two rounds, or gone from the queue.
