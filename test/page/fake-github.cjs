@@ -241,7 +241,7 @@ function createFake(opts = {}) {
     if (su && !fake.forbidden.has(su[1]) && (fake.repos.has(su[1]) || fake.lacks[su[1]])) {
       const what = su[2] || '', no = fake.lacks[su[1]] || {};
       if (req.method === 'POST' && what === 'labels') { const b = await readBody(req); no.labels = (no.labels || []).filter((l) => l !== b.name); return send(res, rec, 201, b); }
-      if (what === '') return sendGet(req, res, rec, { full_name: su[1], private: !!no.hidden, has_issues: true, default_branch: 'main' });
+      if (what === '') return sendGet(req, res, rec, { full_name: su[1], size: fake.git && fake.git.disk, private: !!no.hidden, has_issues: true, default_branch: 'main' });
       if (what === 'labels') return sendGet(req, res, rec, parts.labelsOf().filter((l) => !(no.labels || []).includes(l.name)));
       if (what === 'rules/branches/main') return sendGet(req, res, rec, no.rules ? [] : [{ type: 'pull_request' }, { type: 'required_status_checks' }]);
       if (no.files) return send(res, rec, 404, { message: 'Not Found' });
@@ -288,6 +288,13 @@ function createFake(opts = {}) {
       const since = (q.get('created') || '').replace(/^>=/, '');
       const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === 'main' && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
       return sendGet(req, res, rec, { total_count: some.length, workflow_runs: some.slice(0, Number(q.get('per_page'))).map(({ jobs, ...r }) => r) });
+    }
+    // The whole list of the files of a commit.
+    const whole = /^\/repos\/[^/]+\/[^/]+\/git\/trees\/(\w+)$/.exec(u.pathname);
+    if (whole && fake.git && u.searchParams.get('recursive') === '1') {
+      const under = (oid, at) => fake.git.folder(oid).flatMap((x) => (x.text == null ? [{ path: at + x.name, type: 'tree', sha: x.oid }, ...under(x.oid, at + x.name + '/')] : [{ path: at + x.name, type: 'blob', sha: x.oid, size: x.text.length }]));
+      const c = fake.git.commits.find((x) => x.sha === whole[1]) || fake.git.commits[0];
+      return sendGet(req, res, rec, { sha: whole[1], truncated: false, tree: under(c.top, '') });
     }
     const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
     if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));

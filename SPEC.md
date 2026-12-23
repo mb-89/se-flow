@@ -148,7 +148,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   burn-down ("to me, the burn down chart is the most useful"): the open issues of the plan, and for each day the new, the finished and the
   dropped ones; over it the day we arrive, as a range that counts new issues, or that there is no end at this pace. Finished has the person's
   yes; a dropped issue is in no pace. Then what waits for the person, what agents can start, what lies in the backlog, how long the check on
-  the main branch takes, the lines of code and the number of tests. Code is what people of the project write to run, so documents, pages,
+  the main branch takes, the lines of code, what the repository takes at GitHub with its branches and history (23 Dec: "how big is that thing, and does it make
+  sense?"; its row asks for the largest folders and files when it opens), and the number of tests. Code is what people of the project write to run, so documents, pages,
   generated and foreign files are left out; it is read at the last commit of each day, and the tests are counted for the day of a click. One
   sign, "Clean up", stands under the headline when that check takes too long: over 10 minutes on two days, or over 5 for a week, until a day
   has 5 or less. All numbers stay on the device, never in Git. A click loads only what these need ("you only download what you need").

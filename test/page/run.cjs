@@ -5117,7 +5117,7 @@ function inGit(fake, commits, last = 0) {
     for (const dir of Object.keys(by)) if (dir) by[''].push({ name: dir, oid: add(by[dir]), text: null });
     return { sha: idOf('commit ' + i + JSON.stringify(files)), top: add(by['']) };
   });
-  fake.git = { commits: list.map(({ sha, top }, i) => ({ sha, top, date: new Date(Date.now() - (commits.length - 1 - i + last) * 86400000).toISOString(), parents: i ? [list[i - 1].sha] : [] })).reverse(), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
+  fake.git = { commits: list.map(({ sha, top }, i) => ({ sha, top, date: new Date(Date.now() - (commits.length - 1 - i + last) * 86400000).toISOString(), parents: i ? [list[i - 1].sha] : [] })).reverse(), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null, disk: 47000 };
 }
 // `days` days: each one line of code and one test more.
 const growing = (days) => Array.from({ length: days }, (_, i) => ({ 'src/a.js': 'x\n'.repeat(i + 1), 'test/a.js': "test('x', f);\n".repeat(i + 1), 'README.md': 'r\n' }));
@@ -5141,7 +5141,7 @@ const chartsOf = async (page) => {
 };
 const whenOf = (page) => page.textContent('#statistics .when');
 // What an update asked, in short.
-const askedBy = (r) => (r.path === '/graphql' ? /\{(?:last:)?issues\(/.test(r.query.graphql) ? 'issues' : /history/.test(r.query.graphql) ? 'commits' : /on (Commit|Tree)/.test(r.query.graphql) ? 'lines' : 'texts' : /\/git\/blobs\//.test(r.path) ? 'blobs' : /\/actions\/(.*\/)?runs$/.test(r.path) ? 'runs' : /\/jobs$/.test(r.path) ? 'jobs' : r.query.sort === 'created' && r.query.state === 'all' ? 'whole issues' : '');
+const askedBy = (r) => (r.path === '/graphql' ? /\{(?:diskUsage )?(?:last:)?issues\(/.test(r.query.graphql) ? 'issues' : /history/.test(r.query.graphql) ? 'commits' : /on (Commit|Tree)/.test(r.query.graphql) ? 'lines' : 'texts' : /\/git\/blobs\//.test(r.path) ? 'blobs' : /\/git\/trees\//.test(r.path) ? 'whole list' : /\/actions\/(.*\/)?runs$/.test(r.path) ? 'runs' : /\/jobs$/.test(r.path) ? 'jobs' : r.query.sort === 'created' && r.query.state === 'all' ? 'whole issues' : '');
 const ofStatistics = (fake, from = 0) => fake.log.slice(from).map(askedBy).filter(Boolean);
 const DAY = (n = 0) => { const [y, m, d] = daysAgo(n).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }); };
 
@@ -5512,7 +5512,7 @@ test('R5.e: the tab says when we arrive, whose turn it is and when to clean up; 
   const head = await page.textContent('.arrive');
   eq(head, DAY(-6) + ' to ' + DAY(-8), '16 at 3 a day, and at 2');
   eq(await page.$$eval('.pace span', (l) => l.map((x) => x.textContent).join()), '16Open,1New a day,3Finished a day', 'and the pace');
-  eq(await rowsOf(page), 'Waiting for you 2; Ready for agents 12; Backlog 2; Check time 32 min; Lines of code 6; Tests 6', 'the rows');
+  eq(await rowsOf(page), 'Waiting for you 2; Ready for agents 12; Backlog 2; Check time 32 min; Lines of code 6; Size 46 MB; Tests 6', 'the rows');
   eq(ofStatistics(fake).filter((x) => /runs|jobs/.test(x)).join(), 'runs,runs,jobs', 'the workflow that takes the longest, its runs, the jobs of its newest green one');
   let n0 = fake.log.length;
   await page.click('#statistics .due');
@@ -5535,6 +5535,41 @@ test('R5.e: the tab says when we arrive, whose turn it is and when to clean up; 
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 
+test('R5.e: Size is what GitHub says the repository takes; its row asks once for the largest folders and files of a commit, and a click asks nothing more for it', async (b, fake) => {
+  const files = { 'src/a.js': 'x\n'.repeat(3 * 1024 * 1024), 'src/b.js': 'y\n', 'docs/pic.png': 'z'.repeat(1258291), 'README.md': 'r\n' };
+  inGit(fake, [files]);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics', viewport: PHONE });
+  await ready(page);
+  await updated(page);
+  eq(ofStatistics(fake).includes('whole list'), false, 'a click asks for no list');
+  const row = page.locator('#statistics details', { hasText: 'Size' }), items = () => row.locator('li').evaluateAll((l) => l.map((x) => [...x.children].map((y) => y.textContent).join(' ')).join());
+  eq(await row.locator('summary b').textContent(), '46 MB', 'the number of GitHub');
+  // GitHub does not answer: the number stays, and the next tap asks again.
+  fake.failFn = (r) => (/git\/trees/.test(r.path) ? { status: 403, body: { message: 'Resource not accessible by personal access token' } } : null);
+  const was = await page.evaluate(() => localStorage.getItem('se-flow.token-for'));
+  await row.locator('summary').click();
+  await until(() => ofStatistics(fake).includes('whole list'), 5000, 'it is asked');
+  await drawn(page);
+  eq(await items() + (await page.evaluate(() => localStorage.getItem('se-flow.token-for')) === was), 'Files on main –true', 'and the token keeps its place');
+  fake.failFn = null;
+  await row.locator('summary').click();
+  await row.locator('summary').click();
+  const all = 'Files on main 7.2 MB,src 6 MB,docs 1.2 MB,a.js 6 MB,pic.png 1.2 MB,README.md 1 KB,b.js 1 KB';
+  await until(async () => (await items()).split(',').sort().join() === all.split(',').sort().join(), 5000, 'the list: ' + await items());
+  eq(await row.locator('li a').first().getAttribute('href'), 'https://github.com/acme/proj/tree/HEAD/src', 'with a link');
+  const n0 = fake.log.length;
+  await page.reload();
+  await ready(page);
+  await row.locator('summary').click();
+  await until(async () => (await items()).startsWith('Files on main 7.2 MB'), 5000, 'kept on the device');
+  eq(ofStatistics(fake, n0).length, 0, 'and not asked again');
+  // Where GraphQL gives no issues, REST gives the size with them.
+  fake.git.disk = 700;
+  fake.graph = { says: (r) => (/issues\(/.test(r.query.graphql) ? { data: { repository: null }, errors: [{ message: 'x' }] } : null) };
+  await updated(page);
+  eq(await row.locator('summary b').textContent(), '700 KB', 'the number of today');
+});
+
 test('R5.e, R5.a: a token that may not read Actions keeps its place and all other numbers; the old check time stays, and one that is found anew comes back', async (b, fake) => {
   seedPace(fake);
   inGit(fake, growing(2));
@@ -5547,7 +5582,7 @@ test('R5.e, R5.a: a token that may not read Actions keeps its place and all othe
   await updated(page);
   eq(await whenOf(page), 'Check time not updated: the token may not read Actions.', 'why');
   assert(was && await serves() === was, 'the token serves the repository still');
-  eq(await rowsOf(page), 'Waiting for you 2; Ready for agents 12; Backlog 2; Lines of code 2; Tests 2', 'all but the check');
+  eq(await rowsOf(page), 'Waiting for you 2; Ready for agents 12; Backlog 2; Lines of code 2; Size 46 MB; Tests 2', 'all but the check');
   fake.failFn = null;
   await updated(page);
   assert((await rowsOf(page)).includes('Check time 4 min'), await rowsOf(page));
@@ -5579,7 +5614,7 @@ test('R5.e: Statistics fits a phone of 320 px with each row open, in light and d
   for (const scheme of ['light', 'dark']) for (const width of [320, 360]) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: 740 });
-    for (const name of ['Check time', 'Lines of code', 'Tests', 'Tests']) {
+    for (const name of ['Check time', 'Lines of code', 'Size', 'Tests', 'Tests']) {
       const s = page.locator('#statistics summary.row', { hasText: name });
       if (await s.count()) await s.click();
       await drawn(page);

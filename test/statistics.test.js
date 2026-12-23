@@ -160,6 +160,13 @@ test('R5.e: "Clean up" is due over 10 minutes on two days, or over 5 for a week,
   assert.strictEqual(due(), false);
 });
 
+test('R5.e: a size in words, and what takes the room: the largest folders of the first two levels and the largest files', () => {
+  assert.deepStrictEqual([0, 10, 1024 * 236, 1024 * 1024, 1024 * 1024 * 1.25, 1024 * 86102].map(N.sizeText), ['1 KB', '1 KB', '236 KB', '1 MB', '1.3 MB', '84 MB']);
+  const f = (path, size) => ({ path, type: 'blob', size });
+  const got = N.heaviest([{ path: 'a', type: 'tree' }, f('a/b/c/d.js', 5), f('a/b/e.js', 6), f('a/x.js', 2), f('top.js', 9), f('g/h/i', 1), f('j/k', 3), f('l/m', 4), f('n/o', 1)]);
+  assert.deepStrictEqual(got, { all: 31, folders: [['a/b', 11], ['l', 4], ['j', 3], ['a', 2], ['g/h', 1]], files: [['top.js', 9], ['a/b/e.js', 6], ['a/b/c/d.js', 5], ['l/m', 4], ['j/k', 3]] });
+});
+
 test('R5.e: the days of a chart: one with no commit has the numbers of the day before; a list ends where its count ended', () => {
   const points = [{ day: '2026-11-30', lines: 5 }, { day: '2026-12-02', lines: 7 }];
   assert.deepStrictEqual(N.everyDay(points, '2026-12-03').map((p) => p.lines), [5, 5, 7, 7]);
