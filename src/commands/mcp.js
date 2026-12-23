@@ -68,7 +68,7 @@ async function answer(m, at = {}) {
     if (!t) return no(-32602, `there is no tool "${p.name}"; expected one of ${all.map((x) => x.name).join(', ')}; remedy: call one of them, or ask the person where the act is theirs`);
     const why = refused(tools, at, t, p.arguments);
     if (why) return ok({ content: [{ type: 'text', text: why }], isError: true });
-    const r = await tools.call(p.name, p.arguments);
+    const r = await tools.call(p.name, p.arguments, at.role);
     if (t.command === 'how' && !r.refused && !at.role) { at.role = p.arguments.role; at.changed(); }
     return ok({ content: [{ type: 'text', text: asRun(r.text) }], isError: r.refused });
   }

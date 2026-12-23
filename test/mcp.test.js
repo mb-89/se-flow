@@ -77,6 +77,18 @@ test('R6.e, R8.d: what the server says to every session makes a plain one the di
   assert.match(said(by[1]), /a session that a person talks to is the dispatcher/);
 });
 
+test('R3.b, R8.f: waiting names the steps that are ready and done with the person, and the dispatcher claims such a one and no other card', () => {
+  const { issue } = require('./fixtures/acts/github.js');
+  const step = (n, name) => issue(n, ['se:with-person'], { title: `${name} Write it`, body: `---\ntemplate: step\nstep: ${name}\nestimate_min: 10\n---\n# ${name} Write it\n\n## Work\n\nWrite it.\n` });
+  const p = project({ hub: { issues: [issue(1, []), step(2, '3.1')], comments: {} } });
+  const { by } = talk(p, [as('dispatcher'), call(1, 'waiting', {}), call(2, 'claim', { card: '1' })]);
+  const a = JSON.parse(said(by[1]));
+  assert.deepStrictEqual([a.with_you, a.work], [[{ ref: 'o/r#2', title: '3.1 Write it' }], { 'o/r': 1 }], 'it is no work for an agent');
+  assert.match(said(by[2]), /#1 is no step that is done with the person/);
+  const mine = JSON.parse(p.flow(['claim', '2', '--with-you', '--dry-run', '--json']).stdout);
+  assert.deepStrictEqual([mine.to, mine.chapters], ['build', ['Result']]);
+});
+
 test('R6.e: waiting looks into the other repositories that the person named; one that it may not read is named, and is no end', () => {
   const { issue } = require('./fixtures/acts/github.js');
   const p = project({ hub: { issues: [issue(1, [])], comments: {}, others: { 'o/two': { issues: [issue(5, ['se:input-blessed']), issue(6, [])] } } } });
@@ -94,7 +106,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
   assert.match(said(by[2]), /no role yet.*remedy: call how with your role/);
   assert.deepStrictEqual(by[3].result.tools.map((t) => t.name).sort(), [...def.tools.dispatcher].sort());
   assert.ok(lines.some((l) => l.method === 'notifications/tools/list_changed'));
-  assert.match(said(by[4]), /claim is no tool of the dispatcher.*agent.*remedy: /);
+  assert.match(said(by[4]), /#1 is no step that is done with the person.*remedy: leave it to a worker/, 'the one card it may work is such a step');
   assert.match(said(by[5]), /round is no tool of the dispatcher.*integrator.*remedy: /);
   assert.match(said(by[6]), /serves the dispatcher.*remedy: /, 'one session, one role');
   assert.deepStrictEqual([2, 4, 5, 6, 7, 8].map((i) => by[i].result.isError), [true, true, true, true, false, false]);
@@ -103,8 +115,8 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
   assert.match(said(JSON.parse(fixed.stdout)), /round is no tool of the agent/);
 });
 
-test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card', () => {
-  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'new', 'retro', 'settings']);
+test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card, but the dispatcher a step with the person', () => {
+  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
   assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'waiting', 'close', 'watch', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });

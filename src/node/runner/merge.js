@@ -19,9 +19,10 @@ const { again } = require('../door.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
 const checks = require('../../template/checks.js');
+const { isStep } = require('../../steps.js');
 const { in_way: IN_WAY } = require('../../template/work-item.js');
 const held = require('./held.js');
-const { trailers } = require('../../release-note.js');
+const { checkpoints, trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
@@ -88,6 +89,8 @@ function repository(ctx) {
     push: (commit, branch) => remote(['-c', 'core.hooksPath=/dev/null', 'push', '-q', target, `${commit}:refs/heads/${branch}`]),
     // The co-authors that the commits of a branch name.
     authors: (base, commit) => run(['log', '--format=%(trailers:key=Co-authored-by,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
+    // The checkpoints of the process on a branch, which SE writes into its commits.
+    steps: (base, commit) => checkpoints(run(['log', '--format=%(trailers:only,unfold)%x1e', `${base}..${commit}`])),
     tree: (commit) => at(commit) && run(['rev-parse', `${commit}^{tree}`]),
     run,
     // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.
@@ -159,6 +162,8 @@ async function check(ctx, branch, commit) {
 }
 
 // ---------- one card ----------
+
+const byTheRule = (card) => (isStep(card.body) ? 'the step says that it needs no bless' : 'nothing visible changed');
 
 const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
 const act = (ctx, card, name, o) => acts.perform(acts.steps(card, name, o).steps, ctx.request);
@@ -235,7 +240,7 @@ async function one(ctx, n) {
     const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
     const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
     const there = await inBase(ctx, card, branch, tip || head);
-    const got = merge.judge(card, { files, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, files ? files.map((f) => f.file) : [], groupOf(card)) });
+    const got = merge.judge(card, { files, settings, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, files ? files.map((f) => f.file) : [], groupOf(card)) });
     if (got.to === 'held') { say(`#${n}: ${merge.HELD}: ${got.why}`); return false; }
     // Nothing proves it, and something speaks for it: that is no reason to build it again.
     if (there && (!tip || (files && !files.length) || ['back', 'ask'].includes(got.to))) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
@@ -258,10 +263,11 @@ async function one(ctx, n) {
     const names = files.map((f) => `- \`${plain(f.file)}\``);
     const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
     const mine = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
-    const text = `Accepted by the rule: nothing visible changed. ${got.design === 'rule' ? 'Its design started by the rule' : 'The person blessed its design'}, its checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
-    if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: nothing visible changed (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
+    const why = byTheRule(card);
+    const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${got.design === 'rule' ? 'Its design started by the rule' : 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+    if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
     await act(ctx, card, 'pass', { ...o, text });
-    say(`#${n}: accepted by the rule: nothing visible changed.`);
+    say(`#${n}: accepted by the rule: ${why}.`);
     card = await read(ctx, n);
   }
   if (!card.open || card.state !== 'done') return false;
@@ -275,6 +281,8 @@ async function one(ctx, n) {
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
 
+  // A yes of the tool that goes on with one of the person is theirs, and Git names them.
+  const said = (yes.stands && answers.records(card.comments).find((r) => r.c.id === yes.stands)) || yes;
   const start = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
   const close = async (text) => {
@@ -345,10 +353,10 @@ async function one(ctx, n) {
       for (const context of c.passed) await gh.api('POST', `repos/${ctx.repo}/statuses/${tip}`, { state: 'success', context, target_url: c.url, description: 'green on this commit, run by flow-merge' });
       // A title may hold words that would close another issue.
       for (const way of [...ctx.ways.ways]) {
-        // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them.
-        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip) });
+        // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
+        const tail = trailers({ body: card.body, id: acts.idOf(card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' ? [] : repo.authors(from, tip), yes: said, issue: `${ctx.repo}#${n}`, steps: repo.steps(from, tip), squash: way === 'squash' });
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' && !yes.stands ? 'accepted by the rule: nothing visible changed' : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${n}, ${yes.by === 'tool' && !yes.stands ? `accepted by the rule: ${byTheRule(card)}` : 'blessed by the person'}.${tail ? `\n\n${tail}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;

@@ -3,7 +3,7 @@
   "roles": {
     "person": "a person, in the page or with node",
     "agent": "a worker: an agent in a session the integrator starts, given one issue; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the issue's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: when they speak to it, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself",
+    "dispatcher": "the one agent the person starts and talks to, always free for them: when they speak to it, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself, but a step of the process that is done with the person",
     "loop-runner": "the older name of the dispatcher",
     "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for, looks by a timer of its own between them, and closes down after some looks with no work and no worker: the round picks the work and decides the box of each issue, a run or a session; it works no issue itself",
     "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one issue of the repository it runs in",
@@ -109,7 +109,7 @@
         "person",
         "tool"
       ],
-      "means": "the next phase needs the person while it runs: no runner takes it",
+      "means": "the next phase needs the person while it runs: no runner takes it; and no integrator starts a session for a step of the process with it",
       "label": "se:with-person"
     }
   },
@@ -134,6 +134,29 @@
     "api_closed": "Released by the runner (api-closed)"
   },
   "transitions": [
+    {
+      "from": "new",
+      "to": "wait-output",
+      "act": "create",
+      "by": [
+        "person",
+        "agent"
+      ],
+      "guard": "a step with its result",
+      "git": "the branch work/<id> holds the result; open the pull request",
+      "new": true
+    },
+    {
+      "from": "new",
+      "to": "ready",
+      "act": "create",
+      "by": [
+        "person",
+        "agent"
+      ],
+      "guard": "a step before its result",
+      "new": true
+    },
     {
       "from": "new",
       "to": "ready",
@@ -186,6 +209,19 @@
         "person"
       ],
       "reserved": true
+    },
+    {
+      "from": "ready",
+      "to": "build",
+      "act": "pull",
+      "by": [
+        "agent",
+        "runner",
+        "person"
+      ],
+      "guard": "a step of the process",
+      "git": "branch work/<id> from the base branch (runner_base); first commit: the name of the step",
+      "new": true
     },
     {
       "from": "ready",
@@ -319,6 +355,16 @@
         "tool"
       ],
       "guard": "it was sent back",
+      "new": true
+    },
+    {
+      "from": "build",
+      "to": "ready",
+      "act": "lease ends",
+      "by": [
+        "tool"
+      ],
+      "guard": "a step of the process",
       "new": true
     },
     {
@@ -459,6 +505,11 @@
         {
           "id": "review_ceiling",
           "label": "a new design that is not urgent: the person's queue is not above review_ceiling",
+          "new": true
+        },
+        {
+          "id": "with_person",
+          "label": "no step that is done with the person: the session they talk to claims it by its number",
           "new": true
         }
       ],
@@ -678,6 +729,12 @@
       "new": true
     },
     {
+      "id": "person_chapters",
+      "value": 4,
+      "does": "The steps of the process up to this chapter are done with the person, in a session, whatever their text says: the first number in the name of a step is its chapter. 0: only the steps that say with_person: true.",
+      "new": true
+    },
+    {
       "id": "sent_back_limit",
       "value": 2,
       "does": "An issue the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
@@ -837,7 +894,7 @@
         },
         {
           "id": "talk",
-          "label": "The person comes first. They want to work on a project or its issues? That sentence is the go: do the look at once, with no question. Else answer them, put what they want done in as an issue, tell them what waits for them. Work no issue, claim none, merge none",
+          "label": "The person comes first. They want to work on a project or its issues? That sentence is the go: do the look at once, with no question. Else answer them, put what they want done in as an issue, tell them what waits for them. Work no issue, claim none, merge none, but for a step of the process with the person: that one you work with them in this session, once they say yes",
           "new": true
         },
         {
@@ -1611,7 +1668,12 @@
       "waiting",
       "new",
       "retro",
-      "settings"
+      "settings",
+      "claim",
+      "template",
+      "check",
+      "push",
+      "release"
     ],
     "integrator": [
       "how",

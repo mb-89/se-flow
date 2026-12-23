@@ -6,6 +6,7 @@ const card = require('./card.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
 const merge = require('./merge.js');
+const steps = require('./steps.js');
 const trivial = require('./template/trivial.js');
 
 // The transitions, one per source state ("from" may be a list).
@@ -15,8 +16,11 @@ const transitions = def.transitions.flatMap((t) => [].concat(t.from).map((from) 
 // else the body: one with an Implementation chapter goes back to the build.
 function reworkPhase(c) {
   if (c.answer && c.answer.act === 'send-back') return c.answer.tab === 'output' ? 'build' : 'design';
-  return B.chapter(c.body, 'Implementation') ? 'build' : 'design';
+  return steps.isStep(c.body) || B.chapter(c.body, 'Implementation') ? 'build' : 'design';
 }
+
+// The phase that a worker does next: a step has no design.
+const phaseOf = (c) => ({ ready: steps.isStep(c.body) ? 'build' : 'design', 'input-blessed': 'build', 'sent-back': reworkPhase(c) }[c.state] || null);
 
 // Whether a card is linked into a plan: a milestone or another card depends on it.
 const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
@@ -35,6 +39,9 @@ function checked(ctx, name, c, target) {
 const guards = {
   'no plan link': (c, ctx) => (linked(c, ctx) ? 'it is linked into a plan' : null),
   'linked into a plan': (c, ctx) => (linked(c, ctx) ? null : 'it is linked into no plan; remedy: link it into a milestone or a card, or create it into the backlog'),
+  'a step of the process': (c) => (c && steps.isStep(c.body) ? null : 'it is no step of the process; remedy: write `template: step` for one'),
+  'a step with its result': (c) => (c && steps.hasResult(c.body) ? null : 'it is no step of the process with the chapter Result'),
+  'a step before its result': (c) => (c && steps.isStep(c.body) && !steps.hasResult(c.body) ? null : 'it is no step of the process that is still to do'),
   // An agent's own find: the mark of the card, by the template's rule (src/template/trivial.js).
   'trivial, with its reason': (c) => (c && trivial.isTrivial(c.body) && !trivial.gaps(c.body).length ? null : 'it is not marked trivial with its reason'),
   // The pick rule is pull's filters; pull checks them (src/pull.js), and an act with a ctx.pick answer uses it.
@@ -144,4 +151,4 @@ const cutText = (c) => {
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, reworkPhase, claimedStates, claimedLabels };
+module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, phaseOf, reworkPhase, claimedStates, claimedLabels };

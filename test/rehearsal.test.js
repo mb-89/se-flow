@@ -30,7 +30,8 @@ case "$(git branch --show-current)" in work/*)
   if grep -q '<<<<<<<' shared.txt; then grep -v '^[<=>]\\{7\\}' shared.txt > s; mv s shared.txt; ${joins || ':'}
   elif [[ " ${shared.join(' ')} " == *" $id "* ]]; then echo "$id" > shared.txt
   else echo "$id" > "$id.txt"; fi
-  git add -A; git commit -q -m "Build $id";;
+  git add -A; git commit -q -m "Build $id"
+  git commit -q --allow-empty -m "$(printf 'step 6.1\\n\\nSE-Step: 6.1\\nSE-Version: 9\\nSE-Inputs: i-%s\\nSE-Output: o-%s' "$id" "$id")";;
 esac`;
 
 async function rehearsal(cards, { shared = [], joins = '', settings = '', files = {} } = {}) {
@@ -250,6 +251,23 @@ test('R5.o: a yes ends where the worker decided something new, and the sentence 
   } finally { await w.close(); }
 });
 
+test('R5.o, R2.e: a step that says bless: no goes in when its check is green, with no word of the person, and Git names nobody who blessed it', async () => {
+  const text = '---\ntemplate: step\nstep: 5.2\nbless: no\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted |\n| S2 | Does the step pass its checks? | yes | | it ran |\n\nBottom line: sorted.\n';
+  const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);
+  try {
+    sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+    const head = add(w, 'work/5.2', 'sorted.md');
+    w.pulls.push('work/5.2');
+    w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    await w.look();
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.match(w.words(1), /Accepted by the rule: the step says that it needs no bless\. Its checks are green, and it changes only these files:\n\n- `sorted\.md`/);
+    const message = sh(['log', '-1', '--format=%B', 'main'], w.git);
+    assert.match(message, /accepted by the rule: the step says that it needs no bless/);
+    assert.doesNotMatch(message, /SE-Blessed/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: a branch that got commits after the hand-in is not what the person blessed: it waits, says so, and the next yes is for the new commit', async () => {
   const w = await built();
   try {
@@ -307,6 +325,20 @@ for (const [name, o, said] of [
 }
 
 for (const only of ['merge', 'squash']) {
+  test(`R5.w: after a ${only} the main branch holds the bless, and the checkpoints of the branch once more or as they were`, async () => {
+    const w = await built();
+    try {
+      w.only = [only];
+      await w.answer(1, 'bless');
+      await w.settle();
+      assert.strictEqual(w.at(1), 'closed', w.words(1));
+      const [top, ...rest] = sh(['log', '--format=%(trailers:only,unfold)%x1e', 'main'], w.git).split('\x1e').map((x) => x.trim());
+      const mark = 'SE-Step: 6.1\nSE-Inputs: i-ER1.1\nSE-Output: o-ER1.1';
+      assert.match(top, new RegExp(`(^|\\n)${only === 'squash' ? `${mark}\\n` : ''}SE-Issue: \\S+#1\\nSE-Blessed: person \\S+Z(\\n|$)`));
+      assert.strictEqual(top.includes('SE-Step'), only === 'squash');
+      assert.strictEqual(rest.some((x) => x.includes('SE-Version: 9')), only === 'merge', 'a squash has no commit of the branch');
+    } finally { await w.close(); }
+  });
   test(`R5.u: the ${only} of a build that a person notices carries its release note, and Git reads it; that of another build carries none`, async () => {
     const w = await built({ settings: 'by_rule: "off"\n', files: { 'flow.yaml': 'batch: "off"\nvisible: "ER1.1.txt !ER1.2.txt"\n' } }, [cardOf(1), cardOf(2)]);
     try {

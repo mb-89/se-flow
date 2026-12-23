@@ -13,6 +13,7 @@ const { fromIssue: cardOf } = require('./card.js');
 const template = require('./template/index.js');
 const trivial = require('./template/trivial.js');
 const versions = require('./template/versions.js');
+const { isStep } = require('./template/checks.js');
 
 const FORM = 'forward to #<number>: <fix>';
 const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
@@ -141,7 +142,8 @@ async function forward(request, card, lines, { write = true } = {}) {
     const no = (cause, expected, remedy) => refuse(`${name} ${cause}`, expected, remedy || `name an issue that waits for ${R.short(me, home)}, or send this one back with the fix as text`);
     if (!target.open) throw no('is done', 'an open issue');
     if (template.kindOf(target.body) !== 'work-item') throw no('is no work item', 'an issue with a design');
-    if (ref === me || !(await waitsFor(request, ref, me, home))) throw no(`does not come after ${R.short(me, home)}`, 'an issue that waits for it, directly or through others');
+    // The order of the process, and no link, says what comes after a step.
+    if (ref === me || !(isStep(card.body) || await waitsFor(request, ref, me, home))) throw no(`does not come after ${R.short(me, home)}`, 'an issue that waits for it, directly or through others');
     if (await blessed(request, target, path)) throw no('has a design you blessed already', 'an issue whose design still waits for your bless', `send ${name} back with the fix as text, or name another issue`);
     // The issue that is blessed, as the target names it.
     const from = R.short(me, R.repoOf(ref));

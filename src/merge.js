@@ -11,6 +11,7 @@ const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
 const versions = require('./template/versions.js');
 const { partly: PARTLY } = require('./template/work-item.js');
+const steps = require('./steps.js');
 const def = require('./definition.js');
 const { TESTS } = require('./test-files.js');
 
@@ -76,17 +77,19 @@ const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
-//   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed
+//   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed;
+//           or it is a step of the process that says `bless: no`, and each check of it is green (`design`: 'step')
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
 //   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
 //   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
-// `byRule`: why the setting by_rule leaves it to the person, or ''.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '' } = {}) {
+// `byRule`: why the setting by_rule leaves it to the person, or ''. `settings`: the project's, for who does a step.
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', settings } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
-  if (card.marks.withPerson && marked !== 'tool') return wait('it has the mark with-person');
+  const step = steps.isStep(card.body);
+  if ((card.marks.withPerson && (step || marked !== 'tool')) || steps.withYou(card.body, settings)) return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
   if (held) return { to: 'held', why: held, notes: [] };
   if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
@@ -101,19 +104,21 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
   if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
+  if (step && !steps.needsNoBless(card.body)) return wait('it is a step of the process, and the person blesses its result');
   // The yes to the design: the person's, or the tool's by the rule (src/design-rule.js), whichever came last.
   const design = said.filter((r) => !r.bad && !r.integrator && r.tab === 'input').pop();
-  if (!design || !saysYes(design)) return wait('neither the person nor the rule let its design start');
-  if (!bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
+  if (!step && (!design || !saysYes(design))) return wait('neither the person nor the rule let its design start');
+  if (!step && !bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
   if (byRule) return wait(byRule);
-  if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
+  if (!step && !String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
-  const seen = visible(files, setting);
+  // The project said that the step decides nothing, so what it changes asks nobody, but for what runs with the rights of the tool.
+  const seen = visible(files, step ? '!**' : setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word), design: byTool(design) ? 'rule' : 'person' };
+  return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : 'person' };
 }
 
 // The open cards that the merge looks at: those with the yes, and those that wait and may need none.
@@ -123,10 +128,10 @@ const comes = (card) => card.open && (card.state === 'done' || (card.state === '
 function moves(card, settings) {
   if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
   if (card.state === 'done' || yesBefore(card, settings)) return true;
-  return judge(card, { visible: settings.visible, marked: 'tool' }).why === UNSEEN;
+  return judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNSEEN;
 }
 // Whether its comments may still say so: without them an output is not asked about in vain.
-const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || !!String(settings.visible).trim());
+const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
 // ---------- the commit ----------
 

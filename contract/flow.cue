@@ -135,6 +135,8 @@ package flow
 	work?: {[string]: int}
 	// For the person's queue: its first three cards, for an answer in words.
 	first?: [...{ref: #Ref, title: string}]
+	// The steps of the process that are ready and done with the person: no agent starts one by itself. Not there where there are none.
+	with_you?: [...{ref: #Ref, title: string}]
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}

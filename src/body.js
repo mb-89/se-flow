@@ -26,7 +26,8 @@ function scalar(s) {
   if (u !== t) return u;
   if (u === 'true') return true;
   if (u === 'false') return false;
-  return /^-?\d+(\.\d+)?$/.test(u) ? Number(u) : u;
+  // A name like 5.0 or 5.10 is no number: it would lose its zero.
+  return /^-?\d+(\.\d+)?$/.test(u) && String(Number(u)) === u ? Number(u) : u;
 }
 
 // `key: value`, `key: [a, "b"]`, true, false and numbers: enough for the metadata of a card.
