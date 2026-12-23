@@ -55,7 +55,7 @@ test('R5.e: a folder is asked and summed once by its content and its place; no t
   assert.deepStrictEqual(N.foldersIn('', entries.get('top1')), [['src', 's1'], ['test', 't']], 'a foreign folder is not asked');
   const none = { folders: {}, tests: {} }, need = N.needs(['top1', 'top2'], 'top2', entries, none);
   assert.deepStrictEqual([need.tests, need.blank, need.some].map((l) => l.map((x) => x.path)), [['src/sub/c.test.js', 'test/t.js'], ['blind.js'], ['src/a.js', 'src/b.js', 'src/sub/c.js', 'test/t.sh']]);
-  const tests = { [N.keyOf('src/sub/c.test.js', '4')]: 2, [N.keyOf('test/t.js', '5')]: 3 };
+  const tests = { [N.keyOf('src/sub/c.test.js', '4')]: [2, 4], [N.keyOf('test/t.js', '5')]: [3, 7] };
   const sums = N.sums(entries, { known: {}, tests, own: new Map([['x', 4]]), extra: 1 });
   assert.deepStrictEqual([sums.of('', 'top1').lines, sums.of('', 'top1').testLines], [12, 12]);
   assert.deepStrictEqual(sums.of('', 'top2'), { lines: 21, testLines: 12, tests: 5 });

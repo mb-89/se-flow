@@ -71,7 +71,7 @@ const keyOf = (path, sha) => `${sha} ${path}`;
 const foldersIn = (path, list) => list.filter((e) => e.type === 'tree' && kindOf(under(path, e.name) + '/a.js')).map((e) => [under(path, e.name), e.oid]);
 const filesIn = (path, list) => list.filter((e) => e.type === 'blob' && e.oid !== EMPTY && kindOf(under(path, e.name))).map((e) => ({ ...e, path: under(path, e.name) }));
 // The texts to read, for the folders at the top of the days: { tests: those of the newest day that known.tests does not have, blank: files
-// that hold something and have no number of lines, some: five of the code of the newest day }.
+// that hold something and have no number of lines, some: five others, of the newest day where it has them }.
 function needs(tops, newest, entries, known) {
   const out = { tests: [], blank: [], some: [] }, seen = new Set();
   const walk = (path, sha, isNewest) => {
@@ -81,7 +81,7 @@ function needs(tops, newest, entries, known) {
     for (const f of filesIn(path, entries.get(sha))) {
       if (!f.lineCount && f.size !== 0) out.blank.push(f);
       if (isNewest && hasTests(f.path) && known.tests[keyOf(f.path, f.oid)] == null) out.tests.push(f);
-      if (isNewest && f.lineCount && !hasTests(f.path) && out.some.length < 5) out.some.push(f);
+      if (f.lineCount && !hasTests(f.path) && out.some.length < 5 && !out.some.some((x) => x.oid === f.oid)) out.some.push(f);
     }
     for (const [p, id] of foldersIn(path, entries.get(sha))) walk(p, id, isNewest);
   };
@@ -90,16 +90,16 @@ function needs(tops, newest, entries, known) {
   return out;
 }
 // The sums of folders: of(path, id) gives { lines, testLines, tests }, `tests` only where all its texts were read. o: { known: the sums of folders from before, by
-// keyOf, tests: the numbers of the texts, by keyOf too, own: Map of the lines of the texts without a lineCount, extra }. kept(top) gives what the next click needs.
+// keyOf, tests: [tests, lines] of each text that was read, by keyOf too, own: Map of the lines of the texts without a lineCount, extra }. kept(top) gives what the next click needs.
 function sums(entries, { known, tests, own, extra }) {
   const made = new Map();
-  const linesIn = (f) => (f.lineCount ? Math.max(0, f.lineCount - extra) : own.get(f.oid) || 0);
+  const linesIn = (f) => { const read = tests[keyOf(f.path, f.oid)]; return read ? read[1] : f.lineCount ? Math.max(0, f.lineCount - extra) : own.get(f.oid) || 0; };
   function of(path, sha) {
     const key = keyOf(path, sha);
     if (!made.has(key) && known[key]) made.set(key, known[key]);
     if (!made.has(key)) {
       const sum = [0, 0, 0];
-      for (const f of filesIn(path, entries.get(sha))) { const test = kindOf(f.path) === 'test'; sum[test ? 1 : 0] += linesIn(f); if (hasTests(f.path)) sum[2] += tests[keyOf(f.path, f.oid)]; }
+      for (const f of filesIn(path, entries.get(sha))) { const test = kindOf(f.path) === 'test'; sum[test ? 1 : 0] += linesIn(f); if (hasTests(f.path)) sum[2] += (tests[keyOf(f.path, f.oid)] || [])[0]; }
       for (const [p, id] of foldersIn(path, entries.get(sha))) { const { lines, testLines, tests: n } = of(p, id); sum[0] += lines; sum[1] += testLines; sum[2] += n; }
       made.set(key, sum);
     }

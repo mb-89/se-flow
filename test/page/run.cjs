@@ -5176,12 +5176,12 @@ test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, 
   files['src/odd.test.js'] = "test('odd', f);\n";
   const lines = 30 * 2 + 29 * 15 + 3;
   // With the extra line GitHub's count says of the last line without an end that it is none (SPEC R5.e): one less.
-  for (const [what, graph, less = 0, inTests = 33] of [
+  for (const [what, graph, less = 0] of [
     ['no more than four at once', { part: (oid, n, kind) => kind === 'Tree' || n <= 4 }, 1],
     ['a refusal of the whole question', { says: (r) => ((r.query.graphql.match(/object/g) || []).length > 8 ? { data: null, errors: [{ type: 'RESOURCE_LIMITS_EXCEEDED', message: 'Resource limits for this query exceeded.' }] } : null) }, 1],
     ['no lineCount for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? null : n) }],
-    ['no line in one text of code, and a wrong count for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? 0 : oid === idOf(files['src/odd.test.js']) ? 9 : n) }, 0, 40],
-    ['a lineCount without the extra line', { extra: 0 }, 0, 34],
+    ['no line in one text of code, and a wrong count for one', { count: (oid, n) => (oid === idOf('q\nq\nq') ? 0 : oid === idOf(files['src/odd.test.js']) ? 9 : n) }],
+    ['a lineCount without the extra line', { extra: 0 }],
   ]) {
     fake.graph = graph;
     inGit(fake, [files]);
@@ -5189,7 +5189,7 @@ test('R5.e: what GraphQL leaves out is asked in smaller parts, then one by one, 
     await ready(page);
     await updated(page);
     assert(/^Last updated /.test(await whenOf(page)), what + ': ' + await whenOf(page));
-    eq((await chartsOf(page)).slice(-2).join(), 'Lines of code: Code ' + (lines - less) + 'Tests ' + inTests + DAY() + ',Number of tests: 33' + DAY(), what);
+    eq((await chartsOf(page)).slice(-2).join(), 'Lines of code: Code ' + (lines - less) + 'Tests 34' + DAY() + ',Number of tests: 33' + DAY(), what);
     await ctx.close();
   }
 });
@@ -5215,6 +5215,31 @@ test('R5.e: a click asks no more than 50 texts one by one, says so also after a 
   await updated(page);
   eq(blobs(n0) + (await chartsOf(page)).pop(), '30Number of tests: 80' + DAY(), 'the rest');
   assert(/^Last updated /.test(await whenOf(page)), 'and the reason is gone');
+});
+test('R5.e: a click that sees no text does not guess how GitHub counts; one that gets the objects one by one asks no more than 400 times', async (b, fake) => {
+  inGit(fake, [{ 'README.md': 'r\n' }]);
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const next = (files) => {
+    const was = fake.git;
+    inGit(fake, [files]);
+    const { commits: [c], folder } = fake.git;
+    fake.git.commits = [{ ...c, parents: [was.commits[0].sha] }, ...was.commits];
+    fake.git.folder = (oid) => folder(oid) || was.folder(oid);
+  };
+  next({ 'README.md': 'r\n', 'src/a.js': 'x\nx\n' });
+  await updated(page);
+  eq((await chartsOf(page))[0], 'Lines of code: Code 2Tests 0' + DAY(), 'no line too much');
+  // 500 texts, never two at once.
+  next(Object.fromEntries(Array.from({ length: 500 }, (_, i) => ['test/t' + i + '.js', "test('" + i + "', f);\n"])));
+  fake.graph = { part: (oid, n) => n === 1 };
+  const n0 = fake.log.length;
+  await updated(page);
+  eq(await whenOf(page) + ofStatistics(fake, n0).length, 'Lines and tests not updated: GraphQL, the texts: this click asked 400 questions, and there are more.400', 'it ends');
+  await updated(page);
+  assert(/^Last updated /.test(await whenOf(page)), 'the next click goes on: ' + await whenOf(page));
+  eq((await chartsOf(page)).pop(), 'Number of tests: 500' + DAY(), 'to the end');
 });
 test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old lines and tests end at their day, and the next click goes on', async (b, fake) => {
   seedStates(fake);
@@ -5254,6 +5279,9 @@ test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old
   fake.change(1, (i) => { i.labels = ['other']; });
   await updated(page);
   assert((await chartsOf(page))[0].includes('Open ' + (at - 1) + 'Finished'), 'one less than ' + at + ': ' + (await chartsOf(page))[0]);
+  fake.graph = { says: (r) => (/issues\(/.test(r.query.graphql) ? { data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [null] } } } } : null) };
+  await updated(page);
+  eq(await whenOf(page), 'Issues read whole: GraphQL, the issues: one came empty.', 'in words');
   // While GraphQL does not give the issues, REST does.
   fake.graph = says('SOMETHING_NEW', 'no issues', /issues\(/);
   fake.change(2, (i) => { i.labels = ['other']; });

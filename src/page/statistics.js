@@ -12,12 +12,13 @@ const STORE = require('./store.js');
 const { chart } = require('./chart.js');
 const { PACKAGE } = require('./labels.js');
 
-const SHAPE = 4;                  // of what is kept
+const SHAPE = 5;                  // of what is kept
 const ANEW_MS = 3 * 86400000;     // after so long the issues are read as a whole again
 const WAIT_MS = 60000;            // for one answer
 const DAYS = 40;                  // the most days that one click counts
 const PAGES = 200;                // the most pages of 100 commits
 const AT_ONCE = { folders: 60, texts: 100 }; // the most objects of one question
+const CALLS = 400;                // the most questions of one click
 const BYTES = 1500000;            // the most text of one question
 const SINGLE = 50;                // the most texts that one click asks one by one: the calls of the hour are for the polls and the answers too
 // A question that was too much for GitHub, whichever way it says so.
@@ -50,6 +51,7 @@ function statistics(p) {
   async function read(r, was) {
     const said = going;
     const ask = async (path, o) => {
+      if (said.done >= CALLS) throw new Error(`this click asked ${CALLS} questions, and there are more`);
       let timer = null;
       const late = new Promise((ok, no) => { timer = setTimeout(() => no(new Error('GitHub gave no answer in a minute')), WAIT_MS); });
       try { return await Promise.race([gh(path, o), late]); } finally { clearTimeout(timer); said.done += 1; tell(); }
@@ -67,6 +69,7 @@ function statistics(p) {
         more(1);
         let x;
         try { x = listOf(await graph(what, inner(`first:${first}${after && `,after:${JSON.stringify(after)}`}`), true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); continue; }
+        if (x && (x.nodes || [null]).includes(null)) throw new Error(`GraphQL, ${what}: one came empty`);
         if (!x || take(x.nodes) || !x.pageInfo.hasNextPage) return;
         after = x.pageInfo.endCursor;
       }
@@ -80,8 +83,8 @@ function statistics(p) {
       const out = start();
       let since = '';
       await list('the issues', (args) => `${since ? '' : 'last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason${fresh ? '' : ' labels(first:50){nodes{name}}'}}}`,
-        (x) => { if (x.last) since = (x.last.nodes[0] || {}).updatedAt || out.since; return x.issues; },
-        (nodes) => { for (const i of nodes) if (fresh || i.labels.nodes.some((l) => l.name === PACKAGE)) out.issues[i.number] = N.issueOf(i.createdAt, i.closedAt, i.stateReason); else delete out.issues[i.number]; });
+        (x) => { if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; return x.issues; },
+        (nodes) => { for (const i of nodes) if (fresh || ((i.labels || {}).nodes || []).some((l) => l && l.name === PACKAGE)) out.issues[i.number] = N.issueOf(i.createdAt, i.closedAt, i.stateReason); else delete out.issues[i.number]; });
       return { ...out, since };
     };
     const byRest = async () => {
@@ -114,7 +117,7 @@ function statistics(p) {
     // Asks for each of these objects, as many at once as come back. take(object, of) gets each, and says false where it is not whole; the
     // ones that do not come alone either are the answer.
     const objects = async (what, wanted, most, fields, weigh, take) => {
-      const lost = [];
+      const lost = [], failed = new Set();
       let rest = wanted, size = most, alone = 0; // lost.why: what GitHub said last
       for (let asked = 0; rest.length;) {
         let n = 1;
@@ -131,7 +134,11 @@ function statistics(p) {
         if (alone) lost.push(...missing);
         rest = (n === 1 ? [] : missing).concat(rest.slice(n));
         if (lost.length >= SINGLE) { lost.push(...rest); return lost; }
-        size = missing.length ? Math.max(1, Math.floor(n / 2)) : Math.min(most, size * 2);
+        const half = Math.max(1, Math.floor(n / 2));
+        // A size that failed twice is not tried again.
+        if (missing.length && failed.has(n)) most = half;
+        if (missing.length) failed.add(n);
+        size = missing.length ? half : Math.min(most, size * 2);
       }
       return lost;
     };
@@ -178,8 +185,8 @@ function statistics(p) {
     const own = new Map(), seen = [];
     let single = 0;
     const take = (text, f) => {
-      own.set(f.oid, N.linesOf(text));
-      if (N.hasTests(f.path)) code.tests[N.keyOf(f.path, f.oid)] = N.testsOf(f.path, text);
+      if (!f.lineCount) own.set(f.oid, N.linesOf(text));
+      if (N.hasTests(f.path)) code.tests[N.keyOf(f.path, f.oid)] = [N.testsOf(f.path, text), N.linesOf(text)];
       if (f.lineCount) seen.push([f.lineCount, text]);
     };
     const texts = async (files) => {
@@ -195,11 +202,11 @@ function statistics(p) {
       }
     };
     await texts(need.tests.concat(need.blank));
-    // How GitHub counts, the texts of the tests tell; where there are few, for one may be odd, some of the code do.
+    // How GitHub counts, the texts of the tests tell; where there are few, for one may be odd, some others do. null: nobody knows yet.
     if (seen.length < 5 && code.extra == null) await texts(need.some);
-    if (seen.length >= 5 || code.extra == null) code.extra = N.surplus(seen) || 0;
+    if (seen.length >= 5 || code.extra == null) code.extra = N.surplus(seen);
 
-    const sums = N.sums(entries, { known: code.folders, tests: code.tests, own, extra: code.extra });
+    const sums = N.sums(entries, { known: code.folders, tests: code.tests, own, extra: code.extra || 0 });
     const now = days.map((d) => { const { lines, testLines, tests } = sums.of('', d.top); return { day: d.day, lines, testLines, ...(d === newest && { tests }) }; });
     code.points = points.filter((x) => x.day < now[0].day).concat(now);
     code.last = newest.sha;
