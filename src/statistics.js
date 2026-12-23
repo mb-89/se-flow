@@ -35,16 +35,18 @@ function daysBetween(from, to) {
 }
 
 // The state at the end of each day: [{ day, sha }], oldest first. way: the commits of the main branch along their first parents, newest
-// first, as { sha, date }; the others are those of a branch that was merged. A clock that ran ahead on an older commit moves no day back.
-function daysOf(way) {
+// first, as { sha, date }; the others are those of a branch that was merged. A clock that ran ahead on an older commit moves no day back,
+// and one that says a day before `floor` (else the day of the oldest commit) says nothing.
+function daysOf(way, floor = way.length ? dayOf(way[way.length - 1].date) : '') {
   const out = [];
-  let last = Infinity;
+  let day = '';
   for (const c of way) {
-    last = Math.min(last, Date.parse(c.date));
-    const day = dayOf(last);
-    if (!out.length || out[0].day !== day) out.unshift({ day, sha: c.sha });
+    const its = dayOf(c.date);
+    if (its >= floor && (!day || its < day)) day = its;
+    // The newest state is that of the newest commit, whatever its clock says.
+    if (day && (!out.length || out[0].day !== day)) out.unshift({ day, sha: out.length ? c.sha : way[0].sha });
   }
-  return out;
+  return out.length || !way.length ? out : [{ day: floor, sha: way[0].sha }];
 }
 
 // Git writes a path with other signs than ASCII in quotes, its bytes as \ooo.
@@ -137,9 +139,12 @@ function sumOf(files) {
 // file have a line each, so that Git keeps little of each new version.
 const rows = (list) => (list.length ? `\n${list.join(',\n')}\n` : '');
 const write = ({ points, last, files }) => `{"version":${VERSION},"last":${JSON.stringify(last)},"points":[${rows(points.map((p) => JSON.stringify([p.day, p.lines, p.tests])))}],"files":{${rows(Object.keys(files).filter((f) => files[f][0] || files[f][1]).sort().map((f) => `${JSON.stringify(f)}:${JSON.stringify(files[f])}`))}}}\n`;
-// What such a text holds; null for one of another version.
+// What such a text holds; null for one of an older version. It throws where a newer tool wrote it (`newer`), and where it cannot be read.
 function read(text) {
-  const x = JSON.parse(text);
+  let x = null;
+  try { x = JSON.parse(text); } catch (e) { /* said below */ }
+  if (x && x.version > VERSION) throw Object.assign(new Error(`a newer se-flow wrote ${FILE} on ${BRANCH}`), { newer: true });
+  if (!x || !x.version || !x.last || !x.files || !Array.isArray(x.points)) throw new Error(`${FILE} on ${BRANCH} cannot be read`);
   return x.version !== VERSION ? null : { last: x.last, files: x.files, points: x.points.map(([day, lines, tests]) => ({ day, lines, tests })) };
 }
 

@@ -59,6 +59,19 @@ test('R5.e: the state of a day is its last commit on the main branch; a clock th
   assert.deepStrictEqual(N.daysOf(way), [{ day: '2026-12-01', sha: 'a' }, { day: '2026-12-02', sha: 'c' }, { day: '2026-12-03', sha: 'd' }]);
 });
 
+test('R5.e: a clock that says a day before all counts for nothing', () => {
+  const way = [['d', '2020-01-01T00:00:00Z'], ['c', at(3, 9)], ['b', '2020-01-01T00:00:00Z'], ['a', at(1, 8)]].map(([sha, date]) => ({ sha, date }));
+  assert.deepStrictEqual(N.daysOf(way), [{ day: '2026-12-01', sha: 'a' }, { day: '2026-12-03', sha: 'd' }]);
+  assert.deepStrictEqual(N.daysOf(way.slice(0, 1), '2026-12-03'), [{ day: '2026-12-03', sha: 'd' }], 'after the last counted day');
+  assert.deepStrictEqual(N.daysOf([]), []);
+});
+
+test('R5.e: a file of a newer tool, and a broken one, say so', () => {
+  assert.throws(() => N.read('{"version":99}'), /a newer se-flow wrote statistics\.json on flow\/statistics/);
+  assert.throws(() => N.read('{"version":1,"la'), /statistics\.json on flow\/statistics cannot be read/);
+  assert.strictEqual(N.read(N.write({ points: [], last: 'x', files: {} }).replace('"version":1', '"version":0.5')), null, 'an older way to count is counted anew');
+});
+
 test('R5.e: a comparison of GitHub counts as the diff does, and one that is not whole counts nothing', () => {
   const f = (filename, status, additions, deletions, more) => ({ filename, status, additions, deletions, changes: additions + deletions, sha: 'x', ...more });
   const list = [f('src/a.js', 'modified', 3, 1), f('test/b.test.js', 'added', 2, 0, { patch: "@@ -0,0 +1,2 @@\n+test('x', f);\n+-- y" }), f('src/new.js', 'renamed', 0, 0, { previous_filename: 'src/old.js' }), f('src/gone.js', 'removed', 0, 5), f('a.png', 'added', 0, 0), f('src/empty.js', 'added', 0, 0, { sha: 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391' })];
@@ -144,4 +157,36 @@ test('R5.e: where the branch does not take the count, the command says so in one
   assert.match(r.stdout, /^Nothing is written: the branch flow\/statistics did not take the count \(.*\)\. The next run counts these days; go on without it\.$/m);
   fs.rmSync(hook);
   assert.match(run().stdout, /^Counted 1 day\(s\): 3 lines of code/);
+});
+
+test('R5.e: statistics loses no row by an old clock, heals a broken file, leaves the one of a newer tool, and goes past no hook', () => {
+  const o = origin();
+  for (const n of [1, 2, 3]) o.day(n, 'a.js', n);
+  const one = o.clone();
+  update(one, 'main');
+  const rows = () => o.file().points.map((p) => [p.day.slice(-2), p.lines]);
+  fs.writeFileSync(path.join(o.work, 'a.js'), 'x\n'.repeat(9)); o.git(o.work, 'add', '-A'); o.git.at = '2020-01-01T00:00:00Z'; o.git(o.work, 'commit', '-qm', 'old clock'); o.git(o.work, 'push', '-q', 'origin', 'main');
+  update(one, 'main');
+  assert.deepStrictEqual(rows(), [['01', 1], ['02', 2], ['03', 9]]);
+  const put = (text) => { const file = path.join(o.work, N.FILE); o.git(o.work, 'fetch', '-q', 'origin', N.BRANCH); o.git(o.work, 'checkout', '-q', '--detach', 'FETCH_HEAD'); fs.writeFileSync(file, text); o.git(o.work, 'commit', '-qam', 'x'); o.git(o.work, 'push', '-q', 'origin', `HEAD:refs/heads/${N.BRANCH}`); o.git(o.work, 'checkout', '-q', 'main'); };
+  put('{"version":1,"la');
+  o.git(one, 'config', 'log.showSignature', 'true');
+  update(one, 'main');
+  assert.deepStrictEqual(rows(), [['01', 1], ['02', 2], ['03', 9]], 'counted anew');
+  put('{"version":99}');
+  assert.throws(() => update(one, 'main'), /a newer se-flow wrote .*remedy: renew the tool/);
+  put('{"version":1,"la');
+  // A hook of the project has the last word.
+  const refs = o.refs();
+  fs.writeFileSync(path.join(one, '.git', 'hooks', 'pre-push'), '#!/bin/sh\necho "no pushes here" >&2\nexit 1\n', { mode: 0o755 });
+  const r = update(one, 'main');
+  assert.deepStrictEqual([r.wrote, o.refs()], [false, refs]);
+  assert.match(r.why, /did not take the count/);
+});
+
+test('R5.e: a branch that stands in the way of flow/statistics is named, with the remedy', () => {
+  const o = origin();
+  o.day(1, 'a.js', 1);
+  o.git(o.bare, 'branch', 'flow', 'main');
+  assert.throws(() => update(o.clone(), 'main'), /origin has a branch flow, and Git takes no flow\/statistics beside it.*remedy: give the branch flow another name/);
 });
