@@ -3,7 +3,7 @@
 // raises the model or marks the card.
 // The kinds of a release: api-closed (the API takes no work now: no credits, the spend limit, billing), sign-in
 // (the API refused the sign-in), setup (Claude Code or the project's agent_setup failed), agent (the agent did not
-// acknowledge), platform (GitHub, the Claude API or the agent program failed). A stop has the kind budget when the run's budget ran out. An api-closed release is never a failure
+// acknowledge), platform (GitHub, the Claude API or the agent program failed, or the job came near its last hour). A stop has the kind budget when the run's budget ran out. An api-closed release is never a failure
 // of the card: no step up of the model, no mark with-person, and it counts toward nothing (the person, 21 Dec).
 
 const { API_CLOSED } = require('../../api.js');
@@ -34,7 +34,7 @@ function verdict(result, problems, budget) {
   if (low.includes('token exchange failed') || low.includes('authentication_error')) return { how: 'released', kind: 'sign-in', why: 'the API refused the sign-in' };
   if (low.includes('not logged in')) return { how: 'released', kind: 'sign-in', why: 'the agent found no sign-in to the API' };
   if (result.subtype === 'error_max_budget_usd') return { how: 'stopped', kind: 'budget', why: `the run's budget of $${Number(budget).toFixed(2)} was used up before the work was done` };
-  if (result.out_of_time) return { how: 'stopped', kind: 'time', why: 'the time limit work_minutes passed before the work was done' };
+  if (result.out_of_time) return { how: 'released', kind: PLATFORM, why: 'GitHub ends each job after its hours, and the run came near that end (work_minutes) before the work was done' };
   const status = Number(result.api_error_status) || 0;
   if (status === 404) return { how: 'released', kind: PLATFORM, why: `the API does not know the model or the address (404: ${said.slice(0, 200)}); remedy: node flow.html platform names a model that is retired` };
   if (status === 408 || status === 429 || status >= 500 || ((result.is_error || !result.ended) && UNREACHED.test(low))) {
@@ -44,10 +44,10 @@ function verdict(result, problems, budget) {
   return { how: 'stopped', why: `the agent ended with an error (${result.subtype || 'no result'})` };
 }
 
-// The cost line of a report.
+// The cost line of a report. The minutes stand in the log of the job alone: no issue holds a measured time.
 function costLine(result) {
   if (!result || result.cost_usd === undefined || result.cost_usd === null) return 'Cost: not reported.';
-  return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns, ${result.minutes ?? '?'} min.`;
+  return `Cost: $${Number(result.cost_usd).toFixed(2)} of API credits, ${result.turns ?? '?'} turns.`;
 }
 
 module.exports = { verdict, costLine, apiClosed, PLATFORM, RELEASES };

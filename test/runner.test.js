@@ -232,7 +232,7 @@ test('R7.d: the verdict: done; released for an API that takes no work (api-close
     { ended: true, is_error: true, api_error_status: 429 }, { ended: true, is_error: true, api_error_status: 529 }, { ended: true, is_error: true, result: 'API Error: Connection error.' }]) {
     assert.deepStrictEqual([verdict(r, [], 1).how, verdict(r, [], 1).kind], ['released', 'platform'], JSON.stringify(r));
   }
-  assert.deepStrictEqual([verdict({ ended: false, out_of_time: true, exit: 143 }, [], 1).how, verdict({ ended: false, out_of_time: true }, [], 1).kind], ['stopped', 'time']);
+  assert.deepStrictEqual([verdict({ ended: false, out_of_time: true, exit: 143 }, [], 1).how, verdict({ ended: false, out_of_time: true }, [], 1).kind], ['released', 'platform'], 'a run that comes near the end of its job is no failure of the card');
   assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_turns' }, [], 1).how, 'stopped');
   assert.strictEqual(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 20).how, 'stopped');
   assert.match(verdict({ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, [], 100).why, /\$100\.00/);
@@ -263,7 +263,8 @@ test('R7.a: a design handed in is pushed, and its outcome is signed for watch', 
   assert.strictEqual(await runner.handIn(ctx), 0);
   assert.strictEqual(writes[0][0], 'push');
   assert.match(writes[0][3].note, /^Handed in by the runner \(design\)\.\n\nDesign written\./);
-  assert.match(writes[0][3].note, /Cost: \$3\.46 of API credits, 40 turns, 12 min/);
+  assert.match(writes[0][3].note, /Cost: \$3\.46 of API credits, 40 turns\. Run: /);
+  assert.doesNotMatch(writes[0][3].note, /\bmin\b/, 'no issue holds a measured time');
   assert.deepStrictEqual(ctx.outcome, { number: 1, outcome: 'handed in (design)', why: '', kind: '' });
   assert.strictEqual(ctx.state.state, 'done');
 });

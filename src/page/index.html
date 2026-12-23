@@ -197,7 +197,8 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
   A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
   `!` marks an important row; leave it empty otherwise. The Field report has the header
-  `| ID | Question | ! | Answer |`, and every row has an answer.
+  `| ID | Question | ! | Answer |`, and every row has an answer. At its end stands `### Run`: the tool writes there where the time
+  went, in shares of the run. No worker writes that part, and no row names minutes.
 - **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
   the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
   deviation; it goes in the chapter's text.

@@ -12,7 +12,7 @@ const bless = require('../src/template/bless.js');
 const answers = require('../src/answers.js');
 const sha256 = require('../src/sha256.js');
 const act = require('../src/node/act.js');
-const { fake, issue, body: BODY } = require('./fixtures/acts/github.js');
+const { fake, issue, body: BODY, handedIn } = require('./fixtures/acts/github.js');
 
 const L = acts.labelOf;
 let gapsFor = () => [];
@@ -637,7 +637,7 @@ test('R4.b: a session\'s build is handed in only with its commits on GitHub, or 
 });
 
 // A card whose Design brings a test, and a build of it that did more than that.
-const TESTED = BODY.replace('Bottom line: 14 errors', `### Tests\n\n${'```'}go se/internal/log/id_test.go\npackage log\n${'```'}\n\nBottom line: 14 errors`).replace('| D2 | Does it change a contract? | no | | No |', '| D2 | Does it change a contract? | yes | | `vc/log` gets an ID |');
+const TESTED = handedIn.replace('Bottom line: 14 errors', `### Tests\n\n${'```'}go se/internal/log/id_test.go\npackage log\n${'```'}\n\nBottom line: 14 errors`).replace('| D2 | Does it change a contract? | no | | No |', '| D2 | Does it change a contract? | yes | | `vc/log` gets an ID |');
 // The row that each update of a text brings.
 const V = '\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-22 | Build | | It is built. |\n';
 const b64 = (t) => ({ encoding: 'base64', content: Buffer.from(t).toString('base64').replace(/(.{8})/g, '$1\n') });

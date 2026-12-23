@@ -40,6 +40,7 @@ const R = require('./ref.js');
 const template = require('./template/index.js');
 const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
+const runPart = require('./template/run-part.js');
 const kept = require('./template/kept.js');
 const edited = require('./template/edited.js');
 const claimOwner = require('./owner.js');
@@ -144,7 +145,10 @@ const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(templ
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
-const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body)));
+const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body), card.state === 'build' ? minutes(body) : []));
+
+// The rows of the Field report that say where the time went, with a measured time in them: the part Run has the shares, and no issue holds minutes.
+const minutes = (body) => runPart.timedRows(body).map((r) => `row ${r.id} names a measured time ("${r.time}"): an issue holds none; remedy: name the step and why; the tool writes the shares into ### ${runPart.PART.name}`);
 
 // What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
 // blockers, for the links on GitHub are made with the card, and a push makes none; and of a step who does it and whether it needs a bless.

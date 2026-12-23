@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 
 const body = fs.readFileSync(path.join(__dirname, 'card.md'), 'utf8');
+// As a build hands it in: a hand-in with a measured time is refused (SPEC R4.h). The file keeps its times, for SE recorded the hashes of its text.
+const handedIn = body.replace('Work 41 min, overhead 12 min, lost 9 min: a merge', 'Lost: a merge');
 
 // A recorded issue: GET /repos/o/r/issues/<n>.
 function issue(number, labels, over = {}) {
@@ -39,4 +41,4 @@ function fake(answers = {}) {
   return { request, calls, writes, repo: { owner: 'o', name: 'r', full: 'o/r' } };
 }
 
-module.exports = { fake, issue, body };
+module.exports = { fake, issue, body, handedIn };

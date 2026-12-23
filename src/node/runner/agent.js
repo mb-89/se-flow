@@ -28,9 +28,11 @@ function args({ prompt, model, effort, budget, settings, turns }) {
   return a;
 }
 
-// Reads the agent's stream, line by line, into the report the hand-in needs.
-function reader(log) {
+// Reads the agent's stream, line by line, into the report the hand-in needs. The stream says no times: each line gets the time at which it came,
+// and `record` takes what src/template/run-part.js measures. `alive` says in the log which step still runs.
+function reader(log, record = []) {
   const report = { ended: false };
+  const open = new Map();
   const note = (text) => {
     if (!log) return;
     const t = new Date().toISOString().slice(11, 19);
@@ -42,12 +44,21 @@ function reader(log) {
     if (m.type === 'system' && m.subtype === 'init') {
       report.model = m.model;
       report.plugins = (m.plugins || []).map((p) => p.name);
+    } else if (m.type === 'user' && m.message) {
+      record.push({ at: Date.now(), type: m.type, message: m.message });
+      for (const b of Array.isArray(m.message.content) ? m.message.content : []) if (b.type === 'tool_result') open.delete(b.tool_use_id);
     } else if (m.type === 'assistant' && m.message) {
+      record.push({ at: Date.now(), type: m.type, message: m.message });
       for (const b of m.message.content || []) {
         if (b.type === 'text' && b.text.trim()) note(b.text);
-        else if (b.type === 'tool_use') note(`${b.name}: ${(b.input && (b.input.command || b.input.file_path || b.input.pattern)) || ''}`);
+        else if (b.type === 'tool_use') {
+          const step = `${b.name}: ${(b.input && (b.input.command || b.input.file_path || b.input.pattern)) || ''}`;
+          open.set(b.id, step);
+          note(step);
+        }
       }
     } else if (m.type === 'result') {
+      if (m.usage) record.usage = m.usage;
       Object.assign(report, {
         ended: true, is_error: !!m.is_error, subtype: m.subtype, cost_usd: m.total_cost_usd, turns: m.num_turns,
         minutes: Math.round((m.duration_ms || 0) / 60000), api_error_status: m.api_error_status,
@@ -55,13 +66,17 @@ function reader(log) {
       });
     }
   }
-  return { report, line };
+  const alive = () => note(`still running: ${[...open.values()][0] || 'the agent thinks or writes'}`);
+  return { report, line, alive };
 }
+// A step has no time limit, so it says once a minute that it lives.
+const ALIVE_MS = 60000;
 
 // Runs the agent to its end. `run.spawnImpl` replaces child_process.spawn in a test. A program the agent left may hold the
 // output open after the agent has ended: `grace` ms after its end nobody waits for it.
-function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn, grace = 5000 }) {
-  const { report, line } = reader(log);
+function work({ prompt, tree, model, effort, budget, settings, turns, log, command = 'claude', spawnImpl = spawn, grace = 5000, record = [] }) {
+  const { report, line, alive } = reader(log, record);
+  record.push({ at: Date.now(), type: 'start' });
   return new Promise((resolve) => {
     let child;
     try {
@@ -83,10 +98,13 @@ function work({ prompt, tree, model, effort, budget, settings, turns, log, comma
       rest = parts.pop();
       parts.forEach(line);
     });
-    child.on('error', (e) => resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }));
+    const ticks = setInterval(alive, ALIVE_MS);
+    ticks.unref();
+    child.on('error', (e) => { clearInterval(ticks); resolve({ ...report, ended: false, crash: `${e.name}: ${e.message}`.slice(0, 2000) }); });
     let waits = null;
     const end = (code) => {
       clearTimeout(waits);
+      clearInterval(ticks);
       for (const s of streams) s.destroy();
       if (rest) line(rest);
       rest = '';

@@ -2,6 +2,7 @@
 // every gap. Where the setting red_tests is on, the tests of the Design run first (src/node/red.js). A session's build must be on GitHub first: --nothing-changed says that there is no commit. A build's push opens its pull request from the branch work/<id>.
 const act = require('../node/act.js');
 const { CARD, FILE } = require('../node/cli-args.js');
+const transcript = require('../node/transcript.js');
 const project = require('../node/project.js');
 const { listOf } = require('../template/checks.js');
 const { red, startOf } = require('../node/red.js');
@@ -29,7 +30,7 @@ module.exports = {
       if (!ofCheckout(repo, process.env)) throw new Error(`${root} is no checkout of ${repo}, and the tests of the Design run in one; expected the project's checkout; remedy: run push there, or name its folder in FLOW_PROJECT`);
       return red(text, { dir: root, base: startOf(root, card.marks.provisional ? values.provisional_branch : base, card.state === 'build' ? localTip(repo, branchOf(card)) || undefined : undefined) });
     };
-    const out = await act.run(n, 'push', { body, built, base, role, dry: a['dry-run'], tests, contracts: listOf(values.contracts), provisional_branch: values.provisional_branch, ...(tests ? { prove } : {}) }, { repoName: a.repo });
+    const out = await act.run(n, 'push', { body, built, measured: transcript.measured, base, role, dry: a['dry-run'], tests, contracts: listOf(values.contracts), provisional_branch: values.provisional_branch, ...(tests ? { prove } : {}) }, { repoName: a.repo });
     return act.report(out, a.json, 'Handed in');
   },
 };

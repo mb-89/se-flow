@@ -2327,9 +2327,9 @@ test('T72m on a phone no table of a card scrolls to the side or is cut: the rows
   const rows = (cell, all) => all.map((r) => '<tr>' + r.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>').join('');
   const tableOf = (head, ...body) => '<table><thead>' + rows('th', [head]) + '</thead><tbody>' + rows('td', body) + '</tbody></table>';
   const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file.', '']);
-  const two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
+  const run = tableOf(['#', 'At', 'Share', 'Step', 'For'], ['1', '3 %', '&lt;1 %', '<code>Bash: go test ' + word + '</code>', 'Run the tests of the hub, for the change of its door'], ['2', '40 %', '18 %', '<code>Read: ' + word + '</code>', '']), two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
   const rowsOf = tableOf(['ID', 'Question', 'Met', '!', 'Evidence'], ['O1', 'Is it one thing?', 'yes', '', 'It is.'], ['O2', 'Which checks show it is done?', 'partly', '', 'the check <code>' + word + '</code> passes, and ' + word]);
-  fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + two + small });
+  fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + run + two + small });
   for (const view of ['queues', 'mvp']) {
     const { page, ctx } = await open(b, fake, { poll: 60000, view, viewport: { width: 1280, height: 900 } });
     await ready(page);
@@ -2346,7 +2346,7 @@ test('T72m on a phone no table of a card scrolls to the side or is cut: the rows
       }));
     };
     const desk = await look(1280);
-    eq(desk.map((t) => t.stacked).join(), 'false,false,false,false', view + ': a wide page keeps each table');
+    eq(desk.map((t) => t.stacked).join(), 'false,false,false,false,false', view + ': a wide page keeps each table');
     for (const width of [360, 390, 430]) {
       const got = await look(width);
       eq(got.length, desk.length, view + ' at ' + width + ' px');
