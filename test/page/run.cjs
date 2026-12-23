@@ -5398,6 +5398,73 @@ test('R5.e: each repository has its own numbers; a finger on a chart shows its d
   }
 });
 
+const saved = (page) => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('se-flow-statistics', 1); r.onsuccess = () => { const q = r.result.transaction('state').objectStore('state').get('acme/proj'); q.onsuccess = () => ok(q.result || null); }; }));
+// The files of a repository change at random, and clicks fall in between: each day counts as the texts do. RANDOM_HISTORIES: how many.
+test('R5.e: random histories, with clicks in between, count as the texts do', async (b, fake) => {
+  seedStates(fake);
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const paths = ['a.go', 'a_test.go', 'src/a.go', 'src/a_test.go', 'src/x/a.go', 'src/x/a_test.go', 'lib/x/a.go', 'lib/x/a_test.go', 'test/a.go', 'test/x/a.go', 'src/vendor/a.go', 'src/x/y/b.js', 'test/x/y/b.js', 'README.md', 'src/data.cue', 'test/data.cue', 'spec/x/a.go'];
+  const some = (n, make) => Array.from({ length: n }, make).join('');
+  const textOf = () => some(rnd(4), () => 'x' + rnd(2) + '\n') + some(rnd(3), () => (rnd(2) ? 'func TestA(t *testing.T) {}\n' : "test('x', f);\n"));
+  const begins = { go: /^func Test/, js: /^test\(/ };
+  const countOf = (files) => {
+    const sum = { lines: 0, testLines: 0, tests: 0 };
+    for (const [p, s] of Object.entries(files)) {
+      if (/\.md$|(^|\/)vendor\//.test(p)) continue;
+      const lines = s.split('\n').slice(0, -1), isTest = /(^|\/)(test|spec)\/|_test\.go$/.test(p), begin = begins[p.split('.').pop()];
+      sum[isTest ? 'testLines' : 'lines'] += lines.length;
+      if (isTest && begin) sum.tests += lines.filter((l) => begin.test(l)).length;
+    }
+    return sum;
+  };
+  const texts = new Map(), folders = new Map();
+  const put = (files, under = '') => {
+    const kids = new Map();
+    for (const [p, s] of Object.entries(files)) if (p.startsWith(under)) {
+      const [name, ...more] = p.slice(under.length).split('/');
+      if (more.length) { if (!kids.has(name)) kids.set(name, { name, oid: put(files, under + name + '/'), text: null }); continue; }
+      const oid = s === '' ? STATS.EMPTY : idOf('text ' + s);
+      texts.set(oid, Buffer.from(s));
+      kids.set(name, { name, oid, text: Buffer.from(s) });
+    }
+    const all = [...kids.values()], oid = idOf('tree ' + JSON.stringify(all.map((x) => [x.name, x.oid]).sort()));
+    folders.set(oid, all);
+    return oid;
+  };
+  const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
+  await ready(page);
+  const wrong = [], DAYS = 6;
+  let checked = 0;
+  for (let h = 0; h < Number(process.env.RANDOM_HISTORIES || 20); h++) {
+    await page.evaluate(() => document.getElementById('s-clear').click());
+    await page.waitForFunction(() => !document.querySelector('.chart'));
+    let files = {};
+    const commits = [], want = {};
+    for (let d = 0; d < DAYS; d++) for (let k = 0, n = 1 + rnd(2); k < n; k++) {
+      files = { ...files };
+      for (let i = 0, m = 1 + rnd(3); i < m; i++) {
+        const p = paths[rnd(paths.length)], act = rnd(6), there = Object.keys(files);
+        if (act === 0) delete files[p]; else if (act === 1 && there.length) files[p] = files[there[rnd(there.length)]]; else files[p] = textOf();
+      }
+      const date = new Date(Date.now() - (DAYS - 1 - d) * 86400000 - (k ? 0 : 1000)).toISOString();
+      commits.unshift({ sha: idOf(h + ' ' + commits.length + JSON.stringify(files)), top: put(files), date, parents: commits.length ? [commits[0].sha] : [] });
+      want[STATS.dayOf(date)] = countOf(files);
+      if (rnd(3) !== 0 && d < DAYS - 1) continue;
+      fake.git = { commits: commits.slice(), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
+      await updated(page);
+      const { points } = await saved(page);
+      for (const p of points) {
+        const x = want[p.day];
+        checked += 1;
+        if (p.lines !== x.lines || p.testLines !== x.testLines || (p.tests != null && p.tests !== x.tests)) wrong.push(`history ${h}: ${JSON.stringify(p)}, want ${JSON.stringify(x)}`);
+      }
+    }
+  }
+  eq(wrong.slice(0, 3).join('; '), '', `each of ${checked} days`);
+  assert(checked > 50, 'days were checked: ' + checked);
+});
+
 // Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.
 const sideways = (page) => page.evaluate(() => {
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');
