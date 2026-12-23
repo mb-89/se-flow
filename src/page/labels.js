@@ -23,6 +23,8 @@ module.exports = {
   URGENT: card.labelOf('urgent'),
   // The next phase needs the person while it runs.
   WITH_PERSON: card.labelOf('with-person'),
+  // The states in which a card waits for the person.
+  PERSONS: def.states.filter((s) => s.person).map((s) => card.labelOf(s.id)),
   // The iteration: ITER + a number (SE's).
   ITER: 'se:iter-',
 };

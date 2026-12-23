@@ -143,16 +143,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   "figures and diagrams should be centered". (UC5, UC2)
 - e. The design of the page is the person's: nobody changes what it shows unless they ask. Its tabs are MVP, List,
   Plan and Statistics. MVP is the first tab and shows one card, the most important one, in full. Around the card stand the tabs, the
-  drop-down of the repositories, the menu and the buttons, and no other text. Statistics (23 Dec: "a list of statistics ... over time
-  filled from Git", "you would not update automatically") shows three charts of a repository over its days: the open and the finished issues,
-  the lines of code and of the tests, and the number of tests. Code is what people of the project write to run, so documents, pages,
-  generated and foreign files are left out. It asks GitHub only when the person clicks Update, says when that was last, and keeps
-  the numbers on the device, never in Git: the issues tell the burn-down, and Git the rest at the last commit of each day. A click loads only
-  what the charts need (23 Dec: "you only download what you need"): times of issues, the numbers of lines that GitHub has, the folders that no
-  other day had. Only the number of tests needs texts, so a click counts it for its newest day, and that chart grows by the days of the clicks.
+  drop-down of the repositories, the menu and the buttons, and no other text. Statistics shows one repository over its days, and asks GitHub only when the
+  person clicks Update (23 Dec: "a list of statistics ... over time filled from Git", "you would not update automatically"). First the
+  burn-down ("to me, the burn down chart is the most useful"): the open issues of the plan, and for each day the new, the finished and the
+  dropped ones; over it the day we arrive, as a range that counts new issues, or that there is no end at this pace. Finished has the person's
+  yes; a dropped issue is in no pace. Then what waits for the person, what agents can start, what lies in the backlog, how long the check on
+  the main branch takes, the lines of code, what the repository takes at GitHub with its branches and history (23 Dec: "how big is that thing, and does it make
+  sense?"; its row asks for the largest folders and files when it opens), and the number of tests. Code is what people of the project write to run, so documents, pages,
+  generated and foreign files are left out; it is read at the last commit of each day, and the tests are counted for the day of a click. One
+  sign, "Clean up", stands under the headline when that check takes too long: over 10 minutes on two days, or over 5 for a week, until a day
+  has 5 or less. All numbers stay on the device, never in Git. A click loads only what these need ("you only download what you need").
   The lines are GitHub's own count, which may take one more for the end of a text: the texts that the page reads tell that. A last line without
-  an end is a line, but where GitHub takes one more, it is none. Where GitHub does not give the lines or the tests, the burn-down is there, the
-  old numbers end at their day, and one line says why. (UC5)
+  an end is a line, but where GitHub takes one more, it is none. Where GitHub does not give one part, the others are
+  there, the old numbers of that part stay with their day, and one line says why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what changed. The
   person's own answers stand among them as "Your action", each above the version that waited when it was given, by the times
   of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to its date, event, author
