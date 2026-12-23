@@ -449,8 +449,10 @@ test('R7.h: the hand-in takes the claim from GitHub: a card that somebody else h
 });
 
 test('R4.b: a hand-in keeps the id that names the branch, and says what it took from the person\'s text', async () => {
-  const handIn = async (card, meanwhile = () => {}) => {
+  const handIn = async (card, meanwhile = () => {}, yes = false) => {
     const world = await build();
+    const { body, notes } = world.issues[7];
+    if (yes) notes.unshift({ ...notes[0], id: 0, body: bless.record({ tab: 'input', act: 'bless', body }) });
     let did = false;
     try {
       await start(workflows.runner(), world, { agent: `${COMMIT}sed ${card} .flow-runner/in/card.md > "$OUT/card.md"`, dies: (job) => { if (job === 'hand-in' && !did) { did = true; meanwhile(world.issues[7]); } return false; } });
@@ -462,8 +464,12 @@ test('R4.b: a hand-in keeps the id that names the branch, and says what it took 
   assert.match(why, /front matter id was "ER1\.4" and is "OTHER\.1": a hand-in keeps it/);
   assert.match((await handIn('-e "s/^template: .*/template: milestone/" -e "/^template_version/d"'))[1], /front matter template was "work-item" and is "milestone"/);
   const [, plain] = await handIn('""');
-  assert.doesNotMatch(plain, /changes the text the person blessed|The text of the card changed/);
-  assert.match((await handIn('"s/^Bottom line: .*/Bottom line: rewritten./"'))[1], /This hand-in changes the text the person blessed/);
+  assert.doesNotMatch(plain, /is not as the person blessed it|changes the text the person blessed|The text of the card changed/);
+  assert.match((await handIn('"s/^Bottom line: .*/Bottom line: rewritten./"'))[1], /This hand-in changes the text the person blessed/, 'with no yes that holds it is only said');
+  // SE's F56.b: the runner's hand-in is refused as every other one is.
+  const [still, frozen] = await handIn('"s/^Bottom line: .*/Bottom line: rewritten./"', undefined, true);
+  assert.ok(!still.includes('se:wait-output'));
+  assert.match(frozen, /is not as the person blessed it.*\(input\.frozen\)/);
   assert.match((await handIn('""', (i) => { i.body = i.body.replace('\n## Design', '\nAlso count the logs.\n\n## Design'); }))[1], /The text of the card changed while the work went on/);
 });
 

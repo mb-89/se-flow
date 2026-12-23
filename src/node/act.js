@@ -15,6 +15,8 @@ const { trusted } = answers;
 const acts = require('../acts.js');
 const template = require('../template/index.js');
 const kept = require('../template/kept.js');
+const edited = require('../template/edited.js');
+const bless = require('../template/bless.js');
 const privates = require('../private.js');
 const forwards = require('../forward.js');
 const travel = require('../travel.js');
@@ -163,8 +165,8 @@ function gateText(problems, did) {
 
 const problemsOf = (body, state) => template.gaps(body, state || 'backlog');
 
-// The gate on writes from outside (a person on the web, a tool se-flow does not guard). For one issue event:
-// a failing new card is closed as not planned; a failing edit of the body goes back to the body before it, where
+// The gate on writes from outside (a person on the web, a tool se-flow does not guard). An edit of a blessed design is undone, too. For
+// one issue event: a failing new card is closed as not planned; a failing edit of the body goes back to the body before it, where
 // that one passed; one comment of the gate names the problems, and says so once the body passes again.
 // Events wait in a queue: the gate judges the card as it is now, and leaves a text newer than its event to that text's
 // own event. New is an issue that opens, or one that gets the label of a card; any other label moves a card that was there.
@@ -178,6 +180,7 @@ async function gate(event, how = {}) {
   if (!ours(issue) || issue.body !== seen.body) return [];
   const card = acts.cardOf(issue);
   const problems = problemsOf(issue.body, card.state);
+  const said = await comments(request, n);
   let did = '';
   const labelled = event.action === 'labeled' && [def.github.card, def.github.milestone].includes((event.label || {}).name);
   if (problems.length && (event.action === 'opened' || labelled)) {
@@ -190,12 +193,29 @@ async function gate(event, how = {}) {
       await request('PATCH', `issues/${n}`, { body: before });
       did = 'The edit is undone: the body is back to the one before it, which passed.';
     } else did = 'The body before the edit failed too, so it stays.';
+  } else if (event.action === 'edited' && event.changes && event.changes.body) {
+    await outside(request, card, event.changes.body.from || '', said);
   }
-  const mine = (await comments(request, n)).filter((c) => trusted(c) && String(c.body || '').startsWith(HEAD + ':'));
+  const mine = said.filter((c) => trusted(c) && String(c.body || '').startsWith(HEAD + ':'));
   const text = gateText(problems, did);
   if (mine.length && mine[mine.length - 1].body !== text) await request('PATCH', `issues/comments/${mine[mine.length - 1].id}`, { body: text });
   else if (!mine.length && problems.length) await request('POST', `issues/${n}/comments`, { body: text });
   return problems;
+}
+
+// An edit that passes the template: one of the blessed text goes back, and one of a text that somebody works on is kept in a comment, so
+// that the hand-in cannot lose it unseen (src/template/edited.js). The gate's own writes start no workflow.
+async function outside(request, card, before, said) {
+  const write = (body) => request('POST', `issues/${card.number}/comments`, { body: answers.marked(body) });
+  const frozen = bless.frozenChange(before, card.body, said, card.state);
+  const hides = privates.gaps(before, card.body).length;
+  if (frozen && !hides) {
+    await request('PATCH', `issues/${card.number}`, { body: before });
+    await write(`The edit is undone: ${frozen}`);
+  } else if (['design', 'build'].includes(card.state) || frozen) {
+    const text = edited.note(before, card.body);
+    if (text) await write(text);
+  }
 }
 
 module.exports = { read, mayGoOut, parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };

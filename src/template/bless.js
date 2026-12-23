@@ -14,7 +14,8 @@ const B = require('../body.js');
 const sha256 = require('../sha256.js');
 const template = require('./index.js');
 const { isWorkItem, sayings, TEMPLATE } = require('./checks.js');
-const { MARK } = require('../answers.js');
+const answers = require('../answers.js');
+const { MARK } = answers;
 
 const CLOSE = '--' + '>';
 
@@ -78,4 +79,24 @@ function standsFor(body, rec) {
   return !!rec.part_sha256 && rec.part_sha256 === sha256(blessedPart(b, rec.tab || 'input'));
 }
 
-module.exports = { TAB, blessedPart, rowsOf, record, standsFor };
+// Whether the yes of the person to the design holds now (SE's F56.b): from their bless on, until the issue goes back to its design.
+// An issue that was sent back from its result keeps it. comments: of the issue, or null where they are not read.
+const HELD = ['input-blessed', 'build', 'wait-output', 'done'];
+function heldBy(comments, state) {
+  const all = answers.records(comments).filter((r) => !r.bad);
+  const input = all.filter((r) => r.tab === 'input').pop();
+  const last = all[all.length - 1];
+  return input && (HELD.includes(state) || (state === 'sent-back' && last.tab === 'output')) ? input : null;
+}
+
+// Whether the text from `before` to `after` changes what the person said yes to, while that yes holds: null, or the refusal. A yes that
+// did not fit the text before freezes nothing, and neither does one that names no hash.
+function frozenChange(before, after, comments, state) {
+  const yes = heldBy(comments, state);
+  if (!yes || !(yes.part_sha256 || yes.body_sha256) || !standsFor(before, yes) || standsFor(after, yes)) return null;
+  // An old yes names the whole text alone: then its part is compared.
+  if (!yes.part_sha256 && blessedPart(before, 'input') === blessedPart(after, 'input')) return null;
+  return 'the front matter, the Overview or the Design is not as the person blessed it; expected the blessed text until the issue goes back to its design (input.frozen); remedy: keep that text, and write what differs as a row of Deviations in the Implementation; where the design itself is wrong, the person sends it back';
+}
+
+module.exports = { TAB, blessedPart, rowsOf, record, standsFor, frozenChange };

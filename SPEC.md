@@ -149,6 +149,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   one: a row of Deviations that names the file in backticks and says why, which the refusal prints ready to fill. At 300 files, the
   most that GitHub names, a deviation says "more than 300 files". Then `push` writes `### Changes` as the first part of the Implementation, a line
   for each file with the lines added and removed. (UC4, UC5)
+- g. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the bless until the issue goes back to
+  its design. A hand-in that changes them is refused, and the gate undoes an edit from outside and says so. Rows of Versions, the Implementation
+  and the Field report are free. The person's text of a bless with changes stands in the first commit of the build; the design
+  itself stays, and the Implementation says where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
+  longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back

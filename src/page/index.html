@@ -295,7 +295,8 @@ An answer from any GitHub login counts. The cockpit shows who wrote it, and the 
    version: put the issue back to `se:wait-input` or `se:wait-output` and say so in a comment.
 4. Act on `tab` and `act`:
    - `input` and `bless`: remove `se:input-blessed`, add `se:build`, build.
-   - `input` and `bless-with-changes`: apply the person's text to the design input, then go on as for `bless`.
+   - `input` and `bless-with-changes`: leave the design input as it is blessed. Go on as for `bless`, build by the person's text
+     too, and say in the Implementation where you did.
    - `output` and `bless` or `bless-with-changes`: apply any changes, merge the work; the integrator closes the
      issue.
    - `send-back` (either tab): read the person's text, remove `se:sent-back`, add `se:design` (design input) or
