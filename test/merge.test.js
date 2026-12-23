@@ -44,6 +44,19 @@ test('R5.o: an output is accepted by one rule: its design has the yes, its check
   assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /wait: the person sent it back before/);
 });
 
+test('R5.o: a yes that a session wrote starts a design; on an output it counts only with the words of the person about that issue', () => {
+  const say = (text, tab = 'output') => answers.newest([yes(tab, PLAIN, 1, { by: 'session', text })]);
+  const words = 'The person said in the chat: "take 7 as it is, it looks good" (#7).';
+  assert.strictEqual(answers.heard(say(words), 7), true);
+  assert.strictEqual(answers.wordsOf(say(words)), '"take 7 as it is, it looks good"');
+  for (const [text, why] of [['Looks fine to me.', 'no word of the person'], ['The person said "go on with these" in the chat.', 'no issue is named'], [words.replace('#7)', '#77)'), 'another issue'], ['They said "ok" (#7).', 'one word is no sentence'], ['', 'nothing']]) assert.strictEqual(answers.heard(say(text), 7), false, why);
+  assert.strictEqual(answers.heard(say('', 'input'), 7), true, 'a design');
+  assert.strictEqual(answers.heard(answers.newest([yes('output', PLAIN, 1)]), 7), true, 'the person themselves');
+  assert.throws(() => bless.record({ tab: 'output', act: 'bless', by: 'session', number: 7, body: PLAIN, text: 'Looks fine.' }), /holds no word of the person about it; expected what they said, in quotation marks, and #7; remedy: ask the person/);
+  const j = merge.judge(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1, { by: 'session' })]), { files: inside, visible: LOOK, branch: true });
+  assert.deepStrictEqual([j.to, j.design], ['accept', 'session'], 'the rule decides, and the record does not call it the person\'s');
+});
+
 test('R5.o: a check that is not green, and a branch that is not there, go back to a worker once, and then to the person', () => {
   const red = PLAIN.replace('| yes | | Met:', '| partly | | Met:');
   assert.notStrictEqual(red, PLAIN);

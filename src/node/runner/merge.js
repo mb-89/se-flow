@@ -232,7 +232,7 @@ async function one(ctx, n) {
     const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
     const mine = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
     const why = byTheRule(card);
-    const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${got.design === 'rule' ? 'Its design started by the rule' : 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+    const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${{ rule: 'Its design started by the rule', session: 'A session let its design start, and says there on what word of the person' }[got.design] || 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
     if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
     await act(ctx, card, 'pass', { ...o, text });
     say(`#${n}: accepted by the rule: ${why}.`);
@@ -248,6 +248,7 @@ async function one(ctx, n) {
   const yes = answers.newest(card.comments);
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   if (provisional.unblessed(card, yes)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
+  if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
 
@@ -404,7 +405,7 @@ async function one(ctx, n) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
         const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip), yes: k ? answers.newest(x.card.comments) : said, issue: `${ctx.repo}#${x.card.number}`, steps: k ? [] : repo.steps(from, tip), squash: way === 'squash' })).reverse().filter(Boolean).join('\n');
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${yes.by === 'tool' && !yes.stands ? `accepted by the rule: ${byTheRule(card)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${yes.by === 'tool' && !yes.stands ? `accepted by the rule: ${byTheRule(card)}` : said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;
@@ -553,7 +554,9 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
     if (newest.id) ended(newest);
     if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
-    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.`);
+    // The round says on what ground each may go in: one with no yes waits for the person at the same moment.
+    const [yes, none] = [true, false].map((x) => cards.filter((i) => isDone(i) === x).map((i) => `#${i.number}`).join(', '));
+    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.${yes ? ` With their yes: ${yes}.` : ''}${none ? ` With no yes yet: ${none}; such an output goes in without the person only where the rule lets it (its checks are green, and nothing that they see has changed), and else it waits for them.` : ''}`);
     return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
   } catch (e) {
     if (![403, 404].includes(e.status)) throw e;

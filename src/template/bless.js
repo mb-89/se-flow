@@ -64,6 +64,7 @@ function record(a) {
   const both = a.both && /^bless/.test(a.act);
   if (both) rec.design = sha256(blessedPart(a.body, 'input'));
   const built = a.built && a.built.length ? `; built on it, so look at them too: ${a.built.join(', ')}` : '';
+  if (a.by === 'session' && a.number && !answers.heard({ ...a, text: a.text }, a.number)) throw new Error(`a session's yes to the output of #${a.number} holds no word of the person about it; expected what they said, in quotation marks, and #${a.number}; remedy: ask the person, or let them bless it on the page`);
   const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
   return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
 }
