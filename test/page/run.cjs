@@ -5133,10 +5133,22 @@ const DRAWN = {
   'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
   'f-git': { count: [2 + 2 * GIT, 1 + 2 * GIT] },
 };
+// The fonts it is drawn with: a text that just fits in one is too wide in the next. The machine's own; the one of GitHub's
+// page job, which has no Inter (DejaVu Sans; Verdana is as wide, where that is missing); and that one, 8 % wider.
+const FONTS = { 'its own font': '', 'DejaVu Sans': '100%', 'DejaVu Sans, 8 % wider': '108%' };
 test('R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too', async (b) => {
   assert(!require('../../src/page/draw.js').wrap('lease ends · tool', 12).some((l) => l.startsWith('·')), 'the dot stays with the part before it');
-  for (const dagre of [true, false]) {
-    const { page, ctx, errors } = await openDocs(b, { width: WIDTHS[0], height: 900 }, dagre);
+  // Every fault of every drawing is named at once.
+  const faults = [];
+  const holds = (c, msg) => { if (!c) faults.push(msg); };
+  const same = (x, y, msg) => holds(x === y, msg + ': got ' + JSON.stringify(x) + ', want ' + JSON.stringify(y));
+  for (const [font, size] of Object.entries(FONTS)) for (const dagre of [true, false]) {
+    // It opens at another width, so that the first width of the list draws anew, with the font.
+    const { page, ctx, errors } = await openDocs(b, { width: WIDTHS[0] + 50, height: 900 }, dagre);
+    if (size) {
+      await page.addStyleTag({ content: '@font-face { font-family: Inter; src: local("DejaVu Sans"), local("Verdana"); size-adjust: ' + size + ' }' });
+      assert(await page.evaluate(async () => (await document.fonts.load('13px Inter')).length), 'the font DejaVu Sans or Verdana is not on this machine; expected one; remedy: install fonts-dejavu-core');
+    }
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -5169,25 +5181,26 @@ test('R1.d: each drawing of the flow page fits every width, stands in the middle
           over: boxes.flatMap((p, i) => boxes.slice(i + 1).filter((q) => over(p.r, q.r)).map((q) => p.id + ' and ' + q.id)),
         };
       }));
-      eq(got.map((d) => d.id).sort().join(), Object.keys(DRAWN).sort().join(), 'the drawings');
+      same(got.map((d) => d.id).sort().join(), Object.keys(DRAWN).sort().join(), 'the drawings');
       for (const d of got) {
-        const where = d.id + ' at ' + width + ' px' + (dagre ? '' : ' without dagre') + ': ', want = DRAWN[d.id];
-        assert(d.left >= 0 && Math.abs(d.left - d.right) <= 2, where + 'not in the middle: ' + d.left + ' left, ' + d.right + ' right');
-        assert(d.small >= 11 - 0.01, where + 'text of ' + d.small + ' px');
-        assert(!d.out, where + 'something lies outside the drawing');
-        eq(d.over.join('; '), '', where + 'boxes or labels that lie over each other');
-        eq(d.loose.join('; '), '', where + 'lines that miss the outline of a decision');
-        if (width >= 390) eq(d.alone.join('; '), '', where + 'words that stand alone');
-        if (want.count) eq(d.nodes.length + ' ' + d.edges.length, want.count.join(' '), where + 'its steps and moves');
+        const where = d.id + ' at ' + width + ' px in ' + font + (dagre ? '' : ' without dagre') + ': ', want = DRAWN[d.id];
+        holds(d.left >= 0 && Math.abs(d.left - d.right) <= 2, where + 'not in the middle: ' + d.left + ' left, ' + d.right + ' right');
+        holds(d.small >= 11 - 0.01, where + 'text of ' + d.small + ' px');
+        holds(!d.out, where + 'something lies outside the drawing');
+        same(d.over.join('; '), '', where + 'boxes or labels that lie over each other');
+        same(d.loose.join('; '), '', where + 'lines that miss the outline of a decision');
+        if (width >= 390) same(d.alone.join('; '), '', where + 'words that stand alone');
+        if (want.count) same(d.nodes.length + ' ' + d.edges.length, want.count.join(' '), where + 'its steps and moves');
         else {
-          eq(d.nodes.slice().sort().join(), want.nodes.map((n) => n.id || n).sort().join(), where + 'its steps');
-          eq(d.edges.join(), typeof want.edges[0] === 'string' ? want.edges.join() : moves(want.edges).join(), where + 'its moves');
+          same(d.nodes.slice().sort().join(), want.nodes.map((n) => n.id || n).sort().join(), where + 'its steps');
+          same(d.edges.join(), typeof want.edges[0] === 'string' ? want.edges.join() : moves(want.edges).join(), where + 'its moves');
         }
       }
     }
-    eq(JSON.stringify(errors), '[]', 'no page errors');
+    same(JSON.stringify(errors), '[]', 'no page errors');
     await ctx.close();
   }
+  assert(!faults.length, faults.length + ' faults:\n' + faults.join('\n'));
 });
 
 // Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.

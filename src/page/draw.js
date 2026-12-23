@@ -20,12 +20,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // the dot between two parts stays with the part before it.
 function wrap(text, n) {
   const words = String(text).replace(/ ·/g, '\u00a0·').split(' ');
-  // From the last word back: the best lines for the rest of the text, by their number and then by their squares.
+  // From the last word back: the best lines for the rest of the text: by their number, then the words that stand alone, then by their squares.
   const best = [];
   best[words.length] = { cost: 0, lines: [] };
   for (let i = words.length - 1; i >= 0; i--) {
     for (let j = i + 1, line = words[i]; j <= words.length && (j === i + 1 || line.length <= n); line += ' ' + words[j++]) {
-      const cost = 1e6 + line.length ** 2 + best[j].cost;
+      const cost = 1e6 + (line.includes(' ') ? 0 : 1e4) + line.length ** 2 + best[j].cost;
       if (!best[i] || cost <= best[i].cost) best[i] = { cost, lines: [line, ...best[j].lines] };
     }
   }
