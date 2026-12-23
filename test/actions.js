@@ -105,6 +105,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];
       if (act[2]) return [200, { workflow_runs: world.runs.filter((r) => r.path.endsWith(`/${act[1]}`)) }];
       const r = world.runs.find((x) => String(x.id) === act[3]);
+      // GitHub shows a new run a moment after it gave its id (`late`: the reads of a check that come too early).
+      if (r && world.late && !act[4] && r.path.endsWith('/check.yml')) { world.late -= 1; return [404, { message: 'Not Found' }]; }
       return act[4] ? [200, { jobs: world.jobs && r.path.endsWith('/check.yml') ? world.jobs(r) : [{ id: r.id, name: 'check', conclusion: r.conclusion, steps: [{ name: 'Tests', conclusion: r.conclusion }] }] }] : r ? [200, r] : [404, { message: 'Not Found' }];
     }
     // The annotations of a job, from the lines it printed (`printed`: by the run's id).

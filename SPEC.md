@@ -217,7 +217,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them in one line, with the proof. Only a branch that is gone, with work that the base does not hold, goes back. Where the base has moved, it starts again. So the rules of the base
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
-  most; then it waits for the person with one sentence. A yes with changes sends it back for the changes, and the new
+  most; then it waits for the person with one sentence. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
+  looks again. A yes with changes sends it back for the changes, and the new
   output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
   output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no

@@ -63,6 +63,24 @@ test('R7.c: start dispatches flow-runner.yml with the card and the ask, and watc
   assert.deepStrictEqual([r.ask, r.state, r.model], ['ab12cd', 'started', 'claude-sonnet-5-5']);
 });
 
+test('R5.o, R7.c: a run that was started a moment ago and that GitHub does not show yet is on its way; any other that is not there is an error', async () => {
+  let early = 1;
+  const json = (status, body) => new Response(JSON.stringify(body), { status });
+  const door = () => require('../src/node/runner/rest.js').door('o/r', 'x', { wait: async () => {}, fetchImpl: async (url, init) => {
+    if (init.method === 'POST') return json(200, { workflow_run_id: 7 });
+    if (/runs\/7$/.test(url) && !early) return json(200, { id: 7, status: 'queued' });
+    early = Math.max(0, early - 1);
+    return json(404, { message: 'Not Found' });
+  } });
+  const gh = door();
+  await gh.dispatch('check.yml', 'main', {});
+  assert.strictEqual(await gh.run(7), null, 'too early');
+  assert.strictEqual((await gh.run(7)).status, 'queued');
+  early = 9;
+  await assert.rejects(gh.run(7), /404/, 'it was there, and is gone');
+  await assert.rejects(door().run(7), /404/, 'nobody started it here');
+});
+
 test('R7.c: watch finds a run by its ask where GitHub answers the workflow\'s name in name and the run\'s name in display_title', async () => {
   const gh = fakeGh({ status: 'queued' });
   gh.runs = async () => [{ id: 1234567, name: 'flow-runner', display_title: 'flow-runner #7 ab12cd', status: 'queued' }];
