@@ -240,7 +240,7 @@ test('R9.c: a session above several checkouts runs the file of one: the file nam
     spawnSync('git', ['init', '-q', at(name)]);
     spawnSync('git', ['-C', at(name), 'remote', 'add', 'origin', `https://github.com/acme/${name}.git`]);
   }
-  const env = { ...process.env, GITHUB_REPOSITORY: '', FLOW_PROJECT: '', FLOW_FIXTURE: path.join(__dirname, 'fixtures', 'se-shaped.json') };
+  const env = { ...process.env, GITHUB_REPOSITORY: '', GITHUB_ACTIONS: '', FLOW_PROJECT: '', FLOW_FIXTURE: path.join(__dirname, 'fixtures', 'se-shaped.json') };
   const run = (cwd, ...args) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env });
   const workers = (cwd, file, extra = []) => JSON.parse(run(cwd, file, 'settings', '--json', ...extra).stdout);
   const value = (x) => JSON.stringify(x).match(/"max_workers"[^}]*?(\d+)/)[1];

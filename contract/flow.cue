@@ -133,6 +133,8 @@ package flow
 	// For the person's queue: the repositories with work for a round, each with the cards an agent may take now and those a worker
 	// holds; where there are none, with the first outputs found whose merge a round starts. So it is 1 or more, and no count of them all.
 	work?: {[string]: int}
+	// For the person's queue: its first three cards, for an answer in words.
+	first?: [...{ref: #Ref, title: string}]
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}
