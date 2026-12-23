@@ -238,7 +238,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   buttons, and "parked" on a parked card. The opened row shows every other attribute, and the card. The group is an
   attribute of the card: `group` in its front matter as it stands, else its ID up to the first dot. Rank 1 is the most
   important: what waits for the person in the order of m, what a worker can start in the order of R3.c, then what is
-  being worked on, what is blocked and the problems; the parked cards last. A number that is not read yet shows as "?", never as 0, and
+  being worked on, what is blocked and the problems; the parked cards last. The header of the buffer also says how many
+  issues the agents finished a step of in the last 60 minutes, "N done in the last hour", with 0 too: a design or a result handed in, or
+  the issue closed as completed, each issue once; what the person does counts nothing. It asks for the new comments only where an issue has changed, goes down by
+  the clock, and is not there while the page cannot read each repository. A number that is not read yet shows as "?", never as 0, and
   a count of cards that are not all read has a plus; both fill in by themselves. The list starts by rank, and sorts by each
   column inside its headers, the shares by green. Its options menu groups by state, step, group, repository or
   nothing, filters by the values of each field and by words, and picks the columns. The words are the filter language of SE and

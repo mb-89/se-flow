@@ -13,6 +13,7 @@ const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
+const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
@@ -132,7 +133,7 @@ function startCockpit() {
   // The connection state of the whole page (idle, live, paused, offline, error) is on <body data-conn>. It shows only
   // in the light of each repository (CP1.6): the page has no second light.
   const statusEl = document.body;
-  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); }
+  function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); drawDone(); }
   let emptyRepos = [];
   const banner = $('#banner');
   // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, from the start by the state of the card,
@@ -178,7 +179,7 @@ function startCockpit() {
   const rowTexts = new Map();      // key -> [the comment typed in its row on an earlier visit, whether its box is open]
   const opened = new Map();        // key -> {etag, issue} of the copy the person reads
   const proof = new Map();         // key -> {ok, why, etag, updated}
-  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn}
+  const repoState = new Map();     // repo -> {headEtag, since, sinceEtag, listAt, pages, error, read, conn, done, doneAt}
   let me = null;                   // token user
   let polls = 0;
   let timer = null;
@@ -443,6 +444,43 @@ function startCockpit() {
   // second; so after a change it asks once more, for the ETag of the next poll. Returns true when a card changed.
   async function readChanges(repo) {
     const st = rs(repo);
+    // The first one asks from an hour back: the open list does not tell what closed in it.
+    if (!st.done) {
+      st.done = FINISHED.none();
+      if (st.since > hourAgo()) { st.since = hourAgo(); st.sinceEtag = null; }
+    }
+    const changed = await changesOf(repo);
+    await readDone(repo);
+    return changed;
+  }
+  // What the agents finished in the last hour (SPEC R5.s, src/page/done.js): the new comments of the repository, one conditional
+  // ask, and only where an issue has changed since the last one. A failure costs the number, never the page.
+  const hourAgo = () => new Date(Date.now() - CALLS.HOUR).toISOString().slice(0, 19) + 'Z';
+  async function readDone(repo) {
+    const st = rs(repo), d = st.done, back = hourAgo(), upTo = st.since;
+    try {
+      if (upTo > back && d.upTo !== upTo) {
+        const from = d.since > back ? d.since : back;
+        let p = repoPath(repo) + '/issues/comments?since=' + encodeURIComponent(from) + '&sort=updated&direction=asc&per_page=100';
+        for (let first = true; p; first = false) {
+          const r = await gh(p, { etag: first && d.from === from && d.etag });
+          if (r.status === 304) break;
+          if (first) Object.assign(d, { since: from, from, etag: r.etag });
+          FINISHED.hear(d, repo, r.data);
+          for (const c of r.data) if (c.updated_at > d.since) d.since = c.updated_at;
+          p = nextLink(r.link);
+        }
+        d.upTo = upTo;
+      }
+      st.doneAt = Date.now();
+    } catch (e) {
+      if (e.status === -1 || rateLimited(e) || e.status === 401) throw e;
+      st.doneAt = 0;
+    }
+    drawDone();
+  }
+  async function changesOf(repo) {
+    const st = rs(repo);
     // No card yet: nothing to count from. The open list is as small as it gets.
     if (!st.since) return openList(repo);
     let changed = false;
@@ -459,6 +497,7 @@ function startCockpit() {
           if (i.pull_request) continue;
           const k = keyOf(repo, i.number);
           const old = issues.get(k);
+          if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
@@ -794,8 +833,22 @@ function startCockpit() {
     // "Ready": the full read of this start is drawn. While it runs, the queues fill item by item.
     if (!loading && !partial) document.body.dataset.ready = '1';
     drawSwipe();
+    drawDone();
     info();
   }
+  // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
+  // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
+  const DONE_TITLE = 'Issues with a design or a result that an agent handed in, or closed as completed, in the last 60 minutes';
+  function drawDone() {
+    const head = $('#queues [data-queue="buffer"] > summary');
+    if (!head) return;
+    const all = repos().map(rs), fresh = Date.now() - 2 * pollMs() - 60000;
+    const known = statusEl.dataset.conn === 'live' && allRead() && all.every((st) => !st.error && st.doneAt > fresh);
+    const text = known ? FINISHED.count(all.map((st) => st.done)) + ' done in the last hour' : '';
+    if (!$('.done', head)) head.append(el('span', { class: 'done', title: DONE_TITLE }));
+    if ($('.done', head).textContent !== text) $('.done', head).textContent = text;
+  }
+  setInterval(drawDone, 5000);
   // An empty place says "nothing" and 0 only once every repository was read (SPEC R5.k).
   const allRead = () => repos().length > 0 && repos().every((r) => rs(r).read);
   let unjudged = 0;                // cards whose text is not read: each may wait for the person
@@ -1428,7 +1481,7 @@ function startCockpit() {
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
       const snap = {
         shape: SHAPE, repos: repos().join('\n'), tokenTag: tag, me,
-        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, read: true }]),
+        repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, done: st.done, read: true }]),
         calFiles: [...calFiles],
         traces: [...traces],
         far: [...far], miles: [...miles],
@@ -2463,7 +2516,7 @@ function startCockpit() {
   // any time: what the person typed is kept.
   window.addEventListener('online', () => { if (document.body.dataset.ready) schedule(0); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else if (timer) schedule(0);
+    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else { drawDone(); if (timer) schedule(0); }
   });
   window.addEventListener('pagehide', () => keepTyped());
   // What the person typed and has not sent: the comments of MVP and of the rows, and the answers to the lines with the text they are for.

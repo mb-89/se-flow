@@ -60,6 +60,7 @@ function createFake(opts = {}) {
   const fake = {
     owner, repo, tokens,
     tick: 0,
+    base: BASE_TIME,     // the time of its first tick; a test about the last hour sets one near now
     rateUsed: 0,
     repos: new Map(),    // 'owner/name' -> Map(number -> issue)
     lacks: {}, // what the setup of a repository lacks: { 'owner/name': { files, labels: [names], rules, hidden } }
@@ -73,7 +74,7 @@ function createFake(opts = {}) {
   const home = owner + '/' + repo;
   fake.issuesOf = (r) => { if (!fake.repos.has(r)) fake.repos.set(r, new Map()); return fake.repos.get(r); };
   fake.issues = fake.issuesOf(home);
-  fake.now = () => new Date(BASE_TIME + fake.tick * 1000).toISOString();
+  fake.now = () => new Date(fake.base + fake.tick * 1000).toISOString();
   fake.touch = (iss) => { fake.tick += 1; iss.updated_at = fake.now(); };
   fake.add = (spec) => {
     fake.tick += 1;
@@ -89,7 +90,8 @@ function createFake(opts = {}) {
   };
   fake.mkComment = (c) => {
     fake.tick += 1;
-    return Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', author_association: 'OWNER', performed_via_github_app: null, created_at: fake.now() }, c);
+    const o = Object.assign({ id: fake.nextCommentId++, user: { login: 'pat-person', type: 'User' }, body: '', author_association: 'OWNER', performed_via_github_app: null, created_at: fake.now() }, c);
+    return Object.assign({ updated_at: o.created_at }, o);
   };
   // Holds every request from now on; answers the function that lets them go. A test checks what the page shows
   // before GitHub answers this way, without timing it.
@@ -123,6 +125,7 @@ function createFake(opts = {}) {
       labels: iss.labels.map((name, i) => ({ id: i + 1, name })),
       body: iss.body,
       html_url: 'https://github.com/' + iss.repo + '/issues/' + iss.number,
+      closed_at: iss.closed_at || null, state_reason: iss.state_reason || null,
       updated_at: iss.updated_at, user: { login: 'se-bot' }, author_association: iss.author_association || 'OWNER',
       assignee: iss.assignee ? { login: iss.assignee } : null,
       assignees: iss.assignee ? [{ login: iss.assignee }] : [],

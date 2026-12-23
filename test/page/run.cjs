@@ -1433,7 +1433,7 @@ test('T45 a queue head is its name and its count; the time of a card is in its o
   eq(JSON.stringify([await attr(page, 3, 'Time'), await attr(page, 2, 'Time'), await attr(page, 4, 'Time')]), '["40 min","2 h 35 min","2 d 2 h"]', 'times');
   const head = await page.$eval('[data-queue="waiting"] > summary', (s) => s.innerText.replace(/\s+/g, ' ').trim());
   eq(head, 'Waiting for you 2', 'its name and its count');
-  eq((await page.$eval('[data-queue="buffer"] > summary', (s) => s.innerText.replace(/\s+/g, ' ').trim())), 'Buffer 1', 'no building n of m');
+  eq((await page.$eval('[data-queue="buffer"] > summary', (s) => s.innerText.replace(/\s+/g, ' ').trim())), 'Buffer 1 0 done in the last hour', 'no building n of m');
   assert(!/about/.test(await page.textContent('#view-queues')), 'no "about"');
 });
 
@@ -5528,6 +5528,114 @@ test('R5.s, R5.i: the rank that goes by a milestone comes from the saved copy to
   await page.reload();
   await page.waitForSelector('[data-item="3"]');
   eq(await order(), '3,1,2', 'the same with no network');
+});
+
+// ---------- How many issues the agents finished in the last hour (SPEC R5.s) ----------
+const DONE = '[data-queue="buffer"] > summary > .done';
+const doneText = (page) => page.$eval(DONE, (x) => (x.checkVisibility() ? x.innerText : ''));
+const minAgo = (min) => new Date(Date.now() - min * 60000).toISOString();
+const handedIn = (min, to = 'wait-input') => ({ body: 'Handed in (' + to + ').\n\n<!-- flow:tool -->', created_at: minAgo(min) });
+const repoComments = (r) => r.path.endsWith('/issues/comments');
+// Two hand-ins, one that is too old, a merge, and three acts of the person: 3 issues.
+function lastHour(fake) {
+  fake.base = Date.now() - 10 * 60000;
+  fake.add({ number: 1, title: 'AA1 Ready' });
+  fake.add({ number: 2, title: 'AA2 Design', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: [handedIn(50), handedIn(20)] });
+  fake.add({ number: 3, title: 'AA3 Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: INPUT_BODY, comments: [handedIn(70), { body: answer('input', 'bless', INPUT_BODY), created_at: minAgo(5) }] });
+  fake.add({ number: 4, title: 'AA4 Output', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUTPUT_BODY, comments: [handedIn(59.5, 'wait-output')] });
+  fake.add({ number: 5, title: 'AA5 Merged', state: 'closed', state_reason: 'completed', closed_at: minAgo(30) });
+  fake.add({ number: 6, title: 'AA6 Dropped', state: 'closed', state_reason: 'not_planned', closed_at: minAgo(30) });
+}
+
+test('R5.s: "how many items were done in the last hour": the header of the buffer says it, and nothing else on the page does', async (b, fake) => {
+  lastHour(fake);
+  for (const width of [360, 1280]) {
+    const { page, ctx } = await open(b, fake, { poll: 150, viewport: { width, height: 800 } });
+    await ready(page);
+    await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'the number at ' + width);
+    eq(await page.$eval('[data-queue="buffer"] > summary', (s) => s.innerText.replace(/\s+/g, ' ').trim()), 'Buffer 2 3 done in the last hour', 'beside the count');
+    eq(await page.$$eval('.done', (l) => l.length), 1, 'once');
+    eq(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing scrolls to the side');
+    const fits = await page.$eval(DONE, (x) => { const a = x.getBoundingClientRect(), s = x.parentNode.getBoundingClientRect(), c = x.previousElementSibling.getBoundingClientRect(); return a.right <= s.right && a.left >= c.right && a.height < 30 && s.height < 60; });
+    eq(fits, true, 'on one line beside the count');
+    await ctx.close();
+  }
+});
+
+test('R5.s: 0 done in the last hour stands there too; a hand-in and a merge raise it with the poll that brings them', async (b, fake) => {
+  lastHour(fake);
+  for (const n of [2, 4, 5]) fake.issues.delete(n);
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '0 done in the last hour', 5000, 'none');
+  fake.change(3, (i) => { i.comments.push(fake.mkComment({ ...handedIn(0, 'wait-output') })); i.labels = ['se:package', 'se:iter-2', 'se:wait-output']; });
+  await until(async () => (await doneText(page)) === '1 done in the last hour', 5000, 'a result came in');
+  fake.add({ number: 7, title: 'AA7 Ready' });
+  fake.change(3, (i) => { i.state = 'closed'; i.state_reason = 'completed'; i.closed_at = minAgo(0); });
+  await until(async () => (await items(page, 'buffer')).includes(7) && !(await items(page, 'waiting')).length, 5000, 'it is merged');
+  eq(await doneText(page), '1 done in the last hour', 'the same issue, once');
+});
+
+test('R5.s, R5.i: the number of the last hour goes down with no read; a quiet poll asks nothing for it, and a change asks once', async (b, fake) => {
+  lastHour(fake);
+  const { page } = await open(b, fake, { poll: 150, init: () => { const now = Date.now; window.later = 0; Date.now = () => now() + window.later; } });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'three');
+  eq(fake.log.filter(repoComments).length, 1, 'one read at the start');
+  const p0 = await polls(page);
+  await until(async () => (await polls(page)) >= p0 + 4, 5000, 'four polls');
+  eq(fake.log.filter(repoComments).length, 1, 'none for quiet polls');
+  fake.change(1, (i) => { i.title = 'AA1 New'; });
+  await until(async () => (await page.textContent('[data-item="1"] .title')) === 'AA1 New', 5000, 'a change');
+  await until(() => fake.log.filter(repoComments).length === 2, 5000, 'its read');
+  const p1 = await polls(page);
+  await until(async () => (await polls(page)) >= p1 + 2, 5000, 'two polls');
+  eq(fake.log.filter(repoComments).length, 2, 'one for the change');
+  const go = fake.hold();
+  await page.evaluate(() => { window.later = 40000; });
+  await until(async () => (await doneText(page)) === '2 done in the last hour', 8000, 'an hour is over for one');
+  go();
+});
+
+test('R5.s: a repository where nothing changed in the last hour costs no read for its 0', async (b, fake) => {
+  seedStates(fake);
+  const { page } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '0 done in the last hour', 5000, 'none');
+  eq(fake.log.filter(repoComments).length, 0, 'no read');
+});
+
+test('R5.s: no number of the last hour from the saved copy, with no network, or where its read fails; the next start takes up what it kept', async (b, fake) => {
+  lastHour(fake);
+  const { page, ctx } = await open(b, fake, { poll: 150 });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'three');
+  await page.waitForSelector('body[data-cache="saved"]');
+  await ctx.setOffline(true);
+  await until(async () => (await doneText(page)) === '', 5000, 'the network is gone');
+  await page.reload();
+  await page.waitForSelector('[data-item="1"]');
+  await page.waitForTimeout(300);
+  eq(await page.$$eval(DONE, (l) => l.map((x) => x.textContent).join()), '', 'the saved copy says none');
+  await ctx.setOffline(false);
+  await until(async () => (await doneText(page)) === '3 done in the last hour', 8000, 'back');
+  eq(fake.log.filter(repoComments).length, 1, 'with no read of its own');
+  fake.failFn = (r) => (repoComments(r) ? { status: 502 } : null);
+  fake.change(1, (i) => { i.title = 'AA1 New'; });
+  await until(async () => (await doneText(page)) === '', 5000, 'its read fails');
+  eq(await page.textContent('[data-item="1"] .title'), 'AA1 New', 'the rest of the page goes on');
+  fake.failFn = null;
+  await until(async () => (await doneText(page)) === '3 done in the last hour', 5000, 'and again');
+});
+
+test('R5.s: with two repositories the number is of both, and there is none while one of them cannot be read', async (b, fake) => {
+  lastHour(fake);
+  fake.add({ repo: 'acme/other', number: 2, title: 'BB2 Design', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY, comments: [handedIn(20)] });
+  const { page } = await open(b, fake, { poll: 150, storage: { 'se-flow.repos': 'acme/proj\nacme/other' } });
+  await ready(page);
+  await until(async () => (await doneText(page)) === '4 done in the last hour', 5000, 'of both');
+  fake.forbidden.add('acme/other');
+  await until(async () => (await doneText(page)) === '', 5000, 'one is not read');
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").

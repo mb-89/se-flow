@@ -486,6 +486,7 @@ main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 .queue[open] > summary::before { content: '\25BE' / ''; }
 .queue .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue .count::before { content: '('; } .queue .count::after { content: ')'; }
+.queue .done { margin-left: 6px; color: var(--muted); font-weight: normal; white-space: nowrap; }
 details.item { border-bottom: 1px solid var(--line); }
 details.item > summary { position: relative; display: grid; grid-template-columns: var(--cols); }
 details.item > summary > .fold-btn { grid-column: 1 / -2; display: grid; grid-template-columns: subgrid; padding: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }

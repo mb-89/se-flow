@@ -3,6 +3,7 @@
 //
 //   order(rows, answers, comments)  the rows { date, event, by, .. } and the answers, oldest first, as one list. `answers`
 //                                   are records of src/answers.js.
+//   handIn(comment)                the match of a hand-in by a trusted author, [1] is the state the card came into; else falsy
 // An answer stands above the version that waited when it was given. Where no comment tells that, it stands above the newest
 // version it can belong to.
 'use strict';
@@ -10,6 +11,7 @@ const { trusted } = require('./answers.js');
 const { ownerOf } = require('./owner.js');
 
 const HAND_IN = /^Handed in \((wait-input|wait-output)\)\./;
+const handIn = (c) => trusted(c) && HAND_IN.exec(c.body || '');
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const day = (time) => String(time || '').slice(0, 10);
 // The step whose text waits: a design has no output, and a build no input.
@@ -24,7 +26,7 @@ function times(rows, comments) {
   let i = rows.length - 1;
   for (let n = comments.length - 1; n >= 0 && i >= 0; n--) {
     const c = comments[n];
-    const m = trusted(c) && HAND_IN.exec(c.body || '');
+    const m = handIn(c);
     if (!m) continue;
     const owner = ownerOf(comments.slice(0, n));
     const fits = (r) => !(owner && (named(r) || (!r.by && rows.some(named))) && r.by !== owner) && !OTHER[m[1].slice(5)].test(r.event || '')
@@ -62,4 +64,4 @@ function order(rows, answers, comments) {
   return out;
 }
 
-module.exports = { order };
+module.exports = { order, handIn };
