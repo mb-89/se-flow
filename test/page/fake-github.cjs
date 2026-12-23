@@ -272,7 +272,7 @@ function createFake(opts = {}) {
       if (page < last) { const c = new URL(u.toString()); c.searchParams.set('page', String(page + 1)); extra.Link = '<http://127.0.0.1' + c.pathname + c.search + '>; rel="next"'; }
       return sendGet(req, res, rec, all.slice((page - 1) * per, page * per), extra);
     }
-    // Git (fake.git, as fake-graphql.cjs has it, with tree(sha): the whole list of a commit), and how GraphQL answers (fake.graph).
+    // Git (fake.git, as fake-graphql.cjs has it, with tree(id): the whole list of a commit or of its folder; its sha is the ID that was asked for, as GitHub says it), and how GraphQL answers (fake.graph).
     if (u.pathname === '/graphql' && fake.git) {
       const { query } = await readBody(req);
       Object.assign(rec, { query: { graphql: query }, write: false });

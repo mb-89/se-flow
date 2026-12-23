@@ -78,7 +78,7 @@ function statistics(p) {
   // Counts the days after code.last into `code`.
   async function count(r, code, ask, more) {
     const at = p.repoPath(r), [owner, name] = r.split('/').map((x) => JSON.stringify(x)), { counts } = code;
-    // One question: the answer's repository, with null for each object that did not come.
+    // One question: the answer's repository, with null for each object that did not come, and {} for one of another kind.
     const graph = async (what, inner, whole) => {
       const good = (x) => { if (!(x && x.data && x.data.repository)) throw refusal((x && x.errors) || [{ message: 'an answer without data' }]); };
       try { const x = (await ask('/graphql', { method: 'POST', body: { query: `query{repository(owner:${owner},name:${name}){${inner}}}` }, any: true, of: r, good })).data; if (whole && x.errors) throw refusal(x.errors); return x.data.repository; } catch (e) { e.message = `GraphQL, ${what}: ${e.message}`; throw e; }
@@ -96,7 +96,7 @@ function statistics(p) {
         asked -= 1;
         let got = {};
         try { got = await graph(what, part.map((x, i) => `o${i}:object(oid:"${x.sha}"){${fields}}`).join(' ')); } catch (e) { if (!tooMuch(e) || alone > 3) throw e; }
-        const missing = part.filter((x, i) => { if (!got[`o${i}`]) return true; take(got[`o${i}`], x); return false; });
+        const missing = part.filter((x, i) => { if (!Object.keys(got[`o${i}`] || {}).length) return true; take(got[`o${i}`], x); return false; });
         // One by one, and still none comes: then GitHub is down, and the question is not too big.
         alone = missing.length && n === 1 ? alone + 1 : 0;
         if (alone) lost.push(...missing);
@@ -112,11 +112,11 @@ function statistics(p) {
     more(1);
     for (let after = '', n = 0, first = 100; n < PAGES; n += 1) {
       let ref = null;
-      try { ({ defaultBranchRef: ref } = await graph('the commits', `defaultBranchRef{target{... on Commit{history(first:${first}${after && `,after:${JSON.stringify(after)}`}){totalCount pageInfo{hasNextPage endCursor} nodes{oid committedDate parents(first:1){nodes{oid}}}}}}}`, true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); more(1); continue; }
+      try { ({ defaultBranchRef: ref } = await graph('the commits', `defaultBranchRef{target{... on Commit{history(first:${first}${after && `,after:${JSON.stringify(after)}`}){totalCount pageInfo{hasNextPage endCursor} nodes{oid committedDate tree{oid} parents(first:1){nodes{oid}}}}}}}`, true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); more(1); continue; }
       if (!ref) return;
       const h = ref.target.history;
       if (!n && !code.last) more(Math.min(PAGES, Math.ceil(h.totalCount / 100)) - 1); else if (n && code.last) more(1);
-      commits.push(...h.nodes.map((c) => ({ sha: c.oid, date: c.committedDate, parent: (c.parents.nodes[0] || {}).oid })));
+      commits.push(...h.nodes.map((c) => ({ sha: c.oid, date: c.committedDate, top: c.tree.oid, parent: (c.parents.nodes[0] || {}).oid })));
       way = N.mainWay(commits, code.last);
       if (way.met || !h.pageInfo.hasNextPage) break;
       after = h.pageInfo.endCursor;
@@ -126,15 +126,15 @@ function statistics(p) {
       if (!way.whole) throw new Error(`the main branch has more than ${PAGES * 100} commits, and this page reads no more`);
       code.points = [];
     }
-    const { points } = code, days = N.spread(N.daysOf(way.way, points.length ? points[points.length - 1].day : undefined), DAYS);
+    const { points } = code, top = new Map(commits.map((c) => [c.sha, c.top])), days = N.spread(N.daysOf(way.way, points.length ? points[points.length - 1].day : undefined), DAYS);
     if (!days.length) return;
 
-    // The files of each day.
+    // The files of each day. The list is asked by the ID of the folder at the top: asked by the commit, GitHub names it by the commit.
     more(days.length);
     const queue = days.slice();
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let d; (d = queue.shift());) {
-        try { d.tree = (await ask(`${at}/git/trees/${d.sha}?recursive=1`, { any: true })).data; } catch (e) { queue.length = 0; throw e; }
+        try { d.tree = (await ask(`${at}/git/trees/${top.get(d.sha)}?recursive=1`, { any: true })).data; } catch (e) { queue.length = 0; throw e; }
         if (d.tree.truncated) throw new Error('GitHub gives no whole list of so many files');
       }
     }));
@@ -143,8 +143,8 @@ function statistics(p) {
     // The lines come by folder: only an entry of a folder has them.
     const folders = new Map(), wanted = new Set(need.lines.concat(need.tests).map((f) => f.sha));
     for (const d of days) {
-      const by = new Map(d.tree.tree.filter((f) => f.type === 'tree').map((f) => [f.path, f.sha]));
-      for (const f of d.tree.tree) if (N.kindOf(f.path) === 'code' && wanted.has(f.sha)) { const up = f.path.lastIndexOf('/'); folders.set(up < 0 ? d.tree.sha : by.get(f.path.slice(0, up)), { sha: up < 0 ? d.tree.sha : by.get(f.path.slice(0, up)) }); }
+      const by = new Map([['', top.get(d.sha)]].concat(d.tree.tree.filter((f) => f.type === 'tree').map((f) => [f.path, f.sha])));
+      for (const f of d.tree.tree) if (N.kindOf(f.path) === 'code' && wanted.has(f.sha)) { const sha = by.get(f.path.slice(0, Math.max(0, f.path.lastIndexOf('/')))); folders.set(sha, { sha }); }
     }
     const said = new Map(), seen = [];
     // What a text says: its lines, and its tests by the name of the file.

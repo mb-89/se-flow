@@ -5114,14 +5114,14 @@ function inGit(fake, commits, last = 0) {
       (by[dir] = by[dir] || []).push({ oid, text: Buffer.from(text) });
       tree.push({ path: path_, type: 'blob', sha: oid, size: Buffer.byteLength(text) });
     }
-    const idFor = (dir) => idOf('tree ' + JSON.stringify(by[dir] || []));
+    const idFor = (dir) => idOf('tree ' + JSON.stringify(dir ? by[dir] : files)); // of the top: all below it
     for (const dir of Object.keys(by)) { folders.set(idFor(dir), by[dir]); if (dir) tree.push({ path: dir, type: 'tree', sha: idFor(dir) }); }
     folders.set(idFor(''), by[''] || []);
     const sha = idOf('commit ' + i + JSON.stringify(files));
-    trees.set(sha, { sha: idFor(''), truncated: false, tree });
-    return sha;
+    for (const id of [sha, idFor('')]) trees.set(id, { sha: id, truncated: false, tree });
+    return { sha, top: idFor('') };
   });
-  fake.git = { commits: list.map((sha, i) => ({ sha, date: new Date(Date.now() - (commits.length - 1 - i + last) * 86400000).toISOString(), parents: i ? [list[i - 1]] : [] })).reverse(), tree: (sha) => trees.get(sha), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
+  fake.git = { commits: list.map(({ sha, top }, i) => ({ sha, top, date: new Date(Date.now() - (commits.length - 1 - i + last) * 86400000).toISOString(), parents: i ? [list[i - 1].sha] : [] })).reverse(), tree: (sha) => trees.get(sha), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
 }
 // `days` days: each one line of code and one test more.
 const growing = (days) => Array.from({ length: days }, (_, i) => ({ 'src/a.js': 'x\n'.repeat(i + 1), 'test/a.js': "test('x', f);\n".repeat(i + 1), 'README.md': 'r\n' }));
@@ -5245,9 +5245,11 @@ test('R5.e: a history that was written anew is counted from its start; a reposit
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
   await ready(page);
   await updated(page);
-  inGit(fake, growing(2).map((f) => ({ ...f, 'src/z.js': 'z\n' })));
+  const n0 = fake.log.length;
+  inGit(fake, growing(2).map((f) => ({ ...f, 'z.js': 'z\n' })));
   await updated(page);
-  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'two lines and one');
+  eq((await chartsOf(page))[1], 'Lines of code: 3' + DAY(), 'two lines and one, of a file at the top');
+  eq(ofStatistics(fake, n0).filter((x) => x === 'lines').length, 1, 'the folder at the top is asked by its own ID, and answers');
   eq(await page.$eval('.chart:nth-child(2) path', (x) => (x.getAttribute('d').match(/[ML]/g) || []).length), 2, 'two days');
   fake.git.commits = [];
   const { page: other } = await open(b, fake, { poll: 60000, view: 'statistics' });
