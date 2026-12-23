@@ -61,6 +61,8 @@ function message(card, id, body) {
     rows.length && [HEAD, ...rows.map((r) => `- ${stop(r.text)}; instead of ${stop(r.instead)}; why: ${stop(r.why)}`)].join('\n')].filter(Boolean).join('\n\n');
 }
 
+// What stands for a word that they left out.
+const NOT_SAID = 'not said';
 // The decisions as people and agents write them: "- A; instead of B; why: C; if no: D", with stops or semicolons between the parts.
 function read(text) {
   const lines = String(text).split('\n');
@@ -79,7 +81,7 @@ function read(text) {
       const [most, no] = cut(x, /[.;]\s*(?:if no|with a no)[:,]?\s*/i);
       const [choice, rest] = cut(most, /[.;,]?\s*\binstead of:?\s+/i);
       const [instead, why] = cut(rest, /(?:;|\.(?=\s+["`A-Z]))\s*(?:[Ww]hy:\s*)?/);
-      return { choice: stop(choice), instead: stop(instead) || 'not said', why: [stop(why), no && `If no: ${stop(no)}`].filter(Boolean).join('. ') || 'not said' };
+      return { choice: stop(choice), instead: stop(instead) || NOT_SAID, why: [stop(why), no && `If no: ${stop(no)}`].filter(Boolean).join('. ') || NOT_SAID };
     }),
   };
 }
@@ -151,4 +153,4 @@ const mark = (first) => `\n\n<!-- ${MARK} ${JSON.stringify(first)} --` + '>';
 const FIRST = new RegExp(`<!-- ${MARK} (\\[[\\d,]*\\]) --` + '>');
 const firstOf = (comments) => (comments || []).filter(answers.trusted).map((c) => FIRST.exec(c.body || '')).filter(Boolean).map((m) => JSON.parse(m[1])).pop() || [];
 
-module.exports = { off, onto, gaps, says, TELL, is, unblessed, message, read, chapter, mark, firstOf };
+module.exports = { NOT_SAID, off, onto, gaps, says, TELL, is, unblessed, message, read, chapter, mark, firstOf };

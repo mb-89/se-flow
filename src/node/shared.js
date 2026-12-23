@@ -12,37 +12,40 @@
 // `repo` is the git of src/node/repository.js. Nothing here asks GitHub about an issue: src/node/provisional.js does. That nothing goes into the
 // base without a yes does not hang on this file: src/node/covered.js looks at each change once more, by git alone.
 'use strict';
+const { TOOLS } = require('./repository.js');
 
 const JOINED = /^Provisional (?:(\S+) )?#(\d+)/;
 const OUT = /^Take out (?:\S+ )?#(\d+)/;
 const IN = /^Take in (?:\S+ )?#(\d+)/;
 const NAMED = /^Name (?:(\S+) )?#(\d+): ([0-9a-f]{40})/;
 const NOTE = /^(?:Take up|Name) (?:\S+ )?#\d+/;
-const ENDS = [OUT, IN, NOTE];
 // In the commit that brings an issue's own work into the base: the commit of its branch that the work is from.
 const WORK = 'Provisional-Work';
 
-// Every commit of `tos` that `from` does not hold, oldest first, and by its hash. `inside`: the commits that one of them holds, with itself.
+// Every commit of `tos` that `from` does not hold, oldest first, and by its hash. `inside`: the commits that one of them holds, with itself; `line`: those
+// on its own line. `tool`: it has the name of the tool. On the shared branch that is the tool; on another one a worker's session may write under it too.
 function commitsOf(run, from, tos) {
-  const all = run(['log', '--topo-order', '--reverse', '--format=%H%x1f%P%x1f%ct%x1f%B%x1e', ...tos, `^${from}`]).split('\x1e').map((x) => x.trim()).filter(Boolean)
-    .map((x) => { const [commit, parents, time, message] = x.split('\x1f'); return { commit, parents: parents.split(' ').filter(Boolean), at: Number(time), message: message || '', subject: (message || '').split('\n')[0] }; });
+  const all = run(['log', '--topo-order', '--reverse', '--format=%H%x1f%P%x1f%ct%x1f%at%x1f%ce%x1f%B%x1e', ...tos, `^${from}`]).split('\x1e').map((x) => x.trim()).filter(Boolean)
+    .map((x) => { const [commit, parents, time, written, who, message] = x.split('\x1f'); return { commit, parents: parents.split(' ').filter(Boolean), at: Number(time), written: Number(written), tool: TOOLS.includes(who), message: message || '', subject: (message || '').split('\n')[0] }; });
   const by = new Map(all.map((c) => [c.commit, c]));
   const inside = (commit) => { const seen = new Set(), next = [commit]; while (next.length) { const x = next.pop(); if (seen.has(x) || !by.has(x)) continue; seen.add(x); next.push(...by.get(x).parents); } return seen; };
-  return { all, by, inside };
+  const line = (commit) => { const own = new Set(); for (let c = by.get(commit); c; c = by.get(c.parents[0])) own.add(c.commit); return own; };
+  return { all, by, inside, line };
 }
 // The merge commits among them that brought the work of an issue in, by their words or by a commit that names them: { commit, onto, work, number, id, .. }.
-function joinsOf({ all, by }, tos) {
-  const line = new Set();
-  for (const to of tos) for (let c = by.get(to); c && !line.has(c.commit); c = by.get(c.parents[0])) line.add(c.commit);
-  const named = new Map(all.map((c) => NAMED.exec(c.message)).filter(Boolean).map((m) => [m[3], m]));
-  const joins = all.flatMap((c) => {
-    const m = named.get(c.commit) || JOINED.exec(c.message);
+// `line`: the shared branch's own line. `named`: when somebody gave it to an issue that its own words do not name.
+function joinsOf({ all }, line) {
+  const names = new Map(all.map((c) => [NAMED.exec(c.message), c.at]).filter(([m]) => m).map(([m, at]) => [m[3], { m, at }]));
+  return all.flatMap((c) => {
+    const [own, said] = [JOINED.exec(c.message), names.get(c.commit)];
+    const m = said ? said.m : own;
     const [onto, work = c.commit] = c.parents;
-    // Work that came in with no branch of its own is its commit, on the branch's own line.
-    return m && (work !== c.commit || line.has(c.commit)) ? [{ ...c, onto, work, number: Number(m[2]), id: m[1] || m[2] }] : [];
+    // Work that came in with no branch of its own is its commit, on the shared branch's own line.
+    return m && (work !== c.commit || line.has(c.commit)) ? [{ ...c, onto, work, number: Number(m[2]), id: m[1] || m[2], named: said && !(own && own[2] === m[2]) ? said.at : 0 }] : [];
   });
-  return { joins, line };
 }
+// The issue whose work a commit of the shared branch takes out, 0 for none.
+const outOf = (c) => Number((OUT.exec(c.message) || [])[1] || 0);
 
 function shared(repo, { base, branch }) {
   const { run } = repo;
@@ -54,29 +57,39 @@ function shared(repo, { base, branch }) {
   const main = () => top;
   // The work that went into the base alone, by the commits on the base's own line.
   const moved = () => once(`moved ${main()}`, () => new Set(run(['log', '--first-parent', `--format=%(trailers:key=${WORK},valueonly)`, main()]).split('\n').map((x) => x.trim()).filter(Boolean)));
+  // The commits on the shared branch's own line.
+  const line = () => once(`line ${main()}..${tip}`, () => new Set(run(['log', '--first-parent', '--format=%H', tip, `^${main()}`]).split('\n').filter(Boolean)));
+  // Whether a merge commit is what git makes of its two sides. Else somebody solved it, or changed more in it, and only the commit itself shows that.
+  const plain = (j) => (j.tool && line().has(j.commit)) || j.work === j.commit || once(`plain ${j.commit}`, () => { const m = repo.merge(j.onto, j.work, j.subject); return !!m.commit && repo.tree(m.commit) === repo.tree(j.commit); });
   // All that came in, up to `to`, oldest first. `out`: the commit that took it out, and `why`. `settled`: its issue is closed. `number` 0: no issue is named.
-  const came = (to) => once(`${main()}..${to}`, () => {
+  const came = (to) => once(`${main()}..${to} on ${tip}`, () => {
     const c = commitsOf(run, main(), [to]);
-    const { joins, line } = joinsOf(c, [to]);
+    const joins = joinsOf(c, line());
     const is = new Map(joins.map((j) => [j.commit, j]));
     const list = [];
     for (const x of c.all) {
       const [onto, work = x.commit] = x.parents;
       const ends = OUT.exec(x.message) || IN.exec(x.message);
+      const said = NAMED.exec(x.message);
+      // Its issue is open again.
+      if (said) for (const j of list) if (j.commit === said[3]) delete j.settled;
       if (is.has(x.commit)) list.push(is.get(x.commit));
       else if (ends) {
         const held = c.inside(x.commit);
         for (const j of list) if (j.number === Number(ends[1]) && held.has(j.commit) && !j.out && !j.settled) Object.assign(j, { [OUT.test(x.message) ? 'out' : 'settled']: x.commit, why: x.subject });
       }
-      // A merge of the base, or of the shared branch into a copy of it, brings nothing of its own.
-      else if (line.has(x.commit) && !NOTE.test(x.message) && c.by.has(work) && (work === x.commit || !joins.some((j) => !line.has(j.commit) && c.inside(work).has(j.commit)))) list.push({ ...x, onto, work, number: 0, id: '' });
+      // A merge of the base, or of the shared branch into a copy of it, brings nothing of its own, but what somebody solved in it by hand.
+      else if (line().has(x.commit) && !NOTE.test(x.message)) {
+        const none = !c.by.has(work) || (work !== x.commit && joins.some((j) => !line().has(j.commit) && c.inside(work).has(j.commit)));
+        if (!none || !plain({ ...x, onto, work })) list.push({ ...x, onto, work, number: 0, id: '', solved: none });
+      }
     }
-    return list.map((j) => ({ ...j, there: !c.by.has(j.work) || moved().has(j.work) }));
+    return list.map((j) => ({ ...j, there: !j.solved && (!c.by.has(j.work) || moved().has(j.work)) }));
   });
   const keyOf = (j) => (j.number && !j.settled ? j.number : j.commit);
 
   const S = {
-    base, branch, repo,
+    base, branch, repo, plain,
     get tip() { return tip; },
     get main() { return top; },
     // The newest of both branches. A shared branch that is not there yet starts at the base. Where somebody took it away, the branches that were made
@@ -98,6 +111,7 @@ function shared(repo, { base, branch }) {
     // What is there and not in the base, oldest first. `loose`: the part of it that no open issue answers for.
     live: () => came(tip).filter((j) => j.number && !j.out && !j.settled && !j.there),
     loose: () => once(`loose ${main()}..${tip}`, () => came(tip).filter((j) => !j.out && !j.there && (!j.number || j.settled) && S.files(j).length
+      && !(j.solved && !run(['diff', '--name-only', '--no-renames', main(), tip, '--', ...S.files(j).map((f) => `:(literal)${f}`)]))
       && !(j.settled && [S.on(main(), [j])].some((t) => t.conflicts || t.tree === repo.tree(main()))))),
     outs: (n) => came(tip).filter((j) => j.number === n && j.out),
     of: (n) => S.live().filter((j) => j.number === n),
@@ -117,6 +131,19 @@ function shared(repo, { base, branch }) {
     files: (j) => once(`files ${S.from(j)} ${j.commit}`, () => run(['diff', '--name-only', '--no-renames', '-z', S.from(j), j.commit]).split('\0').filter(Boolean)),
     // The other issues whose work `work` holds, and `from` does not: with it, theirs would come along.
     foreign: (from, work, n) => [...new Set(came(work).filter((j) => j.number && j.number !== n && !j.out && !j.there && !repo.holds(from, j.work)).map((j) => j.number))],
+    // Whether `work` holds more of the shared branch than the work of `n`: then only that branch can tell its own work from the rest.
+    mixed: (work, n) => came(work).some((j) => j.number !== n),
+    // The work of `n` on the shared branch that the commit `at` does not show: another commit of it, or one that somebody solved there by hand.
+    unread: (n, at) => S.of(n).filter((j) => !repo.holds(at, j.work) || (!plain(j) && !repo.holds(at, j.commit))),
+    // The branches whose own line made commits that `work` holds and nobody handed in: with it, unfinished work of others would come along.
+    beside(work, own) {
+      const mine = commitsOf(run, main(), [work]);
+      const its = mine.line(work);
+      const all = run(['log', '--first-parent', '--source', '--format=%H%x1f%S', '--remotes=origin/work', `^${main()}`, `^${tip}`]).split('\n').filter(Boolean).map((x) => x.split('\x1f'));
+      const theirs = all.filter(([c]) => mine.by.has(c) && !its.has(c)).map(([, ref]) => ref.replace(/^(refs\/remotes\/)?origin\//, '')).filter((b) => b !== own);
+      // What went into the base in another form is no unfinished work.
+      return [...new Set(theirs)].filter((b) => { const m = repo.merge(main(), repo.tip(b), b); return !m.commit || repo.tree(m.commit) !== repo.tree(main()); });
+    },
     // The own work of one commit on top of another, and out of it again: { tree } or { conflicts }.
     put: (at, j) => (S.own(j).from ? repo.three(S.from(j), at, j.commit) : S.own(j)),
     undo: (at, j, favour) => (S.own(j).from ? repo.three(j.commit, at, S.from(j), favour) : S.own(j)),
@@ -138,8 +165,11 @@ function shared(repo, { base, branch }) {
     // The work of an issue joins: { conflicts }, { others } whose work it would bring along, { missed }: work of its own that the shared
     // branch has and `work` does not, or { there }.
     join(n, work, message) {
+      if (repo.holds(main(), work) || moved().has(work)) return { there: true };
+      // What was settled when its issue was closed is its work again, now that it is open.
+      for (const j of came(tip).filter((x) => x.number === n && x.settled && !x.out && !x.there)) S.name(n, j.id, j.commit);
       const mine = S.of(n);
-      if (mine.some((j) => [j.work, j.commit].includes(work)) || repo.holds(main(), work)) return { there: true };
+      if (mine.some((j) => [j.work, j.commit].includes(work))) return { there: true };
       const others = S.foreign(tip, work, n);
       if (others.length) return { others };
       const missed = mine.filter((j) => !repo.holds(work, j.work));
@@ -309,4 +339,4 @@ async function change(S, work) {
   }
 }
 
-module.exports = { shared, change, commitsOf, joinsOf, WORK, ENDS };
+module.exports = { shared, change, commitsOf, joinsOf, outOf, WORK };

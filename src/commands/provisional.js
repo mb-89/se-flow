@@ -19,10 +19,9 @@ module.exports = {
     const a = act.parse(args, { commit: 'commit', card: 'n', as: 'role', repo: 'owner/name', 'dry-run': true, json: true });
     act.roleOf(a);
     const { runner_base: base, provisional, provisional_branch } = project.effective().values;
-    if (provisional === 'off') throw new Error('the setting provisional is off, so nothing is built ahead; expected on, or the paths and groups where it is; remedy: write provisional: on in the project\'s settings');
     if (!a.commit !== !a.card) throw new Error('--commit and --card go together; expected both: a commit that names no issue, and its issue; remedy: node flow.html provisional --commit <commit> --card <n>');
     const { request, repo } = client({ repo: a.repo });
-    const r = await sync(here(repo.full, { base, provisional_branch }), { request, repo: repo.full, name: a.commit ? { commit: a.commit, card: Number(a.card) } : null, dry: !!a['dry-run'] });
+    const r = await sync(here(repo.full, { base, provisional_branch }), { request, repo: repo.full, name: a.commit ? { commit: a.commit, card: Number(a.card) } : null, dry: !!a['dry-run'], on: provisional !== 'off' });
     if (a.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
     console.log([a['dry-run'] ? 'Nothing written (--dry-run).' : '', ...r.did, r.live.length ? `On ${provisional_branch}, and not in ${base}:` : `Nothing on ${provisional_branch} waits for ${base}.`,
       ...r.live.map((x) => `  #${x.card} ${x.title} (${x.state})${x.first == null ? `: conflicts with ${base}` : x.first.length ? `: bless it together with ${x.first.map((n) => `#${n}`).join(', ')}` : ''}`),

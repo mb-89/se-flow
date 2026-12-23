@@ -24,7 +24,7 @@ const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
 const { forHuman, reviewOf } = require('../card.js');
-const { firstOf } = require('../provisional.js');
+const { firstOf, NOT_SAID } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -768,6 +768,8 @@ function startCockpit() {
   // may name one are read: a part of the list is none.
   const isProvisional = (i) => labelsOf(i).includes(PROVISIONAL);
   const goesAfter = (i) => (isProvisional(i) ? firstOf((ccache.get(i._key) || {}).comments) : []).map((n) => keyOf(i._repo, n)).filter((k) => (issues.get(k) || {}).state === 'open');
+  // Those of them that still need a yes.
+  const blessWith = (i) => goesAfter(i).map((k) => issues.get(k)).filter((x) => !labelsOf(x).includes(LABEL.done)).map((x) => '#' + x.number);
   const mayStandOn = (k) => { const at = issues.get(k); return at && isProvisional(at) ? [...issues.values()].filter((i) => i.state === 'open' && i !== at && i._repo === at._repo && isProvisional(i)) : []; };
   const builtOn = (k) => {
     if ((LINKS.count(issues.get(k) || {}, 'out') > 0 && !outs.has(k)) || mayStandOn(k).some((i) => (ccache.get(i._key) || {}).updated !== i.updated_at)) return null;
@@ -791,7 +793,7 @@ function startCockpit() {
       ['Answered by', c.q === 'buffer' && pr && pr.by && pr.by + (pr.via ? ' via ' + pr.via : '')],
       ['Issue', el('a', { class: 'num', href: i.html_url || 'https://github.com/' + i._repo + '/issues/' + i.number, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number })],
       ['Repository', i._repo], ['Time', m != null && fmtMin(m)], ['Buffer', orUnread(f.buf)], ['Dependencies', orUnread(f.dep)],
-      ['Bless together with', goesAfter(i).map((k) => '#' + issues.get(k).number).join(', ')],
+      ['Bless together with', blessWith(i).join(', ')],
       ['Built on it', (builtOn(i._key) || []).join(', ')],
       ['Last change', new Date(i.updated_at).toLocaleString()]];
     // Drawn again only when a text changes, so a poll never takes the focus from the link.
@@ -1412,6 +1414,18 @@ function startCockpit() {
     return SEChecks.bottomLine(SEChecks.workItem(issue.body), review, review === 'implementation' ? [] : RECORDS.missing(issue, issue.body, recordsOf(repo)));
   }
   const wiLines = (k, issue) => reviewed(repoOfKey(k), issue).lines;
+  // A decision of a provisional build is kept, or changed to its other option, with one tap. Where it names no other, the person says what they want.
+  const isDecision = (l, issue) => l.shape === 'choices' && isProvisional(issue);
+  const otherOf = (l) => (l.instead && l.instead.trim() !== NOT_SAID ? l.instead : '');
+  // Why Bless waits: for lines that have no answer, and for those that the person sent back.
+  function waitText(k, issue, waits) {
+    const { ans } = linesOf(k, issue);
+    const sent = waits.filter((id) => ans[id] === 'send-back'), none = waits.filter((id) => !sent.includes(id));
+    const own = wiLines(k, issue).filter((l) => isDecision(l, issue)).map((l) => l.id);
+    const [bless, back] = waits.every((id) => own.includes(id)) ? ['keep', 'change'] : ['bless', 'send back'];
+    return [none.length ? 'Waits for ' + none.join(', ') + ': ' + bless + ' or ' + back + ' each line first.' : '',
+      sent.length ? 'You ' + (back === 'change' ? 'change ' : 'send back ') + sent.join(', ') + ': press Send back for the whole issue, or ' + bless + ' ' + (sent.length > 1 ? 'them' : 'it') + '.' : ''].filter(Boolean).join(' ');
+  }
   function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(k, issue), linesOf(k, issue).ans); }
   // A decision record as the project wrote it: its heading, then its bullets.
   function recordText(r) {
@@ -1466,8 +1480,7 @@ function startCockpit() {
       el('label', { class: 'bubble-head', for: 'ln-text-' + id, text: 'Your comment on ' + l.id }), ta, el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
     bubble.hidden = !(l.id in st.notes);
     const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
-    // A decision of a provisional build is kept, or changed to its other option, with one tap.
-    const own = l.shape === 'choices' && isProvisional(issue);
+    const own = isDecision(l, issue);
     for (const [act, label] of [['bless', own ? 'Keep' : 'Bless'], ['send-back', own ? 'Change' : 'Send back'], ['comment', 'Comment']]) {
       const b = el('button', { type: 'button', 'data-act': act, text: label });
       if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
@@ -1488,6 +1501,7 @@ function startCockpit() {
       linesOf(k, issue);
       // A second click on a pressed answer takes it back.
       if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
+      if (own && !otherOf(l) && st.ans[l.id] === 'send-back') showBubble(true, true);
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
       drawActs(d, true);
     });
@@ -2170,7 +2184,8 @@ function startCockpit() {
     const block = writeBlock();
     // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(k, o.issue) : [];
-    const sig = [tab, parked, noSum, !!block, waits.join(',')].join('|');
+    const wait = waits.length ? waitText(k, o.issue, waits) : '';
+    const sig = [tab, parked, noSum, !!block, wait].join('|');
     if (bar.dataset.sig === sig) return;
     const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
     bar.dataset.sig = sig;
@@ -2189,9 +2204,9 @@ function startCockpit() {
       } else {
         if (block) b.disabled = true;
         // A greyed-out Bless keeps its tooltip: aria-disabled, not disabled, so the person reads which lines wait.
-        if (act === 'bless' && waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = 'Waits for ' + waits.join(', ') + ': unanswered or sent back'; }
+        if (act === 'bless' && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
         b.addEventListener('click', () => {
-          if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title + '. Bless or send back each of them in the Bottom line.'; return; }
+          if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title; return; }
           return act === 'park' || act === 'unpark' ? parkItem(k, act === 'park', msg, bar) : answer(k, act, ta, msg, bar);
         });
       }
@@ -2283,7 +2298,7 @@ function startCockpit() {
     const lines = {}, notes = {};
     for (const l of all) {
       if (act !== 'send-back' || ls.ans[l.id]) lines[l.id] = ls.ans[l.id] || 'bless';
-      const other = l.shape === 'choices' && isProvisional(issue) && ls.ans[l.id] === 'send-back' ? 'Take the other option: ' + l.instead : '';
+      const other = isDecision(l, issue) && ls.ans[l.id] === 'send-back' && otherOf(l) ? 'Take the other option: ' + l.instead : '';
       const note = (ls.notes[l.id] || '').trim() || other;
       if (note) notes[l.id] = note;
     }
@@ -2299,17 +2314,22 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
+    const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
+    const ls = linesOf(k, seen);
     const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
-    const lineSent = Object.values(ls.ans).includes('send-back');
+    // A decision that names no other option is changed by the words of the person alone.
+    const mute = SEChecks.isWorkItem(seen.body) ? wiLines(k, seen).filter((l) => isDecision(l, seen) && !otherOf(l) && !notes.includes(l.id)).map((l) => l.id) : [];
+    const lineSent = Object.keys(ls.ans).some((id) => ls.ans[id] === 'send-back' && !mute.includes(id));
     let changes = text;
     if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
     if (act === 'bless' && (changes || notes.length)) act = 'bless-with-changes';
     // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
     if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
       msg.textContent = '';
-      if (ui) ui.ask('A send back needs a reason: type it, or send back a line, then Send back again.');
-      else if (d0) openBubble(d0, 'Type the reason for the send back, then press Send back again.');
+      const no = mute.filter((id) => ls.ans[id] === 'send-back');
+      const why = no.length ? no.join(', ') + ' names no other option: say what you want in its place, then Send back again.' : '';
+      if (ui) ui.ask(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
+      else if (d0) openBubble(d0, why || 'Type the reason for the send back, then press Send back again.');
       return;
     }
     let o;
@@ -2321,9 +2341,9 @@ function startCockpit() {
     const wi = SEChecks.isWorkItem(o.issue.body);
     const la = lineOpts(k, o.issue, act);
     if (la.waits.length) {
-      if (ui) ui.refused(la.waits);
+      if (ui) ui.refused(la.waits, o.issue);
       else if (d0) { d0.open = true; drawActs(d0, true); }
-      msg.textContent = 'Waits for ' + la.waits.join(', ') + ': unanswered or sent back. Bless or send back each of them in the Bottom line.';
+      msg.textContent = waitText(k, o.issue, la.waits);
       return;
     }
     if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
@@ -2459,7 +2479,7 @@ function startCockpit() {
     if (!stays) {
       // What stands on it is known once the comments of the others are read, and the text on screen does not move for it.
       const built = (tab === 'output' && builtOn(swTop)) || [];
-      const group = goesAfter(i).map((x) => '#' + issues.get(x).number);
+      const group = blessWith(i);
       $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : '');
     }
     const sig = [swTop, o ? o.etag + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
@@ -2488,7 +2508,7 @@ function startCockpit() {
     const o = swTop && swNow.o;
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
     const b = $('[data-act="bless"]', swEl.acts);
-    if (waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = 'Waits for ' + waits.join(', ') + ': unanswered or sent back'; }
+    if (waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = waitText(swTop, o.issue, waits); }
     else { b.removeAttribute('aria-disabled'); b.title = ''; }
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
   }
@@ -2517,8 +2537,8 @@ function startCockpit() {
   }
   const swUi = {
     ask(text) { swComment(true); swEl.msg.textContent = text; swEl.text.focus(); },
-    refused(waits) {
-      swEl.msg.textContent = 'Waits for ' + waits.join(', ') + ': bless or send back each line first.';
+    refused(waits, issue) {
+      swEl.msg.textContent = waitText(swTop, issue, waits);
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
     // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
@@ -2545,7 +2565,7 @@ function startCockpit() {
     swEl.msg.textContent = '';
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
-      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue)); return; }
+      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue), o.issue); return; }
     }
     if (act === 'comment') {
       swComment(swEl.reason.hidden);

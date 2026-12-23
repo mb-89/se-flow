@@ -38,15 +38,18 @@ test('R5.y: a red merge ends the yes to the decisions too: the rework waits for 
   assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'f.js'], w.git)], [PROVISIONAL, '']);
 }));
 
-test('R5.z: the shared branch is never the base: the command and the hand-in refuse the setting, and the merge lets nothing through', within([{ n: 1 }], async (w) => {
+test('R5.z: the shared branch is never the base: the command and the hand-in refuse the setting, and the merge lets nothing through but the commit that was read', within([{ n: 1 }, { n: 2 }], async (w) => {
   assert.throws(() => here('o/r', { base: 'main', provisional_branch: 'main' }), /provisional_branch and runner_base are both main.*remedy:/);
   await w.build(1, { 'a.txt': 'a\n' });
   await w.answer(1, 'bless');
-  assert.match(await w.look({ provisional_branch: 'main' }), /#1: its own work is not on/);
-  assert.deepStrictEqual(w.files('main'), ['shared.txt']);
+  // Another issue stands on it: only the shared branch knows its own work.
+  await w.build(2, { 'a.txt': 'a\n2\n' });
+  await w.answer(2, 'bless');
+  assert.match(await w.look({ provisional_branch: 'main' }), /#2: its (own work|branch holds the work)/);
+  assert.deepStrictEqual([w.files('main'), w.show('main', 'a.txt'), w.at(2)], [['a.txt', 'shared.txt'], 'a', 'se:output-blessed']);
   // Another name for the branch goes on from what the branches hold.
   await w.look({ provisional_branch: 'renamed/dev' });
-  assert.deepStrictEqual([w.files('main'), w.at(1)], [['a.txt', 'shared.txt'], 'closed']);
+  assert.deepStrictEqual([w.show('main', 'a.txt'), w.at(1), w.at(2)], ['a\n2', 'closed', 'closed']);
 }));
 
 test('R5.z: a line in a commit message carries no unread commit past the yes', within([{ n: 1 }], async (w) => {
