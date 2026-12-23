@@ -1,0 +1,60 @@
+2026-12-23T14:18:42.9625040Z   type: 'test'
+2026-12-23T14:18:42.9625343Z   ...
+2026-12-23T14:18:43.1474492Z # Subtest: R5.d: R5.s: "we don't want queues and groups": the tabs are MVP, List and Plan
+2026-12-23T14:18:43.1479224Z ok 217 - R5.d: R5.s: "we don't want queues and groups": the tabs are MVP, List and Plan
+2026-12-23T14:18:43.1479572Z   ---
+2026-12-23T14:18:43.1479758Z   duration_ms: 186.412893
+2026-12-23T14:18:43.1479947Z   type: 'test'
+2026-12-23T14:18:43.1480112Z   ...
+2026-12-23T14:18:44.0764514Z # Subtest: R5.d: R5.s: the device keeps the folds, the sort and the filter; a poll changes none of them
+2026-12-23T14:18:44.0770418Z ok 218 - R5.d: R5.s: the device keeps the folds, the sort and the filter; a poll changes none of them
+2026-12-23T14:18:44.0771851Z   ---
+2026-12-23T14:18:44.0772114Z   duration_ms: 927.977557
+2026-12-23T14:18:44.0772831Z   type: 'test'
+2026-12-23T14:18:44.0773058Z   ...
+2026-12-23T14:18:46.3696381Z # Subtest: R5.d: R5.s: with 250 cards on a phone the list has no sideways scroll, and a thumb hits each head and button
+2026-12-23T14:18:46.3697441Z ok 219 - R5.d: R5.s: with 250 cards on a phone the list has no sideways scroll, and a thumb hits each head and button
+2026-12-23T14:18:46.3697980Z   ---
+2026-12-23T14:18:46.3698250Z   duration_ms: 2293.141
+2026-12-23T14:18:46.3698822Z   type: 'test'
+2026-12-23T14:18:46.3699139Z   ...
+2026-12-23T14:18:46.7779218Z # Subtest: R5.d: R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too
+2026-12-23T14:18:46.7786552Z not ok 220 - R5.d: R1.d: each drawing of the flow page fits every width, stands in the middle, is readable, and holds every step and move; with no dagre too
+2026-12-23T14:18:46.7789073Z   ---
+2026-12-23T14:18:46.7789350Z   duration_ms: 408.224847
+2026-12-23T14:18:46.7789616Z   type: 'test'
+2026-12-23T14:18:46.7789962Z   location: '/home/runner/work/se-flow/se-flow/test/page/run.cjs:5775:5'
+2026-12-23T14:18:46.7790337Z   failureType: 'testCodeFailure'
+2026-12-23T14:18:46.7790836Z   error: 'assert f-pull at 390 px: words that stand alone: got "provisional? in box_may_take", want ""'
+2026-12-23T14:18:46.7791508Z   code: 'ERR_TEST_FAILURE'
+2026-12-23T14:18:46.7791833Z   stack: |-
+2026-12-23T14:18:46.7792474Z     eq (/home/runner/work/se-flow/se-flow/test/page/run.cjs:54:45)
+2026-12-23T14:18:46.7793072Z     Object.fn (/home/runner/work/se-flow/se-flow/test/page/run.cjs:5114:27)
+2026-12-23T14:18:46.7793636Z     runNextTicks (node:internal/process/task_queues:64:5)
+2026-12-23T14:18:46.7794137Z     process.processImmediate (node:internal/timers:452:9)
+2026-12-23T14:18:46.7794709Z     process.callbackTrampoline (node:internal/async_hooks:130:17)
+2026-12-23T14:18:46.7795414Z     async TestContext.<anonymous> (/home/runner/work/se-flow/se-flow/test/page/run.cjs:5783:9)
+2026-12-23T14:18:46.7796005Z     async Test.run (node:internal/test_runner/test:1054:7)
+2026-12-23T14:18:46.7796567Z     async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+2026-12-23T14:18:46.7797028Z   ...
+2026-12-23T14:19:01.8219032Z # Subtest: R5.d: no view of the tool needs a sideways scroll, in the page or in any part of it, from 360 to 1848 px
+2026-12-23T14:19:01.8224532Z ok 221 - R5.d: no view of the tool needs a sideways scroll, in the page or in any part of it, from 360 to 1848 px
+2026-12-23T14:19:01.8225219Z   ---
+2026-12-23T14:19:01.8225547Z   duration_ms: 15044.387865
+2026-12-23T14:19:01.8225850Z   type: 'test'
+2026-12-23T14:19:01.8226110Z   ...
+2026-12-23T14:19:02.4237216Z # Subtest: R5.d: R5.e: a table of a card that fits stays as it was, also with a path in it, and so do the names of the metadata
+2026-12-23T14:20:33.6214636Z [command]/usr/bin/git version
+2026-12-23T14:20:33.6250195Z git version 2.56.1
+2026-12-23T14:20:33.6281096Z Temporarily overriding HOME='/home/runner/work/_temp/24a8ba82-51a1-4c0f-bb45-9477c915ee25' before making global git config changes
+2026-12-23T14:20:33.6281878Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T14:20:33.6285945Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/se-flow/se-flow
+2026-12-23T14:20:33.6317884Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T14:20:33.6344291Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-23T14:20:33.6551592Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T14:20:33.6564771Z http.https://github.com/.extraheader
+2026-12-23T14:20:33.6571085Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-23T14:20:33.6599440Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-23T14:20:33.6817201Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T14:20:33.6890029Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-23T14:20:33.7179435Z Cleaning up orphan processes
