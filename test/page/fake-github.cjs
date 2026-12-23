@@ -240,6 +240,16 @@ function createFake(opts = {}) {
 
     if (req.method === 'GET' && u.pathname === '/user') return sendGet(req, res, rec, { login, type: userType(login) });
 
+    // The runs of GitHub Actions (fake.runs, newest first, each with its jobs), by a workflow, a branch and since a time.
+    const run = /^\/repos\/([^/]+\/[^/]+)\/actions\/(?:workflows\/(\d+)\/)?runs(?:\/(\d+)\/jobs)?$/.exec(u.pathname);
+    if (run && fake.runs && req.method === 'GET') {
+      const all = fake.runs, q = u.searchParams;
+      if (run[3]) return sendGet(req, res, rec, { jobs: (all.find((r) => r.id === Number(run[3])) || { jobs: [] }).jobs });
+      if (run[2] && !all.some((r) => r.workflow_id === Number(run[2]))) return send(res, rec, 404, { message: 'Not Found' });
+      const since = (q.get('created') || '').replace(/^>=/, '');
+      const some = all.filter((r) => (!run[2] || r.workflow_id === Number(run[2])) && q.get('branch') === 'main' && r.event === q.get('event') && r.status === q.get('status') && r.created_at >= since);
+      return sendGet(req, res, rec, { total_count: some.length, workflow_runs: some.slice(0, Number(q.get('per_page'))).map(({ jobs, ...r }) => r) });
+    }
     // The workflows and their runs, newest first (SPEC R5.q).
     const ac = /^\/repos\/([^/]+\/[^/]+)\/(actions|check-runs)\/(.+)$/.exec(u.pathname);
     if (ac && fake.repos.has(ac[1])) {

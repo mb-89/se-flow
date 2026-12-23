@@ -25,6 +25,8 @@ module.exports = {
   WITH_PERSON: card.labelOf('with-person'),
   // Built ahead of the bless of its design, or on work that is not merged (SPEC R5.y).
   PROVISIONAL: card.labelOf('provisional'),
+  // The states in which a card waits for the person.
+  PERSONS: def.states.filter((s) => s.person).map((s) => card.labelOf(s.id)),
   // The iteration: ITER + a number (SE's).
   ITER: require('../streams.js').ITER,
 };
