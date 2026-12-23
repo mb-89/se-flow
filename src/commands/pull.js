@@ -113,7 +113,7 @@ async function one(o) {
   const card = require('../acts.js').cardOf(await request('GET', `issues/${number}`));
   const comments = await act.comments(request, number);
   const owner = engine.held(card) ? require('../owner.js').ownerOf(comments) : '';
-  const phase = { ready: 'design', 'input-blessed': 'build', 'sent-back': engine.reworkPhase({ ...card, answer: require('../answers.js').newest(comments) }) }[card.state] || card.state;
+  const phase = engine.phaseOf({ ...card, answer: require('../answers.js').newest(comments) }) || card.state;
   const out = { repo: repo.full, card: brief(card), owner, yours: !!owner && owner === act.ownerHere(), chapters: chapters(card, phase), ...act.read(card, comments) };
   if (o.json) console.log(JSON.stringify(out, null, 2));
   else console.log([`#${number} ${card.title}: ${card.state || 'in no one state'}${owner ? `, held by ${owner}` : ''}`, ...(out.chapters ? [`Deliver: ${out.chapters.join(', ')}`] : []), '', out.text, ...out.comments.map((c) => `\n--- ${c.by}, ${c.at}\n${c.text}`)].join('\n'));
@@ -155,6 +155,9 @@ module.exports = {
     // The dispatcher's look.
     if (o.as === 'person') {
       answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title }));
+      // The steps to do with the person: no agent starts one by itself.
+      const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
+      if (you.length) answer.with_you = you;
       answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save) src.save();
       // The other repositories that the person named. One that this session may not read is no end: its integrator reads it.

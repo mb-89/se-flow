@@ -18,7 +18,7 @@ card is a GitHub issue with the label `se:package`; its state is one label (`se:
 through the same checks: the workflow `flow-gate` undoes a write that fails them.
 
 **2. The dispatcher and the integrators.** The person starts one agent, the dispatcher, and talks to it
-(`how dispatcher`). It works no card and stays free. For each repository with work it starts one integrator: a cloud
+(`how dispatcher`). It works no card, but a step of the process with you, and stays free. For each repository with work it starts one integrator: a cloud
 session titled `integrator <owner>/<name>`, which the person sees in the list. When you speak to it, it looks where work is, wakes the
 integrator there, and replaces one that is dead. The integrator
 starts the workers, keeps the hard cases moving (`how integrator`). Woken by

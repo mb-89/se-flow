@@ -34,7 +34,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
   const t = text('dispatcher');
   all(t,
     /Started by the person: the one agent they talk to/,
-    /The person comes first\. They want to work on a project or its issues\? That sentence is the go: do the look at once, with no question\. Else answer them, .*Work no issue, claim none, merge none/,
+    /The person comes first\. They want to work on a project or its issues\? That sentence is the go: do the look at once, with no question\. Else answer them, .*Work no issue, claim none, merge none, but for a step of the process with the person: .* once they say yes \(.*"with_you" in the answer of mcp__flow__waiting names the steps/,
     /3\. The person wants to work on a project, .*: look first, before any integrator \(mcp__flow__waiting\./,
     /4\. Does a repository have work that an agent can do now\? \(.*Empty means no: then start no integrator and wake none.* yes: go to 5; no: go to 6\./,
     /5\. Only for each repository that has work: wake its integrator/,
@@ -48,7 +48,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /You are the integrator agent \(\.claude\/agents\/integrator\.md\) for mb-89\/SE\. The dispatcher's session is/);
   const h = roles.how('dispatcher', values);
   assert.deepStrictEqual([h.queues, h.moves, h.marks], [[], [], []], 'it pulls no card and makes no move');
-  assert.doesNotMatch(t, /mcp__flow__(claim|push|release|round|pull)/);
+  assert.doesNotMatch(t, /mcp__flow__(round|pull)/);
   assert.doesNotMatch(t, /\bbell\b|create_trigger|scheduled task/, 'no scheduled task looks: its session has no session tools');
 });
 

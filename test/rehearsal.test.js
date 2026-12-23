@@ -30,7 +30,8 @@ case "$(git branch --show-current)" in work/*)
   if grep -q '<<<<<<<' shared.txt; then grep -v '^[<=>]\\{7\\}' shared.txt > s; mv s shared.txt; ${joins || ':'}
   elif [[ " ${shared.join(' ')} " == *" $id "* ]]; then echo "$id" > shared.txt
   else echo "$id" > "$id.txt"; fi
-  git add -A; git commit -q -m "Build $id";;
+  git add -A; git commit -q -m "Build $id"
+  git commit -q --allow-empty -m "$(printf 'step 6.1\\n\\nSE-Step: 6.1\\nSE-Version: 9\\nSE-Inputs: i-%s\\nSE-Output: o-%s' "$id" "$id")";;
 esac`;
 
 async function rehearsal(cards, { shared = [], joins = '', settings = '', files = {} } = {}) {
@@ -166,12 +167,15 @@ test('R5.o: a red check sends the card back twice; then it waits for the person 
   const w = await built();
   try {
     w.check = () => (w.merging() ? 'failure' : 'success');
+    w.logs = '2026-12-23T10:00:00.1Z not ok 3 - R1.a: the list is sorted\n2026-12-23T10:00:00.2Z want 1, got 2\n2026-12-23T10:00:00.3Z ##[error]Process completed with exit code 1.\n2026-12-23T10:00:00.4Z Cleaning up\n';
     for (const n of [1, 2]) {
       await w.answer(1, 'bless');
       await w.settle();
       assert.strictEqual(w.at(1), OUTPUT, `reworked ${n}: ${w.log.join('\n')}`);
     }
     assert.strictEqual(w.words(1).match(/\*\*Sent back by the tool\*\*/g).length, 2);
+    assert.match(w.words(1), /- check: Tests\n\ncheck:\n\nFailed tests:\n\n- `R1\.a: the list is sorted`[\s\S]*want 1, got 2/, 'the worker reads why');
+    assert.doesNotMatch(w.words(1), /Cleaning up/);
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), OUTPUT);
@@ -218,9 +222,22 @@ test('R5.o: a yes survives each join that changes nothing the person sees: four 
       assert.strictEqual(count(n, /Your yes stands: the join with main changed only `shared\.txt` by hand, and (nobody sees that|the issue changes the same lines there as before)\./g), count(n, /conflicts with main/g));
       assert.doesNotMatch(w.words(n), /Waits for you|The yes of the person ends/);
     }
+    assert.match([1, 2, 3, 4].map(w.words).join('\n'), /Merged into `main`[^\n]*#\d changes `shared\.txt` too[^\n]*: its merge takes the new `main` first\./);
     assert.strictEqual(sh(['log', '--grep=blessed by the person', '--format=%h', 'main'], w.git).split('\n').length, 4, 'no word of the rule');
     assert.deepStrictEqual(sh(['show', 'main:shared.txt'], w.git).split('\n').sort(), shares(4));
     w.checked();
+  } finally { await w.close(); }
+});
+
+test('R5.o: before a merge the tool names each other output that changes the same file, and the comment of the merge says it; shared_files are no news', async () => {
+  const w = await built({ shared: ['ER1.1', 'ER1.2'], settings: 'merge: "off"\n' }, all(3));
+  try {
+    const dry = async (shared) => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', `FLOW_MERGE=on FLOW_SHARED_FILES="${shared}" node "$FLOW" run --job merge --dry-run`), { world: w, runId: `dry${shared}`, beside: true })).jobs.merge.log;
+    for (const n of [1, 3]) await w.answer(n, 'bless');
+    const log = await dry('');
+    assert.match(log, /#1: goes in first\. #2 changes `shared\.txt` too: after it, with the new main merged in\./);
+    assert.doesNotMatch(log, /#3: goes in first/);
+    assert.doesNotMatch(await dry('shared.txt'), /goes in first/);
   } finally { await w.close(); }
 });
 
@@ -247,6 +264,23 @@ test('R5.o: a yes ends where the worker decided something new, and the sentence 
     const late = w.at(1) === 'closed' ? 2 : 1;
     assert.strictEqual(w.at(late), OUTPUT, w.log.join('\n'));
     assert.match(w.words(late), /Waits for you: Bless it again: the worker decided something new, CH7: Both lines stay\./);
+  } finally { await w.close(); }
+});
+
+test('R5.o, R2.e: a step that says bless: no goes in when its check is green, with no word of the person, and Git names nobody who blessed it', async () => {
+  const text = '---\ntemplate: step\nstep: 5.2\nbless: no\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted |\n| S2 | Does the step pass its checks? | yes | | it ran |\n\nBottom line: sorted.\n';
+  const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);
+  try {
+    sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+    const head = add(w, 'work/5.2', 'sorted.md');
+    w.pulls.push('work/5.2');
+    w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    await w.look();
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.match(w.words(1), /Accepted by the rule: the step says that it needs no bless\. Its checks are green, and it changes only these files:\n\n- `sorted\.md`/);
+    const message = sh(['log', '-1', '--format=%B', 'main'], w.git);
+    assert.match(message, /accepted by the rule: the step says that it needs no bless/);
+    assert.doesNotMatch(message, /SE-Blessed/);
   } finally { await w.close(); }
 });
 
@@ -307,6 +341,20 @@ for (const [name, o, said] of [
 }
 
 for (const only of ['merge', 'squash']) {
+  test(`R5.w: after a ${only} the main branch holds the bless, and the checkpoints of the branch once more or as they were`, async () => {
+    const w = await built();
+    try {
+      w.only = [only];
+      await w.answer(1, 'bless');
+      await w.settle();
+      assert.strictEqual(w.at(1), 'closed', w.words(1));
+      const [top, ...rest] = sh(['log', '--format=%(trailers:only,unfold)%x1e', 'main'], w.git).split('\x1e').map((x) => x.trim());
+      const mark = 'SE-Step: 6.1\nSE-Inputs: i-ER1.1\nSE-Output: o-ER1.1';
+      assert.match(top, new RegExp(`(^|\\n)${only === 'squash' ? `${mark}\\n` : ''}SE-Issue: \\S+#1\\nSE-Blessed: person \\S+Z(\\n|$)`));
+      assert.strictEqual(top.includes('SE-Step'), only === 'squash');
+      assert.strictEqual(rest.some((x) => x.includes('SE-Version: 9')), only === 'merge', 'a squash has no commit of the branch');
+    } finally { await w.close(); }
+  });
   test(`R5.u: the ${only} of a build that a person notices carries its release note, and Git reads it; that of another build carries none`, async () => {
     const w = await built({ settings: 'by_rule: "off"\n', files: { 'flow.yaml': 'batch: "off"\nvisible: "ER1.1.txt !ER1.2.txt"\n' } }, [cardOf(1), cardOf(2)]);
     try {

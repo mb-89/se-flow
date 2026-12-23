@@ -17,6 +17,7 @@ const template = require('../template/index.js');
 const kept = require('../template/kept.js');
 const edited = require('../template/edited.js');
 const bless = require('../template/bless.js');
+const processSteps = require('../steps.js');
 const privates = require('../private.js');
 const forwards = require('../forward.js');
 const travel = require('../travel.js');
@@ -130,6 +131,7 @@ async function run(number, act, opts, how = {}) {
     }
     throw e;
   };
+  if (act === 'create') opts = { ...opts, after: await processSteps.before(opts.body, request) };
   let plan;
   try {
     plan = acts.steps(card, act, Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts));

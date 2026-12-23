@@ -21,8 +21,8 @@ const FROM = 'Found at the bless of #31.';
 const link = (n, over = {}) => ({ number: n, state: 'open', ...over });
 
 // #31 waits for the bless of its result; #12 waits for #20, and #20 for #31.
-function world({ target = {}, state = 'wait-input', links = {}, comments = {} } = {}) {
-  const store = { 31: issue(31, [L('wait-output')]), 12: issue(12, [L(state)], { body: DESIGN, ...target }), 20: issue(20, ['']) };
+function world({ target = {}, state = 'wait-input', links = {}, comments = {}, from = {} } = {}) {
+  const store = { 31: issue(31, [L('wait-output')], from), 12: issue(12, [L(state)], { body: DESIGN, ...target }), 20: issue(20, ['']) };
   const waits = { 12: [20], 20: [31], 31: [], ...links };
   const said = {};
   for (const n of Object.keys(store)) {
@@ -127,6 +127,15 @@ test('R5.v: a target that is not later, done, no work item or blessed already is
   await assert.rejects(w.bless(`${TO12}\nforward to #20: x\nforward to #99: y`));
   assert.deepStrictEqual(w.writes(), []);
   await world({ state: 'sent-back', comments: sentBack('input') }).bless(TO12);
+});
+
+test('R5.v, R2.e: a step forwards to an issue that has no link to it, and stays a plain bless', async () => {
+  const step = { body: require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/step.md'), 'utf8') };
+  const w = world({ from: step, links: { 20: [] } });
+  await w.bless(TO12);
+  assert.deepStrictEqual(points(w.store[12].body).at(-1).text, FIX);
+  assert.match(answerOf(w), /"act":"bless"/);
+  await assert.rejects(world({ from: step, links: { 20: [] }, state: 'build' }).bless(TO12), /a design you blessed already/);
 });
 
 test('R5.v: a loop of links ends; an agent forwards nothing, for the bless is the person\'s', async () => {

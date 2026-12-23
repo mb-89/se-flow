@@ -28,6 +28,22 @@ test('R4.a: an update adds a new Versions row; no row asks for a model, and none
   assert.deepStrictEqual(versions.check('', old), [], 'an older table with a Model column, left empty');
 });
 
+test('R2.a: the template states what its check asks, from the same data, and a new card filled by it passes', () => {
+  const T = require('../src/template/index.js');
+  const text = T.skeleton('work-item');
+  const t = T.get('work-item');
+  for (const x of [...t.met, ...t.needs, ...t.partly, t.trivial, ...Object.values(t.why_not).map((w) => w.says), 'CH1 under Choices', 'DV1 under Deviations', 'OP1 under Open points', 'D2, D4, D5 state facts', 'D4 says the same as implementation_trivial', `at most ${versions.WORDS} words`, 'true or false', 'Bottom line', 'no email address', '(new)', 'Disposition, which stays empty']) assert.ok(text.includes(x), x);
+  // Filled as it says: the later chapters out, each <...> with its answer.
+  const filled = text.replace(/## Design[\s\S]*$/, '').replace(/<!--[\s\S]*?--\>\n/, '').replace(/^(\w+_(?:api|trivial)): .*$/gm, '$1: false').replace(/^estimate_min: .*$/m, 'estimate_min: 30').replace(/^serves: .*$/m, 'serves: [R4.a]')
+    .replace(/\| (O\d) \| ([^|]*) \|  \|  \| [^|]* \|/g, '| $1 | $2 | yes | | a test of R4.a |').replace(/<[^<>\n]*>/g, 'words');
+  assert.deepStrictEqual(T.gaps(filled, 'backlog', { trace: null }).concat(acts.newGaps(filled, 'person')), []);
+  // The comment is no part of the card, and stops nothing where somebody leaves it in.
+  const left = filled.replace(/^(# .*\n)/m, `$1\n${/<!--[\s\S]*?--\>/.exec(text)[0]}\n`);
+  assert.deepStrictEqual(T.gaps(left, 'backlog', { trace: null }).concat(acts.newGaps(left, 'person')), []);
+  for (const k of T.kinds()) assert.match(T.skeleton(k), /What the check asks/, k);
+  assert.doesNotMatch(T.skeleton('step'), /O2|D4|where names/, 'only the rules of its own check');
+});
+
 test('R4.a: nothing a worker reads asks it for a model name', () => {
   const texts = { template: require('../src/template/index.js').skeleton('work-item'), worker: require('../src/template/worker.js'), how: require('../src/roles.js').text(require('../src/roles.js').how('agent', require('../src/settings.js').defaults())), missing: versions.check('', BODY)[0] };
   for (const [name, t] of Object.entries(texts)) assert.doesNotMatch(t, /\b(haiku|sonnet|opus)\b|claude-[a-z]+-\d|\| Model \||your model|names (its|the) model/i, name);

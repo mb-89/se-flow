@@ -65,7 +65,8 @@ function problemsOf(card, body, { files = [], texts = {}, contracts = [], red } 
   const out = [];
   if (files.length >= MOST && !own.some((r) => r.includes(TOO_MANY))) out.push(`the build changes ${files.length} files or more, and GitHub names no more than ${MOST}; expected all of them in sight; remedy: ${row(TOO_MANY, 'what the others are')}`);
   const where = placesOf(card).filter((p) => p.repo === card.repo).map((p) => p.path);
-  for (const f of new Set(files.flatMap((x) => [x.filename, x.previous_filename]).filter(Boolean))) {
+  // A step of the process has no design that names its files.
+  if (!checks.isStep(card.body)) for (const f of new Set(files.flatMap((x) => [x.filename, x.previous_filename]).filter(Boolean))) {
     if (!checks.inWhere(f, where) && !free(f)) out.push(`\`${f}\` changed, and \`where\` does not name it; expected changes inside ${where.map((w) => `\`${w}\``).join(', ') || 'the files that `where` names, and it names none here'}; remedy: take it back, or ${row(`\`${f}\``, 'what changed in it')}`);
   }
   const tests = T.testsOf(card.body);

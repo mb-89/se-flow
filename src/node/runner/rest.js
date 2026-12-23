@@ -24,6 +24,7 @@ function door(repo, token, { fetchImpl, wait, cache } = {}) {
     jobs: async (id) => ((await api('GET', `${r}/actions/runs/${id}/jobs?per_page=100`)) || {}).jobs || [],
     // A job's annotations: each part of the runner signs its state there (the title is the state).
     annotations: async (jobId) => (await api('GET', `${r}/check-runs/${jobId}/annotations?per_page=100`)) || [],
+    log: (jobId) => api.text(`${r}/actions/jobs/${jobId}/logs`),
     // Starts a workflow. Where GitHub gives the new run's id (return_run_details), the answer holds it.
     // A GitHub that does not know the field refuses it (422): then the start goes without it, and `watch` finds the run
     // by its name.

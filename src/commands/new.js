@@ -3,11 +3,14 @@
 const act = require('../node/act.js');
 const { FILE } = require('../node/cli-args.js');
 const template = require('../template/index.js');
+const project = require('../node/project.js');
+const { whereGaps } = require('../node/where.js');
+const { repoOf, localTip } = require('../node/github-write.js');
 
 module.exports = {
   name: 'new',
   tool: {
-    writes: 'with attach, one comment on that card; else one new issue, the card, ready where it is marked trivial with its reason, else in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names',
+    writes: 'with attach, one comment on that card; else one new issue, the card, ready where it is marked trivial with its reason, else in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names; a step with its result waits for the person at once, with a pull request from its branch, and one without it is ready',
     input: {
       kind: { type: 'string', enum: template.kinds(), description: 'The template the card follows.', sample: '<kind>' }, file: FILE,
       title: { type: 'string', description: 'The issue\'s title; without it the title of the text.' }, plan: { type: 'string', description: 'The number of the milestone the card belongs to.' },
@@ -31,7 +34,8 @@ module.exports = {
     const body = act.readFile(file);
     const named = template.kindOf(body);
     if (named && named !== kind) throw new Error(`the body names template ${named}, not ${kind}; expected the two to agree; remedy: node flow.html new ${named} ${file}`);
-    const out = await act.run(null, 'create', { body, kind, title: a.title, plan: a.plan, role: act.roleOf(a), dry: a['dry-run'] }, { repoName: a.repo });
+    const gaps = whereGaps(body, repoOf(a.repo).full, project.effective().values.runner_base);
+    const out = await act.run(null, 'create', { body, gaps, kind, title: a.title, plan: a.plan, role: act.roleOf(a), dry: a['dry-run'], ...(kind === 'step' ? { base: project.effective().values.runner_base, settings: project.effective().values, built: { local: (branch) => localTip(repoOf(a.repo).full, branch) } } : {}) }, { repoName: a.repo });
     return act.report(out, a.json, 'Written');
   },
 };

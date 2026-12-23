@@ -1,4 +1,4 @@
-// `changed <id>...` (SPEC R5.w): after a change is written in, tells each open issue that rests on what changed (src/travel.js).
+// `changed <id>...` (SPEC R5.x): after a change is written in, tells each open issue that rests on what changed (src/travel.js).
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const travel = require('../travel.js');

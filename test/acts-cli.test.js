@@ -56,7 +56,7 @@ test('R2.a: template <kind> prints the template; --json gives it as data; --work
 test('R8.b: template refuses an unknown kind and names the kinds', () => {
   const r = flow(['template', 'epic']);
   assert.strictEqual(r.status, 1);
-  assert.match(r.stderr, /no template "epic": the kinds are work-item, milestone; remedy: /);
+  assert.match(r.stderr, /no template "epic": the kinds are work-item, milestone, step; remedy: /);
 });
 
 test('R5.a: bless from an agent session is refused before anything is read or written', () => {

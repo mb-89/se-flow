@@ -38,6 +38,8 @@ which guidance you follow (\`guidance\`).
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you
      checked and what you found (the command and its result). It is your hand-in; without it a build with no commit
      is a failed run.
+   - A card of the form \`step\` has no design: its section Work says what to write, and its branch \`work/<id>\` is made at the claim. Do the
+     step, commit its result there, and write the chapter Result. Its keys \`step\`, \`with_person\`, \`after\` and \`bless\` stay as they are.
    - Sent back: the newest answer in the comments names each line sent back, with its note. Redo that phase as if it
      had not been done: act on each line sent back, keep what the person blessed, keep every ID.
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`

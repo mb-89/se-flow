@@ -99,15 +99,15 @@ function record(refused) {
   const last = pointsOf(bodies[bodies.length - 1] || '');
   const points = bodies.slice(0, -1).reduce((all, b) => all.concat(gone(pointsOf(b), all)), last);
   if (!points.length) return '';
-  return written(HEAD, points);
+  return written(HEAD, points, C.workItem(bodies[bodies.length - 1] || '').template.chapters);
 }
 
 // The comment that keeps one open point of a chapter, which came while somebody works on the card or before its rework. head: why.
 const note = (head, chapter, cells) => written(`${head} ${KEEPS}`, [{ chapter, shape: 'open points', cells }]);
 
-function written(head, points) {
+function written(head, points, chapters = TEMPLATE.chapters) {
   const out = [head];
-  for (const ch of TEMPLATE.chapters) {
+  for (const ch of chapters) {
     const lists = (ch.points || []).map((l) => [l, points.filter((p) => p.chapter === ch.name && p.shape === l.shape)]).filter(([, rows]) => rows.length);
     if (lists.length) out.push(`## ${ch.name}`);
     for (const [l, rows] of lists) {

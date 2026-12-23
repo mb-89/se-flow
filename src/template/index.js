@@ -5,6 +5,7 @@
 //   get(kind, version?)  the template; the latest when no version is given; a refusal for an unknown kind
 //   kindOf(body)         the kind a body names in `template:` of its front matter, or null
 //   skeleton(kind)       the body to fill: front matter, chapters, question rows, point tables
+//   rules(template)      what the check asks beside the words in the cells, a line each
 //   gaps(body, state, opts)  every gap of a body in a state, at once (the checks of src/template/checks.js)
 'use strict';
 const { front } = require('../body.js');
@@ -12,6 +13,7 @@ const { front } = require('../body.js');
 const KINDS = {
   'work-item': [require('./work-item.js')],
   milestone: [require('./milestone.js')],
+  step: [require('./step.js')],
 };
 
 const kinds = () => Object.keys(KINDS);
@@ -40,14 +42,44 @@ function kindOf(body) {
 const row = (cells) => '| ' + cells.join(' | ') + ' |';
 const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)];
 
+// What the check asks beside the words in the cells, from the data that the check reads (src/template/checks.js): whoever fills the
+// template finds here what it would refuse.
+function rules(t) {
+  const { WORDS } = require('./versions.js');
+  const qs = t.chapters.flatMap((c) => c.questions);
+  const keys = t.metadata.map((f) => f.key);
+  const points = [...new Map(t.chapters.flatMap((c) => c.points || []).map((p) => [p.name, p])).values()];
+  const facts = qs.filter((q) => q.fact);
+  const flags = keys.filter((k) => /_(api|trivial)$/.test(k));
+  const first = t.chapters.filter((c) => c.due.includes('backlog')).map((c) => c.name);
+  return [
+    'Fill each <...>. A key that stands empty here may stay empty. No other key and no other "## " section.',
+    ...(keys.includes('estimate_min') ? ['estimate_min is a number.'] : []),
+    ...(flags.length ? [`${flags.join(', ')}: true or false.`] : []),
+    ...(t.trivial ? [`Trivial means: ${t.trivial}. A card that is trivial says why in row O3.`] : []),
+    'A list stands in its line: ["a", "b"].',
+    ...(keys.includes('blocked_by') ? ['blocked_by holds issues alone: "#12" or "owner/name#12".'] : []),
+    ...(keys.includes('where') ? ['where names files and folders that are there; one that the work makes says so: "src/x.js (new)".'] : []),
+    ...((t.other || []).includes('Versions') ? [`Versions: each update adds a row; What changed has at most ${WORDS} words; By stays empty.`] : []),
+    ...(t.chapters.length ? [`${first.length ? `A new card has the chapter ${first.join(', ')}` : 'A new card may have no chapter yet'}. Leave out each chapter whose work is not done: one with empty rows is refused.`,
+      'The first chapter has its line "Outcome: ". Each chapter ends with its line "Bottom line: ".'] : []),
+    ...(t.met && qs.length ? [`Met is ${t.met.join(', ')}. Each one but ${t.met[0]} says why in its Evidence; partly says "${t.partly[0]} <item>; <item>. ${t.partly[1]} <item>."`, 'The column ! holds ! for what the person must see, or nothing.'] : []),
+    ...(facts.length ? [`${facts.map((q) => q.id).join(', ')} state facts: yes or no.${facts.some((q) => q.flag) ? ` ${facts.filter((q) => q.flag).map((q) => `${q.id} says the same as ${q.flag}`).join(', ')}.` : ''}`] : []),
+    ...(qs.some((q) => q.id === 'O2') ? ['O2 names a requirement of serves for its tests.'] : []),
+    ...(points.length ? [`Each point has an ID that no other row has: ${points.map((p) => `${p.prefix}1 under ${p.name}`).join(', ')}. Each cell of its row is filled${points.some((p) => p.shape === 'open points') ? ', but for Disposition, which stays empty' : ''}. Under a list stand rows only.`] : []),
+    ...(t.needs && points.some((p) => p.shape === 'open points') ? [`Needs is ${t.needs.join(', ')}. "Why not you" names for each:`, ...Object.entries(t.why_not).map(([n, x]) => `  ${n}: ${x.says}.`)] : []),
+    'No secret, no email address, no name of a machine or of a user in a path.',
+  ];
+}
+
 // The body to fill. Each answer cell holds what its evidence must say, in angle brackets.
 function skeleton(kind) {
   const t = get(kind);
   const out = ['---', `template: ${t.name}`, `template_version: ${t.version}`];
   for (const f of t.metadata) if (f.key !== 'template_version') out.push(f.required ? `${f.key}: <${f.says || f.label}>` : `${f.key}:`);
-  out.push('---', '# <id> <title>', '');
+  out.push('---', '# <id> <title>', '', `<!-- What the check asks. Take this comment out.\n${rules(t).map((r) => (r.startsWith(' ') ? r : `- ${r}`)).join('\n')}\n--${'>'}`, '');
   // Every update adds a row; push fills By (src/template/versions.js).
-  if ((t.other || []).includes('Versions')) out.push('## Versions', '', ...table(require('./versions.js').HEAD, [['v1', '<YYYY-MM-DD>', 'Card', '', '<what this version is>']]), '');
+  if ((t.other || []).includes('Versions')) out.push('## Versions', '', ...table(require('./versions.js').HEAD, [['v1', '<YYYY-MM-DD>', 'Card', '', `<what this version is, in at most ${require('./versions.js').WORDS} words>`]]), '');
   for (const ch of t.chapters) {
     out.push(`## ${ch.name}`, '');
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');
@@ -118,4 +150,4 @@ function due(kind, state) {
   return get(kind).chapters.filter((c) => c.due.includes(state || 'backlog')).map((c) => c.name);
 }
 
-module.exports = { kinds, get, kindOf, skeleton, gaps, strays, problems, due, useChecks, useTrace, table };
+module.exports = { kinds, get, kindOf, rules, skeleton, gaps, strays, problems, due, useChecks, useTrace, table };
