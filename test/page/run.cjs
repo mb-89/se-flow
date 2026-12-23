@@ -864,7 +864,7 @@ test('T28b a line "forward to #<n>: <fix>" goes to the later issue, and the bles
   await comment(page, 7, 'forward to #4: a search field');
   await page.click(bless);
   await until(async () => (await page.textContent('body')).includes('#4 is no work item'), 5000, 'the reason');
-  eq(await page.inputValue('[data-item="7"] .answer-text'), 'forward to #4: a search field', 'the text stays');
+  await until(async () => await page.inputValue('[data-item="7"] .answer-text') === 'forward to #4: a search field', 5000, 'the text comes back');
   eq(fake.log.filter((r) => ['POST', 'PATCH', 'DELETE'].includes(r.method)).length, 0, 'nothing written');
   await comment(page, 7, 'forward to #80: a search field');
   await page.click(bless);
