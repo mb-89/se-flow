@@ -25,6 +25,7 @@ const held = require('./held.js');
 const { checkpoints, trailers } = require('../../release-note.js');
 const { narrowed, groupOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
+const { causeIn } = require('./cause.js');
 const { git, withToken, BOT, BOT_EMAIL } = require('./git.js');
 const { ways, refusesWay } = require('./ways.js');
 
@@ -133,6 +134,16 @@ function repository(ctx) {
 // and `spare` names the red ones that nobody requires.
 // The jobs that decide: a list, or a text with commas; a comma in brackets belongs to the name of a job of a matrix.
 const namesOf = (x) => (Array.isArray(x) ? x : String(x || '').split(/,(?![^()]*\))/)).map((y) => String(y).trim()).filter(Boolean);
+// Why the jobs failed, in the words of their logs: at most three jobs, for the comment has a bound. A log that cannot be read says so.
+async function causeOf(ctx, jobs) {
+  const out = [];
+  for (const j of jobs.slice(0, 3)) {
+    let said;
+    try { said = unmarked(causeIn(await ctx.gh.log(j.id))); } catch (e) { said = `Its log cannot be read: ${plain(e.message.split(';')[0])}`; }
+    out.push(`${plain(j.name)}:\n\n${said}`);
+  }
+  return out.length ? `\n\n${out.join('\n\n')}` : '';
+}
 async function check(ctx, branch, commit) {
   const { gh, settings } = ctx;
   const answer = await gh.dispatch(settings.runner_check, branch, {});
@@ -154,7 +165,8 @@ async function check(ctx, branch, commit) {
       const red = (list) => list.map((j) => `${j.name}: ${(j.steps || []).filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ') || 'failed'}`).map(plain);
       const bad = jobs.filter((j) => j.conclusion === 'failure');
       const [failed, spare] = [green === false ? red(bad.filter((j) => !must.length || must.includes(j.name))) : [], must.length ? red(bad.filter((j) => !must.includes(j.name))) : []];
-      return { green, url: r.html_url || '', failed, spare, passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : missing.length ? `it has no job ${missing.map((x) => `"${plain(x)}"`).join(', ')}, which the setting runner_check_jobs names; remedy: correct the setting` : r.conclusion };
+      const cause = green === false ? await causeOf(ctx, bad.filter((j) => !must.length || must.includes(j.name))) : '';
+      return { green, cause, url: r.html_url || '', failed, spare, passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : missing.length ? `it has no job ${missing.map((x) => `"${plain(x)}"`).join(', ')}, which the setting runner_check_jobs names; remedy: correct the setting` : r.conclusion };
     }
     if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], spare: [], said: `no end after ${CHECK_MIN} min` };
     await ctx.sleep(POLL_S * 1000);
@@ -340,7 +352,7 @@ async function one(ctx, n) {
       return byHand(e, `The check is \`${settings.runner_check}\`. `);
     }
     if (c.green === null) { say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`); return false; }
-    if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` merged in is red: ${c.url}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}`);
+    if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` merged in is red: ${c.url}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}${c.cause}`);
     await repo.fetch();
     if (repo.tip(base) !== from) { say(`#${n}: ${base} moved while the check ran; again with the newest.`); continue; }
     // The person may have written, or the branch moved, while the check ran.

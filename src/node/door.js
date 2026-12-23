@@ -187,6 +187,16 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
       if (method !== 'GET') stale(env);
     }
   }
+  // A text that GitHub keeps on another host, as the log of a job: GitHub answers with its address, which holds for a minute and
+  // takes no token.
+  api.text = async (path) => {
+    const name = `GitHub (GET ${path})`;
+    let at = '';
+    const first = async (u, i) => { const r = await counted(u, i); at = r.status === 302 ? r.headers.get('location') || '' : ''; return /^https:/.test(at) ? { status: 200, ok: true, headers: r.headers, text: async () => '' } : r; };
+    const headers = { Authorization: `Bearer ${typeof token === 'function' ? token() : token}`, 'X-GitHub-Api-Version': GITHUB_VERSION, 'User-Agent': 'se-flow' };
+    const r = await send(name, `${root}/${path}`, { method: 'GET', headers }, { fetchImpl: first, wait, say });
+    return at ? (await send(`${name}, the text`, at, { method: 'GET', headers: { 'User-Agent': 'se-flow' } }, { fetchImpl, wait, say })).text : r.text;
+  };
   api.stats = stats;
   api.saved = held;
   api.save = (path, data, mark) => { if (cache) cache.set(path, null, data, mark); };
