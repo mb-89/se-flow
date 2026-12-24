@@ -29,7 +29,7 @@ const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
-const { forHuman, reviewOf, setAt } = require('../card.js');
+const { forHuman, reviewOf, setsOf } = require('../card.js');
 const { firstOf, NOT_SAID } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
@@ -263,16 +263,22 @@ function startCockpit() {
   }
   // Each call ends: in a train one may never get an answer, nor an error. The calls of an answer are short; a list may take longer.
   const GIVE_UP_MS = pollFloorMs < 2000 && hash.has('giveup') ? Number(hash.get('giveup')) : 20000;
-  async function ghWith(path, o, token) {
+  // Runs f with a signal that aborts after so long; its clock ends with f.
+  async function within(ms, f) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+    try { return await f(c.signal); } finally { clearTimeout(t); }
+  }
+  const ghWith = (path, o, token) => within(o.short ? GIVE_UP_MS : 3 * GIVE_UP_MS, (signal) => askGitHub(path, o, token, signal));
+  async function askGitHub(path, o, token, signal) {
     const headers = { 'Accept': o.raw ? 'application/vnd.github.raw+json' : o.media || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
     // No token: a read of a public repository, for one no token reaches.
     if (token) headers['Authorization'] = 'Bearer ' + token;
     if (o.etag) headers['If-None-Match'] = o.etag;
     if (o.body !== undefined) headers['Content-Type'] = 'application/json';
-    const lost = (e) => new HttpError(-1, 'network: ' + e.message);
+    const lost = (e) => new HttpError(-1, 'network: ' + (signal.aborted ? 'no answer' : e.message));
     let r;
     try {
-      r = await fetch(api + path, { signal: AbortSignal.timeout(o.short ? GIVE_UP_MS : 3 * GIVE_UP_MS), method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      r = await fetch(api + path, { signal, method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch (e) { throw lost(e); }
     // The page's own count (src/calls.js), on this device: { minutes, rate }. It stands nowhere on the page.
     const was = loadJson(KEY.calls, {});
@@ -1728,8 +1734,9 @@ function startCockpit() {
   const OLD_KEY = 'se-flow.cache';
   const { stateDo } = STORE.open(STATE_DB);
   const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
-  const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
-  let savedMark;                   // the mark of the save that this page read or wrote last
+  // key -> the parts of its record as saved, compared by identity, and the mark of the save that wrote it. The page's own record
+  // names the mark of each card: so a page sees which cards another tab has written since.
+  const savedCards = new Map();
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
   const judged = new Map();        // key -> what its checks read, and what they said
@@ -1767,24 +1774,26 @@ function startCockpit() {
         opened: swKeys.filter((k) => opened.has(k)).map((k) => [k, opened.get(k)]),
       };
       const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), outs.get(k)]]));
-      let fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
-      const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
-      snap.mark = tag + Date.now() + Math.random();
+      const mark = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), markOf = (k) => (savedCards.get(k) || [])[4];
+      let fresh;
       try {
         await stateDo('readwrite', (st) => {
           const had = st.get('snap');
           had.onsuccess = () => {
-            // Another tab wrote the store since, or the browser emptied it: its cards may be older than this record of the page,
-            // and the next start would never ask for what changed on them. So each card is written.
-            if (!had.result || had.result.mark !== savedMark) { fresh = [...parts]; st.delete(IDBKeyRange.bound(CARD_KEY, 'card!')); }
+            // A card that another tab wrote since may be older than this record of the page, and the next start would never ask for
+            // what changed on it: it is written too. With no marks, for the browser emptied the store or an older page wrote it, each is.
+            const there = new Map((had.result || {}).marks || []);
+            fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || !there.has(k) || there.get(k) !== markOf(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
+            if (!there.size) st.delete(IDBKeyRange.bound(CARD_KEY, 'card!'));
+            for (const k of [...there.keys(), ...savedCards.keys()]) if (!parts.has(k)) st.delete(CARD_KEY + k);
+            const now = new Set(fresh.map(([k]) => k));
+            snap.marks = [...parts.keys()].map((k) => [k, now.has(k) ? mark : markOf(k)]);
             for (const [k, [i, cc, dep, out]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, out }, CARD_KEY + k);
-            for (const k of gone) st.delete(CARD_KEY + k);
             st.put(snap, 'snap');
           };
         });
-        for (const [k, x] of fresh) savedCards.set(k, x);
-        for (const k of gone) savedCards.delete(k);
-        savedMark = snap.mark;
+        for (const [k, x] of fresh) savedCards.set(k, [...x, mark]);
+        for (const k of [...savedCards.keys()]) if (!parts.has(k)) savedCards.delete(k);
         store(OLD_KEY, null);
         document.body.dataset.cache = 'saved';
       } catch (e) { /* full or blocked: no saved state */ }
@@ -1808,8 +1817,10 @@ function startCockpit() {
   async function loadSnap() {
     let snap = null;
     try {
-      snap = await stateDo('readonly', (st) => st.get('snap'));
-      if (snap && snap.shape === SHAPE) snap.cards = await stateDo('readonly', (st) => st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')));
+      // Both in one transaction, so no save of another tab comes between.
+      let cards;
+      snap = await stateDo('readonly', (st) => { cards = st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')); return st.get('snap'); });
+      if (snap && snap.shape === SHAPE) snap.cards = cards.result;
     } catch (e) { snap = null; }
     if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
     return migrate(snap);
@@ -1817,7 +1828,7 @@ function startCockpit() {
   function restore(snap) {
     issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); outs.clear(); settled.clear(); far.clear(); miles.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
-    savedMark = snap.mark;
+    const marks = new Map(snap.marks || []);
     for (const { issue, cc, dep, out } of snap.cards) {
       // An older page wrote the keys as the repository was typed: such a record is written again under its new key.
       const was = issue._key, k = issue._key = keyOf(issue._repo, issue.number);
@@ -1826,7 +1837,7 @@ function startCockpit() {
       if (dep) { for (const b of dep.blockers) b.key = b.key.toLowerCase(); deps.set(k, dep); }
       if (out) outs.set(k, out);
       // Read from its own record: nothing to write until a part changes.
-      if (!snap.issues) savedCards.set(was, [issue, cc, dep, out]);
+      if (!snap.issues) savedCards.set(was, [issue, cc, dep, out, marks.get(was)]);
     }
     for (const [k, v] of snap.repoState) { for (const p of v.pages || []) p.keys = p.keys.map((x) => x.toLowerCase()); repoState.set(k, v); }
     for (const [k, v] of snap.calFiles || []) calFiles.set(k, v);
@@ -2482,7 +2493,7 @@ function startCockpit() {
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
-    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) || [] : [], tab, sha: sha256(o.issue.body) }, o.issue.title);
+    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) || [] : [], tab, sha: sha256(o.issue.body), given: o.issue.updated_at }, o.issue.title);
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
@@ -2518,7 +2529,7 @@ function startCockpit() {
     let going;
     inPlace(() => {
       if (d0) { d0.open = false; closeBubble(d0, false); }
-      going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body) }, i.title);
+      going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body), given: i.updated_at }, i.title);
       if (on && swTop === k) swGo(null);
       render();
     });
@@ -2772,7 +2783,7 @@ function startCockpit() {
   // write still holds.
   async function oneTab(f) {
     let on = false;
-    try { return await navigator.locks.request(KEY.outbox, { signal: AbortSignal.timeout(30000) }, () => { on = true; return f(); }); } catch (e) { if (on) throw e; return f(); }
+    try { return await within(30000, (signal) => navigator.locks.request(KEY.outbox, { signal }, () => { on = true; return f(); })); } catch (e) { if (on) throw e; return f(); }
   }
   // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
   // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
@@ -2836,7 +2847,8 @@ function startCockpit() {
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
   // One answer. Right before it writes, it reads the card: with another state or text than the answer was given on, nothing
-  // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left.
+  // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left. `given`: GitHub's
+  // own time of the last change of the card that the person answered.
   async function sendAnswer(e) {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     // It stays, and its card says so.
@@ -2847,12 +2859,11 @@ function startCockpit() {
       const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
       // GitHub may have taken the record, and then the card has one comment more.
-      const written = e.words && now.comments > e.had && await writtenAt(path, e.seen, e.words);
-      if (written && !e.sent) outbox.note(e, { sent: true });
-      // Where the card was put back to the person since, with the same text, that is another question.
-      const over = !!written && await askedSince(path, e.tab, written);
+      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
       const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
+      // Where the card was put back to the person since, with the same text, that is another question. Only a card that has changed is asked.
+      const over = here && e.act !== 'unpark' && now.updated_at !== e.given && await askedAgain(path, e);
       if (!here || over || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
         overrides.delete(k);
         merge(e.repo, [now]);
@@ -2899,21 +2910,24 @@ function startCockpit() {
       return { ok: true };
     }
   }
-  // When a comment with these words was written on the card, or null. `seen`: GitHub's own time of the last change before the
-  // first try: an earlier yes with the same words is another one.
-  async function writtenAt(path, seen, words) {
+  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
+  // try: an earlier yes with the same words is another one.
+  async function isWritten(path, seen, words) {
     for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
-      const r = await gh(p, { short: true }), c = r.data.find((x) => x.created_at > seen && String(x.body).trim() === words.trim());
-      if (c) return c.created_at;
+      const r = await gh(p, { short: true });
+      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
       p = nextLink(r.link);
     }
-    return null;
+    return false;
   }
-  // Whether the label by which the card waits was set once more since then.
-  async function askedSince(path, tab, at) {
+  // Whether the label by which the card waits was set once more since the person answered. An answer that an earlier page kept has
+  // no such time: the time before its first try stands for it. With none at all it counts as asked again where the label was
+  // set more than once, and the person answers once more.
+  async function askedAgain(path, e) {
     let events = [];
     for (let p = path + '/events?per_page=100'; p;) { const r = await gh(p, { short: true }); events = events.concat(r.data); p = nextLink(r.link); }
-    return setAt(events, waitState(tab)) > at;
+    const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
+    return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
   function enqueue(x, title) {
     const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);

@@ -9,6 +9,7 @@
 //   records(comments)  the records of trusted writers, oldest first, each with its comment as `c`. A bless of a provisional output
 //                      covers the design too (`design`: its hash): it counts as two, the design's and then the output's
 //   newest(comments)   the newest of them that can be read, or null
+//   behind(comments, r)  the yes that the record `r` names as the one that stands, or r itself
 //   handedIn(comment)  whether the tool wrote it for a hand-in
 //   ahead(comments)    whether the newest hand-in was provisional: only such a one says what goes first (src/provisional.js)
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
@@ -66,6 +67,8 @@ const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, 
 const wordsOf = (r) => (/"[^"\n]*\S\s+\S[^"\n]*"/.exec(String(r.text || '')) || [''])[0].slice(0, 300);
 const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bless/.test(r.act) || (!!wordsOf(r) && new RegExp(`#${number}\\b`).test(r.text));
 
+// The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
+const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, heard, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, wordsOf };
