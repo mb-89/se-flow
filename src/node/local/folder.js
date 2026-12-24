@@ -80,9 +80,15 @@ function take(file) {
   }
   return null;
 }
-// What the dead one left: nobody else writes while its lock stands.
+// What dead programs left. Who calls it has the lock, or takes that of a dead one: so nobody else writes, and each half text is of no one.
+const OLD_MS = 60000;
 function sweep(dir) {
-  for (const f of fs.readdirSync(dir)) if (/\.new$/.test(f) || (/^lock\./.test(f) && dead(reads(path.join(dir, f))))) fs.rmSync(path.join(dir, f), { force: true });
+  for (const f of fs.readdirSync(dir)) {
+    const file = path.join(dir, f);
+    // One that died in the moment before it had the lock left its name, or an empty file.
+    const left = () => { const owner = reads(file); return owner ? dead(owner) : owner === '' && Date.now() - fs.statSync(file).mtimeMs > OLD_MS; };
+    try { if (/\.new$/.test(f) || (/^lock\./.test(f) && left())) fs.rmSync(file, { force: true }); } catch (e) { /* another one took it away, or has it open */ }
+  }
 }
 
 // ---------- the keeper ----------
@@ -93,12 +99,14 @@ function folder(dir, { wait = LOCK_MS, every = LOOK_MS } = {}) {
   const at = (n) => path.join(dir, `${n}.md`);
 
   // Runs f while nobody else reads or writes here. f does not wait for anything, so two of one program never meet either.
+  let swept = false;
   async function alone(f) {
     const until = Date.now() + wait;
     for (;;) {
       const end = take(lock);
       if (end) {
         try {
+          if (!swept) { swept = true; sweep(dir); }
           const half = textOf(begun);
           if (half != null) finish(JSON.parse(half));
           return f();

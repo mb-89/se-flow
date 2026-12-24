@@ -99,6 +99,17 @@ test('R10.b: the lock of a dead program goes, also where another one has its num
   }
 });
 
+test('R10.b: what a program left that died just before it had the lock goes with the next one, and what a living one has stays', async () => {
+  const dir = tmp(), at = (id) => path.join(dir, `lock.${id}.own`), old = new Date(Date.now() - 120000);
+  const since = fs.existsSync('/proc') ? fs.readFileSync(`/proc/${process.ppid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[19] : '-';
+  fs.writeFileSync(at('dead'), await lockOf());
+  fs.writeFileSync(at('lives'), await lockOf({ pid: process.ppid, since }));
+  for (const id of ['empty-old', 'empty-new']) fs.writeFileSync(at(id), '');
+  fs.utimesSync(at('empty-old'), old, old);
+  await store.open(folder(dir), { from: 'command' }).list();
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['lock.empty-new.own', 'lock.lives.own']);
+});
+
 test('R10.b: the lock of a program that lives, or that nobody here can know, is left alone, and the refusal says what to do', async () => {
   const dir = tmp(), lock = path.join(dir, 'lock'), s = store.open(folder(dir, { wait: 100 }), { from: 'command' });
   const died = await lockOf(), since = fs.existsSync('/proc') ? fs.readFileSync(`/proc/${process.ppid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[19] : '-';
