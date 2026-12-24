@@ -687,7 +687,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
   await until(async () => !(await page.$('#repo-errors [data-repo="acme/gone"]')), 10000, 'gone repository recovers, with its turn among four and a read of its own');
 });
 
-test('T22 the agent block: inline, generic, complete, and the same text as the help chapter', async (b, fake) => {
+test('T22 the agent block: inline, generic, short, and the same text as the help chapter', async (b, fake) => {
   const html = fs.readFileSync(PAGE, 'utf8');
   const head = html.slice(0, 1500);
   assert(head.includes('id="for-agents"') && head.includes('text/llms.txt'), 'pointer and block at the top of the file');
@@ -695,10 +695,9 @@ test('T22 the agent block: inline, generic, complete, and the same text as the h
   assert(m, 'block found');
   const t = m[1];
   assert(t.startsWith('# ') && /\n> /.test(t), 'llms.txt shape: H1, then a quote');
-  for (const w of ['se:package', 'se:iter-', 'se:design', 'se:wait-input', 'se:input-blessed', 'se:build', 'se:wait-output', 'se:sent-back', 'se:output-blessed',
-    'blocked_by', '## For the person', '## Design output', '### For the person', '<!-- se:answer', '"v":1', 'body_sha256', 'bless-with-changes', 'send-back',
-    'never writes an answer comment', 'If-None-Match', 'BLUF', 'progressive disclosure', '<details><summary>', 'estimate_min', 'Reply to', 'never an `se:answer` comment', '## Versions', 'Changed after send-back', 'Design implemented', 'Initial version', 'Example: a design input', 'Example: a design output',
-    'se:parked', 'node flow.html check', 'Blessed by the integrator (DEC-U76): ', '.se/calibration.yaml', 'Do not open']) assert(t.includes(w), 'names ' + w);
+  // It is no second format beside the tool's own.
+  for (const w of ['how agent', 'template work-item', 'template worker', '`new`, `claim`, `push` and `release`', 'Never set a label', '`se:answer`', 'pull --card']) assert(t.includes(w), 'names ' + w);
+  assert(!/complete|se:wait|card_write/.test(t), 'it sends the agent to the tool');
   for (const bad of ['mb-89', 'quackitect', 'obs-html']) assert(!t.includes(bad), 'generic: no ' + bad);
   seedStates(fake);
   const { page } = await open(b, fake);

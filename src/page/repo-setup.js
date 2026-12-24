@@ -83,7 +83,7 @@ function steps(repo, f, know = {}) {
       links: [{ text: 'Its labels', href: at + '/labels' }] },
     { id: 'actions', title: 'What its workflows may do', done: null, says: [parts.PULLS], links: [{ text: 'Actions settings', href: at + '/settings/actions' }] },
     { id: 'secret', title: 'The Claude sign-in', done: null,
-      says: [parts.CREDITS, 'Then make an API key in the Console, and paste it on the page below as the secret ' + parts.SECRET + '. Never paste it here. Without it every run is a dry run.'],
+      says: [parts.CREDITS, 'Then make an API key in the Console, and paste it on the page below as the secret ' + parts.SECRET + '. Never paste it here. Or let GitHub sign in without a key: node flow.html setup says how. Without a sign-in, sessions do all the work.'],
       links: [{ text: 'Add the secret ' + parts.SECRET, href: at + '/settings/secrets/actions/new' }, { text: 'Keys in the Console', href: 'https://console.anthropic.com/settings/keys' }] },
     { id: 'rule', title: 'A rule for ' + (f.base || 'the base branch'), done: rule,
       says: [rule === null ? 'The page cannot see it.' : rule ? 'A rule asks for a pull request and for checks.' : 'No rule asks for both a pull request and checks. You can leave this out.', 'It is about the workflow that runs your checks. ' + parts.rule(f.base || 'the base branch')],

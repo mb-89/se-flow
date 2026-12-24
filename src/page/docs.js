@@ -95,7 +95,7 @@ const MARKUP = `
 
 <h2>4. Pulling work out</h2>
 <div class="panel"><figure><svg id="f-pull" role="img" aria-label="The decisions of pull: by role, then the filters an issue must pass, then the order, then the claim"></svg></figure></div>
-<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 5. Parked issues are the second half of the review queue: none is shown while an unparked one waits.</p>
+<p class="note">One command for every caller. The filters are fixed. The order is the pick algorithm of section 5. Parked issues come last.</p>
 
 <h2>5. The pick algorithm</h2>
 <p>Tiers come first. An issue a person marks urgent goes first, and so does every open issue on its path, even a tool in no milestone: marking the goal prioritizes the way there. Then the current milestone, then the next. Inside a tier, each issue gets a score: what its wait costs, divided by its size. The cost is a weighted sum of what the issue moves: work behind it, the border of what is done, a blessed design or started work waiting on it. How long an issue has waited does not count: an issue planned for later may wait. A project sets the weights; the tiers and terms are code, and the exact shape can change later.</p>

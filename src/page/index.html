@@ -5,373 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>se-flow</title>
-<!--
-  AGENTS: the issue format this page reads is in the element <script type="text/llms.txt" id="for-agents"> below,
-  as Markdown. It is complete; you need no other document.
-  SE cockpit. One file, no install, no data of its own. It reads work items from GitHub issues and writes the
-  person's answers back.
--->
+<!-- AGENTS: read the element <script type="text/llms.txt" id="for-agents"> below. -->
 <script type="text/llms.txt" id="for-agents">
-# Cockpit issue protocol, for agents
+# For agents
 
-> For agents, not for the person. This block tells an agent how to write and read GitHub issues so that its work
-> issues show in this cockpit, and how to read the person's answers. It is complete: you need no other document.
-> The format follows llms.txt (Markdown). It sits inline in the page as `<script type="text/llms.txt"
-> id="for-agents">`, after Vercel's proposal for inline LLM instructions in HTML. Browsers do not show it.
+> This page is for the person. Agents work with the tool, which is this same file.
 
-## What the cockpit does
-
-- It reads the issues of one or more GitHub repositories through the REST API. It shows only issues with the label
-  `se:package`. It keeps no data of its own: the issues are the only shared state between agents and the person.
-- Its list is one table with a header for each queue: "Waiting for you" (issues the person must answer), "Being worked on"
-  (issues an agent holds now), "Buffer" (issues a free worker can start now), "Blocked" and "Problems", each with its count. A header with no issue is not there.
-  A row shows the rank, the title, the shares of green, yellow and red lines, the group and the answer buttons; the opened row
-  shows the rest. The group is `group` of the front matter as it stands, else the id before the first dot. A "Plan" view lists every
-  open issue that is not done. Each heading of the page folds on a click. The page has one status light per
-  repository; it is yellow when the repository has no `se:package` issue.
-- It never shows done work. A closed issue and an `se:output-blessed` issue are done: the cockpit does not show, count
-  or check them.
-- When the person answers, the cockpit writes one answer comment on the issue, then changes one state label.
-
-## Labels
-
-Every issue of the flow has these labels:
-
-- `se:package`: required. Without it, the cockpit does not see the issue.
-- `se:iter-<n>`: the iteration, for example `se:iter-2`. The cockpit shows the newest iteration of each repository
-  unless the person picks another one.
-- At most one state label from this list:
-
-| State label | Who sets it | Meaning | Cockpit queue |
-|---|---|---|---|
-| none | the agent that creates the issue | ready to start | Buffer |
-| `se:design` | the agent | the agent writes the design input | Being worked on |
-| `se:wait-input` | the agent | the design input waits for the person | Waiting for you |
-| `se:input-blessed` | the cockpit | the person blessed the design input | Buffer |
-| `se:build` | the agent | the agent builds the design output | Being worked on |
-| `se:wait-output` | the agent | the output waits for the person | Waiting for you |
-| `se:sent-back` | the cockpit | the person sent the design input or the design output back; the runner takes it again for that phase, and after the second send-back of a phase a session or the person does | Buffer |
-| `se:output-blessed` | the cockpit, or the integrator (DEC-U76) | the design output is blessed; merge, then close | done |
-| issue closed | the integrator, when the design output is blessed and merged | done | done |
-
-Older issues can carry `se:accepted`. It is the same state as `se:output-blessed`. Never set it.
-
-An issue in the Buffer states (none, `se:input-blessed`, `se:sent-back`) with an open blocker is not in the Buffer: it
-is under "Blocked". Two state labels on one open issue are an error: the cockpit lists the issue under
-"Problems".
-
-One more label is no state: `se:parked`. The cockpit sets it when the person parks a waiting issue, and removes it
-on Unpark or with the person's answer. It changes nothing for you: the issue still waits for the person.
-
-## Replying to the person
-
-The person reads the cockpit, not your chat. When you answer a send back, or a question in a bless note:
-
-1. Write an ordinary issue comment, never an `se:answer` comment. Keep it short: what you changed, or the answer.
-2. Where the design changes, update the body as well.
-3. Set the state back to `se:wait-input` (or `se:wait-output` for an output).
-
-The cockpit shows every comment written after the person's latest answer at the top of the issue, as "Reply to
-your note". Do not write plain confirmations ("done", "thanks"): they cost
-the person's attention and say nothing the state does not say.
-
-## Estimates
-
-Put your own estimate of the build time into the body's front matter, in minutes:
-
-```
----
-id: AB1.2
-estimate_min: 45
----
-```
-
-Always give your own guess. Every open issue carries `estimate_min`, also a plan issue: an issue without it is a
-problem in the cockpit, and it is never counted as zero minutes.
-
-The person's cockpit calibrates the estimates with the file `.se/calibration.yaml` in the repository. Do not open
-that file: it biases your estimates (DEC-U72). Only the integrator appends to it, one entry per blessed design output,
-with mechanical numbers from the labels.
-
-## Workers
-
-Take the buffer issues in plan order: the cockpit marks the first one "next".
-
-## Blocked
-
-An issue is blocked while GitHub reports open blockers for it, whatever its Buffer state. The cockpit reads
-`issue_dependencies_summary.blocked_by` with each issue, and from the open list every five minutes. Set the order with GitHub's "blocked by"
-issue dependencies. When the last blocker closes, the issue becomes startable.
-
-## The writer check
-
-Before you write an issue (create it, change its body, or set a state label), run the cockpit's own issue checks
-on the issue as it will be after the write:
-
-```
-node flow.html check issue.json [--comments comments.json]
-```
-
-- `issue.json`: GitHub's issue JSON (title, state, labels, body) after your write. `comments.json`: its comments,
-  with your new one; needed for `se:input-blessed`, `se:sent-back` and `se:output-blessed`. `-` reads standard input.
-  `node flow.html check --issue <n>` checks an issue as it is on GitHub.
-- Exit 0: write. Exit 1: do not write; each line names a problem. Exit 2: the input is not an issue.
-
-## Title
-
-Write the title as `<id> <short title>`, for example `AB1.2 Read the settings file`. The id is letters, then
-digits, with optional `.digits` parts. The cockpit sorts the plan by group (the id before the first dot), then by
-id, in natural order. If the title has no id, put `id: <id>` in YAML front matter at the top of the body.
-
-## Body
-
-The body is the issue's document in Markdown. It starts with the versions list:
-
-```
-## Versions
-
-| Version | Date | Event | By | What changed |
-|---|---|---|---|---|
-| v1 | 2026-12-14 | Initial version | person | Design input written. |
-| v2 | 2026-12-15 | Changed after send-back | session:session_x | One tab instead of two. |
-| v3 | 2026-12-16 | Design implemented | run:7/1 | Built; the Design output section is new. |
-```
-
-- It comes first in the body, before everything else (after the front matter).
-- Five columns: Version (`v1`, `v2`, ...), Date (`YYYY-MM-DD`), Event, By, What changed.
-- By: who made the version, as the claim names it. Leave it empty: `node flow.html push` fills it. It refuses a changed
-  body whose newest row is not new. An older table without the column stays readable; the next push adds the column.
-- One short sentence per row in "What changed".
-- Three events: `Initial version` (the first design input), `Changed after send-back` (a rework), `Design
-  implemented` (the build; the Design output section is new).
-- Add a row each time you change the body for the person. The cockpit shows the list open at the top of the issue,
-  newest first, and merges the person's own answers into it. It never folds it, and it shows no diff.
-
-Then the cockpit reads two sections:
-
-- A heading `## For the person`, before any `## Design output` heading: the executive summary of the design input. Write
-  3 to 6 plain lines that say exactly what the person blesses: what will be done or shown, the main choice and what
-  was rejected, any risk taken.
-- A heading `## Design output`, and under it `### For the person`: the executive summary of the design output, in
-  the same form. The cockpit reads only this heading.
-
-Write the body BLUF (bottom line up front), with progressive disclosure:
-
-1. First the bottom line and `## For the person`. For a design output, `## Design output` with its `### For the person` comes
-   first in what the person reads; the cockpit puts it on top by itself.
-2. Then the details, each as its own level-2 section (`## Decisions`, `## Tests`, and so on).
-
-The cockpit shows the body itself, in two fold groups: "Design input" and "Design output". In the input group it keeps
-open: the text before the first heading, the title (`#`), `## For the person` and `## Bottom line`. It folds every other
-level-2 section; the person opens one with a tap. For a design output, the "Design output" group comes first and is open,
-with its `### For the person` open and its other `###` sections folded; the "Design input" group is folded below it. So plain Markdown headings are enough. Where you want a fold inside a
-section, `<details><summary>…</summary>…</details>` works too: it is the only raw HTML the cockpit keeps. It loads
-no image: an image shows as a link.
-
-Without the summary, the cockpit offers only "Send back". Keep the body under 65,536 characters (GitHub's limit
-for an issue body); split the issue if it does not fit.
-
-## The work item template
-
-A body whose front matter has `template: work-item` is a work item; so is a body with the chapter `## Overview`,
-and the check then asks for the line. The cockpit reads no "For the person" there: it
-generates the Bottom line itself. Write no summary, do not argue choices the plan made, and do not type what the
-cockpit can read. The template's rows and values are se-flow's `src/template/work-item.js` (`node flow.html template work-item`); its source is SE's
-`se/process/templates/work-item/work-item.cue`. The writer check refuses a body that breaks the rules below.
-
-- **Front matter (the metadata):** `template: work-item`, `kind`, `element`, `serves`, `where`, `guidance` (the
-  guidance items the worker follows), the four run flags `design_api`, `design_trivial`, `implementation_api`,
-  `implementation_trivial` (`true` or `false`) and `estimate_min`. Optional: `blocked_by`, `refs`, `inherited`, and
-  the model tier of each phase, `design_model` and `implementation_model` (`haiku`, `sonnet` or `opus`; without
-  one, the runner's rule picks it: Design opus, Implementation sonnet, one tier lower where the phase is trivial).
-  A missing `template_version` is the latest; only `template_version: 1` keeps the old point tables, until
-  PS2.12. Everything that links goes here, never into prose.
-- **Four chapters**, as `##` headings, in this order: `Overview` (the planner), `Design`, `Implementation` and
-  `Field report` (the worker). A chapter is due from a state on: the Overview always, the Design from
-  `se:wait-input`, the other two from `se:wait-output`. No other `##` section, except `## Versions`. Never write
-  `## Bottom line`: the cockpit generates that chapter.
-- **Each chapter** is free text, then its rows, then one line at its end: `Bottom line: <one sentence>`. The
-  Overview has a line `Outcome: <one sentence>`.
-- **Question rows**, one table per chapter, with the header `| ID | Question | Met | ! | Evidence |`. Every question
-  of the template is a row, with its ID. Met is `yes`, `partly`, `no` or `n/a`; each Met but `yes` needs its
-  explanation in Evidence; `partly` names both lists, in this order: `Met: <item>; <item>. Missing: <item>; <item>.`
-  A check of the Implementation that cannot be made `yes` now ends with `In the way: <why it cannot be done now>.`
-  `!` marks an important row; leave it empty otherwise. The Field report has the header
-  `| ID | Question | ! | Answer |`, and every row has an answer. At its end stands `### Run`: the tool writes there where the time
-  went, in shares of the run. No worker writes that part, and no row names minutes.
-- **Records** (`### Records` in Design, only where the project's setting `records` names its decision records), with the
-  header `| ID | Record | Kept or replaced | Why |`: each record that applies to the design, `kept` or `replaced`, with why.
-  One row may name several kept ones. Replace one only together with its text in the file of the records. The ID is `RC1`, `RC2` and so on.
-- **Deviations** (`### Deviations` in Implementation), with the header `| ID | Deviation | Why |`: each change from
-  the Design the worker made and stands behind. IDs are `DV1`, `DV2`, ... A detail the Design did not name is no
-  deviation; it goes in the chapter's text.
-- **Choices** (`### Choices` in Design and Implementation), with the header `| ID | Choice | Instead of | Why |`: each
-  choice the worker made that the person could have made. "Instead of" says what the person can have in its place. A
-  choice is a row, never only text. IDs are `CH1`, `CH2`, ...
-- **Open points** (`### Open points` in Design and Implementation), with the header
-  `| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |`: only what the issue cannot do itself and
-  the outside must address. A question to the person is a good hand-in: it needs `decision`, names its options and
-  proposes one. Before any other open point, the worker asks: can I do it with the tools of this run (install a tool,
-  write a file, tie a test)? Is it inside my area of work? Only where both answers are no is it an open point. Point says what it is; Problem says why it is a problem, for a
-  reader who does not know the issue; Proposal says what is done when the person blesses the line. Needs is
-  `decision` (the person's choice), `mechanism` (a part outside the module that does not exist, such as a collector),
-  `access` (the run was refused a token, network or machine) or `design` (the Design is wrong). Why not you says who
-  else must act, and the check holds it to the need: a decision names the options as `<a> or <b>`, in any cell of its
-  row, and needs no Problem; a mechanism names
-  the path outside `where` in backticks (a path inside `where` is refused); access quotes the refusal (a tool the
-  run can install is no access); design names the wrong row of the issue (such as `D3`) or the other issue. A bug of the
-  issue's own work is no open point: fix it. A remark, or what a check or monitor already reports, is no open point
-  either. Where a deviation needs outside work, the Point is only its ID (`DV2`), never its text again. The worker
-  leaves Disposition empty; the integrator writes the issue that takes it (`#12`, `owner/repo#12`), or `person`
-  where it finds none. IDs are `OP1`, `OP2`, ...
-- **A hand-in drops no point.** Each choice, deviation and open point of the issue before, and of each hand-in the check
-  refused, is there again, or a row of Choices or Deviations names it (`OP2: <what became of it>`). The same holds for
-  a requirement in `serves`. A line the person answered may go. A refused hand-in leaves its points in a comment.
-- **Facts:** D2, D4 and D5 state facts, `yes` or `no`, grey and not counted unless marked `!`. D4 and D5 agree with
-  the run flags `implementation_trivial` and `implementation_api`. A phase is trivial when nothing is left open, no
-  interface or contract is new or changed, and it is no spike; changed texts, new files and new dependencies the
-  design names are trivial. The check refuses `implementation_trivial: true` with open points in the Design, a
-  changed contract (D2 `yes`) or kind `spike`.
-- **Trace (TR1):** `serves` names facets with a 6.5 sentence (the file that the project's setting `trace` names); O2 names
-  their units. Write an issue only through `tools/card_write.py`; `se/process/templates/work-item/work-agent.md` has the rules.
-- **IDs are stable.** Every ID is unique in the body. Keep a row's ID when you edit it: the person's answer names
-  the line by its ID, and the cockpit shows that answer on the line again after your edit.
-
-The Bottom line lists, for the review that waits (the Design review: Overview and Design; the Implementation
-review: Implementation and Field report), every open point, choice and deviation, every question that is not green and
-every row marked `!`. The questions to the person come first, then the most critical. Colours: Met `yes` green,
-`partly` yellow, `no` red, `n/a` grey (not counted). A kept record is grey, a replaced one yellow, one that the list leaves out red. A fact (D2, D4, D5) is grey. A deviation is grey. A choice is
-yellow: Bless does not wait for it. An open point is yellow with an issue, red while its disposition is empty or
-`person`: the design review has no integrator, so its open points always come to the person. `!` makes a row
-red. The person blesses or sends back each line; a red line not blessed, or a line sent
-back, keeps Bless greyed out. The answer comment then carries `"lines":{"<ID>":"bless"|"send-back"}` and the
-person's text per line in `"notes":{"<ID>":"..."}`; the comment lists the same lines in words. Act on each line
-the person sent back.
-
-## Who writes what
-
-- The agent creates the issue, writes the body, and sets `se:design`, `se:wait-input`, `se:build` and
-  `se:wait-output`.
-- The integrator blesses a design output that went to plan (DEC-U76, DEC-U89): it sets `se:output-blessed` and writes
-  one comment that starts with `Blessed by the integrator (DEC-U76): `, then one line why. That comment has no
-  `se:answer` marker. The cockpit does not show the issue: it is done. The integrator closes the issue when its design
-  output is blessed and merged.
-- The cockpit writes the answer comments and sets `se:input-blessed`, `se:output-blessed` and `se:sent-back`.
-- An agent never writes an answer comment, and never sets an answer state label itself.
-- Change the body only while the issue is yours (`se:design` or `se:build`). A body change after `se:wait-input` or
-  `se:wait-output` makes the person's answer refer to an older text.
-
-## The answer comment
-
-The cockpit writes exactly one comment per answer. Its first line is a machine line in an HTML comment:
-
-```
-<!-- se:answer {"v":1,"tab":"input","act":"bless-with-changes","body_sha256":"<64 hex digits>"} -->
-**Blessed with changes** (design input)
-
-<the person's text>
-```
-
-- `v`: the format version, now `1`.
-- `tab`: `input` (the design input) or `output` (the design output).
-- `act`: `bless`, `bless-with-changes` or `send-back`. Each row under "Waiting for you" has four buttons, also when it is
-  folded: Bless, Send back, Park, Comment. Comment opens a comment bubble. Bless with text in
-  the bubble writes `bless-with-changes`; with an empty bubble, `bless`. Send back needs text in the bubble. A button on a
-  folded row reads the issue first; `body_sha256` is then the hash of that read.
-- `body_sha256`: the SHA-256, in lowercase hex, of the issue body (UTF-8) that the person read.
-- `part_sha256` (with the work item template only): the SHA-256 of the part the answer covers, as `blessedPart` cuts it: for `input`
-  the front matter, Overview and Design; for `output` the Implementation and Field report. Writing outside that
-  part (Versions rows, later chapters, a session's footer) leaves the answer standing. A chapter goes on to the next
-  `## ` heading; a line in a code fence, an HTML comment or an HTML block is no heading.
-- The text after the first two lines is the person's words. It is present for `bless-with-changes` and
-  `send-back`, and absent for `bless`.
-- `forwards`: the fixes that the bless gave to later issues, each `{"to":"#12","fix":"..."}`. The person writes them as
-  lines `forward to #12: <fix>`; they are open points there, and no change of this issue.
-
-An answer from any GitHub login counts. The cockpit shows who wrote it, and the GitHub App it came through, if any.
-
-## How an agent reads the answer and moves on
-
-1. Find your issues with `se:input-blessed`, `se:sent-back` or `se:output-blessed`.
-2. Read the issue's comments and take the newest one whose body starts with `<!-- se:answer `. Parse the JSON.
-3. The answer stands when `body_sha256` is the SHA-256 of the current body, or when `part_sha256`, where the answer
-   has it, is the SHA-256 of the part it covers in the current body. If neither fits, the person answered another
-   version: put the issue back to `se:wait-input` or `se:wait-output` and say so in a comment.
-4. Act on `tab` and `act`:
-   - `input` and `bless`: remove `se:input-blessed`, add `se:build`, build.
-   - `input` and `bless-with-changes`: leave the design input as it is blessed. Go on as for `bless`, build by the person's text
-     too, and say in the Implementation where you did.
-   - `output` and `bless` or `bless-with-changes`: apply any changes, merge the work; the integrator closes the
-     issue.
-   - `send-back` (either tab): read the person's text, remove `se:sent-back`, add `se:design` (design input) or
-     `se:build` (design output), rework, then set the wait label again.
-5. Read with conditional requests: send `If-None-Match` with the last `ETag`; a `304` costs no rate.
-
-## Example: a design input that waits for the person
-
-Title: `AB1.2 Read the settings file`
-
-Labels: `se:package`, `se:iter-2`, `se:wait-input`
-
-Body:
-
-```
----
-id: AB1.2
-estimate_min: 45
----
-## Versions
-
-| Version | Date | Event | What changed |
-|---|---|---|---|
-| v1 | 2026-12-14 | Initial version | Design input written. |
-
-# AB1.2 Read the settings file
-
-## For the person
-
-1. **What you get:** the tool reads its settings from one file, `settings.yaml`, at the project root.
-2. **Main choice:** YAML, because people edit it by hand. JSON was rejected: no comments.
-3. **Risk:** an unknown key is an error, so an old file can stop the tool once.
-
-## Decisions
-
-| # | Decision | Reason | Rejected |
-|---|---|---|---|
-| D1 | YAML | edited by hand | JSON |
-
-## Tests
-
-- T1: a file with an unknown key gives one error that names the key.
-```
-
-## Example: a design output that waits for the person
-
-Title: `AB1.2 Read the settings file`
-
-Labels: `se:package`, `se:iter-2`, `se:wait-output`
-
-Body: the design input as above, with one more row in the versions list:
-
-```
-| v2 | 2026-12-15 | Design implemented | Built; the Design output section is new. |
-```
-
-and then, at the end:
-
-```
-## Design output
-
-### For the person
-
-1. **What you bless:** the settings reader, with its tests; all tests pass.
-2. **Differs from the design input:** none.
-3. **Open point:** the error text is in English only.
-
-### Details
-
-Files changed, test results and findings for later issues.
-```
+- Your steps: `node flow.html how agent`.
+- The format of an issue: `node flow.html template work-item`. How to work one: `node flow.html template worker`.
+- Write an issue only with `new`, `claim`, `push` and `release`. Never set a label and never write an `se:answer` comment by hand.
+- The person's answer is a comment on the issue that starts with an `se:answer` mark. `pull --card <n>` gives it to you.
 </script>
 <style>
 :root {
@@ -1065,7 +708,7 @@ button.t-box { cursor: pointer; }
     <button type="button" data-chapter="problems">5. Problems and what each message means</button>
     <button type="button" data-chapter="repos">6. Several repositories</button>
     <button type="button" data-chapter="cache">7. The cache</button>
-    <button type="button" data-chapter="agents">8. For agents: the issue format</button>
+    <button type="button" data-chapter="agents">8. For agents</button>
   </nav>
 
   <section data-chapter-body="token">
@@ -1081,11 +724,8 @@ button.t-box { cursor: pointer; }
       <li><b>Resource owner:</b> the owner of the project repository.</li>
       <li><b>Repository access:</b> <b>All repositories</b>, or <b>Only select repositories</b> and then the project
           repository. Fewer repositories limit the harm if the token leaks.</li>
-      <li><b>Repository permissions:</b> set <b>Issues</b> to <b>Read and write</b>, and give it no more; only for the check time of a
-          private repository also <b>Actions</b> to <b>Read-only</b>. <b>Metadata</b> is <b>Read-only</b>; GitHub sets it for you. The page reads a repository's files (the
-          estimate calibration) only where the repository is public or a token can read them; without them, the
-          times are not calibrated. For a private repository, set <b>Contents</b> and <b>Actions</b> to <b>Read-only</b> too:
-          with the second one the page sees the runs that failed on main.</li>
+      <li><b>Repository permissions:</b> set <b>Issues</b> to <b>Read and write</b>. For a
+          private repository, set <b>Contents</b> and <b>Actions</b> to <b>Read-only</b> too. GitHub sets <b>Metadata</b> by itself.</li>
       <li><b>Account permissions:</b> none. "Issue fields" and "Issue types" are not needed.</li>
       <li>Click <b>Generate token</b> and copy it. It starts with <code>github_pat_</code>. GitHub shows it only once.</li>
       <li>Paste it below, with the repository as <code>owner/name</code>, and click <b>Save</b>.</li>
@@ -1097,12 +737,11 @@ button.t-box { cursor: pointer; }
        <code>se-flow.tokens</code>. It is never in this file. The page sends it only to <code>api.github.com</code>.
        Other HTML files that you open from disk in this browser can read the same storage. Open only files you trust,
        or serve the page with GitHub Pages (chapter 3), where it has its own storage.</p>
-    <p><b>How to remove it.</b> In the menu, click <b>Forget token</b>; that removes it from this browser.
+    <p><b>How to remove it.</b> In the menu, click <b>Forget tokens</b>; that removes it from this browser.
        To make it useless everywhere, <b>Revoke</b> it on GitHub:
        <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">github.com/settings/personal-access-tokens</a>,
        open the token, click <b>Revoke</b>.</p>
-    <p><b>Any repository, any person.</b> The cockpit works for any repository whose agents write their issues in
-       SE's issue protocol. A colleague with the file and their own token works the same queue; each answer shows
+    <p><b>Any repository, any person.</b> The page works for any repository that uses se-flow. A colleague with the file and their own token works the same queue; each answer shows
        who wrote it.</p>
     <form id="help-form" method="dialog">
       <label for="f-repo">Repositories (one owner/name per line)</label>
@@ -1181,8 +820,7 @@ button.t-box { cursor: pointer; }
           output" is finished work. In an open issue, the design input and the design output are each one fold group;
           the design input of a finished issue, which you blessed before, is folded below the design output. The count is
           what the agents wait for, parked issues included.</li>
-      <li><b>Done work never shows:</b> a blessed design output (by you or by the integrator) and a closed issue are not
-          shown, counted or checked. There is no Done count.</li>
+      <li><b>Done work never shows:</b> A result with your yes and a closed issue are not in the list.</li>
       <li><b>Being worked on:</b> issues an agent designs or builds now.</li>
       <li><b>Buffer:</b> work a free worker can start now: in the order in which workers get it (the first has the
           state "next"). A big buffer means you can step away. Open a row there to
@@ -1203,18 +841,13 @@ button.t-box { cursor: pointer; }
           as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>
       <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
           the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
-      <li><b>Plan</b> (the tab at the top): every open issue of the iteration that is not done, in plan order, with its state.
-          Tick the states you want to see.
-          <b>Progress map</b> shows the streams of the project: how many issues each has left, about when it ends, and how many days
-          that is before the deadline. Its bar shows what is in work, waits for you, is ready or is blocked. Tap a stream for its issues.
-          The settings <code>streams</code> and <code>deadline</code> of the project name its streams and its day.</li>
       <li><b>Plan</b> (the tab at the top): one line for each branch, from what is done at the top to its last open issue. What stands above the
           line <b>built</b> is built, what stands above <b>designed</b> has a design. A number in a stop: so many issues are blocked by it. Tap a line,
           a goal or a number at the top for its issues, and an issue for what blocks it and what it blocks. <b>All issues</b> lists the open
-          issues of the iteration in plan order; tick the states you want to see.</li>
+          issues, with the progress map of the streams above.</li>
     </ul>
     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
-       Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
+       Open the row to read the issue. Then click:</p>
     <ul>
       <li><b>Bless</b>: yes, for a design input and a design output alike. With text in the comment bubble, it is a yes with
           those changes; with an empty bubble, a plain yes.</li>
@@ -1335,9 +968,8 @@ button.t-box { cursor: pointer; }
   </section>
 
   <section data-chapter-body="agents" hidden>
-    <h3>8. For agents: the issue format</h3>
-    <p><b>This chapter is for agents, not for you.</b> Give it to an agent whose issues should show in this
-       cockpit. The same text sits at the top of the HTML file, in
+    <h3>8. For agents</h3>
+    <p><b>This chapter is for agents, not for you.</b> The same text sits at the top of the HTML file, in
        <code>&lt;script type="text/llms.txt" id="for-agents"&gt;</code>, where agents look for it.</p>
     <pre id="agents-text"></pre>
   </section>
