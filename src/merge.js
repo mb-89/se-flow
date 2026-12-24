@@ -74,6 +74,8 @@ const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.que
 
 // Why an output waits where nobody gave the difference.
 // How the look says of an output that nobody builds it again; the round gathers these cards by it.
+// How a look says that the project lacks something, which holds up each of its outputs.
+const LACKS = 'the project holds it up: ';
 const HELD = 'the base holds its work already';
 const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
@@ -95,7 +97,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if ((card.marks.withPerson && (step || marked !== 'tool')) || steps.withYou(card.body, settings)) return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
   if (held) return { to: 'held', why: held, notes: [] };
-  if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
+  if (!checks.isWorkItem(card.body)) return tries(card.comments) ? wait('it is no work item, so nothing says whether its checks are green') : { to: 'back', why: 'its text is no work item, so nothing says whether its checks are green; remedy: write it with the template (node flow.html template work-item)', notes: [] };
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
   const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
   // What is missing comes first: what is met would fill the line.
@@ -301,6 +303,23 @@ function standing(card, before, byHand, { visible: setting, base, narrow = () =>
   return { asks: false, text: `Your yes stands: the join with ${base} changed ${byHand.length ? `only ${files(byHand)} by hand, and ${how}` : 'nothing by hand'}.` };
 }
 
+// Whether the newest hand-in came after this time: a commit that is older was on the branch then.
+function handedBy(comments, at) {
+  const last = (comments || []).filter((c) => answers.trusted(c) && answers.handedIn(c)).pop();
+  return !!last && at <= Date.parse(last.created_at);
+}
+// Commits that came to a branch after the hand-in that the person blessed: { asks, why }. `files`: what they changed, but for what the base brought;
+// null where nobody can tell.
+function later(files, { visible: setting, narrow = () => '' }) {
+  if (!files) return { asks: true, why: 'commits came to it after the hand-in you blessed, and the tool cannot say what they change' };
+  const name = (list) => list.slice(0, 5).map((f) => `\`${f.file.replace(/[\x00-\x1f\x7f<>`]+/g, ' ')}\``).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '');
+  const seen = String(setting || '').trim() ? files.filter((f) => visible([f], setting).length) : files;
+  if (seen.length) return { asks: true, why: `commits came to it after the hand-in you blessed, and you may see what they change: ${name(seen)}` };
+  const left = files.length ? narrow(files.map((f) => f.file)) : '';
+  if (left) return { asks: true, why: `commits came to it after the hand-in you blessed, and ${left}` };
+  return { asks: false, why: files.length ? `Your yes stands: what came to the branch after the hand-in changes only ${name(files)}, and nobody sees that.` : 'Your yes stands: the branch is as it was at the hand-in.' };
+}
+
 // The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other, and
 // while the merge has yet to look whether the first one stands. It says why, and what is different since: the newest row of its
 // Versions, and each deviation from what was blessed.
@@ -316,4 +335,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, handedBy, later, LACKS, lastYes, wordsOf, openWords, ASKS, RED };

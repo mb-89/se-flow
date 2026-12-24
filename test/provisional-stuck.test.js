@@ -122,7 +122,7 @@ test('R5.z: where main itself conflicts with the shared branch, no work is named
 }));
 
 for (const [to, say, begin] of [['se:sent-back', 'a send-back', async (w) => { w.check = () => 'failure'; await w.look(); w.check = () => 'success'; }],
-  ['se:wait-output', 'a question', async (w) => { await w.look({ runner_check: '' }); }]]) {
+  ['se:wait-output', 'a question', async (w) => { w.issues[1].body = w.issues[1].body.replace('done: 14', 'done: 13'); await w.look(); }]]) {
   test(`R5.z: a look that died between the two labels of ${say} is ended by the next one`, within(issues(1), async (w) => {
     await w.build(1, { 'a.txt': 'a\n' });
     await w.answer(1, 'bless');

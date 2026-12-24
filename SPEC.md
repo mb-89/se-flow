@@ -276,19 +276,22 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     step waits for the person.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
-  - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the
-    person with the reason. A row that ends with `In the way: <why>` goes to the person at once, for a worker could do
-    no more. What is `Missing:` alone is no reason, and neither is the text of the template. At most `max_workers`
-    cards wait for a rework at once (the one that most others wait for first).
+  - Not green. An output with a check that is not green, or with no branch, or one that is no work item, goes back to
+    a worker once, then to the person with the reason. A row that ends with `In the way: <why>` goes to the person at
+    once, for a worker could do no more. What is `Missing:` alone is no reason, and neither is the text of the
+    template. At most `max_workers` cards wait for a rework at once (the one that most others wait for first).
   - The merge. One at a time: the newest base goes into the branch, `runner_check` runs on exactly that commit, and
     GitHub merges that commit alone, by a way that the rules of the base allow (a merge commit, else a squash, else a
     rebase). The job runs no agent and no code of the project. `runner_check_jobs` names the jobs that decide. So the
     rules of the base hold for the tool too. The tool merges only the commit that the hand-in before the yes names, by
-    its pull request. Where the branch changed after the hand-in or the text after the yes, or a rule of the base
-    cannot be met, it waits for the person with one sentence. Where the base moves meanwhile, it starts again. A
-    blessed output that is not merged frees no build. A blessed output with no branch keeps its yes, and `round` names
-    it for the integrator. The comment of a merge names each other output that changes a file of this one too, but for
-    the files of `shared_files`.
+    its pull request, and opens that where there is none. Commits that came to the branch after the hand-in ask the
+    person again only where they may see what these change, or where the tool cannot tell. Where the text changed
+    after the yes, or GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks
+    for every merge (no check, no way of merging, no right to open a pull request) is said once by `round`, never on
+    each issue, and each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not
+    merged frees no build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The
+    comment of a merge names each other output that changes a file of this one too, but for the files of
+    `shared_files`.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
@@ -419,8 +422,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     leave a gap, and would the build be right? What would be seen goes to the person. What is wrong or weak goes to a
     worker with the remark, and the second time to the integrator. The person hears of neither.
   - Every other new design gets the second look for fit and gaps (`design_look`). A gap goes back once; then the
-    remark stands on the issue, and the person decides. They may answer before the look. A design that says `noticed:
-    nothing` and still waits is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
+    remark stands on the issue, and the person decides. They may answer before the look. Where two sessions left no
+    word on a design, the integrator hears it, not the person. A design that says `noticed: nothing` and still waits
+    is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed
   afterwards (sent back, reopened, or corrected by a card that says so with `corrects`), with the kind of decision;
   and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off

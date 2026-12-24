@@ -294,7 +294,7 @@ test('R5.o: a branch that got commits after the hand-in is not what the person b
     await w.answer(1, 'bless');
     await w.settle();
     assert.deepStrictEqual([w.at(1), w.main()], [OUTPUT, ['shared.txt']]);
-    assert.match(w.words(1), /Waits for you: Look at its branch and bless it once more: commits came to it after the hand-in you blessed\./);
+    assert.match(w.words(1), /Waits for you: Look at its branch and bless it once more: commits came to it after the hand-in you blessed, and you may see what they change: `late\.txt`\./);
     await w.answer(1, 'bless');
     await w.settle();
     assert.strictEqual(w.at(1), 'closed', w.words(1));
@@ -374,13 +374,53 @@ for (const only of ['merge', 'squash']) {
   });
 }
 
-test('R5.o: with no way of merging left, each output waits for the person with the reason', async () => {
+test('R5.o: commits after the hand-in that change nothing the person sees, or a hand-in that named no commit, ask for no second yes', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2), cardOf(3)]);
+  try {
+    add(w, 'work/ER1.1', 'ER1.late.txt');
+    // An older hand-in names no commit. 2: the branch has only what it had then. 3: more came later.
+    const old = (n) => { for (const x of w.issues[n].notes) x.body = x.body.replace(/\n*<!-- flow:head [^\n]*-->/, '').replace(/ at `[0-9a-f]{7,40}`/, ''); };
+    const time = (t) => ({ ...process.env, GIT_COMMITTER_DATE: new Date(t).toISOString() });
+    old(2); old(3);
+    const late = require('node:child_process').execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit-tree', 'work/ER1.3^{tree}', '-p', 'work/ER1.3', '-m', 'later'], { cwd: w.git, encoding: 'utf8', env: time(Date.now() + 3600000) }).trim();
+    sh(['update-ref', 'refs/heads/work/ER1.3', late], w.git);
+    for (const n of [1, 2, 3]) await w.answer(n, 'bless');
+    await merges(w);
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', OUTPUT], w.words(1) + w.words(2) + w.lines.join('\n'));
+    assert.match(w.words(1), /Your yes stands: what came to the branch after the hand-in changes only `ER1\.late\.txt`, and nobody sees that\./);
+    assert.match(w.words(2), /Your yes stands: the branch is as it was at the hand-in\./);
+    assert.match(w.words(3), /Waits for you: Look at its branch and bless it once more: [^\n]*the tool cannot say what they change/);
+    w.checked();
+  } finally { await w.close(); }
+});
+
+test('R5.o: an output with no pull request gets one from the merge, and the person is asked nothing', async () => {
   const w = await built();
   try {
-    w.branchRules = [{ type: 'merge_queue' }];
+    w.pulls.splice(0);
     await w.answer(1, 'bless');
     await w.settle();
-    assert.match(w.words(1), /Waits for you: Merge its pull request yourself \(https:\S*\): no way of merging is left to the tool, for main has a merge queue/);
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.deepStrictEqual(w.pulls, ['work/ER1.1']);
+    assert.doesNotMatch(w.words(1), /Waits for you/);
+    assert.deepStrictEqual(w.refused, [], 'the job has the right');
+  } finally { await w.close(); }
+});
+
+test('R5.o: what the project lacks for a merge is said once by the round, not on each issue, and each yes stays', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2)]);
+  try {
+    w.branchRules = [{ type: 'merge_queue' }];
+    for (const n of [1, 2]) await w.answer(n, 'bless');
+    await w.settle();
+    assert.deepStrictEqual([w.at(1), w.at(2)], ['se:output-blessed', 'se:output-blessed']);
+    assert.doesNotMatch(w.words(1) + w.words(2), /Waits for you/);
+    const tells = w.lines.filter((t) => t.includes('{\n  "repo"')).flatMap((t) => JSON.parse(t.slice(t.indexOf('{\n  "repo"'))).tell);
+    assert.strictEqual(tells.filter((t) => /has a merge queue/.test(t)).length, 1, w.lines.join('\n'));
+    assert.match(tells.join('\n'), /No result goes into main, though it has your yes: no way of merging is left to the tool, for main has a merge queue/);
+    w.branchRules = [];
+    await merges(w);
+    assert.deepStrictEqual([w.at(1), w.at(2)], ['closed', 'closed']);
   } finally { await w.close(); }
 });
 

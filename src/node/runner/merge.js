@@ -323,8 +323,18 @@ async function one(ctx, n, blocked = false) {
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
   // round's list of what stands still (src/stands.js).
   if (!start) { say(`#${n}: ${there && there.held ? merge.HELD : merge.UNPROVEN}: ${there ? there.why : `there is no branch ${branch}, and no commit names the card`}`); return false; }
-  if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
-  if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
+  if (!same) {
+    // Commits came after the hand-in that they blessed, or it named none: only what they would see of that asks them again.
+    const had = head || (merge.handedBy(card.comments, Number(repo.run(['log', '-1', '--format=%ct', start])) * 1000) ? start : '');
+    const alone = !provisional.is(card) && !S.of(n).length;
+    const files = !had || !alone ? null : had === start ? [] : repo.byHand(had, start, repo.tip(base));
+    const got = merge.later(files, { visible: settings.visible, narrow: (list) => narrowed(settings.by_rule, list, groupOf(card)) });
+    if (got.asks) return waits(`Look at its branch and bless it once more: ${got.why}.`, { detail: head ? `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}` : `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
+    say(`#${n}: ${ctx.dryRun ? 'a real look would say: ' : ''}${got.why}`);
+    if (ctx.dryRun) return false;
+    await act(ctx, card, 'yes stands', { comments: card.comments, stands: said.c.id, text: `${got.why}${merge.headMark(start)}` });
+    return one(ctx, n, blocked);
+  }
   // The issues that must go in first: the person sees them as one group with this one.
   const group = async (first, why, blessed = []) => {
     ctx.waited.add(n);
@@ -355,12 +365,20 @@ async function one(ctx, n, blocked = false) {
     if (stood && stood.out) return takenOut(stood.out);
     if (stood || said.by !== 'tool') return close(`It changes no file, ${stood ? `and its work is in \`${base}\` already: ${plainer(stood.why)}` : 'so there is nothing to merge'}.`);
   }
-  if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
-  const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
-  if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
+  // What the project lacks holds up every output, so it is said once for all of them (the round), and never on an issue. The yes stays.
+  const lacks = (why) => { say(`#${n}: ${merge.LACKS}${why}`); return false; };
+  if (!settings.runner_check) return lacks('it names no check (the setting runner_check), and the tool merges nothing unchecked');
+  let pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
+  if (!pull) {
+    if (ctx.dryRun) { say(`#${n}: a real look would open its pull request.`); return false; }
+    try { pull = await gh.api('POST', `repos/${ctx.repo}/pulls`, acts.pullOf({ branch, base, title: card.title || branch }, `Work package: #${n}`)); } catch (e) {
+      if (e.status !== 403) throw e;
+      return lacks('GitHub lets the workflow open no pull request; remedy: Settings, Actions, General, "Allow GitHub Actions to create and approve pull requests", and node flow.html setup --write');
+    }
+  }
 
   ctx.ways = ctx.ways || await ways(gh, ctx.repo, base);
-  if (!ctx.ways.ways.length) return waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): no way of merging is left to the tool, for ${ctx.ways.why}.`, { head: start });
+  if (!ctx.ways.ways.length) return lacks(`no way of merging is left to the tool, for ${ctx.ways.why}`);
   // Where the branch holds the work of others, its group says which must go first.
   const meeting = alone ? [] : meets(ctx, card, start);
   if (meeting.length) say(`#${n}: goes in first. ${meeting.join('; ')}: after it, with the new ${base} merged in.`);

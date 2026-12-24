@@ -517,7 +517,7 @@ test('R7.d: a project that said it has no sign-in hears no word about the closed
   assert.deepStrictEqual([r.start.map((x) => x.card), r.tell], [[1], []]);
 });
 
-test('R5.aa: a second look that leaves no word is asked for twice, then the person hears it', async () => {
+test('R5.aa: a second look that leaves no word is asked for twice, then the integrator hears it, and may ask once more; it is no matter of the person', async () => {
   const CLOSE = '--' + '>';
   const h = hub([[1, ['se:wait-input'], { comments: [{ id: 1, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} ${CLOSE}`, user: { login: 'p' }, author_association: 'OWNER', created_at: ago(90) }, { id: 2, body: 'Handed in (wait-input).', user: { login: 'p' }, author_association: 'OWNER', created_at: ago(80) }] }]], { settings: { visible: 'README.md' } });
   h.issues.get(1).body = issue(0, []).body.replace(/\n## Implementation[\s\S]*$/, '\n').replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
@@ -528,7 +528,9 @@ test('R5.aa: a second look that leaves no word is asked for twice, then the pers
   await go(41, { started: '1=session_b' });
   const last = await go(80);
   assert.deepStrictEqual(last.start, []);
-  assert.ok(last.tell.some((t) => /two sessions were to look at it and left no word/.test(t)), last.tell.join('\n'));
+  assert.deepStrictEqual(last.released.map((x) => [x.card, x.why]), [[1, 'two sessions were to look at its design and left no word']]);
+  assert.doesNotMatch(last.tell.join('\n'), /left no word/);
+  assert.strictEqual((await go(81, { again: '1' })).start.length, 1);
 });
 
 test('R6.g: a call that was cut comes again with the same words: no run and no merge starts twice, no worker is named twice, and what nobody heard is said again', async () => {

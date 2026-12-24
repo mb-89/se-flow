@@ -227,12 +227,15 @@ function hasWork({ branch, base }, { given = true, nothing = false, local = () =
   return [{ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => (given ? unpushed(card, branch, r.branch, o) : null) },
     { method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (given && !nothing && !(r.work.files || []).length ? noWork(card, branch) : null) }];
 }
+// What a pull request of the tool is: `of` names its issue.
+const PULL = '\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.';
+const pullOf = ({ branch, base, title }, of) => ({ title, head: branch, base, body: typeof of === 'string' ? `${of}.${PULL}` : of });
 // The pull request of a branch; one that is open already stays. `of`: the words that name the issue, and its number.
 function opens({ branch, base, title }, of, more = '') {
   return [{ method: 'GET', path: `pulls?state=open&head={repo.owner}:${enc(branch)}`, save: 'open' }, {
     method: 'POST', path: 'pulls', save: 'pull', unless: (r) => Array.isArray(r.open) && r.open.length > 0,
     or: { when: /not permitted to create or approve pull requests/, answer: { html_url: 'none, for this repository lets Actions open none; remedy: open it by hand, and tick "Allow GitHub Actions to create and approve pull requests" (Settings, Actions, General)' } },
-    body: { title, head: branch, base, body: new Text([...of, `.${more}`, '\n\nThe tool merges it once the output has its yes on the issue and the check is green on the merge. Do not merge it before.']) },
+    body: pullOf({ branch, base, title }, new Text([...of, `.${more}`, PULL])),
   }];
 }
 // The comment of a hand-in, with the commit that waits now: a yes is for this one (src/merge.js).
@@ -636,4 +639,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { noWork, firstText, steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { pullOf, noWork, firstText, steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };

@@ -33,7 +33,7 @@ const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
 const said = require('../merge.js');
-const { HELD, UNPROVEN, waitsFor } = said;
+const { HELD, UNPROVEN, LACKS, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -339,6 +339,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const looking = (x) => designs.look.some((c) => c.number === x.number) && (st.unlooked[x.number] || 0) < LOST;
   const open = ready.filter((x) => !st.sessions[x.number] && !going(x, runs) && !st.asked[x.number] && !looking(x));
   const anew = st.named;
+  // Two sessions that left no word on a design are the fault of the tool or of its sessions, and no matter of the person.
+  for (const n of anew) delete st.unlooked[n];
+  const unread = designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => ({ card: c.number, why: 'two sessions were to look at its design and left no word' }));
   st.named = [];
   // A card that has moved on since has no lost start.
   for (const n of Object.keys(st.lost)) if (anew.includes(Number(n)) || !ready.some((x) => x.number === Number(n))) delete st.lost[n];
@@ -471,9 +474,12 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
   const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes(why))) ? '' : why; };
   const [stay, unproven, still] = [[], [], []];
+  // What the project lacks: one line for each, however many outputs wait for it.
+  const lacks = new Set();
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
     const why = leftBy(c);
+    if (why.startsWith(LACKS)) { lacks.add(why.slice(LACKS.length)); continue; }
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
@@ -497,7 +503,9 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
-    ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
+    ...[...lacks].map((why) => `No result goes into ${settings.runner_base}, though it has your yes: ${why}.`),
+    settings.merge === 'on' && !String(settings.visible || '').trim() && cards.some((c) => c.state === 'wait-output') ? 'Each result waits for you, also one that changes nothing you see: the project does not say what you see. remedy: node flow.html settings names the setting visible.' : '',
+    ...gathered([...designs.stay, ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
     ...gathered(still),
   ].filter(Boolean);
   // A yes that has no effect yet says so on its card, once.
@@ -543,10 +551,10 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // An agent tells the person what stands here, so each issue has its id.
   const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));
   return {
-    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), words: spoken, tell: tell.map(says),
+    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak, ...unread]), words: spoken, tell: tell.map(says),
     waits: says([second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
-    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !live(runs),
+    idle: !start.length && !look.length && !released.length && !designs.weak.length && !unread.length && !held && !ready.length && !spoken.length && !live(runs),
   };
 }
 
