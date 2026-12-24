@@ -423,6 +423,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a yes that nobody builds yet then waits for the person again (the move `align`). An issue in work or sent back gets a comment, and its next hand-in keeps the point or
   answers it (R4.d). The same change said again adds nothing, and with no option the command only lists the issues. A result that goes back names the open issues that wait for it. They keep
   their state, for no build starts before what it waits for is done. (UC5, UC6)
+- af. What the person does on an issue is answered there, for they may read no session all day (24 Dec, a day played on a copy of the board).
+  A plain comment of theirs on an issue that waits for them is work: the round starts one session, which answers with `reply`, up to ten at once. The answer
+  changes no design: it says that Send back does.
+  A yes to a design that waits for other issues says so once on its issue, and names those that wait for the person.
+  A build that needs their word goes back to them with `release --asks`: the question and the proposal stand on the issue, and a bless is the yes to the proposal.
+  A yes to work that was taken out of the base again comes back to them, for nothing would ever merge it.
+  The last round of an integrator (`round --last`) says on the issue they read next that nobody looks any more, and how they start the work again.
+  `joined` hands in an output again whose branch got the newest base before their yes, with the files joined by hand: one yes is enough then.
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

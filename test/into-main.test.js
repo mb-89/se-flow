@@ -107,3 +107,37 @@ for (const [name, o, want] of CASES) {
     assert.strictEqual(into, want, said);
   });
 }
+
+test('R5.af: an output that conflicts with main: joined by hand and handed in with `joined`, one yes is enough; without it, or with another commit beside the join, it is not', async () => {
+  const { repository } = require('../src/node/repository.js');
+  const joined = require('../src/commands/joined.js');
+  const write = require('../src/node/github-write.js');
+  const dir = tmp(), hub = path.join(dir, 'hub.git'), tree = path.join(dir, 'tree');
+  git(dir, 'init', '-q', '--bare', '-b', 'main', hub); git(dir, 'clone', '-q', hub, tree);
+  git(tree, 'config', 'user.name', 'w'); git(tree, 'config', 'user.email', 'w@example.com');
+  const put = (text, message) => { fs.writeFileSync(path.join(tree, 'a.txt'), text); git(tree, 'add', '-A'); git(tree, 'commit', '-qm', message); };
+  git(tree, 'checkout', '-q', '-b', 'main'); put('one\n', 'base'); git(tree, 'push', '-q', 'origin', 'main');
+  git(tree, 'checkout', '-q', '-b', 'work/ER1.4'); put('one of the card\n', 'work'); git(tree, 'push', '-q', 'origin', 'work/ER1.4');
+  const had = git(tree, 'rev-parse', 'HEAD');
+  git(tree, 'checkout', '-q', 'main'); put('one of main\n', 'main moves'); git(tree, 'push', '-q', 'origin', 'main'); git(tree, 'checkout', '-q', 'work/ER1.4');
+  const notes = [says(OWNER, `Handed in (wait-output).${merge.headMark(had)}`)];
+  const issue = { ...OWNER, number: 7, title: 'ER1.4: count', body: PLAIN, state: 'open', labels: ['se:package', 'se:wait-output'].map((name) => ({ name })) };
+  const was = write.client;
+  write.client = () => ({ repo: { full: 'o/r' }, request: async (method, p, b) => { if (method === 'POST') { notes.push(says(OWNER, b.body)); return {}; } return /comments/.test(p) ? notes : issue; } });
+  delete require.cache[require.resolve('../src/commands/joined.js')];
+  const again = require('../src/commands/joined.js');
+  const run = () => again.run(['7', '--how', 'Both lines stay: main has the first one.'], repository({ tree, repo: 'o/r' }));
+  const log = console.log; console.log = () => {};
+  try {
+    await assert.rejects(run, /is at .*the commit of its hand-in/);
+    assert.throws(() => git(tree, 'merge', '-q', 'main'));
+    put('one of main\none of the card\n', 'join main'); git(tree, 'push', '-q', 'origin', 'work/ER1.4');
+    await run();
+    const tip = git(tree, 'rev-parse', 'HEAD');
+    assert.match(notes[1].body, /^Handed in \(wait-output\)\. Its branch has the newest `main` now[\s\S]*Joined by hand: `a\.txt`\. Both lines stay/);
+    assert.strictEqual(merge.blessedHead([...notes, rec('output', 'bless', PLAIN)]), tip, 'the yes that comes is for the join');
+    put('and more\n', 'something new'); git(tree, 'push', '-q', 'origin', 'work/ER1.4');
+    await assert.rejects(run, /has more than joins with main since its hand-in/);
+    assert.strictEqual(notes.length, 2);
+  } finally { console.log = log; write.client = was; assert.ok(joined); }
+});

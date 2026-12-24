@@ -482,6 +482,13 @@ const ACTS = {
     if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
     return { from: card.state, to: null, steps: [comment(card.number, `${answers.FIND}${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
   },
+  // A build that only a word of the person lets go on: the card is theirs again, with the question. What they read has not changed, so a bless is the yes to
+  // what the worker proposes, and the build starts again with it.
+  ask(card, o) {
+    const t = transition(card.state, 'ask', o.role);
+    if (!String(o.text || '').trim()) throw refuse('the question is empty', 'what you need to know, and what you propose', 'write both in at most three sentences');
+    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]), comment(card.number, `${merge.WAITS}${require('./card.js').unmarked(String(o.text).trim())}\n\nBless it, and the build goes on as proposed here. Send it back with a word for another way. The design is the one that you blessed.`)] };
+  },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels, guards } = require('./engine.js');

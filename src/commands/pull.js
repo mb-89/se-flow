@@ -1,6 +1,7 @@
 // `pull --as <role>` (SPEC R3.a): the next card for the role and the chapters to deliver, or why there is none.
 // It reads and answers; the claim is the writer's (card A3). `--all` gives the whole queue in order.
 const args = require('../node/cli-args.js');
+const { gaveUp } = require('../said.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
@@ -106,7 +107,8 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
   const of = plan.nameOf;
   const add = (cards) => { for (const c of cards) out[of(c)] = (out[of(c)] || 0) + 1; };
   const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-  add(forAgents(plan, values).order.map((x) => x.card));
+  // One that a worker gave back waits for a word, and no round starts it before that.
+  add(forAgents(plan, values).order.map((x) => x.card).filter((c) => !gaveUp(c)));
   add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));

@@ -104,7 +104,7 @@ test('R6.e: an integrator ends each turn with one timer, looks then for work and
     /Each message that comes before it starts a round, also a worker's word that it has claimed/,
     /Never two at a time: .*mcp__claude-code-remote__delete_trigger and the trigger_id .*, and do the round: the person may have answered/,
     /11\. The timer rings: look for work, and at each worker of yours\. .*ReadNotifications gives its text\. mcp__flow__waiting: .*is dead\. Name it to the round in ended, .* yes: go to 4; no: go to 9\./,
-    /12\. Tell the dispatcher in one line that you found no work, and close down \(.*archive_session with your own id/,
+    /12\. Ask for one last round, tell the dispatcher in one line that you found no work, and close down \(.*archive_session with your own id/,
     /closing yourself \(archive_session\): end your turn, set no timer, and say that the person can close you/);
   all(text('integrator', { ...values, idle_looks: 2, idle_look_min: 10 }), /delay_minutes 10 and the message "Timer 1 of 2:/, /the last is timer 2 of 2/);
 });

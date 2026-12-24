@@ -285,6 +285,15 @@
       "reserved": true
     },
     {
+      "from": "build",
+      "to": "wait-input",
+      "act": "ask",
+      "by": [
+        "agent"
+      ],
+      "new": true
+    },
+    {
       "from": "wait-input",
       "to": "input-blessed",
       "act": "pass",
@@ -1165,7 +1174,7 @@
         },
         {
           "id": "close",
-          "label": "Tell the dispatcher in one line that you found no work, and close down",
+          "label": "Ask for one last round, tell the dispatcher in one line that you found no work, and close down",
           "kind": "end",
           "new": true
         }
@@ -1558,7 +1567,21 @@
     {
       "cmd": "release <issue>",
       "who": "agent, integrator, person",
-      "says": "Ends a claim the tool cannot judge: your own when you stop, or with --owner that of a session you know has ended. A claim of a run that lives stays.",
+      "says": "Ends a claim the tool cannot judge: your own when you stop, or with --owner that of a session you know has ended. A claim of a run that lives stays. With --asks your build waits for a word of the person: the issue goes back to them with your question, and their bless is the yes to what you propose.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "joined <issue>",
+      "who": "agent",
+      "says": "Hands in again an output that waits for the person, after the newest base was joined into its branch: the next yes is for the new commit, and the person reads which files were joined by hand, and how. It refuses a branch with other new commits.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "reply <issue>",
+      "who": "agent",
+      "says": "Answers the newest comment of the person on an issue that waits for them; without a text it gives the comment and the issue.",
       "json": true,
       "new": true
     },
@@ -1799,6 +1822,8 @@
       "new",
       "changed",
       "look",
+      "reply",
+      "joined",
       "settings"
     ]
   }
