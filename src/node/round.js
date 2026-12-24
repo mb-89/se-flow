@@ -29,7 +29,7 @@ const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
-const { HELD, UNPROVEN } = require('../merge.js');
+const { HELD, UNPROVEN, waitsFor } = require('../merge.js');
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -305,9 +305,12 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A card that has moved on since has no lost start.
   for (const n of Object.keys(st.lost)) if (anew.includes(Number(n)) || !ready.some((x) => x.number === Number(n))) delete st.lost[n];
   const released = [];
+  // The designs that a worker gave back with a question to the person: nobody builds them ahead.
+  const asks = new Set();
   const again_ = {};
   for (const n of new Set([...open.map((x) => x.number), ...anew.filter((x) => by.has(x))])) {
     const gave = gaveUp(await read(by.get(n)));
+    if (by.get(n).state === 'wait-input' && waitsFor(by.get(n).comments)) { asks.add(n); continue; }
     const lost = st.lost[n] || [];
     if (lost.length >= LOST) { released.push({ card: n, why: `${lost.length} sessions started on it and ended with no claim (${lost.join(', ')}); the last one says why` }); continue; }
     if (!gave) continue;
@@ -316,7 +319,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A card that no round looked at now keeps its word: it may be on its way.
   st.again = { ...Object.fromEntries(Object.entries(st.again).filter(([n]) => by.has(Number(n)) && !open.some((x) => x.number === Number(n)))), ...again_ };
   // What only the integrator hears stands in `released`, and not in `tell`.
-  const want = open.filter((x) => !released.some((r) => r.card === x.number));
+  const want = open.filter((x) => !asks.has(x.number) && !released.some((r) => r.card === x.number));
   let shut = '';
   // The check of the sign-in is on its way: the cards of the API box wait for it.
   let asking = false;

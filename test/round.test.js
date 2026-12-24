@@ -638,6 +638,17 @@ test('R5.af, R6.g: a comment of the person on an issue that waits for them is wo
   assert.deepStrictEqual(done.start, []);
 });
 
+test('R5.af, R5.y: with the setting provisional on, the round starts no build of an issue whose worker asked the person, and one again after their answer', async () => {
+  const b = issue(0, []).body;
+  const q = { ...OWNER, id: 43, created_at: ago(10), body: 'Waits for you: May the old branch go? I propose: yes.\n\n<!-- flow:tool -->' };
+  const h = hub([[1, ['se:wait-input'], { comments: [blessed(b), q] }], [2, ['se:wait-input'], { comments: [] }]], { settings: { provisional: 'on' } });
+  assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [2]);
+  assert.doesNotMatch((await h.go()).tell.join('\n'), /#1/);
+  h.notes.get(1).push({ ...blessed(b), id: 44, created_at: ago(1) });
+  h.issues.get(1).labels = h.issues.get(2).labels.map((l) => (l.name === 'se:wait-input' ? { name: 'se:input-blessed' } : l));
+  assert.deepStrictEqual((await h.go({ started: '2=session_b' })).start.map((x) => x.card), [1]);
+});
+
 test('R5.af: a session that left no answer is followed by one more, then the person hears it', async () => {
   const h = hub([[5, ['se:wait-input'], { comments: [words('Why so?')] }]]);
   let t = NOW;
