@@ -428,7 +428,8 @@ function bottomLine(w, review, more = []) {
   return { lines, questions, choices, deviations, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
 // Whether a card's text holds a question that waits for the person: such a card comes first in their queue (SPEC R3.e).
-const asksPerson = (body, review) => isWorkItem(body) && bottomLine(workItem(body), review).questions.length > 0;
+// The page sorts at each draw, so a text with no cell "decision" is not read in full.
+const asksPerson = (body, review) => /\|[\W_]*decision[\W_]*\|/i.test(body || '') && isWorkItem(body) && bottomLine(workItem(body), review).questions.length > 0;
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
