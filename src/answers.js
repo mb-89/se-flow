@@ -12,6 +12,7 @@
 //   handedIn(comment)  whether the tool wrote it for a hand-in
 //   ahead(comments)    whether the newest hand-in was provisional: only such a one says what goes first (src/provisional.js)
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
+//   newer(comments)    the newest comment since the hand-in that says that it takes the place of the text of the issue, or null: no yes covers it
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -36,6 +37,12 @@ const handedIn = (c) => ofTool(c) && String(c.body || '').startsWith('Handed in'
 const ahead = (comments) => { const last = (comments || []).filter((c) => trusted(c) && handedIn(c)).pop(); return !!last && /<!-- flow:first\b/.test(last.body); };
 const FIND = 'A find for this card, by the ';
 const isFind = (c) => String(c.body || '').startsWith(FIND);
+// Its own words, and none that it quotes.
+const REPLACES = /\bthis (?:text|design|version|comment)\b[^.\n]{0,40}\b(?:replaces|supersedes|takes the place of)\b|\b(?:bless|yes)\b[^.\n]{0,20}\b(?:holds|is|counts) for this text\b/i;
+const newer = (comments) => {
+  const all = (comments || []).filter(trusted);
+  return all.slice(all.findLastIndex(handedIn) + 1).filter((c) => (isFind(c) || !ofTool(c)) && !parse(c) && REPLACES.test(String(c.body || '').replace(/^\s*>.*$/gm, ''))).pop() || null;
+};
 const marked = (text) => (MARKS.test(text) || text.startsWith(`<!-- ${MARK}`) ? text : text.replace(/\s+$/, '') + TOOL);
 
 function parse(comment) {
@@ -61,4 +68,4 @@ const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bles
 
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest, heard, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, heard, wordsOf };

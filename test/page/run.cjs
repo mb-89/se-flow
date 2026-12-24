@@ -3395,16 +3395,20 @@ test('R5.h: a find since the last hand-in stands over the card, headed by its fi
   await until(async () => JSON.stringify(await folds('#sw-body')) === both, 5000, 'both finds, the newest first');
   const top = async (s) => (await page.locator(s).first().boundingBox()).y;
   assert(await top('#sw-body .replies') < await top('#sw-body .ticket'), 'over the card');
+  eq(await page.textContent('#sw-body .newer'), 'A comment replaces this text. Bless does not cover it.', 'what a yes is not for');
+  assert(await top('#sw-body .newer') < await top('#sw-body .ticket'), 'before the text that it is for');
   await page.tap('#sw-body .replies:nth-of-type(2) > summary');
   assert((await page.innerText('#sw-body .replies:nth-of-type(2)')).includes('One file.'), 'a tap opens the whole text');
   await until(async () => (await page.evaluate(() => document.documentElement.scrollWidth)) <= PHONE.width, 3000, 'and nothing scrolls to the side');
   await page.click('#tabs [data-tab="queues"]');
   await openItem(page, 1);
   eq(JSON.stringify(await folds('[data-item="1"]')), both, 'in the list too');
+  eq(await page.locator('[data-item="1"] .newer').count(), 1, 'and what the yes is not for');
 });
 
 test('R5.h: a row opened before the page has read the comments of all cards waits for its own, so its find shows', async (b, fake) => {
   for (let n = 1; n <= 8; n++) fake.add(card(n, CALM, [byTool(ANSWERS.FIND + 'agent:\n\nThis text replaces the design above.')]));
+  fake.add(card(9, CALM, [byTool(ANSWERS.FIND + 'agent:\n\nThis text replaces the design above.'), byTool('Handed in (wait-input).\n\n<!-- flow:tool -->')]));
   // The first five fill the reads that go at once.
   let go;
   const held = new Promise((ok) => { go = ok; });
@@ -3414,6 +3418,9 @@ test('R5.h: a row opened before the page has read the comments of all cards wait
   await openItem(page, 8);
   eq(await page.textContent('[data-item="8"] .replies > summary'), 'This text replaces the design above.', 'the find of the opened row');
   go();
+  await openItem(page, 9);
+  await until(() => fake.log.some((r) => /issues\/9\/comments$/.test(r.path) && r.status), 5000, 'its comments');
+  eq(await page.locator('.newer').count(), 1, 'the hand-in of the other one took the newer text in');
 });
 
 test('R3.e: a design for a human says so on its card and comes last, in MVP and in the list, and can be blessed; a result does not', async (b, fake) => {
