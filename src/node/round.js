@@ -15,7 +15,7 @@ const path = require('path');
 const cache = require('./cache.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
-const { HEARD_DAYS, STOPPED, unanswered, gaveUp, hadIt, blocked } = require('../said.js');
+const { HEARD_DAYS, STOPPED, unanswered, noted, gaveUp, hadIt, blocked } = require('../said.js');
 const { marked, ofTool, newer } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
@@ -264,7 +264,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A session whose claim has ended is done: it handed in, gave the card back, or lost it. One on its way to a card is not.
   // The second looks: one session of a small model for up to LOOKS designs. It is done when each has its word, or has moved on.
   // The comments of the person that wait for an answer go the same way.
-  const comments = await heardOn(cards.filter((c) => c.state === 'wait-input' || c.state === 'wait-output'));
+  const comments = await heardOn(cards.filter((c) => ['wait-input', 'wait-output', 'done'].includes(c.state)));
   for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments]]) {
     const still = (n) => list.some((c) => c.number === Number(n));
     if (st[k]) {
@@ -282,7 +282,12 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     const { at, cards: had } = st.heard || { at: now() - HEARD_DAYS * 24 * 60 * MIN, cards: [] };
     st.heard = { at: now(), cards: had };
     await github.pool(waiting.filter((c) => src.api && !c.comments && c.commentCount && (had.includes(c.number) || (Date.parse(c.updatedAt) || 0) >= at)), github.POOL, (c) => github.comments(repo, src.api, c));
-    const out = waiting.filter((c) => unanswered(c)).sort((a, b) => a.number - b.number);
+    // The merge closes an issue, and no list of open ones has it then: its notes wait all the same.
+    const closed = had.filter((n) => src.api && !waiting.some((c) => c.number === n)).map((n) => ({ number: n, state: 'closed', marks: {}, commentCount: 1 }));
+    await github.pool(closed, github.POOL, (c) => github.comments(repo, src.api, c));
+    const fresh = (c) => noted(c).filter((x) => x.at > now() - HEARD_DAYS * 24 * 60 * MIN);
+    const out = waiting.concat(closed).filter((c) => unanswered(c) || fresh(c).length).sort((a, b) => a.number - b.number);
+    for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue in the backlog.`);
     st.heard.cards = out.map((c) => c.number);
     return out;
   }
@@ -387,7 +392,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     free.sessions -= 1;
     const cards = wantReply.map((c) => c.number);
     st.replier = { cards, at: now(), id: null };
-    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (answer)`, model: TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.replierPrompt(repo, { cards, me }), why: `the person wrote on ${cards.length} card(s) that wait for them, and nobody has answered: ${cards.map((n) => `#${n}`).join(', ')}` });
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (answer)`, model: TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.replierPrompt(repo, { cards, me }), why: `the person wrote on ${cards.length} card(s), and nobody has answered: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
   const [chosen, batch] = [[], []];
   let [more, late] = [0, 0];

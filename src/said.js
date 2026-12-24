@@ -1,5 +1,6 @@
 // What was said on a card outside the answers of the person: their plain comments, and what a worker or the tool left there for them.
 //   unanswered(card)     the newest plain comment of the person that nobody has answered, or null
+//   noted(card)          the notes that the person wrote on lines of an output with their yes, and that nobody has answered: [{ id, note, at }]
 //   gaveUp(card)         why the session of a worker gave the card back in its own words, { why, said }, or null
 //   hadIt(card, owner)   whether this owner has claimed the card at any time
 //   blocked(card, name)  the comment that says why a yes has no effect yet; '' where it has one, or the card says so already
@@ -28,6 +29,14 @@ function unanswered(card) {
   return i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c) || text(c).startsWith(ANSWER)) ? null : all[i];
 }
 
+// A yes says no more than "blessed", and the merge closes the issue: what they wrote on a line with it would be read by nobody.
+function noted(card) {
+  const all = said(card), from = all.findLastIndex((c) => text(c).startsWith(ANSWER));
+  const news = all.slice(from + 1);
+  return answers.records(news).filter((r) => !r.bad && !r.integrator && r.by !== 'tool' && r.tab === 'output' && r.act === 'bless')
+    .flatMap((r) => Object.entries(r.notes || {}).filter(([, x]) => String(x).trim()).map(([id, x]) => ({ id, note: String(x).replace(/\s+/g, ' ').trim(), at: Date.parse(r.c.created_at) || 0 })));
+}
+
 // Its release is the newest word on the card. Such a card waits until the integrator says that the cause is gone (`again`), or somebody
 // writes on it: else each round would start one more session on the same fault.
 const GAVE_UP = /^Released: ([\s\S]+) \(session:([\w-]+)\)\. /;
@@ -50,4 +59,4 @@ function blocked(card, name) {
   return `${YES}this issue waits for ${by.map((b) => b.text).join(', ')}, and starts by itself after ${by.length > 1 ? 'them' : 'it'}.${theirs.length ? ` ${theirs.join(', ')} ${theirs.length > 1 ? 'wait' : 'waits'} for you.` : ''}`;
 }
 
-module.exports = { HEARD_DAYS, ANSWER, STOPPED, unanswered, gaveUp, hadIt, blocked };
+module.exports = { HEARD_DAYS, ANSWER, STOPPED, unanswered, noted, gaveUp, hadIt, blocked };

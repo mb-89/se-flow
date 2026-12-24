@@ -5,6 +5,7 @@
 
 const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
+const { WORKER: LIVE } = require('../live.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).filter((p) => !p.setting).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
 const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
@@ -87,6 +88,8 @@ which guidance you follow (\`guidance\`).
   is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`.
 
 ## Done means done
+
+${LIVE}
 
 A card is done when its outcome works, not when you have written down what is missing. Before you write an open point
 that is no question to the person, answer in order; the first yes ends it, and you do the work:

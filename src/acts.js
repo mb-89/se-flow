@@ -42,6 +42,7 @@ const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const runPart = require('./template/run-part.js');
 const kept = require('./template/kept.js');
+const live = require('./live.js');
 const edited = require('./template/edited.js');
 const records = require('./template/records.js');
 const claimOwner = require('./owner.js');
@@ -141,7 +142,7 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 // What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
 // person blessed (src/template/bless.js). opts:
 // { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(live.gaps(body), template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : [],
   to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 

@@ -644,6 +644,21 @@ test('R5.af, R5.y: with the setting provisional on, the round starts no build of
   assert.deepStrictEqual((await h.go({ started: '2=session_b' })).start.map((x) => x.card), [1]);
 });
 
+test('R5.af, R6.g: the notes of a yes to an output are shown by the round and answered by a session, also after the merge has closed the issue', async () => {
+  const b = issue(0, []).body;
+  const noted = (tab, notes) => ({ ...OWNER, id: 60, created_at: ago(20), body: bless.record({ tab, act: 'bless', body: b, notes }) });
+  const h = hub([[5, ['se:output-blessed'], { comments: [noted('output', { M1: 'Write a ticket on how we do better.', CH4: 'I do not like this list.' })] }], [6, ['se:input-blessed', ...HARD], { comments: [noted('input', { D1: 'Shorter.' })] }]], { lists: true });
+  const first = await h.go();
+  assert.match(first.did.join('\n'), /^#5 is blessed, with 2 notes: M1 "Write a ticket on how we do better\."; CH4 "I do not like this list\."\. A session answers: a note that asks for something becomes an issue in the backlog\.$/m);
+  assert.deepStrictEqual(first.start.filter((x) => /answer/.test(x.title)).map((x) => x.card), [5]);
+  assert.match(first.start.find((x) => x.card === 5).prompt, /For each note: does it ask for something.*mcp__flow__new puts it in as an issue of its own, for the backlog, which quotes the note/);
+  h.issues.get(5).state = 'closed';
+  const next = await h.go({ started: '5=session_a' });
+  assert.deepStrictEqual([next.archive, next.did.filter((l) => /with 2 notes/.test(l))], [[], []], 'it is on its way, and said once');
+  h.notes.get(5).push({ ...words(`${said.ANSWER}M1 is #12, CH4 is #13.\n\n<!-- flow:tool -->`, 61) });
+  assert.match((await h.go()).archive[0].why, /its answer is over: /);
+});
+
 test('R5.af: a session that left no answer is followed by one more, then the person hears it', async () => {
   const h = hub([[5, ['se:wait-input'], { comments: [words('Why so?')] }]]);
   let t = NOW;

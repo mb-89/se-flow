@@ -11,8 +11,9 @@ const NOW = Date.parse('2026-12-22T12:00:00Z');
 const ago = (min) => new Date(NOW - min * 60000).toISOString();
 const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
 
+// `lists`: as GitHub's lists give it, with the open issues alone, and an `api` for the comments of the others.
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null, mute = null } = {}) {
+function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null, mute = null, lists = false } = {}) {
   const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
@@ -28,7 +29,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
     return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
   };
   const on = new Map(cards.map(([n, , o = {}]) => [n, (o.on || []).map((x) => `o/r#${x}`)]));
-  const read = async () => { const all = [...issues.values()].map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number), blockedBy: on.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [] }; };
+  const read = async () => { const all = [...issues.values()].filter((i) => !lists || i.state === 'open').map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number), blockedBy: on.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [], ...(lists ? { api: async (m, p) => { const x = /issues\/(\d+)\/comments/.exec(p); return x ? notes.get(Number(x[1])) : []; } } : {}) }; };
   const gh = {
     api: async (m, p) => (/labels=/.test(p) ? [...issues.values()].filter((i) => p.includes(encodeURIComponent(i.labels[1] ? i.labels[1].name : 'none'))) : []),
     run: async (id) => [...runs, ...merges].find((x) => String(x.id) === String(id)),

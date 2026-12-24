@@ -433,6 +433,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - af. What the person does on an issue is answered there, for they may read no session all day (24 Dec, a day played on a copy of the board).
   A plain comment of theirs on an issue that waits for them is work: the round starts one session, which answers with `reply`, up to ten at once. The answer
   changes no design: it says that Send back does.
+  The notes that they write on lines with their yes to an output are work too, for the merge closes the issue: the round names them, and the same session answers. A note that asks for
+  something becomes an issue in the backlog that quotes it, and the answer names each line with its issue.
   A yes to a design that waits for other issues says so once on its issue, and names those that wait for the person.
   A build that needs their word goes back to them with `release --asks`: the question and the proposal stand on the issue, and a bless is the yes to the proposal.
   A yes to work that was taken out of the base again comes back to them, for nothing would ever merge it.
@@ -440,6 +442,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   A look for work (`waiting`) counts such a comment, and no issue that a worker gave back with a question.
   An output that the tool sent back for its merge asks for no word about what the person saw with their yes: its files outside `where`, and a row of its report.
   `joined` hands in an output again whose branch got the newest base before their yes, with the files joined by hand: one yes is enough then.
+- ag. What an agent can do never waits for the person (24 Dec: "If you need an agent session, request it without involving a human ... In general. If something is missing you can just do, do it").
+  A hand-in whose check or open point waits for a session of an agent is refused. The worker asks the integrator, which starts the session, and the result comes into the same hand-in. Where
+  the integrator could not either, its words stand there, and the person hears it. (UC3, UC4, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

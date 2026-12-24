@@ -329,7 +329,7 @@ async function one(ctx, n, blocked = false) {
     return false;
   }
   // No pull request can hold a change that is none.
-  const stood = !there && !repo.difference(repo.tip(base), start).length && sinceMade(ctx, card);
+  const stood = !there && start === was && !repo.difference(repo.tip(base), start).length && sinceMade(ctx, card);
   if (stood) return close(`It changes no file, and its work is in \`${base}\` already: since this issue was made, ${plainer(stood)}.`);
   if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
   const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];

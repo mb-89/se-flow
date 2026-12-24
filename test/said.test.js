@@ -64,3 +64,31 @@ test('R5.af: a build that needs a word of the person goes back to them with its 
   assert.strictEqual(said.gaveUp(again), null);
   assert.throws(() => acts.steps(c('se:wait-input', []), 'ask', { role: 'agent', text: 'x' }), /no move "lease ends"/);
 });
+
+test('R5.af: the notes that the person wrote with their yes to an output wait for an answer; those of a design are the worker\'s, and an answer ends them', () => {
+  const noted = (tab, act = 'bless') => person(bless.record({ tab, act, body, ...(act === 'bless' ? {} : { text: 'x' }), notes: { M1: 'Write a ticket on\nhow we do better.', CH4: 'Why so?' } }));
+  const of = (...all) => said.noted(c('se:output-blessed', all)).map((x) => `${x.id}: ${x.note}`);
+  assert.deepStrictEqual(of(noted('output')), ['M1: Write a ticket on how we do better.', 'CH4: Why so?']);
+  assert.deepStrictEqual(of(noted('output'), yes('output')).length, 2, 'a second yes with no note takes nothing back');
+  assert.deepStrictEqual(of(noted('output'), tool(`${said.ANSWER}M1 is #12, CH4: because.`)), []);
+  assert.deepStrictEqual([of(noted('input')), of(noted('output', 'send-back')), of(yes('output'))], [[], [], []]);
+});
+
+test('R5.af: reply gives the notes, and its answer names each line', async () => {
+  const https = require('../src/node/https.js');
+  const reply = require('../src/commands/reply.js');
+  const [fetch, log, token] = [https.fetch, console.log, process.env.GH_TOKEN], wrote = [], out = [];
+  const comments = [person(bless.record({ tab: 'output', act: 'bless', body, notes: { M1: 'Write a ticket.', CH4: 'Why so?' } }))];
+  https.fetch = async (url, init) => { if (init.method !== 'GET') wrote.push(JSON.parse(init.body).body); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(init.method !== 'GET' ? {} : /comments/.test(url) ? comments : { ...issue(7, ['se:output-blessed']), state: 'closed' }) }; };
+  process.env.GH_TOKEN = 't';
+  console.log = (t) => out.push(t);
+  const run = (...a) => reply.run(['7', '--repo', 'o/r', ...a]);
+  try {
+    await run('--json');
+    assert.deepStrictEqual(JSON.parse(out[0]).notes, [{ line: 'M1', note: 'Write a ticket.' }, { line: 'CH4', note: 'Why so?' }]);
+    await assert.rejects(run('--text=M1 is an issue now: #12.'), /the answer says nothing of CH4; expected each line .*; remedy: name each line/);
+    await run('--text=M1 is an issue now: #12. CH4: the other way was slower.');
+  } finally { https.fetch = fetch; console.log = log; if (token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = token; }
+  assert.strictEqual(wrote.length, 1);
+  assert.ok(wrote[0].startsWith(`${said.ANSWER}M1 is an issue now: #12.`));
+});
