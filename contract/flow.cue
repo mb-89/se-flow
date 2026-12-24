@@ -97,6 +97,8 @@ package flow
 	card: #CardBrief
 	move: #Move | {act: "review", from: string, to: string}
 	chapters: [...string] | null
+	// A review: what came to the issue since its hand-in, a find or a comment, each by its first line.
+	news?: [...string]
 	// A review: where the result differs from what the person blessed, the questions to them, then the choices the worker made in place of one.
 	deviations?: [...{id: string, deviation: string, why: string}]
 	questions?: [...{id: string, question: string, options: string, proposal: string}]
