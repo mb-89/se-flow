@@ -7772,7 +7772,8 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
   }
 });
 
-// The look (SPEC R5.d): every word of the page can be read, in light and dark. A button that is off keeps 3 to 1.
+// The look (SPEC R5.d): every word of the page can be read, in light and dark, also on a button that is off. A word in the map stands on the
+// mark before it; while a line is picked, the marks of the others are dim, and that is how it shows.
 const faint = (page) => page.evaluate(() => {
   const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
@@ -7782,18 +7783,21 @@ const faint = (page) => page.evaluate(() => {
   const out = [];
   let seen = 0;
   for (const e of document.querySelectorAll('body *')) {
-    if (e.closest('script, style, .stop') || !e.checkVisibility({ visibilityProperty: true }) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) continue;
+    if (e.closest('script, style, .picked .stop:not(.on)') || !e.checkVisibility({ visibilityProperty: true }) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) continue;
     seen += 1;
-    const way = up(e), ground = way.map((c) => rgba(c.backgroundColor)).reverse().reduce((b, a) => over(a, b), rgba('Canvas'));
+    const mark = e.closest('.stop') && [...e.closest('.stop').querySelectorAll('rect, circle')].map((x) => getComputedStyle(x).fill).filter((f) => f !== 'none').pop();
+    const way = up(e), ground = way.map((c) => rgba(c.backgroundColor)).reverse().concat(mark ? [rgba(mark)] : []).reduce((b, a) => over(a, b), rgba('Canvas'));
     const ink = rgba(e.closest('svg') ? way[0].fill : way[0].color);
     ink[3] *= way.reduce((n, c) => n * c.opacity, 1);
     const [x, y] = [light(over(ink, ground)), light(ground)].sort((a, b) => b - a), ratio = (x + 0.05) / (y + 0.05);
-    if (ratio < (e.closest(':disabled, [aria-disabled="true"]') ? 3 : 4.5)) out.push(e.tagName + ' "' + e.textContent.trim().slice(0, 30) + '" ' + ratio.toFixed(2));
+    if (ratio < 4.5) out.push(e.tagName + ' "' + e.textContent.trim().slice(0, 30) + '" ' + ratio.toFixed(2));
   }
   return seen ? [...new Set(out)] : ['no word was measured'];
 });
 test('R5.d: each tab can be read in light and dark: the contrast of each word is 4.5 to 1 or more; the page asks no other host', async (b, fake) => {
   seedTable(fake);
+  // An output that holds up many has its number on a filled mark.
+  for (let n = 30; n < 42; n += 1) fake.add({ number: n, title: 'MOD' + n + ' Behind', blockedBy: [2] });
   inGit(fake, growing(6));
   for (const scheme of ['light', 'dark']) {
     const { page, ctx, outside } = await inTable(b, { ...fake, add: () => {} }, { viewport: { width: 360, height: 780 } });
@@ -7810,7 +7814,7 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
     for (const tab of ['mvp', 'plan', 'statistics']) {
       await page.click('#tabs [data-tab="' + tab + '"]');
       if (tab === 'mvp') await page.waitForSelector('#sw-body .ticket');
-      if (tab === 'plan') await page.click('#plan-all > summary');
+      if (tab === 'plan') { await page.waitForSelector('.p-built text'); await look('the map'); await page.click('.rd-line', { position: { x: 20, y: 10 } }); await look('a line of the plan'); await page.click('.rd-sheet [aria-label="Close"]'); await page.click('#plan-all > summary'); }
       if (tab === 'statistics') await updated(page);
       await look(tab);
     }

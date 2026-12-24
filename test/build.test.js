@@ -78,7 +78,7 @@ test('R9.a: the file alone in an empty folder gives its help in node, and leaves
 test('R9.b: the values of the look stand in tokens.css only, each is read, and the build puts them into the page', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'page', f), 'utf8');
   const [tokens, look, page] = ['tokens.css', 'look.css', 'index.html'].map(read);
-  assert.deepStrictEqual(look.replace(/\/\*[\s\S]*?\*\//g, '').match(/#[0-9a-f]{3,8}\b(?=[;, )])|\b(?:rgba?|hsl|light-dark)\(/g), null, 'look.css holds no colour of its own');
+  assert.deepStrictEqual(look.replace(/\/\*[\s\S]*?\*\//g, '').match(/#[0-9a-f]{3,8}\b(?=[;, )])|\b(?:rgba?|hsl|light-dark|color-mix)\(/g), null, 'look.css holds no colour of its own');
   const names = [...tokens.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]);
   const all = tokens + look + page + read('dictate.js');
   assert.deepStrictEqual(names.filter((n) => !new RegExp('var\\(' + n + '[,)]').test(all)), [], 'each value is read');

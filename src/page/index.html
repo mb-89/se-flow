@@ -554,7 +554,7 @@ dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14
 .secret { -webkit-text-security: disc; }
 #first .row { justify-content: space-between; align-items: center; }
 #first .row button { min-height: 44px; }
-#first .small-link { background: none; border: 0; padding: 0; font-size: 14px; color: var(--accent); text-decoration: underline; }
+#first .small-link { background: none; border: 0; box-shadow: none; font-weight: var(--plain); padding: 0; font-size: 14px; color: var(--accent); text-decoration: underline; }
 dialog .err:not(:empty) { color: var(--bad); margin: 8px 0; }
 code { overflow-wrap: anywhere; }
 #tabs { display: flex; gap: 4px; max-width: 980px; margin: 0 auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); }
@@ -611,7 +611,7 @@ code { overflow-wrap: anywhere; }
 .rd-left, .rd-rest, .rd-sheet { min-width: 0; }
 .rd-totals, .rd-marks { display: flex; justify-content: center; }
 .rd-totals button, .rd-marks button { font: inherit; color: var(--fg); background: none; border: 1px solid transparent; cursor: pointer; }
-.rd-totals button { min-height: 44px; min-width: 44px; padding: 0 9px; white-space: nowrap; }
+.rd-totals button { min-height: 44px; min-width: 44px; padding: 0; white-space: nowrap; }
 .rd-totals [data-set="you"] { color: var(--wait); }
 .rd-totals [data-set="done"] b { color: var(--ok); }
 .rd-marks { margin: 0 0 6px; }
@@ -651,7 +651,7 @@ code { overflow-wrap: anywhere; }
 #road .stop > .core { fill: var(--accent); stroke: none; }
 #road .p-none > circle { stroke-width: 1.4; }
 #road .p-none > rect { stroke-dasharray: 2 2; }
-.rd-map .p-built text { fill: var(--bg); }
+.rd-map .p-built text { fill: var(--on-signal); }
 .rd-map .picked :is(.stop, .bead):not(.on) { opacity: .25; }
 .rd-map .picked .lines path:not(.edge, .on) { opacity: .35; }
 .rd-map .picked .zones { opacity: .5; }
