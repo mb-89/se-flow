@@ -67,7 +67,7 @@ const cardOf = (issue) => require('./card.js').fromIssue(issue);
 
 // ---------- the definition ----------
 
-const refuse = (cause, expected, remedy) => new Error(`${cause}: ${expected}; remedy: ${remedy}`);
+const refuse = (cause, expected, remedy) => require('./engine.js').refuse(cause, expected, remedy);
 const list = (x) => (Array.isArray(x) ? x : [x]);
 const fromOf = (state) => state || 'new';
 
@@ -83,13 +83,13 @@ function transition(state, act, role, to) {
   const same = all.filter((t) => t.act === act && (!to || t.to === to));
   if (!same.length) {
     throw refuse(`no move "${act}"${to ? ' to ' + to : ''} from ${fromOf(state)} in flow.json`,
-      all.length ? `the moves from ${fromOf(state)} are ${all.map(say).join('; ')}` : `${fromOf(state)} has no moves`,
+      all.length ? `one of ${all.map(say).join('; ')}` : `none, for ${fromOf(state)} has no moves`,
       'node flow.html moves <card>');
   }
   const mine = same.filter((t) => t.by.includes(role));
   if (!mine.length) {
     throw refuse(`${act} from ${fromOf(state)} is a move of ${same[0].by.join(', ')}, not of ${role || 'nobody named'}`,
-      `only ${same[0].by.join(', ')} make it (SPEC R5.a)`, same[0].by.includes('person') ? 'a person makes it, in the page or with --as person' : `let ${same[0].by.join(' or ')} make it`);
+      `it from ${same[0].by.join(', ')} (SPEC R5.a)`, same[0].by.includes('person') ? 'a person makes it, in the page or with --as person' : `let ${same[0].by.join(' or ')} make it`);
   }
   return mine[0];
 }
@@ -169,7 +169,7 @@ function named(card, body) {
 
 function mustHaveNoGaps(gaps, state, what = 'card') {
   if (gaps.length) {
-    const e = refuse(`the ${what} has ${gaps.length} gap(s) for ${state}`, gaps.map((g) => '\n  - ' + g).join(''),
+    const e = refuse(`the ${what} has ${gaps.length} gap(s) for ${state}: ${gaps.map((g) => '\n  - ' + g).join('')}`, 'none',
       'fix each gap, then run it again; node flow.html template <kind> shows the template');
     e.gaps = gaps;
     throw e;
@@ -539,9 +539,9 @@ function answer(card, act, move, o) {
 // A mark on or off: who may set it and where, from flow.json's marks.
 function mark(card, id, o) {
   const m = (def.marks || {})[id];
-  if (!m) throw refuse(`flow.json has no mark "${id}"`, `the marks are ${Object.keys(def.marks || {}).join(', ')}`, 'name one of them');
+  if (!m) throw refuse(`flow.json has no mark "${id}"`, `one of ${Object.keys(def.marks || {}).join(', ')}`, 'name one of them');
   if (!m.by.includes(o.role)) {
-    throw refuse(`${id} is a mark of ${m.by.join(', ')}, not of ${o.role || 'nobody named'}`, `only ${m.by.join(', ')} set it (SPEC R5.a)`,
+    throw refuse(`${id} is a mark of ${m.by.join(', ')}, not of ${o.role || 'nobody named'}`, `it from ${m.by.join(', ')} (SPEC R5.a)`,
       'a person sets it, in the page or with --as person');
   }
   if (!o.off && m.on && !m.on.includes(card.state)) {
@@ -566,7 +566,7 @@ const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r
 
 function steps(card, act, opts = {}) {
   const f = ACTS[act];
-  if (!f) throw refuse(`no act "${act}"`, `the acts are ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
+  if (!f) throw refuse(`no act "${act}"`, `one of ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
   if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
   return f(act === 'create' ? card : standing(card, act), opts);
 }

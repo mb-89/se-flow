@@ -328,13 +328,13 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   assert.strictEqual(r.runs['flow-merge.yml'].length, 0, 'nothing waits');
   r.issues = [waiting(5, 'se:output-blessed', T0 - MIN), waiting(6, 'se:wait-output', T0)];
   r.issues[1].labels.push({ name: 'se:parked' });
-  assert.match(await r.look(), /Started flow-merge for #5/);
-  assert.match(await r.look(), /flow-merge is on its way for #5/);
+  assert.match(await r.look(), /Started flow-merge\. It merges what the person blessed, once its check is green: #5\.$/m);
+  assert.match(await r.look(), /flow-merge is on its way: it looks at #5/);
   ends();
   r.now += 5 * MIN;
   assert.match(await r.look(), /has looked at #5, and neither the cards nor the settings nor the tool has changed since/);
   r.issues.push(waiting(7, 'se:wait-output', r.now));
-  assert.match(await r.look(), /Started flow-merge for #5, #7/, 'an output may need no yes: the merge judges it');
+  assert.match(await r.look(), /It merges what the person blessed, once its check is green: #5\. It only looks at #7, which nobody has blessed: such an output waits for the person/, 'an output may need no yes: the merge judges it');
   ends();
   r.now += 61 * MIN;
   assert.match(await r.look(), /Started flow-merge/, 'what GitHub did not answer is tried again');
@@ -342,9 +342,9 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   r.issues = [r.issues[2]];
   ends();
   r.now += 90 * MIN;
-  assert.match(await r.look(), /has looked at #7, and neither/);
+  assert.match(await r.look(), /has looked at #7, and neither .* has changed since\. Not blessed yet: #7, so the merge waits for the person\./);
   ends('failure');
-  assert.match(await r.look(), /Started flow-merge for #7/, 'a look that failed may not have come to it');
+  assert.match(await r.look(), /Started flow-merge\. It only looks at #7/, 'a look that failed may not have come to it');
   r.runs['flow-merge.yml'].shift();
   ends();
   // New settings or a new tool on the base may judge it in another way: it is looked at again, once.
@@ -354,7 +354,7 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   assert.match(await r.look(base(['src/a.js', 'docs/flow.yaml'])), /has looked at #7, and neither/);
   assert.deepStrictEqual(asked, ['repos/o/r/compare/abc...main']);
   for (const files of [['flow.yaml'], ['se.yaml'], ['.flow/flow.html'], ['.github/workflows/flow-merge.yml'], Array(300).fill('x')]) {
-    assert.match(await r.look(base(files)), /Started flow-merge for #7/, files[0]);
+    assert.match(await r.look(base(files)), /Started flow-merge\. It only looks at #7/, files[0]);
     r.runs['flow-merge.yml'].shift();
   }
   assert.match(await r.look(base([], 404)), /Started flow-merge/, 'the commit of the last look is gone');

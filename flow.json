@@ -636,6 +636,11 @@
           "best": "high"
         },
         {
+          "id": "asks",
+          "label": "it asks the person something: a question of it is open",
+          "best": "high"
+        },
+        {
           "id": "urgent",
           "label": "urgent, or on the path to an urgent issue",
           "best": "high"
@@ -1797,6 +1802,7 @@
       "round",
       "provisional",
       "waiting",
+      "pull",
       "close",
       "watch",
       "settings"

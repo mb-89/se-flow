@@ -1,6 +1,6 @@
 // What was said on a card outside the answers of the person: their plain comments, and what a worker or the tool left there for them.
 //   unanswered(card)     the newest plain comment of the person that nobody has answered, or null
-//   gaveUp(card)         why the session of a worker gave the card back in its own words, { why, said }, or null
+//   gaveUp(card)         why the session of a worker gave the card back in its own words, { why, said, by: the session }, or null
 //   blocked(card, name)  the comment that says why a yes has no effect yet; '' where it has one, or the card says so already
 // Shared: runs in node and in the browser.
 'use strict';
@@ -28,11 +28,11 @@ function unanswered(card) {
 
 // Its release is the newest word on the card. Such a card waits until the integrator says that the cause is gone (`again`), or somebody
 // writes on it: else each round would start one more session on the same fault.
-const GAVE_UP = /^Released: ([\s\S]+) \(session:[\w-]+\)\. /;
+const GAVE_UP = /^Released: ([\s\S]+) \(session:([\w-]+)\)\. /;
 function gaveUp(card) {
   const last = said(card).pop() || {};
   const m = GAVE_UP.exec(text(last));
-  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}` } : null;
+  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}`, by: m[2] } : null;
 }
 
 // `name(ref)`: { text: how the sentence names a blocker, waits: whether it waits for the person }.

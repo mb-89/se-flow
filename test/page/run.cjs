@@ -3314,7 +3314,8 @@ test('R5.g: a yes is for the text it was given to: a question that changed has n
   for (let k = 0; k < 2; k++) await page.click('[data-item="3"] .fold-btn');
   await page.click('#tabs [data-tab="mvp"]');
   await page.click('#tabs [data-tab="queues"]');
-  await page.click(rowBless(3));
+  // MVP has shown the new text, so the row shows it too, and its button knows already that a question is open.
+  eq(await page.getAttribute(rowBless(3), 'aria-disabled'), 'true', 'Bless waits for it');
   await until(async () => (await pressed()) === 'D4', 5000, 'the row that stayed has its own: ' + await pressed());
   eq(writes(fake).length, 0, 'nothing is written');
 });
@@ -4207,7 +4208,7 @@ test('R3.e: GitHub does not give a link on the path to an urgent card: the page 
 
 test('R5.d: MVP shows one card and nothing around it but the tabs, the drop-down, the menu and the buttons', async (b, fake) => {
   const table = '## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-01 | Design | worker-a | The Design is written. |\n\n## Overview';
-  for (const n of [1, 2, 3]) fake.add(card(n, (n === 3 ? ASKS : CALM).replace('## Overview', table), n === 1 ? [{ body: answer('input', 'bless', 'x') }, byTool('Handed in (wait-input).')] : []));
+  for (const n of [1, 2, 3]) fake.add(card(n, (n === 1 ? ASKS : CALM).replace('## Overview', table), n === 1 ? [{ body: answer('input', 'bless', 'x') }, byTool('Handed in (wait-input).')] : []));
   fake.add({ number: 8, title: 'ZZ1 Behind', body: EST(10), blockedBy: [1] });
   fake.add({ number: 9, title: 'ZZ2 In a session', labels: ['se:package', 'se:iter-2', 'se:build'] });
   for (const viewport of [PHONE, { width: 1280, height: 800 }]) {
@@ -5070,7 +5071,7 @@ test('R5.s: a poll that brings another card keeps the open list of values, the f
   const { page } = await inTable(b, fake, { poll: 150 });
   await valuesOf(page, 'group');
   await page.focus('.filter-values:popover-open [data-value="Forms"]');
-  fake.add({ number: 30, title: 'ZZ1.1 New one', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: INPUT_BODY.replace('id: CP9', 'id: ZZ1.1') });
+  fake.add({ number: 30, title: 'ZZ1.1 New one', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: CALM.replace(/^id: .*$/m, 'id: ZZ1.1') });
   await until(async () => (await page.textContent('[data-field="group"] small')) === '4', 5000, 'the new group');
   eq(await page.evaluate(() => document.activeElement.dataset.value), 'Forms', 'the focus');
   eq(await page.isVisible('.filter-values'), true, 'the open list');
@@ -5079,8 +5080,8 @@ test('R5.s: a poll that brings another card keeps the open list of values, the f
   await comment(page, 5, 'Half a sen');
   const same = await page.evaluateHandle(() => document.activeElement);
   for (const n of [1, 5]) fake.change(n, (i) => { i.labels = [...i.labels, 'se:urgent']; });
-  await until(async () => (await page.textContent('[data-item="5"] [data-col="rank"]')) === '2', 5000, 'its new rank');
-  eq((await listed(page)).slice(0, 5), '[1,5,', 'and its new place');
+  await until(async () => (await page.textContent('[data-item="5"] [data-col="rank"]')) === '3', 5000, 'its new rank');
+  eq((await listed(page)).slice(0, 7), '[2,1,5,', 'and its new place, after the one that asks the person');
   eq(await page.evaluate((x) => document.activeElement === x && x.value, same), 'Half a sen', 'the focus and the text');
 });
 
