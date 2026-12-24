@@ -19,7 +19,8 @@ module.exports = told;
 
 // What the agent of a run does in the tests, as a shell command: it writes the card of `in` back, with each remark of the person taken up.
 told.CARD = `node '${__filename}' .flow-runner/in "$OUT/card.md"`;
-if (require.main === module) {
+// `node --test` starts each file of this folder, with no such words: then there is nothing to do.
+if (require.main === module && process.argv.length > 2) {
   const fs = require('node:fs');
   const [from, to] = process.argv.slice(2);
   const { of, remarks } = require('../src/template/story.js');
