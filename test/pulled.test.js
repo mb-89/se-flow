@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const HTML = require('./built.js');
 const { tmp } = require('./tmp.js');
+const curl = require('./curl.js');
 const pull = require('../src/node/pulled.js');
 const toolfile = require('../src/node/toolfile.js');
 const workflows = require('../src/node/runner/workflows.js');
@@ -16,8 +17,7 @@ const unix = { skip: process.platform === 'win32' && 'the curl of these tests is
 const ERROR = '<html>No such page</html>console.log("an unknown file ran")';
 // A project that setup has written, and a machine beside it: `net.gives` is the file at the address, or null.
 function project() {
-  const root = tmp(), home = tmp(), bin = tmp(), net = { gives: HTML };
-  fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\n[ "$GIVES" = dies ] && { while [ $# -gt 0 ]; do [ "$1" = -o ] && echo half > "$2"; shift; done; kill -9 $$; }\n[ "$GIVES" = silent ] && exit 28\necho "$*" >> "$HOME/asked"\n[ -n "$GIVES" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$GIVES" "$2"; shift; done\nexit 0\n', { mode: 0o755 });
+  const root = tmp(), home = tmp(), bin = curl(), net = { gives: HTML };
   spawnSync('git', ['init', '-q', root]);
   spawnSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
   fs.writeFileSync(path.join(root, 'flow.yaml'), 'max_workers: 7\n');

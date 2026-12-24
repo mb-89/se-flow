@@ -33,7 +33,7 @@ test('R9.f: setup says what the agents need and writes nothing; with --write the
   assert.deepStrictEqual(['.mcp.json', '.claude/settings.json', ...AGENTS].map(p.read), texts, 'a second time changes nothing');
 });
 
-test('R9.f, R8.d: the server that .mcp.json names starts as Claude Code starts it, and lists the tools', () => {
+test('R9.f, R8.d: the server that .mcp.json names starts as Claude Code starts it, and lists the tools', { skip: process.platform === 'win32' && 'the curl of the tests is a shell script' }, () => {
   const p = project();
   setup(p, '--write');
   const s = json(p, '.mcp.json').mcpServers.flow;
