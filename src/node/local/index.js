@@ -24,7 +24,7 @@ function flow({ store, connection, settings }) {
   async function run(n, name, opts = {}, request = fresh()) {
     if (opts.role && opts.role !== role) throw new Error(`this comes from the ${store.from}, and that is no ${opts.role}; expected the ${role}; remedy: ${opts.role === 'person' ? 'the person makes the move on the page' : 'leave the role out'}`);
     const how = { request, repo, env: opts.env || {} };
-    const built = name === 'push' ? { built: { nothing: false, local: () => '', send: (b) => `git commit your work on the branch ${b}`, ...opts.built } } : {};
+    const built = ['push', 'create'].includes(name) ? { built: { nothing: false, local: () => '', send: (b) => `git commit your work on the branch ${b}`, ...opts.built } } : {};
     return act.run(n, name, { base: connection.base, settings, ...opts, ...built, role, provisional: 'off' }, how);
   }
   // Another issue may take the number first, and then nothing is written: the same act once more takes the next one.
@@ -38,17 +38,18 @@ function flow({ store, connection, settings }) {
 
   async function look(say = () => {}) {
     if (store.from !== 'program') throw new Error(`the merge is the program's, and this store is open from the ${store.from}; expected one from the program; remedy: node flow.html local runs it`);
-    connection.sync();
+    for (const b of (await store.list()).broken) say(`#${b.number}: cannot be read, and what waits for it waits on: ${b.why}`);
     const request = fresh();
-    const ask = Object.assign((method, path, body) => request(method, path, body), { text: (path) => request('GET', path) });
+    // Work may come in while the look goes on: before it judges an issue, it takes the branches as they are now.
+    const ask = Object.assign(async (method, path, body) => { if (method === 'GET' && /\/issues\/\d+$/.test(path)) connection.sync(); return request(method, path, body); }, { text: (path) => request('GET', path) });
     return merge.look({
-      repo: repo.full, tree: connection.tree, gh: rest.door(repo.full, '', { api: ask }), request, say,
+      repo: repo.full, tree: connection.tree, gh: rest.door(repo.full, '', { api: ask }), request, say, between: (a, b) => `git log ${a}..${b}`,
       // It waits for the end of a check, and looks at the clock now and then.
       sleep: () => Promise.race([connection.quiet(), new Promise((ok) => { setTimeout(ok, LOOK_S * 1000).unref(); })]),
       settings: { ...settings, merge: 'on', runner_base: connection.base, runner_check: 'check', runner_check_jobs: '', after_merge: '', provisional: 'off' },
     });
   }
-  return { repo, request: fresh(), act: doIt, plan, look, next: async (opts = {}) => pull.pull({ role: role === 'person' ? 'person' : 'agent', ...opts, plan: (await plan()).plan, settings }) };
+  return { repo, request: fresh(), act: doIt, plan, look, next: async (opts = {}) => pull.pull({ role: role === 'person' ? 'person' : 'agent', ...opts, plan: (await plan()).plan, settings: { ...settings, provisional: 'off' } }) };
 }
 
 module.exports = { flow };

@@ -27,7 +27,8 @@ function door(store, connection) {
   }
 
   function words(tx, i) {
-    const open = (n) => (tx.by.get(n) || {}).state === 'open';
+    // One that nobody can read, or that is gone, still blocks: nobody knows that it is done.
+    const open = (n) => (tx.by.get(n) || {}).state !== 'closed';
     const waits = i.blockedBy.filter(open).length, all = [...tx.by.values()].filter((x) => x.blockedBy.includes(i.number));
     return {
       id: i.number, number: i.number, title: i.title, body: i.body, state: i.state, state_reason: i.reason, labels: i.labels.map((name) => ({ name })),
@@ -37,6 +38,7 @@ function door(store, connection) {
       issue_dependencies_summary: { blocked_by: waits, total_blocked_by: i.blockedBy.length, blocking: all.filter((x) => x.state === 'open').length, total_blocking: all.length },
     };
   }
+  const unread = (number) => ({ number, title: `#${number} cannot be read`, body: '', labels: [], state: 'open', reason: null, blockedBy: [], comments: [], created: null, updated: null, closed: null });
   const comment = (c) => ({ id: c.id, body: c.body, user: { login: c.by || store.from }, author_association: 'OWNER', created_at: c.at, from: c.from || store.from });
 
   function answer(tx, method, path, body) {
@@ -74,7 +76,7 @@ function door(store, connection) {
       if (method === 'DELETE') { i.comments = i.comments.filter((x) => x !== c); return null; }
     }
     const i = issue(n);
-    if (!what && method === 'GET') { seen.set(i.number, i.version); return words(tx, i); }
+    if (!what && method === 'GET') { if (tx.single || !seen.has(i.number)) seen.set(i.number, i.version); return words(tx, i); }
     if (!what && method === 'PATCH') {
       touch(i);
       for (const k of ['title', 'body', 'state']) if (body[k] !== undefined) i[k] = body[k];
@@ -89,7 +91,7 @@ function door(store, connection) {
       touch(i).labels = i.labels.filter((l) => l !== more);
       return i.labels.map((name) => ({ name }));
     }
-    if (what === 'dependencies' && method === 'GET') return page([...tx.by.values()].filter((x) => (more === 'blocked_by' ? i.blockedBy.includes(x.number) : x.blockedBy.includes(i.number))), q).map((x) => words(tx, x));
+    if (what === 'dependencies' && method === 'GET') return page(more === 'blocked_by' ? i.blockedBy.map((x) => tx.by.get(x) || unread(x)) : [...tx.by.values()].filter((x) => x.blockedBy.includes(i.number)), q).map((x) => words(tx, x));
     if (what === 'dependencies' && more === 'blocked_by' && method === 'POST') { issue(body.issue_id); touch(i).blockedBy = [...new Set([...i.blockedBy, body.issue_id])]; return words(tx, i); }
     // Who set a label and when: the store keeps only what is. The readers take a label then for one of the person.
     if (what === 'events' && method === 'GET') return [];
@@ -106,17 +108,18 @@ function door(store, connection) {
     return connection.request(method, p, body);
   };
 
-  async function whole(run) {
+  // In an act of several questions an issue counts as the caller read it before: what it judged is what it changes.
+  async function whole(run, single = false) {
     // The issues are read at the first question about one.
     let begun = null;
-    const out = await run(ask(() => { begun = begun || begin(); return begun; }));
+    const out = await run(ask(() => { begun = begun || begin().then((tx) => Object.assign(tx, { single })); return begun; }));
     const tx = await begun;
     const list = !tx ? [] : [...tx.touched].map((n) => ({ ...tx.by.get(n), version: seen.has(n) ? seen.get(n) : tx.by.get(n).version }));
     for (const i of list.length ? await store.write(list) : []) seen.set(i.number, i.version);
     return out;
   }
-  const request = (method, path, body) => whole((r) => r(method, path, body));
-  return Object.assign(request, { whole });
+  const request = (method, path, body) => whole((r) => r(method, path, body), true);
+  return Object.assign(request, { whole: (run) => whole(run) });
 }
 
 module.exports = { door };

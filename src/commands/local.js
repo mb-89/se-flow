@@ -23,16 +23,21 @@ module.exports = {
     if (!a.check) throw new Error('local: no check is named, and nothing goes into the base unchecked; expected the command that tests the project; remedy: node flow.html local --check "npm test"');
     const port = a.port === undefined ? PORT : Number(a.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`local: --port is "${a.port}"; expected a number up to 65535; remedy: leave it out, or give one like ${PORT}`);
+    // Git works in the folders that the tool names, and reaches no other machine.
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete process.env[k];
+    process.env.GIT_ALLOW_PROTOCOL = 'file';
     const { root, values } = project.effective();
     // Beside the project, not in it: no commit takes the issues along, and no branch has other ones.
     const at = path.resolve(a.folder || `${root}.issues`);
     const connection = none({ dir: root, folder: at, check: a.check, base: values.runner_base });
     const own = store.open(folder(at), { from: 'program' });
+    // Also where its window is closed: a check that runs goes with the program.
+    const stopped = new Promise((ok) => { for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, ok); }).then(() => { connection.close(); });
     const { look } = flow({ store: own, connection, settings: values });
     const said = new Map();
     // A look that says the same again says nothing new.
     const say = (t) => { const k = t.split(':')[0]; if (said.get(k) !== t) console.log(t); said.set(k, t); };
-    if (a.once) { try { await look(say); } finally { connection.close(); } return 0; }
+    if (a.once) { stopped.then(() => process.exit(1)); try { await look(say); } finally { connection.close(); } process.exit(0); }
 
     const program = await serve(store.open(folder(at), { from: 'page' }), { port });
     console.log(`The issues of ${connection.repo.name} are in ${at}.\nThe address of the page, for you alone, for who has it answers as you do: ${program.address}\nEnd it with Ctrl+C.`);
@@ -45,11 +50,10 @@ module.exports = {
     const stop = await own.watch(tick);
     const timer = setInterval(tick, AGAIN_MS);
     tick();
-    await new Promise((ok) => { for (const s of ['SIGINT', 'SIGTERM']) process.once(s, ok); });
+    await stopped;
     ended = true;
     clearInterval(timer);
     await stop();
-    connection.close();
     await program.close();
     process.exit(0);
   },

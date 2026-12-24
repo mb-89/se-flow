@@ -12,17 +12,19 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { git } = require('../runner/git.js');
+const { OWN } = require('../repository.js');
 
-const OWN = ['se-flow', 'se-flow@users.noreply.github.com'];
 // The longest that a check may run, and how much of its output counts.
 const CHECK_MS = 60 * 60000;
+// What a check left running may hold its output open for this long after its end.
+const GRACE_MS = 1000;
 const MOST_LOG = 4 * 1024 * 1024;
 
 const refuse = (cause, expected, remedy, status) => Object.assign(new Error(`${cause}; expected ${expected}; remedy: ${remedy}`), status ? { status } : {});
 const missing = (what) => refuse(`${what} is not there`, 'one of this project', 'check its name', 404);
 
 // Git of this machine alone: no hook of the project runs, and neither a submodule nor an object that a partial clone lacks is fetched.
-const ALONE = ['core.hooksPath=/dev/null', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false', 'fetch.recurseSubmodules=false'].flatMap((x) => ['-c', x]);
+const ALONE = ['core.hooksPath=/dev/null', 'gc.auto=0', 'maintenance.auto=false', 'submodule.recurse=false', 'fetch.recurseSubmodules=false', 'core.fsmonitor=false'].flatMap((x) => ['-c', x]);
 function gitIn(cwd) {
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_NAME: OWN[0], GIT_AUTHOR_EMAIL: OWN[1], GIT_COMMITTER_NAME: OWN[0], GIT_COMMITTER_EMAIL: OWN[1] };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
@@ -42,14 +44,27 @@ function forward(project, from, branch, sha, was) {
   }
   if (was && project.quiet('merge-base', was, sha) !== was) throw refuse(`${branch} would not move forward`, 'a commit on top of it', 'bring the work up to date with it', 422);
   let at = '', tree = '';
-  for (const l of project.run('worktree', 'list', '--porcelain').split('\n')) { if (l.startsWith('worktree ')) at = l.slice(9); if (l === `branch ${ref}`) tree = at; }
+  for (const l of project.run('worktree', 'list', '--porcelain').split('\n')) {
+    if (l.startsWith('worktree ')) at = l.slice(9);
+    // One whose folder is gone holds nothing.
+    if (!l.startsWith('worktree ') || !fs.existsSync(at)) { if (l === `branch ${ref}` && fs.existsSync(at)) tree = at; continue; }
+    // A rebase writes its branch at its end, from where that was at its start.
+    const here = gitIn(at);
+    for (const f of ['rebase-merge/head-name', 'rebase-apply/head-name']) {
+      let name = '';
+      try { name = fs.readFileSync(path.resolve(at, here.quiet('rev-parse', '--git-path', f)), 'utf8').trim(); } catch (e) { /* no rebase there */ }
+      if (name === ref) throw refuse(`${branch} is being rebased in ${at}`, 'no rebase of it under way', 'end the rebase; the next look tries again');
+    }
+  }
   if (project.at(ref) !== was) throw refuse(`${branch} has moved in the same moment`, 'the branch as it was read', 'the next look tries again', 409);
   if (!tree) { project.run('update-ref', ref, sha, was || '0'.repeat(40)); return; }
-  try { gitIn(tree).run('merge', '-q', '--ff-only', '--no-verify-signatures', sha); } catch (e) {
+  // Neither a file that git ignores nor a change that is not committed is written over, whatever the settings of the person say.
+  try { gitIn(tree).run('-c', `branch.${branch}.mergeoptions=`, 'merge', '-q', '--ff-only', '--no-squash', '--no-autostash', '--no-overwrite-ignore', '--no-verify-signatures', sha); } catch (e) {
     if (project.at(ref) !== was) throw refuse(`${branch} has moved in the same moment`, 'the branch as it was read', 'the next look tries again', 409);
     // No status: that is no answer to the merge, and the yes of the person stands until it goes.
-    throw refuse(`${branch} is checked out in ${tree}, and git does not move its files (${e.message.split('\n').slice(0, 4).join(' ')})`, 'no change there that is not committed', 'commit it or put it away (git stash); the next look tries again');
+    throw refuse(`${branch} is checked out in ${tree}, and git does not move its files (${e.message.split('\n').slice(0, 4).join(' ')})`, 'no change there that is not committed, and no file of yours where the work brings one', 'commit it or put it away (git stash); the next look tries again');
   }
+  if (project.at(ref) !== sha) throw refuse(`git did not move ${branch} to the merge`, `it at ${sha.slice(0, 7)}`, `look at the settings of git in ${tree}`);
 }
 
 // ---------- the check ----------
@@ -73,13 +88,14 @@ function runCheck(tree, commit, command, ended) {
   const keep = (d) => { log = (log + d).slice(-MOST_LOG); };
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
-  // What the command left running holds its output open: it goes with the command.
-  child.on('exit', kill);
   let over = false;
+  // What the command left running goes with it. What hides from that holds the output open, and is waited for no longer.
+  child.on('exit', (code) => { kill(); setTimeout(() => { for (const x of [child.stdout, child.stderr]) x.destroy(); done(code); }, GRACE_MS).unref(); });
+  const done = (code) => end(code === 0, late ? `\nIt was ended after ${CHECK_MS / 60000} minutes.\n` : code === 0 ? '' : `\nThe command ended with ${code}.\n`);
   const end = (green, more = '') => { if (over) return; over = true; clearTimeout(timer); clean(); ended({ green, log: log + more }); };
   child.on('error', (e) => end(false, `\nThe command did not start: ${e.message}\n`));
-  child.on('close', (code) => end(code === 0, late ? `\nIt was ended after ${CHECK_MS / 60000} minutes.\n` : code === 0 ? '' : `\nThe command ended with ${code}.\n`));
-  return () => { kill(); clean(); };
+  child.on('close', done);
+  return () => { over = true; clearTimeout(timer); kill(); clean(); };
 }
 
 // ---------- the connection ----------
@@ -100,10 +116,19 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     }
     g = Object.assign(gitIn(tree), { dir: tree });
   }
-  // The branches of the project, as they are now. What the merge joined into a branch before is made again.
-  const sync = () => { if (tree) g.run('fetch', '-q', '--prune', '--no-tags', '--no-write-fetch-head', top, `+refs/heads/${base}:refs/heads/${base}`, '+refs/heads/work/*:refs/heads/work/*'); };
+  // Takes over each branch that changed in the project since the last time. One that did not change there keeps what the merge joined into it.
+  function sync() {
+    if (!project.at(`refs/heads/${base}`)) throw refuse(`the project has no branch ${base}`, 'the branch that the work goes into', 'make it, or name another one as runner_base in the project\'s settings');
+    const refs = () => new Map(g.run('for-each-ref', '--format=%(refname) %(objectname)', 'refs/project').split('\n').filter(Boolean).map((l) => l.split(' ')));
+    const was = refs();
+    g.run('fetch', '-q', '--prune', '--no-tags', '--no-write-fetch-head', '--update-shallow', top, `+refs/heads/${base}:refs/project/${base}`, '+refs/heads/work/*:refs/project/work/*');
+    const now = refs(), own = (r) => r.replace('refs/project/', 'refs/heads/');
+    for (const [r, sha] of now) if (was.get(r) !== sha || !g.at(own(r))) g.run('update-ref', own(r), sha);
+    for (const r of was.keys()) if (!now.has(r)) g.run('update-ref', '-d', own(r));
+  }
 
   const runs = new Map(), stops = new Set(), waits = new Set();
+  let closed = false;
   function start(run) {
     fs.mkdirSync(logs, { recursive: true });
     Object.assign(run, { status: 'in_progress', conclusion: null });
@@ -121,6 +146,9 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
       if (method !== 'POST' || !/\/dispatches$/.test(p)) return undefined;
       const head = commitOf(g, body.ref);
       if (!head) throw missing(`the branch ${body.ref}`);
+      // The same commit, and it was green: such as where only a file of the person held up the merge.
+      const had = [...runs.values()].find((r) => r.head_sha === head && r.conclusion === 'success');
+      if (had) return { workflow_run_id: had.id };
       fs.mkdirSync(logs, { recursive: true });
       const n = Math.max(0, ...fs.readdirSync(logs).map((f) => parseInt(f, 10) || 0), ...runs.keys()) + 1;
       const run = { id: n, head_sha: head, run_attempt: 1, html_url: `checks/${n}.log` };
@@ -144,7 +172,7 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     if (project.at(`refs/heads/${base}`) !== at) { sync(); throw refuse(`${base} has moved while the check ran`, 'the base that was checked', 'the next look tries again', 409); }
     if (g.quiet('merge-base', at, head) !== at) throw refuse(`${branch} does not hold the newest ${base}`, 'one that does, for only that was checked', 'the next look tries again', 409);
     const sha = g.run('commit-tree', `${head}^{tree}`, '-p', at, '-p', head, '-m', `${body.commit_title}\n\n${body.commit_message}`);
-    forward(project, g, base, sha, at);
+    try { forward(project, g, base, sha, at); } catch (e) { if (e.status === 409) sync(); throw e; }
     g.run('update-ref', `refs/heads/${base}`, sha);
     return { sha, merged: true };
   }
@@ -181,7 +209,7 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     if (method === 'POST' && p === 'git/refs') { forward(project, g, body.ref.replace(/^refs\/heads\//, ''), body.sha, ''); return { ref: body.ref, object: { sha: body.sha } }; }
     if (method === 'PATCH' && (m = named(/^git\/refs\/heads\/(.+)$/))) { forward(project, g, m[0], body.sha, project.at(`refs/heads/${m[0]}`)); return { object: { sha: body.sha } }; }
     if (method === 'GET' && (m = named(/^compare\/(.+?)\.\.\.(.+)$/))) {
-      const [from, to] = m.map((x) => { const sha = commitOf(g, decodeURIComponent(x)); if (!sha) throw missing(x); return sha; });
+      const [from, to] = m.map((x) => { const sha = commitOf(g, x); if (!sha) throw missing(x); return sha; });
       return { merge_base_commit: { sha: g.run('merge-base', from, to) }, files: filesOf('diff', `${from}...${to}`) };
     }
     if (method === 'GET' && (m = named(/^commits\/(\w+)$/))) return { sha: m[0], files: q.get('page') > 1 ? [] : filesOf('show', '--format=', '--first-parent', m[0]) };
@@ -204,9 +232,9 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     throw new Error(`a project with no connection has no ${method} ${whole}; expected a question about its branches, its check or its merge; remedy: tell whoever keeps se-flow`);
   }
   return {
-    repo, tree, sync, base, request: async (method, p, body) => answer(method, p, body),
+    repo, tree, sync, base, request: async (method, p, body) => { if (closed) throw refuse('the program is ending', 'it at work', 'start it again, and it goes on'); return answer(method, p, body); },
     quiet: () => (stops.size ? new Promise((ok) => { waits.add(ok); }) : Promise.resolve()),
-    close() { for (const s of [...stops]) s(); stops.clear(); for (const w of waits) w(); waits.clear(); },
+    close() { closed = true; for (const s of [...stops]) s(); stops.clear(); for (const w of waits) w(); waits.clear(); },
   };
 }
 

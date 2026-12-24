@@ -53,7 +53,7 @@ async function world(kind, { check = 'test ! -e bad.txt', values = VALUES } = {}
   const home = tmp(), dir = path.join(home, 'project'), beside = path.join(home, 'project.issues');
   sh(['init', '-q', '-b', 'main', dir]);
   for (const [k, v] of [['user.name', 'p'], ['user.email', 'p@example.com'], ['remote.origin.url', 'https://github.com/o/r.git'], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], [`url.ext::${path.join(bin, 'leak')} .insteadOf`, 'https://github.com/']]) sh(['config', k, v], dir);
-  const w = { dir, beside, git: (...a) => sh(a, dir), said: [] };
+  const w = { from: (from) => s.at(from), dir, beside, git: (...a) => sh(a, dir), said: [] };
   w.commit = (files, message) => { for (const [f, t] of Object.entries(files)) { if (t == null) fs.rmSync(path.join(dir, f)); else fs.writeFileSync(path.join(dir, f), t); } w.git('add', '-A'); w.git('commit', '-q', '-m', message); };
   w.commit({ 'README.md': 'the project\n' }, 'base');
   const s = await STORES[kind](beside);
@@ -269,7 +269,7 @@ test('R10.f: a base that moves while the check runs is checked again, and one wi
   const said = [];
   try {
     assert.deepStrictEqual((await program.look((t) => said.push(t))).changed, 0, said.join('\n'));
-    assert.match(said.join('\n'), /main moved [\s\S]*#1: left as it is, main is checked out in .*expected no change there that is not committed; remedy: /);
+    assert.match(said.join('\n'), /main moved [\s\S]*#1: left as it is, main is checked out in .*expected no change there that is not committed, .*; remedy: /);
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), 'my own words, not committed\n');
     assert.strictEqual(await w.at(1), 'se:output-blessed', 'the yes stands');
     w.git('checkout', '-q', '--', 'README.md');
@@ -299,6 +299,125 @@ test('R10.f: the check has a fresh copy with no remote, and leaves nothing behin
   const [where, ...rest] = fs.readFileSync(out, 'utf8').trim().split('\n');
   assert.deepStrictEqual(rest, []);
   assert.ok(!fs.existsSync(where));
+}));
+
+// What the person has in their folder when the merge comes: it stays, the yes stands, and the next look merges.
+const HELD = {
+  'a file of theirs that git ignores': { files: { 'x.txt': 'of the work\n' }, before: (w) => { fs.appendFileSync(path.join(w.dir, '.git/info/exclude'), 'x.txt\n'); fs.writeFileSync(path.join(w.dir, 'x.txt'), 'mine\n'); }, stays: (w) => assert.strictEqual(fs.readFileSync(path.join(w.dir, 'x.txt'), 'utf8'), 'mine\n'), after: (w) => fs.rmSync(path.join(w.dir, 'x.txt')) },
+  'a change that is not committed, where their git puts such a change away by itself': { files: { 'README.md': 'one\n' }, before: (w) => { w.git('config', 'merge.autostash', 'true'); fs.writeFileSync(path.join(w.dir, 'README.md'), 'mine\n'); }, stays: (w) => { assert.strictEqual(fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), 'mine\n'); assert.strictEqual(w.git('stash', 'list'), ''); }, after: (w) => w.git('checkout', '-q', '--', 'README.md') },
+  'a rebase of the base': {
+    files: { 'README.md': 'one\n' }, before: (w) => { w.git('branch', 'other'); w.commit({ 'c.txt': 'mine\n' }, 'Mine'); w.git('checkout', '-q', 'other'); w.commit({ 'c.txt': 'theirs\n' }, 'Theirs'); w.git('checkout', '-q', 'main'); assert.throws(() => w.git('rebase', 'other')); },
+    stays: (w) => assert.ok(fs.existsSync(path.join(w.dir, '.git/rebase-merge'))), after: (w) => { w.git('rebase', '--abort'); assert.strictEqual(w.git('symbolic-ref', '--short', 'HEAD'), 'main'); },
+  },
+};
+for (const [name, c] of Object.entries(HELD)) {
+  test(`R10.f: the merge waits for ${name}`, within('memory', async (w) => {
+    await w.upTo(1, c.files);
+    await w.page.act(1, 'bless');
+    c.before(w);
+    const main = w.git('rev-parse', 'main');
+    const { said } = await w.look();
+    c.stays(w);
+    assert.strictEqual(w.git('rev-parse', 'main'), main);
+    assert.strictEqual(await w.at(1), 'se:output-blessed', said);
+    assert.match(said, /left as it is, main is .*expected .*remedy: .*the next look tries again/);
+    c.after(w);
+    const again = await w.look();
+    assert.strictEqual(await w.at(1), 'closed', again.said);
+    // The same commit was green already, so it is not tested twice.
+    assert.strictEqual(fs.readdirSync(path.join(w.beside, 'checks')).length, 1);
+  }));
+}
+
+test('R10.f: a setting of the person for merges changes nothing, and a worktree whose folder is gone holds nothing up', within('memory', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.page.act(1, 'bless');
+  w.git('config', 'branch.main.mergeoptions', '--squash');
+  const other = path.join(tmp(), 'gone');
+  w.git('worktree', 'add', '-q', '-b', 'other', other);
+  fs.rmSync(other, { recursive: true });
+  const { said } = await w.look();
+  assert.strictEqual(await w.at(1), 'closed', said);
+  assert.strictEqual(w.git('show', 'main:README.md'), 'one');
+  assert.strictEqual(w.git('status', '--porcelain'), '');
+}));
+
+test('R10.f: work that is handed in or blessed while the check of another issue runs is judged as it is then', within('folder', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.upTo(2, { 'a.txt': 'two\n' });
+  await w.page.act(2, 'send back', { text: 'Again.' });
+  await w.page.act(1, 'bless');
+  let ready;
+  const flag = path.join(w.beside, 'go');
+  const own = none({ dir: w.dir, folder: w.beside, check: `while [ ! -e "${flag}" ]; do sleep 0.05; done` });
+  const program = flow({ store: store.open(folder(w.beside), { from: 'program' }), connection: own, settings: VALUES });
+  const said = [];
+  const request = own.request;
+  own.request = async (m, p, b) => { if (/dispatches$/.test(p) && ready) { ready(); ready = null; } return request(m, p, b); };
+  const started = new Promise((ok) => { ready = ok; });
+  try {
+    const looking = program.look((t) => said.push(t));
+    await started;
+    await w.agent.act(2, 'pull');
+    w.work(2, { 'a.txt': 'two, again\n' });
+    await w.agent.act(2, 'push', { body: await w.stamp(2, bodyOf(2), 'Rebuilt') });
+    await w.page.act(2, 'bless');
+    await w.upTo(3, { 'b.txt': 'three\n' });
+    await w.page.act(3, 'bless');
+    fs.writeFileSync(flag, '');
+    await looking;
+  } finally { own.close(); }
+  assert.deepStrictEqual([await w.at(1), await w.at(2), await w.at(3)], ['closed', 'closed', 'closed'], said.join('\n'));
+  assert.strictEqual(w.git('show', 'main:a.txt'), 'two, again');
+}));
+
+test('R10.f: a check that leaves a program behind ends all the same, and one that is stopped with the program judges nothing', within('memory', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.page.act(1, 'bless');
+  const pid = path.join(w.beside, 'pid');
+  const hides = none({ dir: w.dir, folder: w.beside, check: `setsid sh -c 'echo $$ > "${pid}"; exec sleep 30' & while [ ! -s "${pid}" ]; do sleep 0.02; done; sleep 30 & true` });
+  try {
+    hides.sync();
+    const t = Date.now(), { workflow_run_id: id } = await hides.request('POST', 'actions/workflows/check/dispatches', { ref: 'main' });
+    await hides.quiet();
+    assert.ok(Date.now() - t < 10000);
+    assert.strictEqual((await hides.request('GET', `actions/runs/${id}`)).conclusion, 'success');
+  } finally { hides.close(); process.kill(Number(fs.readFileSync(pid, 'utf8')), 'SIGKILL'); }
+  const slow = none({ dir: w.dir, folder: w.beside, check: 'sleep 30' }), said = [];
+  const looking = flow({ store: w.from('program'), connection: slow, settings: VALUES }).look((t) => said.push(t));
+  setTimeout(() => slow.close(), 500);
+  await looking;
+  assert.strictEqual(await w.at(1), 'se:output-blessed', said.join('\n'));
+  assert.match(said.join('\n'), /#1: left as it is, the program is ending; expected .*remedy: /);
+}));
+
+test('R10.a, R10.f: an issue that nobody can read still blocks what waits for it, and is named', within('folder', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  const blocked = (n) => bodyOf(n).replace('blocked_by: []', 'blocked_by: ["#1"]');
+  await w.agent.act(null, 'create', { body: DESIGN(blocked(2)) });
+  await w.page.act(2, 'plan');
+  await w.agent.act(2, 'pull');
+  await w.agent.act(2, 'push', { body: DESIGN(blocked(2)) });
+  await w.page.act(2, 'bless');
+  const builds = async () => (await w.agent.next()).order.map((x) => x.card.number);
+  assert.deepStrictEqual(await builds(), [], '#2 waits for #1');
+  const file = path.join(w.beside, '1.md'), text = fs.readFileSync(file, 'utf8');
+  for (const change of [() => fs.writeFileSync(file, text.replace('state: open', 'state: opn')), () => fs.rmSync(file)]) {
+    change();
+    assert.deepStrictEqual(await builds(), [], 'and still does');
+  }
+  fs.writeFileSync(file, text.replace('state: open', 'state: opn'));
+  assert.match((await w.look()).said, /#1: cannot be read.*the state is "opn"; expected .*remedy: /);
+  fs.writeFileSync(file, text);
+  await w.page.act(1, 'bless');
+  await w.look();
+  assert.deepStrictEqual(await builds(), [2]);
+}));
+
+test('R10.f: a project without the base branch is refused with the cause', within('memory', async (w) => {
+  const c = none({ dir: w.dir, folder: w.beside, check: 'true', base: 'trunk' });
+  assert.throws(() => c.sync(), /the project has no branch trunk; expected .*; remedy: .*runner_base/);
+  c.close();
 }));
 
 // ---------- the command ----------
@@ -340,3 +459,22 @@ test('R10.d: the command starts neither without a check nor in the session of an
   assert.strictEqual(await agent.ended, 1);
   assert.match(agent.out, /this runs in a Claude Code session, and a person's acts are the person's/);
 }));
+
+test('R10.d: Ctrl+C, or a window that closes, ends the program with its check', async () => {
+  for (const [signal, more] of [['SIGINT', []], ['SIGHUP', []], ['SIGTERM', ['--once']]]) {
+    const w = await world('folder');
+    try {
+      w.commit({ 'flow.yaml': 'visible: README.md\n' }, 'settings');
+      await w.upTo(1, { 'README.md': 'one\n' });
+      await w.page.act(1, 'bless');
+      const seen = path.join(w.beside, 'seen');
+      const p = start(w.dir, ['--check', `pwd > "${seen}.new"; mv "${seen}.new" "${seen}"; sleep 30`, '--port', '0', ...more]);
+      const until = Date.now() + 15000;
+      while (!fs.existsSync(seen)) { if (Date.now() > until) throw new Error(p.out); await new Promise((ok) => { setTimeout(ok, 30); }); }
+      p.child.kill(signal);
+      assert.strictEqual(await p.ended, more.length ? 1 : 0, p.out);
+      assert.ok(!fs.existsSync(fs.readFileSync(seen, 'utf8').trim()), 'the copy of the check is gone');
+      assert.strictEqual(await w.at(1), 'se:output-blessed', p.out);
+    } finally { await w.end(); }
+  }
+});

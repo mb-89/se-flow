@@ -619,7 +619,7 @@ issues, and the connection outward. No rule, act or order asks which one it is.
   of cases tests every adapter in the same way. (UC5, UC6)
 - b. An adapter is the memory of the browser, or a folder with one text file for each issue. Both hold the same text, and a body comes back byte
   for byte. Several programs may use the folder at once; one that dies in the middle of a write leaves no half. A person may edit a file by hand:
-  a broken one is named, and hides no other. (UC5, UC6)
+  a broken one is named, hides no other, and still blocks what waits for it. (UC5, UC6)
 - c. Only the page gives an answer of the person. The store looks at the door that a write comes through, never at the environment: no command of
   any agent or shell counts as their yes. Each comment says which door it came from. That is a record and no proof, for who can write the files
   can write that too. (UC5)
@@ -629,8 +629,9 @@ issues, and the connection outward. No rule, act or order asks which one it is.
   connection. (UC8)
 - f. The connection is GitHub or none. With none nothing leaves the machine, and nothing asks for GitHub, a token or a remote. The check is the
   project's own command, in a fresh copy of the commit with the newest base in it. The tool merges by itself, only when that is green, and only
-  moves the base branch forward. A change of the person that is not committed is never lost: the merge waits. One agent works, and the program
-  tests and merges. (UC4, UC5)
+  moves the base branch forward. A change of the person that is not committed, or a file of theirs that git ignores, is never
+  written over: the merge waits, and the yes stands. One agent works, and the program tests and merges. A browser alone has no git and runs no
+  test: without the program an issue there comes as far as an output that waits. (UC4, UC5)
 - g. An issue that goes the whole way has the same result over each store. (UC5, UC6)
 - h. The folder lies beside the project, not in it: no commit takes the issues along, and no branch has other ones. (UC9)
 

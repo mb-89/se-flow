@@ -324,7 +324,7 @@ async function one(ctx, n, blocked = false) {
   // round's list of what stands still (src/stands.js).
   if (!start) { say(`#${n}: ${there && there.held ? merge.HELD : merge.UNPROVEN}: ${there ? there.why : `there is no branch ${branch}, and no commit names the card`}`); return false; }
   if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
-  if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
+  if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: ${ctx.between(head, start)}`, head: start });
   // The issues that must go in first: the person sees them as one group with this one.
   const group = async (first, why, blessed = []) => {
     ctx.waited.add(n);
@@ -537,7 +537,7 @@ async function takeBack({ gh, repo, settings, cards, stand, say }) {
 // ctx: { repo, tree, token, gh, settings, request, say, dryRun, wait, sleep, now }. Answers { changed, failed, left: [{ card, why }] }.
 async function look(o) {
   // `left`: the cards that the look leaves waiting; `waited`: those of them that wait for another one.
-  const ctx = { left: new Set(), waited: new Set(), now: () => Date.now(), sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }), quiet: () => {}, ...o };
+  const ctx = { left: new Set(), waited: new Set(), now: () => Date.now(), sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }), quiet: () => {}, between: (a, b) => `https://github.com/${o.repo}/compare/${a}...${b}`, ...o };
   ctx.git = repository(ctx);
   // What the look leaves waiting, with its last word on each: the next round says it (`leave`).
   const out = { changed: 0, failed: 0, left: [] };

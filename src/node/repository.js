@@ -106,4 +106,4 @@ function repository(ctx) {
   };
 }
 
-module.exports = { repository, MOST_FILES, TOOLS: [OWN[1], BOT_EMAIL] };
+module.exports = { repository, OWN, MOST_FILES, TOOLS: [OWN[1], BOT_EMAIL] };
