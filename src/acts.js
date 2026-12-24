@@ -25,7 +25,7 @@
 //                 claim: the owner whose claim it needs; bodySha: of the text the work was done on; tests: whether a design brings
 //                 its tests (red_tests), red: the rows of their run (src/node/red.js), contracts: the files of the setting; branch, first: the
 //                 shared branch and the issues that must go into the base first, for a provisional one; lacks: the lines of the base that
-//                 a merge in its branch left out; read: the tool took the work from that branch
+//                 a merge in its branch left out; returned: the issues whose work went out and stands in this one again; read: the tool took the work from that branch
 //   bless       { role, text?, lines?, notes?, forwards? }                        with text: bless-with-changes; forwards: src/forward.js
 //   send back   { role, text, lines?, notes?, built? }                            needs a reason; built: the issues built on it;
 //                 waiting: the open issues that wait for it, as text. `merge fails` takes them too
@@ -398,6 +398,7 @@ const ACTS = {
     if (o.read) said.push(`It was built outside the flow: the tool took its work and its decisions from the commit ${o.read} on ${o.branch}.`);
     if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
     if ((o.lacks || []).length) said.push(`Its branch took \`${o.base || 'main'}\` in, and left out what had come there: ${o.lacks.slice(0, 5).join('; ')}${o.lacks.length > 5 ? `; and ${o.lacks.length - 5} more` : ''}. With the yes it is gone from there.`);
+    if ((o.returned || []).length) said.push(`It has the work of ${o.returned.map((x) => `#${x}`).join(', ')} in it, which went out of \`${o.branch}\` after a no. With the yes it goes into \`${o.base || 'main'}\`.`);
     if (!(ahead && branch) && card.state === 'build' && !processSteps.isStep(card.body) && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // What somebody wrote into the text while the work went on.
     const { gone: lines, back } = edited.lost(o.comments, body);

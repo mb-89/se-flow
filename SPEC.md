@@ -221,7 +221,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   person typed stays with its card: over a write that failed, and over Park. (UC5)
 - h. When an agent answers a note of the person, its answer stands folded over the card, headed "Answer to:" and the first
   words of the note. A find that an agent put on the card since its last hand-in (R2.d) stands there too, headed by its first
-  sentence, so the person knows of it before they answer. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
+  sentence, so the person knows of it before they answer. Where such a comment says that it replaces the text of the issue, the page says over that text that Bless does
+  not cover the comment, and the round gives the design to a worker, who brings the comment into the text. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
   blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)
@@ -384,18 +385,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   are built on it. A design for a human (`se:with-person`) and a parked one are never built ahead. `review_ceiling` holds no provisional build, and no run of the API
   makes one. (UC3, UC4, UC5, UC6, UC7)
 - z. Provisional work has one shared branch (22 Dec: "a provisional main, and then like a provisional dev, and then everyone goes on that ... and then we can later move stuff from
-  there to our dev. Just make sure we're not blocking ourselves, or we're not having to redo stuff"): the setting `provisional_branch` (`provisional/dev`). Each hand-in is one merge
-  commit there, `Provisional <ID> #<issue>`, with its decisions as lines under "Provisional decisions:". Handed-in work with a blessed design joins too. A provisional build starts from
-  this branch, and the branch takes in the base whenever that moves. The bless of an issue moves its own work, and nothing it stands next to, to the base, once the check is
-  green on it: a branch that holds its own work alone goes in as Git merges it, like every other issue; from any other the own work goes alone, as one commit. Where Git cannot move it alone, or its check is red alone, the tool names the issues that must go first, and the page shows them as one group. A no takes the merge commit
+  there to our dev. Just make sure we're not blocking ourselves, or we're not having to redo stuff"): the setting `provisional_branch` (`provisional/dev`). It is one line of
+  commits, and each commit is one change, its difference from the commit before it. The change belongs to one thing: an issue, the base that comes in, or something that goes out. Nobody
+  looks below the line: a squash, a rebase or a merge on the branch of a worker says nothing of whose a line is. Each hand-in is one commit there,
+  `Provisional <ID> #<issue>`, with its decisions as lines under "Provisional decisions:". Handed-in work with a blessed design joins too. A provisional build starts from
+  this branch, and the branch takes in the base whenever that moves. The bless of an issue moves its own change, and nothing it stands next to, to the base, once the check is
+  green on it: a branch that began at the base goes in as Git merges it, like every other issue; from any other the change goes alone, as one commit. Where Git cannot move it alone, or its check is red alone, the tool names the issues that must go first, and the page shows them as one group. A no takes the change
   out again and names what stands on it; the rework starts with that work back in place. Only a no of the person, or their close of the issue as not planned, takes work out. Where later work changed the same lines, it stays, and the rework goes on top; where the two no longer fit, a worker gets the one that stands on the other. One command of the
-  integrator, `provisional`, does all of this that is due, and gives the decisions of the commits that somebody merged by hand to their issue, for the same review; what somebody
+  integrator, `provisional`, does all of this that is due, and gives the decisions of the commits that somebody made by hand to their issue, for the same review; what somebody
   wrote there stays. It lists each commit that names no issue, and `--commit <commit> --card <n>` names it: that issue is read once more, also after a yes. So is an issue whose work somebody
   joined there by hand otherwise than Git merges it. Where the base conflicts with the branch, nobody solves it there: the merge of the issue sends it to a worker. Where the shared branch was gone, what waits joins it again from the commit that was handed in. A dropped issue goes out in any case, and what no longer fits without it goes back to a worker. With the setting off again, the command ends what was begun
-  and touches no other issue, and the merge of any other issue looks at this branch only where its commit holds the work of others. No push to the branch is forced. Right before anything goes into the base, one last
-  look asks Git and the answers alone, and no note of the tool: each line, file and mode of the change is in the own commits of an issue whose newest answer is a yes to exactly
-  that state; whose commit it is, Git says, and no words of a worker. A rebase or a squash makes no work of another issue its own. What an issue took away or added counts as its branch shows it in the end. And each line of those commits is in the change, and no line that their branch does not show; what another issue hides or brings there too goes in with that one. Else nothing goes in, and the tool names the lines and whose they are: what another open issue brings goes in with that one, and where none does, a worker gets the lines. A hand-in is asked the same, before anybody reads it; it also brings no branch that nobody handed
-  in, and it names the new lines of the base that a merge in it left out. (UC4, UC5, UC6)
+  and touches no other issue, and the merge of any other issue looks at this branch only where its commit stands on it. No push to the branch is forced. Right before anything goes into the base, one last
+  look counts: what goes in is the sum of the changes of issues whose newest answer is a yes to exactly that state, each line, file and mode as often as they add it or take it away, no more and no less; what the base did itself counts once. A line that the branch of an issue has too, and that another open one brought, goes in with that one. Else nothing goes in, and the tool names the lines: what another open issue brings goes in with that one, and where none does, a worker gets the lines. A hand-in brings no branch that nobody handed
+  in. It names the new lines of the base that a merge in it left out, and the issues whose work went out after a no and stands whole in this change again: the person decides with that before them. (UC4, UC5, UC6)
 - aa. A design starts without the bless of the person by one rule (22 Dec: "designs I would not notice. I guess yes"). All of it must hold:
   its checks are green; it serves a requirement that exists, in the trace or in the project's file of requirements; no open point
   asks the person; it says itself what a person would notice, and says `noticed: nothing`; a second agent, not its author, looked for something and found

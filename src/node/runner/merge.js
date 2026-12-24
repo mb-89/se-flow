@@ -31,7 +31,7 @@ const { causeIn } = require('./cause.js');
 const { repository, MOST_FILES } = require('../repository.js');
 const { shared, WORK } = require('../shared.js');
 const { needsOf } = require('../provisional.js');
-const { yesOf, uncovered, inWords } = require('../covered.js');
+const { yesOf, inWords } = require('../covered.js');
 const { ways, refusesWay } = require('./ways.js');
 
 const state = (id) => def.states.find((s) => s.id === id);
@@ -172,7 +172,7 @@ async function overJoin(ctx, card, branch) {
   // with git's merge says what is new. And where its join brought the provisional work of another issue along, no yes stands for that.
   const S = shared(repo, { base, branch: settings.provisional_branch });
   S.look();
-  const beside = S.of(n).length > 0 || S.foreign(repo.tip(base), tip, n).length > 0;
+  const beside = S.of(n).length > 0 || S.stands(tip);
   const byHand = !beside && head && tip.startsWith(head) && before.head ? repo.byHand(before.head, tip, repo.tip(base)) : null;
   const got = merge.standing(card, before, byHand, { visible: settings.visible, base, narrow: (files) => narrowed(settings.by_rule, files, groupOf(card)) });
   ctx.say(`#${n}: ${ctx.dryRun ? 'a real look would say: ' : ''}${got.text}`);
@@ -307,16 +307,15 @@ async function one(ctx, n, blocked = false) {
   // the work of others too stays, and its own goes alone, as the shared branch has it.
   const REMEDY = 'remedy: node flow.html provisional';
   const ahead = provisional.is(card) || (settings.provisional || 'off') !== 'off';
-  const at = repo.at(head);
+  const at = repo.at(head) || start;
   const names = (list) => list.map((j) => `${short(j.commit)} "${plainer(j.subject)}"`).join(', ');
-  let alone = !repo.onlyBase(was, head, repo.tip(base)) || (ahead ? S.mixed(at, n) : S.foreign(repo.tip(base), at, n).length > 0);
+  let alone = !repo.onlyBase(was, head, repo.tip(base)) || S.stands(at);
   // Why the shared branch cannot say what the own work of a card is, or ''.
-  const missing = (x, y) => (!S.of(x).length ? `its own work is not on ${S.branch}` : S.unread(x, y).length ? `${S.branch} has work of it that the yes was not for (${names(S.unread(x, y))})` : S.of(x).some((j) => [j.work, j.commit].includes(y)) ? '' : `its newest hand-in is not on ${S.branch}`);
+  const missing = (x, y) => (!S.of(x).length ? `its own work is not on ${S.branch}` : S.unread(x, y).length ? `${S.branch} has work of it that the yes was not for (${names(S.unread(x, y))})` : S.is(x, y) ? '' : `its newest hand-in is not on ${S.branch}`);
   if ((ahead || alone) && S.unread(n, at).length) return waits(`Read it once more and bless it: ${missing(n, at)}. \`node flow.html provisional\` puts the decisions of that work on the issue.`, { head: start });
   if (blocked) return false;
   if (alone && missing(n, at)) {
-    const others = S.foreign(repo.tip(base), at, n);
-    say(`#${n}: ${others.length && !yes.design ? `its branch holds the work of ${others.map((x) => `#${x}`).join(', ')}, which is not in ${base}, and ${S.branch} does not have its own` : missing(n, at)}; ${REMEDY}`);
+    say(`#${n}: ${missing(n, at)}; ${REMEDY}`);
     return false;
   }
   if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
@@ -342,11 +341,8 @@ async function one(ctx, n, blocked = false) {
 
   const differ = (bare) => `These lines differ: ${inWords(bare)}. Take back what is not its own; what is its own, and what it lacks, write in a commit of its own.`;
 
-  // The issues that this one turned out to be tied to, and why.
-  const tied = new Set();
   // What GitHub says that a blocked one of them waits for: its text may not name it.
   const links = new Map();
-  let why = 'its own work does not go alone';
   for (let i = 0; i < MOVES; i += 1) {
     if (alone) await S.open(); else S.look();
     const from = repo.tip(base);
@@ -354,17 +350,16 @@ async function one(ctx, n, blocked = false) {
     // What goes in: this card, and with it those that need it as it needs them.
     let cards = [{ card, head: at }];
     let works = ahead && S.of(n).length ? [at] : [];
-    const bareOf = (commit, blessed) => uncovered(repo, { from, tip: commit, shared: ahead || alone ? S.tip : '', issues: cards.map((x, k) => ({ number: x.card.number, ...blessed[k] })) });
+    // What the shared branch has of them says what is theirs. Without it their commit does, and git merged that.
+    const bareOf = (commit) => ((ahead || alone) && !missing(n, at) ? S.beyond(from, commit, cards.map((x) => x.card.number)) : []);
     let m = alone || repo.holds(tip, from) ? { commit: tip } : repo.merge(tip, from, `Merge ${base} into ${branch}`);
     if (m.conflicts && there) { say(`#${n}: ${merge.UNPROVEN}: it conflicts with ${base}, and ${there.why}`); return false; }
     // What a rebase or a squash brought along from others stays too, where the shared branch knows its own.
-    const extra = ahead && !alone && m.commit ? bareOf(m.commit, [yesOf(card)]) : [];
-    if (extra.length && !missing(n, at)) alone = true;
-    // Where its work does not fit there, that branch never says what is its own.
-    else if (extra.length && repo.merge(S.tip, at, branch).conflicts) return failed('is not what the yes was for', `It does not fit on \`${S.branch}\` either. Merge \`origin/${S.branch}\` into \`${branch}\`, and solve what conflicts. ${differ(extra)}`);
+    const extra = ahead && !alone && m.commit ? bareOf(m.commit) : [];
+    if (extra.length) alone = true;
     if (alone) {
       if (missing(n, at)) { say(`#${n}: ${missing(n, at)}; a later look says more.`); return false; }
-      const needs = (x) => S.first(x.number, [...needsOf(x), ...provisional.firstOf(x.comments), ...(x === card ? tied : links.get(x.number) || [])]);
+      const needs = (x) => S.first(x.number, [...needsOf(x), ...provisional.firstOf(x.comments), ...(links.get(x.number) || [])]);
       const first = needs(card);
       if (first.loose.length) { say(`#${n}: it stands on the commit ${first.loose.map((x) => `${short(x.commit)} of ${S.branch} ("${plainer(x.subject)}")`).join(', ')}, which names no issue; ${REMEDY} --commit ${short(first.loose[0].commit)} --card <n>, with the issue it is the work of: that one is read once more`); return false; }
       if (!first.conflicts && first.issues.length) {
@@ -381,21 +376,12 @@ async function one(ctx, n, blocked = false) {
         const ring = new Set([n]);
         for (let was = 0; was < ring.size;) { was = ring.size; for (const x of both) if (x.first.issues.some((y) => ring.has(y))) ring.add(x.x); }
         // One that conflicts with the base goes back in its own turn; where it waits for one of them, that turn never comes, and this one goes back.
-        if (!both.every((x) => !(x.first.conflicts && !ctx.blocked.has(x.x)) && ring.has(x.x) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(both.map((x) => x.x).sort((a, b) => a - b), why, both.filter((x) => x.yes.head).map((x) => x.x));
+        if (!both.every((x) => !(x.first.conflicts && !ctx.blocked.has(x.x)) && ring.has(x.x) && !x.first.loose.length && x.yes.head && !missing(x.x, x.yes.head))) return group(both.map((x) => x.x).sort((a, b) => a - b), 'its own work does not go alone', both.filter((x) => x.yes.head).map((x) => x.x));
         cards = [...cards, ...both.map((x) => ({ card: x.card, head: x.yes.head }))];
       }
       m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
       works = m.works;
-      const bare = m.conflicts ? [] : bareOf(m.commit, cards.map((x) => yesOf(x.card)));
-      // What another issue brings, takes away or hides in the branch that they read comes with that one.
-      const by = (x) => (x.under || [x.of]).filter((y) => S.of(y).length && !cards.some((z) => z.card.number === y));
-      if (bare.some((x) => by(x).length)) {
-        for (const x of bare.flatMap(by)) tied.add(x);
-        why = `alone it is not what you read: ${inWords(bare)}`;
-        i -= 1;
-        continue;
-      }
-      if (bare.length && bare.every((x) => x.under)) return failed('is not what its branch shows', `Work that its branch holds is no longer on \`${S.branch}\`, and hid these lines of it: ${inWords(bare)}. Merge \`origin/${S.branch}\` into it.`);
+      const bare = m.conflicts ? [] : bareOf(m.commit);
       // No other open issue brings the rest, so waiting helps nobody.
       if (bare.length) return failed('is not what the yes was for', differ(bare));
     }
@@ -429,7 +415,9 @@ async function one(ctx, n, blocked = false) {
     const heads = now.map(yesOf);
     if (now[0].state !== 'done' || ((answers.newest(now[0].comments) || {}).c || {}).id !== yes.c.id || repo.tip(branch) !== tip || heads.some((x, k) => !x.head || !cards[k].head.startsWith(x.head))) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
     S.look();
-    const bare = bareOf(tip, heads);
+    // Somebody may have joined more of it there while the check ran.
+    const [more, bare] = [alone && missing(n, at), bareOf(tip)];
+    if (more) { say(`#${n}: ${more}; it stays blessed, and a later look says more.`); return false; }
     if (bare.length) {
       say(`#${n}: nothing goes into ${base}: the change holds what no yes covers: ${inWords(bare)}. It stays blessed; ${REMEDY}, or merge what is right by hand`);
       return false;

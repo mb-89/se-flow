@@ -10,7 +10,7 @@ const real = shared.shared;
 let bend = () => {};
 shared.shared = (...a) => { const S = real(...a); bend(S); return S; };
 const { DEV, bodyOf, deciding, within } = require('./provisional-world.js');
-const { yesOf, uncovered } = require('../src/node/covered.js');
+const { yesOf } = require('../src/node/covered.js');
 const { repository } = require('../src/node/repository.js');
 const { fromIssue } = require('../src/card.js');
 
@@ -20,8 +20,10 @@ const card = (w, n) => fromIssue(w.issues[n], { comments: w.issues[n].notes });
 function bare(w, tip, ...numbers) {
   const repo = repository({ tree: w.tree, repo: 'o/r' });
   sh(['fetch', '-q', '--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*'], w.tree);
-  const issues = numbers.map((n) => { const y = yesOf(card(w, n)); assert.ok(y.head, y.why); return { number: n, head: y.head }; });
-  return uncovered(repo, { from: repo.tip('main'), tip, shared: repo.tip(DEV), issues }).map((x) => `${x.file}: ${x.line} (#${x.of})`);
+  for (const n of numbers) { const y = yesOf(card(w, n)); assert.ok(y.head, y.why); }
+  const S = real(repo, { base: 'main', branch: DEV });
+  S.look();
+  return S.beyond(repo.tip('main'), tip, numbers).map((x) => `${x.file}: ${x.line} (#${x.of})`);
 }
 // A commit that nobody pushed: a branch, or main with files of it.
 const made = (w, run) => { const m = w.clone('main'); run(m); sh(['push', '-q', 'origin', '+HEAD:refs/heads/made'], m); return w.tip('made'); };
@@ -37,10 +39,8 @@ test('R5.z: the last look finds refused work of another issue in the branch of a
   w.write(2, { 'c.txt': 'c\n' });
   await w.push(2, bodyOf(2));
   await w.answer(2, 'bless');
-  assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.2'), 2), ['a.txt: + the file itself (#1)', 'a.txt: + refused (#1)']);
+  assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.2'), 2), ['a.txt: + the file itself (#0)', 'a.txt: + refused (#0)']);
   assert.deepStrictEqual(bare(w, parts(w, { 'b.txt': 'b\n  \n', 'c.txt': 'c\n' }), 2), [], 'its own work, blanks at the end of a file and all');
-  sh(['branch', '-D', DEV], w.git);
-  assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.2'), 2), ['a.txt: + the file itself (#1)', 'a.txt: + refused (#1)'], 'with the shared branch gone, too');
 }));
 
 test('R5.z: the last look finds the old version of an issue that was reworked, and every other line that its yes does not hold', within(two, async (w) => {
@@ -52,19 +52,12 @@ test('R5.z: the last look finds the old version of an issue that was reworked, a
   await w.push(1, bodyOf(1));
   await w.answer(1, 'bless');
   assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\n' }), 1), []);
-  assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\nbad\n' }), 1), ['a.txt: + bad (#1)']);
+  assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\nbad\n' }), 1), ['a.txt: + bad (#0)']);
   assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\n', 'shared.txt': 'one\nthree\n' }), 1), ['shared.txt: - two (#0)'], 'a line that is gone');
   assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\n', 'shared.txt': null }), 1).slice(0, 1), ['shared.txt: - the file itself (#0)'], 'a file that is gone');
   assert.deepStrictEqual(bare(w, parts(w, { 'a.txt': 'a\n', 'shared.txt': 'two\none\nthree\n' }), 1).length, 1, 'a line that moved');
   assert.deepStrictEqual(bare(w, made(w, (m) => { w.put(m, { 'a.txt': 'a\n' }, 'a'); sh(['update-index', '--chmod=+x', 'shared.txt'], m); sh(['commit', '-q', '-m', 'mode'], m); }), 1), ['shared.txt: - the mode 100644 (#0)', 'shared.txt: + the mode 100755 (#0)']);
   assert.match(bare(w, parts(w, { 'a.txt': 'a\n', 'pic.bin': 'a\0b' }), 1).join(), /pic\.bin: \+ the content/);
-}));
-
-test('R5.z: the last look finds one more commit of the same issue, merged by hand after the yes', within([{ n: 1 }], async (w) => {
-  await w.build(1, { 'a.txt': 'a\n' });
-  await w.answer(1, 'bless');
-  w.hand(1, { 'more.txt': 'nobody read it\n' }, 'Provisional ER1.1 #1');
-  assert.deepStrictEqual(bare(w, whole(w, DEV), 1), ['more.txt: + the file itself (#1)', 'more.txt: + nobody read it (#1)']);
 }));
 
 test('R5.z: the last look finds a commit that came to the branch after the yes, whatever its message says', within([{ n: 1 }], async (w) => {
@@ -76,37 +69,41 @@ test('R5.z: the last look finds a commit that came to the branch after the yes, 
   assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.1'), 1), ['late.txt: + the file itself (#0)', 'late.txt: + nobody read it (#0)']);
 }));
 
-test('R5.z: the last look finds a commit of the shared branch that names no issue', within([{ n: 1 }], async (w) => {
+test('R5.z: the last look finds a commit of the shared branch that names no issue, and one more of the same issue', within([{ n: 1 }], async (w) => {
   await w.sync();
   w.hand(7, { 'x.txt': 'whose is it\n' }, 'A merge with other words');
   await w.build(1, { 'a.txt': 'a\n' });
   await w.answer(1, 'bless');
   assert.deepStrictEqual(bare(w, whole(w, 'work/ER1.1'), 1), ['x.txt: + the file itself (#0)', 'x.txt: + whose is it (#0)']);
+  w.hand(1, { 'more.txt': 'nobody read it\n' }, 'Provisional ER1.1 #1');
+  assert.strictEqual(yesOf(card(w, 1)).head, w.tip('work/ER1.1'));
+  assert.match(await w.look(), /#1: waits for the person\. Read it once more and bless it: provisional\/dev has work of it that the yes was not for/);
 }));
+
+// A fault that takes the work of #1 along with the blessed #2.
+const along = (S) => { const { alone } = S; S.alone = (numbers, heads) => alone([1, ...numbers], heads); };
 
 test('R5.z: where the tool itself would take unread work along, nothing goes in, and the tool says whose it is', within(two, async (w) => {
   await w.build(1, { 'a.txt': 'nobody read it\n' });
   await w.build(2, { 'b.txt': 'b\n' });
   await w.answer(2, 'bless');
-  bend = (S) => { const { alone } = S; S.alone = (numbers, heads) => alone([1, ...numbers], heads); };
+  bend = along;
   try {
-    assert.match(await w.look(), /#2: alone it is not what you read: a\.txt "\+ the file itself" of #1; a\.txt "\+ nobody read it" of #1; it goes into main after #1: bless it too/);
-    assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
+    assert.match(await w.look(), /#2: is not what the yes was for/);
+    assert.match(w.words(2), /These lines differ: a\.txt "\+ the file itself" of #1; a\.txt "\+ nobody read it" of #1\./);
+    assert.deepStrictEqual(w.files('main'), ['shared.txt']);
   } finally { bend = () => {}; }
 }));
 
 test('R5.z: what no look before the check could tell stops the merge right before main: nothing goes in, and the issue stays blessed', within(two, async (w) => {
   await w.build(1, { 'a.txt': 'nobody read it\n' });
-  // #2 brought the work of #1 in as its own commit, and is not on the shared branch yet.
-  const m = w.clone('main');
-  sh(['checkout', '-q', '-b', 'work/ER1.2'], m);
-  sh(['merge', '-q', '--squash', `origin/${DEV}`], m);
-  w.put(m, { 'b.txt': 'b\n' }, 'Bring it in');
-  w.send(m);
-  w.handed(2);
+  await w.build(2, { 'b.txt': 'b\n' });
   await w.answer(2, 'bless');
-  assert.match(await w.look(), /#2: nothing goes into main: the change holds what no yes covers: .*a\.txt "\+ nobody read it" of #1.*It stays blessed; remedy: node flow\.html provisional/);
-  assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
+  bend = (S) => { along(S); const { beyond } = S; S.beyond = (...a) => (w.checks.length ? beyond(...a) : []); };
+  try {
+    assert.match(await w.look(), /#2: nothing goes into main: the change holds what no yes covers: .*a\.txt "\+ nobody read it" of #1.*It stays blessed; remedy: node flow\.html provisional/);
+    assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
+  } finally { bend = () => {}; }
 }));
 
 test('R5.y, R5.o: the yes of a session to an output counts only with the words of the person: also for the other issue of a group', within([{ n: 1 }, { n: 2 }], async (w) => {

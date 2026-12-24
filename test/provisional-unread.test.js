@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { sh } = require('./actions.js');
 const { DEV, bodyOf, within } = require('./provisional-world.js');
-const { uncovered } = require('../src/node/covered.js');
+const { between, uncovered } = require('../src/node/covered.js');
 const { repository } = require('../src/node/repository.js');
 const { BOT_EMAIL } = require('../src/node/runner/git.js');
 
@@ -84,27 +84,22 @@ test('R5.z: with the setting off and no shared branch the command refuses', with
 // ---------- work of others that comes by another way ----------
 
 for (const way of ['rebase', 'squash']) {
-  test(`R5.z: a ${way} brings no refused work of another issue back; a commit of its own may`, within(TWO, async (w) => {
+  test(`R5.z: a ${way} that holds the work of another issue brings none of it in: a yes to it waits for that issue`, within(TWO, async (w) => {
     await w.sync();
     if (way === 'squash') await w.claim(2);
-    await w.build(1, { 'a.txt': 'refused\n' });
+    await w.build(1, { 'a.txt': 'not read yet\n' });
     if (way === 'rebase') await w.claim(2);
     const m = w.clone('work/ER1.2');
     w.put(m, { 'b.txt': 'b\n' }, 'Build 2');
     w.main({ 'new.txt': 'n\n' });
     if (way === 'rebase') rebased(m); else { sh(['merge', '-q', '--squash', `origin/${DEV}`], m); sh(['commit', '-q', '-m', 'Bring it in'], m); w.send(m); }
-    await w.answer(1, 'send back', { text: 'No.' });
-    await w.sync();
-    await assert.rejects(w.push(2, bodyOf(2)), /a\.txt "\+ refused" of #1.*expected its own work alone; remedy:/);
-    // Whoever needs the same line writes it, and the person reads it as the work of this issue.
-    w.put(m, { 'a.txt': null }, 'Without it');
-    sh(['commit', '-q', '--allow-empty', '-m', 'Wait'], m);
-    fs.writeFileSync(path.join(m, 'a.txt'), 'refused\n'); sh(['add', '-A'], m);
-    const later = new Date(Date.now() + 5000).toISOString();
-    sh(['commit', '-q', '-m', 'Its own', '--date', later], m);
-    w.send(m);
     await w.push(2, bodyOf(2));
-    assert.strictEqual(w.at(2), PROVISIONAL);
+    await w.answer(2, 'bless');
+    await w.look();
+    assert.ok(!w.files('main').includes('a.txt'));
+    await w.answer(1, 'bless');
+    await w.look();
+    assert.deepStrictEqual([w.files('main'), w.at(1), w.at(2)], [['a.txt', 'b.txt', 'new.txt', 'shared.txt'], 'closed', 'closed']);
   }));
 }
 
@@ -195,7 +190,8 @@ test('R5.z: the last look sees the mode of a new file, a file that git shows no 
   make('moved', 'read', (c) => link(c, 'c'));
   const repo = repository({ tree: w.tree, repo: 'o/r' });
   await repo.fetch();
-  const bare = (tip) => uncovered(repo, { from: repo.tip('main'), tip: repo.tip(tip), shared: '', issues: [{ number: 1, head: repo.tip('read') }] }).map((x) => `${x.file} ${x.line}`);
+  const [from, read] = ['main', 'read'].map(repo.tip);
+  const bare = (tip) => uncovered(repo, { from, tip: repo.tip(tip), parts: [{ start: from, map: between(repo, from, read) }] }).map((x) => `${x.file} ${x.line}`);
   assert.deepStrictEqual(bare('read'), []);
   assert.deepStrictEqual(bare('mode'), ['b.txt + the mode 100755']);
   assert.deepStrictEqual(bare('lock').sort(), ['lock.txt + TWO', 'lock.txt - two']);
@@ -265,18 +261,18 @@ test('R5.z: a blessed rework that no longer fits on the shared branch goes in as
   assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1), w.at(2)], ['one\ntwo AA\nthree', 'closed', 'se:provisional se:sent-back']);
 }));
 
-test('R5.z: a rework whose branch shows the work of another issue in place of its own lines goes in with that one: nobody read them alone', within(TWO, async (w) => {
+test('R5.z: a rework on top of the work of another issue goes in with its own changes alone, in all its commits', within(TWO, async (w) => {
   await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
   await w.build(2, { 'shared.txt': 'one\ntwo A B\nthree\n' });
   await w.answer(1, 'send back', { text: 'And a.txt.' });
   await w.sync();
   await w.build(1, { 'a.txt': 'a\n' });
   await w.answer(1, 'bless');
-  assert.match(await w.look(), /#1: alone it is not what you read: shared\.txt "\+ two A" of #\d; it goes into main after #2: bless it too/);
-  assert.deepStrictEqual([w.files('main'), w.at(1)], [['shared.txt'], 'se:output-blessed']);
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.files('main'), w.at(1)], ['one\ntwo A\nthree', ['a.txt', 'shared.txt'], 'closed']);
   await w.answer(2, 'bless');
   await w.look();
-  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.files('main'), w.at(1), w.at(2)], ['one\ntwo A B\nthree', ['a.txt', 'shared.txt'], 'closed', 'closed']);
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(2)], ['one\ntwo A B\nthree', 'closed']);
 }));
 
 test('R5.z: the claim of an issue that waits for work which does not fit there says to take another one', within([{ n: 1 }, { n: 2 }, { n: 3, blockedBy: [2] }], async (w) => {
