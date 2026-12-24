@@ -153,6 +153,10 @@ test('R10.i: the commands and the program have one base, and the agent keeps its
   await a.no(/the base is other, and the program merges into main; expected one base/, 'claim', '1', '--base', 'other');
   await a.json('claim', '1');
   assert.match((await b.run('pull', '--as', 'agent')).out, /#1 is claimed: go on with it, or give it back with .*release <number>/);
+  // A machine whose jobs asked GitHub before counts them, and says nothing of that here.
+  const counted = { GITHUB_ACTIONS: 'true', XDG_CACHE_HOME: tmp() };
+  require('node:child_process').execFileSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, '../src/node/calls.js'))}).count({ conditional: false, unchanged: false })`], { env: { ...process.env, FLOW_CACHE: '', ...counted } });
+  assert.doesNotMatch((await agentOf(w, counted).run('moves', '1')).out, /asked GitHub/);
   await b.json('release', '1');
   // What a check says of an issue that is there is no word to put it in again.
   assert.strictEqual((await b.run('check', '--issue', '1')).out, 'It fits.\n');
