@@ -167,8 +167,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sentence, so the person knows of it before they answer. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
-  blocked. MVP reads the comments only of its card and the next one. The tabs of a browser share the saved copy: where another
-  one has saved since, the page writes each card, so an old one never hides an issue that waits. (UC5, UC2)
+  blocked. MVP reads the comments only of its card and the next one. The tabs of a browser share the saved copy: a card that
+  another one has saved since is written once more, so an old one never hides an issue that waits. (UC5, UC2)
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it blocks the
   bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its impact and
   likelihood, stands by that, the highest first; then what the person decides; then the order of the card. A point
@@ -190,7 +190,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
   under the same rule. A call with no reply ends after 20 seconds, for an answer, and counts as no network. The page goes on with
   what is left at its next start, when the network is back, when it comes into sight, and with each poll. Until then the row
-  of the card says that the answer is kept. An old answer never answers a card that was put back to the person since, also with the same text.
+  of the card says that the answer is kept. An answer is for the question it was given on: where the card
+  was put back to the person since, by GitHub's own times, it goes back to them too, also with the same text.
   Where the page never comes back, the round (R6.g) ends the move: it takes the old label off, and nothing else, where the
   person's own answer proves the new state. It is theirs, not a session's or the tool's; it is of the text as it stands; the new
   label came with it; and nobody has set a label or written a word since, but for a find. Else the card stays as it is. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
