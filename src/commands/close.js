@@ -25,7 +25,22 @@ async function mustBeIts(request, card, files, base) {
   return files.filter((f) => checks.inWhere(f, now));
 }
 
+// The proof that the base holds the work of a card: { commit, files, now }, now the files that count by a move alone; or it refuses.
+async function proven(request, card, { commit: named, files: list, base }, again) {
+  const files = String(list || '').split(/\s+/).filter(Boolean);
+  if (!/^[0-9a-f]{7,40}$/.test(named || '') || !files.length) throw refuse('the proof is missing', 'a commit of the base and the files of it that are the work', `${again} --commit <sha> --files "<path> <path>"`);
+  const commit = await request('GET', `commits/${named}`);
+  const way = await request('GET', `compare/${commit.sha}...${encodeURIComponent(base)}`);
+  if (!['ahead', 'identical'].includes(way.status)) throw refuse(`${named} is no commit of ${base}`, `one that ${base} holds`, 'name the commit that brought the work in');
+  const its = (commit.files || []).map((f) => f.filename);
+  const not = files.filter((f) => !its.includes(f));
+  if (not.length) throw refuse(`${named} does not change ${not.join(', ')}`, `files of ${its.slice(0, 10).join(', ') || 'it, and it changes none'}`, 'name files that it changes');
+  const now = await mustBeIts(request, card, files, base);
+  return { commit, files, now };
+}
+
 module.exports = {
+  proven,
   mustBeIts,
   name: 'close',
   tool: {
@@ -43,7 +58,7 @@ module.exports = {
     const a = act.parse(args, { commit: 'sha', files: 'paths', changes: 'text', repo: 'owner/name', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);
     const files = String(a.files || '').split(/\s+/).filter(Boolean);
-    if (!/^[0-9a-f]{7,40}$/.test(a.commit || '') || !files.length) throw refuse('the proof is missing', 'a commit of the base and the files of it that are the work', `node flow.html close ${n} --commit <sha> --files "<path> <path>"`);
+    const again = `node flow.html close ${n}`;
     const { request } = client({ repo: a.repo });
     const base = project.load().values.runner_base;
     const card = acts.cardOf(await request('GET', `issues/${n}`));
@@ -52,13 +67,7 @@ module.exports = {
     const words = yes.act === 'bless-with-changes' ? merge.wordsOf(yes).slice(0, 300) : '';
     const became = String(a.changes || '').trim();
     if (words && !became) throw refuse(`the person blessed #${n} with these words: "${words}"`, 'what became of them', `node flow.html close ${n} --commit ${a.commit} --files "${files.join(' ')}" --changes "<what was done, or that they ask for no change>"; something is left to do? then leave it open: the merge gives it to a worker`);
-    const commit = await request('GET', `commits/${a.commit}`);
-    const way = await request('GET', `compare/${commit.sha}...${encodeURIComponent(base)}`);
-    if (!['ahead', 'identical'].includes(way.status)) throw refuse(`${a.commit} is no commit of ${base}`, `one that ${base} holds`, 'name the commit that brought the work in');
-    const its = (commit.files || []).map((f) => f.filename);
-    const not = files.filter((f) => !its.includes(f));
-    if (not.length) throw refuse(`${a.commit} does not change ${not.join(', ')}`, `files of ${its.slice(0, 10).join(', ') || 'it, and it changes none'}`, 'name files that it changes');
-    const now = await mustBeIts(request, card, files, base);
+    const { commit, now } = await proven(request, card, { ...a, base }, again);
     const by = act.ownerHere() || 'hand';
     const text = `Closed by ${by}: its work is in \`${base}\` already. The proof: commit ${commit.sha.slice(0, 7)} changes ${files.map((f) => `\`${f}\``).join(', ')}.${now.length ? ` GitHub sees ${now.map((f) => `\`${f}\``).join(', ')} as moved from a file that the card names.` : ''} The person's yes to the output stands.${words ? ` It came with the words: "${words}" What became of them: ${became}` : ''}`;
     const out = await act.run(n, 'merge', { text, dry: a['dry-run'] }, { repoName: a.repo });

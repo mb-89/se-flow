@@ -424,6 +424,16 @@ test('R5.o, R6.g: what is not proven stands apart from what is; a yes that waits
   assert.ok(!t.some((x) => /last run of the workflow|Up to/.test(x)), t.join('\n'));
 });
 
+test('R3.e, R6.g: a round names a link that is left over: the base holds the work of the blocker, which waits for the person; none on a card that they are reading', async () => {
+  const { HELD } = require('../src/merge.js');
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
+  const h = hub([[3, ['se:wait-output']], [4, ['se:input-blessed'], { on: [3] }], [5, ['se:wait-input'], { on: [3] }]], { merges, settings: { merge: 'on' } });
+  h.gh.annotations = async () => [{ title: 'flow-left', message: `#3: ${HELD}: commit abc1234 names the card and changes a.js` }];
+  const t = (await h.go()).tell.filter((x) => /left over/.test(x));
+  assert.strictEqual(t.length, 1);
+  assert.match(t[0], /^1 link\(s\) left over: .*\(#4\) waits for .*\(#3\)\. The work of the blocking issue is in main already\. Say so with unlink/);
+});
+
 test('R5.aa, R6.g: a design that nobody would notice gets a second look on a small model, starts by the rule, and is built in the same round', async () => {
   const rule = require('../src/design-rule.js');
   const CLOSE = '--' + '>';
@@ -696,6 +706,23 @@ test('R5.af, R6.g: a comment of the person on an issue that waits for them is wo
   h.notes.get(6).push({ ...words(`${said.ANSWER}no.\n\n<!-- flow:tool -->`, 51) });
   const done = await h.go();
   assert.match(done.archive[0].why, /its answer is over: /);
+  assert.deepStrictEqual(done.start, []);
+});
+
+test('R5.o, R6.g: one session joins the waiting results that collide with main, once; an issue that changed since the look is for the next one', async () => {
+  const { COLLIDES } = require('../src/merge.js');
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10), updated_at: ago(1) }];
+  const h = hub([[46, ['se:wait-output']], [47, ['se:wait-output']], [48, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
+  h.issues.get(48).updated_at = new Date(Date.now() + 60000).toISOString();
+  h.gh.annotations = async () => [{ title: 'flow-left', message: [46, 48].map((n) => `#${n}: ${COLLIDES}: \`a.yaml\``).join('\n') }];
+  const r = await h.go();
+  assert.deepStrictEqual(r.start.map((x) => [x.card, x.title]), [[46, 'worker o/r#46 (join)']]);
+  assert.match(r.start[0].prompt, /cards 46:[\s\S]*mcp__flow__joined/);
+  assert.doesNotMatch(r.tell.join('\n'), /collide/);
+  assert.deepStrictEqual((await h.go({ started: '46=session_a' })).start, [], 'it is on its way');
+  h.issues.get(46).updated_at = new Date(Date.now() + 60000).toISOString();
+  const done = await h.go();
+  assert.match(done.archive[0].why, /its join is over: /);
   assert.deepStrictEqual(done.start, []);
 });
 

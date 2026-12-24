@@ -60,7 +60,7 @@ async function rehearsal(cards, { shared = [], joins = '', settings = '', files 
       await Promise.all(go.map(async (x) => {
         x.run.status = 'in_progress';
         const r = await start(x.file, { inputs: x.inputs }, x.run.id);
-        Object.assign(x.run, { status: 'completed', conclusion: Object.values(r.jobs).some((j) => j.result === 'failure') ? 'failure' : 'success' });
+        Object.assign(x.run, { status: 'completed', conclusion: Object.values(r.jobs).some((j) => j.result === 'failure') ? 'failure' : 'success', updated_at: new Date(Date.now() + world.shift).toISOString() });
       }));
     }
   };
@@ -73,7 +73,7 @@ async function rehearsal(cards, { shared = [], joins = '', settings = '', files 
       const text = r.jobs.merge.log;
       world.lines.push(text);
       assert.strictEqual(r.jobs.merge.result, 'success', text);
-      for (const x of JSON.parse(text.slice(text.indexOf('\n{\n') + 1)).start) if (!/second look/.test(x.title)) world.dispatch('flow-runner.yml', 'main', { card: String(x.card), ask: 'session' });
+      for (const x of JSON.parse(text.slice(text.indexOf('\n{\n') + 1)).start) if (!/\((second look|join)\)/.test(x.title)) world.dispatch('flow-runner.yml', 'main', { card: String(x.card), ask: 'session' });
       if (!world.queue.length) return;
     }
   };
@@ -302,6 +302,34 @@ test('R5.o: a yes counts for commits that came after the hand-in, and one line s
   } finally { await w.close(); }
 });
 
+test('R5.o, R5.af: right after a merge the tool finds each waiting result that collides with the new main, and a session joins it before the person reads it: one yes, and nothing goes back', async () => {
+  const w = await built({ shared: shares(2) }, all(3));
+  try {
+    assert.doesNotMatch(w.lines.join('\n'), /collides with the base now/);
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.deepStrictEqual(w.all(), { 1: 'closed', 2: OUTPUT, 3: OUTPUT });
+    const log = w.lines.join('\n');
+    assert.match(log, /#2: it collides with the base now: `shared\.txt`/);
+    assert.doesNotMatch(log, /#3: it collides/);
+    const jobs = [...log.matchAll(/"title": "worker o\/r#(\d) \(join\)"/g)].map((m) => m[1]);
+    assert.deepStrictEqual(jobs, ['2'], 'one session, once');
+    assert.doesNotMatch(w.words(2), /collides|Waits for you|Sent back/, 'the issue stays as it is');
+    // The session joins: both lines stay.
+    const git = (args, input) => require('node:child_process').execFileSync('git', ['-c', 'user.name=s', '-c', 'user.email=s@s', ...args], { cwd: w.git, input, encoding: 'utf8' }).trim();
+    const blob = git(['hash-object', '-w', '--stdin'], 'ER1.1\nER1.2\n');
+    const tree = git(['mktree'], sh(['ls-tree', 'main'], w.git).replace(/blob [0-9a-f]+\tshared\.txt/, `blob ${blob}\tshared.txt`) + '\n');
+    const tip = git(['commit-tree', tree, '-p', 'work/ER1.2', '-p', 'main', '-m', 'Join main']);
+    git(['update-ref', 'refs/heads/work/ER1.2', tip]);
+    w.issues[2].notes.push({ id: 901, body: `Handed in (wait-output). Joined by hand: \`shared.txt\`. Both lines stay.${require('../src/merge.js').headMark(tip)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    await w.answer(2, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(2), 'closed', w.words(2));
+    assert.doesNotMatch(w.words(2), /Waits for you|Sent back/);
+    assert.strictEqual(sh(['show', 'main:shared.txt'], w.git), 'ER1.1\nER1.2');
+  } finally { await w.close(); }
+});
+
 // A merge queue holds up every merge, so what comes after a yes can come in peace.
 const queued = async (w, during) => { w.branchRules = [{ type: 'merge_queue' }]; await w.settle(); await during(); w.branchRules = []; await merges(w); };
 const change = (w, n, a, b) => { const had = w.issues[n].body; w.issues[n].body = had.replace(a, b); assert.notStrictEqual(w.issues[n].body, had); w.issues[n].updated_at = new Date(Date.now() + 1000).toISOString(); };
@@ -349,8 +377,40 @@ test('R5.o: the words of a yes with changes wait for the integrator also where t
   } finally { await w.close(); }
 });
 
+test('R5.o: what became of the words of a yes lets no row in that turned red, and no question that asks something new', async () => {
+  const w = await built({}, all(2));
+  try {
+    for (const n of [1, 2]) await w.answer(n, 'bless', { text: 'Name the file after the part.' });
+    await queued(w, () => {
+      change(w, 1, /(not only a test\? \|) \w+ \|/, '$1 no |');
+      change(w, 2, 'Offer the remedy as a command?', 'Delete the old store of every user?');
+    });
+    for (const n of [1, 2]) await says(w, `words ${n} --became "A new issue takes it."`);
+    await merges(w);
+    assert.deepStrictEqual([1, 2].map(w.at), [OUTPUT, OUTPUT]);
+    assert.match(w.words(1), /M1 is not green any more/);
+    assert.match(w.words(2), /Delete the old store of every user\? asks you/);
+  } finally { await w.close(); }
+});
+
+// The branch of a takes the one of b in.
+const takes = (w, a, b) => sh(['update-ref', `refs/heads/work/ER1.${a}`, sh(['commit-tree', `work/ER1.${a}^{tree}`, '-p', `work/ER1.${a}`, '-p', `work/ER1.${b}`, '-m', `Take ${b} in`], w.git)], w.git);
+test('R5.o: whose work it is, git says: two branches that took each other in ask, and own work that another branch took in does not', async () => {
+  const w = await built({}, all(4));
+  try {
+    takes(w, 2, 1);
+    takes(w, 1, 2);
+    add(w, 'work/ER1.4', 'late.txt');
+    takes(w, 3, 4);
+    add(w, 'work/ER1.4', 'later.txt');
+    for (const n of [2, 4]) await w.answer(n, 'bless');
+    await merges(w);
+    assert.deepStrictEqual([1, 2, 3, 4].map(w.at), [OUTPUT, OUTPUT, OUTPUT, 'closed'], w.log.join('\n'));
+    assert.match(w.words(2), /its branch holds the work of ER1\.1 Part 1 \(#1\) now/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: work of another issue on the branch asks the person only while that issue has no yes, also where its own branch went on since', async () => {
-  const takes = (w, a, b) => sh(['update-ref', `refs/heads/work/ER1.${a}`, sh(['commit-tree', `work/ER1.${a}^{tree}`, '-p', `work/ER1.${a}`, '-p', `work/ER1.${b}`, '-m', `Take ${b} in`], w.git)], w.git);
   const w = await built({}, all(4));
   try {
     takes(w, 2, 1);

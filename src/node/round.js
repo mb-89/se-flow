@@ -33,7 +33,7 @@ const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
 const said = require('../merge.js');
-const { HELD, UNPROVEN, LACKS, waitsFor } = said;
+const { HELD, UNPROVEN, LACKS, COLLIDES, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -64,8 +64,9 @@ const LOST = 2;
 // A design read for gaps costs about 100,000 tokens (ten of SE, 24 Dec), so one session takes few.
 const [LOOKS, GAPS, LOOK_MIN] = [10, 3, 30];
 
-// The sessions that hold no card: the second look at designs, and the answers to comments of the person.
-const HELPERS = ['looker', 'replier'];
+// The sessions that hold no card: the second look at designs, the answers to comments of the person, and the join of results that collide with the base.
+const HELPERS = ['looker', 'replier', 'joiner'];
+const HELP = { looker: 'second look', replier: 'answer', joiner: 'join' };
 // How many cards one line names.
 const MANY = 10;
 
@@ -181,10 +182,11 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, joiner: null, unjoined: {}, heard: null, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
+  // `joiner`, `unjoined`: the same for the outputs that wait for the person and collide with the base.
   const helps = new Map();
   for (const k of HELPERS) {
     const x = st[k] && !st[k].id && begun.find((b) => b.card === st[k].cards[0] && !helps.has(b));
@@ -286,7 +288,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The second looks: one session of a small model for up to LOOKS designs. It is done when each has its word, or has moved on.
   // The comments of the person that wait for an answer go the same way.
   const comments = await heardOn(cards.filter((c) => ['wait-input', 'wait-output', 'done'].includes(c.state)));
-  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments]]) {
+  // So do the outputs that the last look of the merge saw collide. One that changed since is for the next look.
+  const collide = () => cards.filter((c) => c.state === 'wait-output' && String(st.left.cards[c.number] || '').startsWith(COLLIDES) && (Date.parse(c.updatedAt) || 0) <= (st.left.at || 0));
+  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments], ['joiner', 'unjoined', collide()]]) {
     const still = (n) => list.some((c) => c.number === Number(n));
     if (st[k]) {
       const without = st[k].cards.filter(still);
@@ -408,19 +412,18 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const toLook = designs.look.filter((c) => (st.unlooked[c.number] || 0) < LOST), quick = toLook.filter((c) => !designs.gaps.has(c.number));
   const wantLook = quick.length ? quick.slice(0, LOOKS) : toLook.slice(0, GAPS);
   const looks = [];
-  if (wantLook.length && !st.looker && free.sessions > 0) {
+  // One session of each kind at a time.
+  const helper = (k, those, model, why) => {
+    if (!those.length || st[k] || free.sessions <= 0) return;
     free.sessions -= 1;
-    const cards = wantLook.map((c) => c.number);
-    st.looker = { cards, at: now(), id: null };
-    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
-  }
-  const wantReply = comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS);
-  if (wantReply.length && !st.replier && free.sessions > 0) {
-    free.sessions -= 1;
-    const cards = wantReply.map((c) => c.number);
-    st.replier = { cards, at: now(), id: null };
-    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (answer)`, model: TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.replierPrompt(repo, { cards, me }), why: `the person wrote on ${cards.length} card(s), and nobody has answered: ${cards.map((n) => `#${n}`).join(', ')}` });
-  }
+    const cards = those.map((c) => c.number);
+    st[k] = { cards, at: now(), id: null };
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (${HELP[k]})`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles[`${k}Prompt`](repo, { cards, me }), why: `${why(cards.length)}: ${cards.map((n) => `#${n}`).join(', ')}` });
+  };
+  helper('looker', wantLook, quick.length ? TIERS.haiku : TIERS.sonnet, (n) => `a second look at ${n} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}`);
+  helper('replier', comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS), TIERS.sonnet, (n) => `the person wrote on ${n} card(s), and nobody has answered`);
+  // One try: what it cannot join, a worker joins after the yes.
+  helper('joiner', collide().filter((c) => !st.unjoined[c.number]).slice(0, GAPS), TIERS.sonnet, (n) => `${n} result(s) that wait for the person collide with ${settings.runner_base}, because another one went in`);
   const [chosen, batch] = [[], []];
   let [more, late] = [0, 0];
   // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is
@@ -469,7 +472,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const [unlinked, loose] = [new Map(), new Map()];
   await github.pool(cards, github.POOL, async (c) => {
     const known = (r) => src.plan.card(r);
-    const none = await blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r).catch(() => false)), (id) => ids.get(id));
+    const look = () => blockers.unlinked(c, c.blockedBy, (r) => (known(r) ? known(r).open : !!src.api && ready.some((x) => x.number === c.number) && github.isOpen(src.api, r).catch(() => false)), (id) => ids.get(id));
+    let none = await look();
+    // Two agents may have taken the link away: its comments say it.
+    if (none.open.length && !c.comments && c.commentCount && src.api) { await read(c); none = await look(); }
     if (none.open.length) unlinked.set(c.number, none.open);
     if (none.loose.length) loose.set(c.number, none.loose.map((x) => `"${x.slice(0, 60)}"`));
   });
@@ -482,10 +488,13 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
     const why = leftBy(c);
+    if (why.startsWith(COLLIDES)) continue;
     if (why.startsWith(LACKS)) { lacks.add(why.slice(LACKS.length)); continue; }
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
+  // A link to work that the base holds holds a card up for nothing. The person is not reading that card now, and has not been asked.
+  const leftOver = stay.map(([n]) => by.get(n)).filter((c) => c.state === 'wait-output').flatMap((b) => cards.filter((c) => c.blockedBy.includes(b.ref) && !['wait-input', 'wait-output'].includes(c.state) && !c.marks.parked).map((c) => `#${c.number} waits for #${b.number}`));
   // One sentence for each file, with the pairs that meet in it.
   const meets = [...new Set(meet.map((m) => `${m.repo}\n${m.file}`))].map((k) => {
     const all = meet.filter((m) => `${m.repo}\n${m.file}` === k);
@@ -505,6 +514,7 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
+    leftOver.length ? `${leftOver.length} link(s) left over: ${leftOver.slice(0, MANY).join(', ')}. The work of the blocking issue is in ${settings.runner_base} already. Say so with unlink, with the commit as the proof; then ask the dispatcher to look and to say it too, and the link goes.` : '',
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
     ...[...lacks].map((why) => `No result goes into ${settings.runner_base}, though it has your yes: ${why}.`),
     settings.merge === 'on' && !String(settings.visible || '').trim() && cards.some((c) => c.state === 'wait-output') ? 'Each result waits for you, also one that changes nothing you see: the project does not say what you see. remedy: node flow.html settings names the setting visible.' : '',
@@ -545,7 +555,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.
-  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: `its ${s.look === 'replier' ? 'answer' : 'second look'} is over: it holds no card, and has no work to keep, whatever its list says` }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
+  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: `its ${HELP[s.look]} is over: it holds no card, and has no work to keep, whatever its list says` }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
   // The comments that this round read are the next one's too.

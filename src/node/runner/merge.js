@@ -190,12 +190,10 @@ async function strangers(ctx, card, tip, had) {
   const theirs = [];
   for (const c of others.filter((x) => x.number !== card.number)) {
     const at = repo.tip(acts.branchOf(c));
-    // Its branch may have gone on since: what both hold counts. But where it holds all of this one, it took this one in.
-    const both = at && (at === tip || !repo.holds(at, tip)) ? repo.common(tip, at).filter((x) => !repo.holds(base, x) && !(mine && repo.holds(mine, x))) : [];
-    if (!both.length) continue;
+    if (!at || !repo.brought(tip, at, [base, mine]).length) continue;
     const head = c.state === 'done' && yesOf(await read(ctx, c.number)).head;
     const blessed = head && repo.at(head);
-    if (!blessed || !both.every((x) => repo.holds(blessed, x))) theirs.push(c);
+    if (!blessed || repo.brought(tip, at, [base, mine, blessed]).length) theirs.push(c);
   }
   return theirs.length ? `its branch holds the work of ${theirs.map(called).join(', ')} now` : '';
 }
@@ -322,15 +320,14 @@ async function one(ctx, n, blocked = false) {
   };
   // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
   if (merge.openWords(card)) { say(`#${n}: blessed with changes: it goes on when the integrator says what became of the words of the person.`); return false; }
-  if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) {
-    const now = bless.rowsOf(card.body);
-    const stop = yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || provisional.is(card) ? 'its text has changed since your yes'
-      : said.by === 'tool' ? 'the tool accepted it by the rule, and its text has changed since'
-      // A line that reads as it did when they said yes asks nothing more.
-      : merge.stops(card, (l) => !said.rows || said.rows[l.id] !== now[l.id]);
-    if (stop) return waits(`Read its output again and bless it: ${stop}.`);
-    return goesOn('Your yes stands. The text of this issue has changed since; its edits show how.', { over: true });
-  }
+  const changed = yes.tab !== 'output' || !bless.standsFor(card.body, yes);
+  const now = bless.rowsOf(card.body);
+  // A line that reads as it did when they said yes asks nothing more. The tool's word that a yes stands covers no line that changed.
+  const stop = changed && (yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || provisional.is(card)) ? 'its text has changed since your yes'
+    : changed && said.by === 'tool' ? 'the tool accepted it by the rule, and its text has changed since'
+      : changed || said.rows ? merge.stops(card, (l) => !said.rows || said.rows[l.id] !== now[l.id], changed) : '';
+  if (stop) return waits(`Read its output again and bless it: ${stop}.`);
+  if (changed) return goesOn('Your yes stands. The text of this issue has changed since; its edits show how.', { over: true });
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
   const was = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
@@ -581,6 +578,25 @@ async function takeBack({ gh, repo, settings, cards, stand, say }) {
 
 // ---------- the look ----------
 
+// The outputs that wait for the person and do not go into the base as it is now: what a merge brought in collides with them. `round` starts a session that
+// joins the base into each (`joined`), so that the person does not find it out with their yes. Their text and their state stay.
+async function collisions(ctx, open) {
+  const { git: repo, settings } = ctx, base = settings.runner_base;
+  await repo.fetch();
+  const out = [];
+  for (const c of open.map((i) => fromIssue(i, { repo: ctx.repo })).filter((x) => x.state === 'wait-output' && !x.marks.parked && !x.marks.withPerson && !provisional.is(x))) {
+    const tip = repo.tip(acts.branchOf(c));
+    const { conflicts } = tip ? repo.merge(tip, repo.tip(base), 'Try') : {};
+    if (!conflicts) continue;
+    // What moved since the list was read, and a branch that is not at its hand-in, are for a later look.
+    const now = await read(ctx, c.number), head = merge.handedHead(now.comments);
+    if (now.state !== 'wait-output' || !head || !tip.startsWith(head)) continue;
+    out.push(c.number);
+    ctx.say(`#${c.number}: ${merge.COLLIDES}: ${conflicts.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ''}`);
+  }
+  return out;
+}
+
 // ctx: { repo, tree, token, gh, settings, request, say, dryRun, wait, sleep, now }. Answers { changed, failed, left: [{ card, why }] }.
 async function look(o) {
   // `left`: the cards that the look leaves waiting; `waited`: those of them that wait for another one.
@@ -608,6 +624,7 @@ async function look(o) {
         leave(i.number);
       }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
+      (await collisions(ctx, open.filter((i) => !isBlocked(i)))).forEach(leave);
       return out;
     }
     if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next round.`); return out; }
@@ -643,10 +660,10 @@ function notes(left, tools) {
   for (let i = 0; i < lines.length && out.length < 10; i += 10) out.push([LEFT, lines.slice(i, i + 10).join('\n')]);
   return out.map(([title, text]) => `::notice title=${title}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
 }
-// The same, read from a run that has ended: { run, cards: { <n>: why }, tools }. Two small requests for each look, and none for a
+// The same, read from a run that has ended: { run, at: when it ended, cards: { <n>: why }, tools }. Two small requests for each look, and none for a
 // round after it.
 async function told(gh, run) {
-  const out = { run: run.id, cards: {}, tools: '' };
+  const out = { run: run.id, at: Date.parse(run.updated_at) || 0, cards: {}, tools: '' };
   for (const j of await gh.jobs(run.id)) for (const a of await gh.annotations(j.id)) {
     if (a.title === TOOLS) out.tools = a.message;
     if (a.title === LEFT) for (const l of a.message.split('\n')) { const m = /^#(\d+): (.+)$/.exec(l); if (m) out.cards[m[1]] = m[2]; }

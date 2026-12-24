@@ -47,8 +47,13 @@ function repository(ctx) {
     fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', ...(run(['rev-parse', '--is-shallow-repository']) === 'true' ? ['--unshallow'] : []), target, '+refs/heads/*:refs/remotes/origin/*']),
     tip: (branch) => at(`refs/remotes/origin/${branch}`),
     holds: (commit, inside) => { try { run(['merge-base', '--is-ancestor', inside, commit]); return true; } catch (e) { if (e.fault) throw e; return false; } },
-    // The newest commits that both hold.
-    common: (a, b) => { try { return run(['merge-base', '--all', a, b]).split('\n').filter(Boolean); } catch (e) { if (e.fault) throw e; return []; } },
+    // The commits on the branch at `tip` that came from the one at `other`: both hold them, and none of `not` does. What stands on the own line of `tip`
+    // (its first parents) and not on that of `other` was made on `tip`, and the other one took it in.
+    brought: (tip, other, not) => {
+      const list = (c, ...more) => run(['rev-list', ...more, c, ...not.filter(Boolean).map((x) => `^${x}`)]).split('\n').filter(Boolean);
+      const [there, line, its] = [new Set(list(other)), new Set(list(tip, '--first-parent')), new Set(list(other, '--first-parent'))];
+      return list(tip).filter((c) => there.has(c) && !(line.has(c) && !its.has(c)));
+    },
     // `into` with `from` merged into it: { commit } or { conflicts: [files] }.
     merge: (into, from, message, favour) => { const t = trees([into, from], favour); return t.conflicts ? t : { commit: commit(t.tree, [into, from], message) }; },
     // `ours` with what changed from `base` to `theirs`: { tree } or { conflicts: [files] }.

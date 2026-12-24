@@ -55,8 +55,8 @@ function readText(fs, f) {
 }
 
 // The blockers that the text of an issue names and GitHub has no link to, as problems.
-async function links(issue, home, request) {
-  const card = { body: issue.body, repo: home.toLowerCase() };
+async function links(issue, home, request, comments) {
+  const card = { body: issue.body, repo: home.toLowerCase(), comments };
   const { refs } = blockers.named(card.body, card.repo);
   if (!C.isOpen(issue)) return [];
   const linked = refs.length ? (await request('GET', `issues/${issue.number}/dependencies/blocked_by?per_page=100`)).map((i) => R.make(R.repoOfIssue(i) || card.repo, i.number)) : [];
@@ -73,7 +73,8 @@ async function inputs(o) {
     if (!/^\d+$/.test(o.issue)) throw new Error('--issue ' + o.issue + ' is no issue number; remedy: --issue 12');
     const { request, repo } = require('../node/github-write.js').client({ repo: o.repo });
     const issue = await request('GET', `issues/${o.issue}`);
-    return [[issue, await require('../node/act.js').comments(request, o.issue), await links(issue, repo.full, request)]];
+    const comments = await require('../node/act.js').comments(request, o.issue);
+    return [[issue, comments, await links(issue, repo.full, request, comments)]];
   }
   if (o.files.length !== 1) throw new Error('give one file; remedy: ' + USAGE);
   const text = readText(fs, o.files[0]);

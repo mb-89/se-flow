@@ -105,7 +105,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   which two cards differ decides. Parked cards come last, and before them designs with the mark with-person, for these
   are done in a session, not on the phone; the page says so on them and can bless them there all the same. The links
   are those that GitHub keeps, never the text of a card: where a text names an open blocker that has no link, `round`
-  and `check --issue` say so. Only a ref, or the ID of an open card, counts as such a name. (UC5)
+  and `check --issue` say so. Only a ref, or the ID of an open card, counts as such a name. A link is left over where
+  the base holds the work of the blocker already: `round` names it. Two agents take it away (`unlink`): the first
+  writes the proof and the reason on the issue, the second, in another session, agrees. An issue that waits for the
+  person is left alone. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the answers are
@@ -295,7 +298,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     merge (no check, no way of merging, no right to open a pull request) is said once by `round`, never on each issue,
     and each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not merged frees no
     build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The comment of a
-    merge names each other output that changes a file of this one too, but for the files of `shared_files`.
+    merge names each other output that changes a file of this one too, but for the files of `shared_files`. At its end
+    each look tries the results that wait for the person against the new base. Where one collides, `round` starts one
+    session, once, that joins the base into it and says so on the issue (`joined`). Text and state stay, so an answer
+    that the person is writing counts. What that session cannot join, a worker joins after the yes.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an

@@ -93,6 +93,13 @@ test('R5.ae: a changed decision is one open point in each open issue that waits,
   assert.strictEqual(JSON.stringify([w.store, w.notes]), before);
 });
 
+test('R5.ae: what is built ahead of its yes has none, so a change is an open point of its result, or a comment for its worker', async () => {
+  const w = world({ 5: { state: 'wait-output', body: LONG }, 6: { state: 'build' } });
+  for (const n of [5, 6]) w.store[n].labels.push({ name: L('provisional') });
+  assert.deepStrictEqual((await w.tell({ what: WHAT })).map((x) => x.did), ['an open point of its Implementation', 'a comment, which the next hand-in keeps or answers']);
+  assert.doesNotMatch(JSON.stringify(w.notes), /has its yes/);
+});
+
 test('R5.ae: an issue with no design yet takes it into `inherited`', async () => {
   const w = world({ 5: { state: 'backlog', body: OVERVIEW } });
   assert.strictEqual((await w.tell({ what: WHAT }))[0].did, 'an entry of its inherited points');

@@ -24,6 +24,7 @@ module.exports = [
   require('./changed.js'),
   require('./push.js'),
   require('./joined.js'),
+  require('./unlink.js'),
   require('./provisional.js'),
   require('./bless.js'),
   require('./send-back.js'),

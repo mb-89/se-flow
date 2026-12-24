@@ -1584,6 +1584,13 @@
       "new": true
     },
     {
+      "cmd": "unlink <issue>",
+      "who": "agent",
+      "says": "Takes away a link that is left over: the issue is blocked by one whose work the base holds already. It needs the commit and its files as the proof, and the reason. The first agent writes them on the issue; a second one, in another session, says the same, and the link goes. An issue that waits for the person is left alone.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "reply <issue>",
       "who": "agent",
       "says": "Answers the newest comment of the person on an issue that waits for them; without a text it gives the comment and the issue.",
@@ -1810,7 +1817,8 @@
       "template",
       "check",
       "push",
-      "release"
+      "release",
+      "unlink"
     ],
     "integrator": [
       "how",
@@ -1820,7 +1828,8 @@
       "close",
       "words",
       "watch",
-      "settings"
+      "settings",
+      "unlink"
     ],
     "agent": [
       "how",
@@ -1837,6 +1846,7 @@
       "look",
       "reply",
       "joined",
+      "unlink",
       "settings"
     ]
   }

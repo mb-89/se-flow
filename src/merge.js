@@ -78,6 +78,7 @@ const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.que
 const LACKS = 'the project holds it up: ';
 const HELD = 'the base holds its work already';
 const UNPROVEN = 'not proven, look by hand';
+const COLLIDES = 'it collides with the base now';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
@@ -303,14 +304,14 @@ function handedBy(comments, at) {
 const some = (list, q = '') => `${list.slice(0, 3).map((x) => q + x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ') + q).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
 const filesOf = (list) => some(list.map((f) => f.file), '`');
 // What keeps an output that has its yes from going on with other words or commits, or '': a check that is not green, or a question to the person. `of`: which
-// rows count.
-function stops(card, of = () => true) {
+// rows count; `text`: whether a text that is no row does.
+function stops(card, of = () => true, text = true) {
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
   const red = lines.filter((l) => l.kind === 'question' && !l.fact && l.met !== 'yes' && of(l));
   if (red.length) return `${some(red.map((l) => l.id))} is not green any more`;
   const asked = lines.filter((l) => asks(l) && of(l));
   if (asked.length) return `${some(asked.map(word))} asks you`;
-  return loose.length ? `there is a text under ${loose[0].list} that is no row` : '';
+  return text && loose.length ? `there is a text under ${loose[0].list} that is no row` : '';
 }
 // The line on commits that came to a branch after the hand-in that the person blessed. `files`: what they changed, but for what the base brought; null where
 // nobody can tell.
@@ -332,4 +333,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, handedBy, later, stops, LACKS, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, COLLIDES, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, handedBy, later, stops, LACKS, lastYes, wordsOf, openWords, ASKS, RED };

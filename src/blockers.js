@@ -2,6 +2,7 @@
 // waits for (SPEC R3.e), never the text: so `new` makes a link of each name (src/acts.js), and a name with no link is said
 // (`check --issue`, `round`). Shared: runs in node and in the browser.
 'use strict';
+const answers = require('./answers.js');
 const B = require('./body.js');
 const R = require('./ref.js');
 
@@ -30,11 +31,20 @@ function named(body, home) {
 // loose: the texts that name no issue }. `idOf(id)`: the ref of the open card with that id, or nothing.
 async function unlinked(card, linked, isOpen, idOf = () => null) {
   const { refs, ids, loose } = named(card.body, card.repo);
+  // A link that two agents took away is not missing.
+  const gone = unlinks(card.comments).filter((x) => x.done).map((x) => R.make(card.repo, x.from));
   const open = [];
-  for (const r of [...new Set([...refs, ...ids.map(idOf).filter(Boolean)])]) if (!linked.includes(r) && await isOpen(r)) open.push(r);
+  for (const r of [...new Set([...refs, ...ids.map(idOf).filter(Boolean)])]) if (!linked.includes(r) && !gone.includes(r) && await isOpen(r)) open.push(r);
   return { open: open.map((r) => R.short(r, card.repo)), loose: [...ids.filter((x) => !idOf(x)), ...loose] };
+}
+
+// What agents said about a link that is left over (`unlink`), oldest first: [{ from: its number, by, done: whether the link went }].
+const [OPEN, SHUT] = ['<!-- flow:unlink ', ' --' + '>'];
+const unlinkMark = (x) => `\n\n${OPEN}${JSON.stringify(x)}${SHUT}`;
+function unlinks(comments) {
+  return (comments || []).filter(answers.trusted).map((c) => new RegExp(`${OPEN}(\\{[^{}]*\\})${SHUT}`).exec(String(c.body || ''))).filter(Boolean).flatMap((m) => { try { return [JSON.parse(m[1])]; } catch (e) { return []; } });
 }
 
 const LINK = 'on the page of the issue on GitHub, add each under Relationships as "blocked by"';
 
-module.exports = { named, unlinked, LINK };
+module.exports = { named, unlinked, unlinkMark, unlinks, LINK };

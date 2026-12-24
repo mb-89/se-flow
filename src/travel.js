@@ -68,7 +68,8 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
   const has = (chapter) => !!B.chapter(card.body, chapter);
   // A yes of the person holds on, and nobody asks them again (the person, 24 Dec): whoever builds it decides, and says so on the issue.
   const result = !steps.isStep(card.body) && (card.state === 'wait-output' || (card.state === 'sent-back' && has('Implementation')));
-  const blessed = result || ['input-blessed', 'build', 'done'].includes(card.state);
+  // What is built ahead of its yes has none.
+  const blessed = !(card.marks && card.marks.provisional) && (result || ['input-blessed', 'build', 'done'].includes(card.state));
   const comment = async (chapter) => {
     const note = answers.marked(blessed ? `${names} changed: ${text}. This issue has its yes, and nobody asks the person again. ${['wait-output', 'done'].includes(card.state) ? 'Does the result not fit any more? Then that is a new issue.' : `Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names ${names}.`}`
       : kept.note(`${names} changed: ${text}. The point below came from that.`, chapter, ['OP1', ...cells]));
@@ -77,8 +78,8 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
     return true;
   };
   // Somebody works on it, or will read its comments first: its text is not ours to change now.
-  if (blessed || ['design', 'sent-back'].includes(card.state)) {
-    const added = await comment('Design');
+  if (blessed || ['design', 'build', 'sent-back'].includes(card.state)) {
+    const added = await comment(card.state === 'build' ? 'Implementation' : 'Design');
     return !added ? 'says it already' : blessed ? 'a note; it has its yes, so its worker decides' : 'a comment, which the next hand-in keeps or answers';
   }
   const chapter = card.state === 'wait-output' ? 'Implementation' : 'Design';
