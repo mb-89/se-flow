@@ -1,10 +1,12 @@
 // What was said on a card outside the answers of the person: their plain comments, and what a worker or the tool left there for them.
 //   unanswered(card)     the newest plain comment of the person that nobody has answered, or null
-//   gaveUp(card)         why the session of a worker gave the card back in its own words, { why, said, by: the session }, or null
+//   gaveUp(card)         why the session of a worker gave the card back in its own words, { why, said }, or null
+//   hadIt(card, owner)   whether this owner has claimed the card at any time
 //   blocked(card, name)  the comment that says why a yes has no effect yet; '' where it has one, or the card says so already
 // Shared: runs in node and in the browser.
 'use strict';
 const answers = require('./answers.js');
+const { ownerOf } = require('./owner.js');
 
 // How far back a first look reads the comments on the issues that wait for the person.
 const HEARD_DAYS = 2;
@@ -32,8 +34,10 @@ const GAVE_UP = /^Released: ([\s\S]+) \(session:([\w-]+)\)\. /;
 function gaveUp(card) {
   const last = said(card).pop() || {};
   const m = GAVE_UP.exec(text(last));
-  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}`, by: m[2] } : null;
+  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}` } : null;
 }
+// Whether this owner has claimed the card at any time. One that has, on a card that nobody holds, is done with it, whatever was written since.
+const hadIt = (card, owner) => said(card).some((c) => ownerOf([c]) === owner);
 
 // `name(ref)`: { text: how the sentence names a blocker, waits: whether it waits for the person }.
 function blocked(card, name) {
@@ -46,4 +50,4 @@ function blocked(card, name) {
   return `${YES}this issue waits for ${by.map((b) => b.text).join(', ')}, and starts by itself after ${by.length > 1 ? 'them' : 'it'}.${theirs.length ? ` ${theirs.join(', ')} ${theirs.length > 1 ? 'wait' : 'waits'} for you.` : ''}`;
 }
 
-module.exports = { HEARD_DAYS, ANSWER, STOPPED, unanswered, gaveUp, blocked };
+module.exports = { HEARD_DAYS, ANSWER, STOPPED, unanswered, gaveUp, hadIt, blocked };

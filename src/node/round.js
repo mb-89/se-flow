@@ -15,7 +15,7 @@ const path = require('path');
 const cache = require('./cache.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
-const { HEARD_DAYS, STOPPED, unanswered, gaveUp, blocked } = require('../said.js');
+const { HEARD_DAYS, STOPPED, unanswered, gaveUp, hadIt, blocked } = require('../said.js');
 const { marked, ofTool } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
@@ -201,6 +201,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!claim.held) { st.lost[x.card] = [...new Set([...(st.lost[x.card] || []), x.id])]; continue; }
     if (claim.owner !== SESSION + x.id) { did.push(`#${x.card} is held by ${claim.owner || 'nobody named'}, not by ${SESSION}${x.id}: its claim stays.`); continue; }
     await deps.release(repo, x.card, { owner: claim.owner, note: `Released: its session has ended (${claim.owner}). The card is back in its queue.` });
+    delete st.lost[x.card];
     did.push(`#${x.card}: its session has ended; released.`);
   }
   did.push(...(await deps.watchdog(repo)).filter((l) => !l.includes(': held by ')));
@@ -242,8 +243,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   const read = async (c) => { if (!c.comments && c.commentCount && src.api) await github.comments(repo, src.api, c); return c; };
   for (const [n, s] of Object.entries(st.sessions)) {
-    // Handed in between two rounds, or gone from the queue; or claimed and given back between them: its own word says so.
-    if (!ready.some((x) => x.number === Number(n)) || (gaveUp(await read(by.get(Number(n)))) || {}).by === s.id) { delete st.sessions[n]; continue; }
+    // Handed in between two rounds, or gone from the queue; or claimed and given back between them, or sent back again already: nobody holds it, and it did claim.
+    if (!ready.some((x) => x.number === Number(n))) { delete st.sessions[n]; continue; }
+    if (hadIt(await read(by.get(Number(n))), SESSION + s.id)) { delete st.sessions[n]; delete st.lost[n]; continue; }
     held += 1;
     if (now() - s.at > settings.start_check_min * MIN) look.push({ session: s.id, card: Number(n), why: `it has not claimed #${n} within ${settings.start_check_min} min` });
   }
@@ -409,7 +411,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const start = looks.concat(chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
     const model = (back >= settings.sent_back_limit || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
-    return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.why };
+    return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.box === 'session' ? x.why : 'no run takes it now, so a session does' };
   }));
 
   // What the tool asked the person about an output, and whether it needs a second yes, stand in its comments.

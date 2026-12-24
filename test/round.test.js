@@ -1,51 +1,12 @@
 // `round` (SPEC R6.g): one call does all of a round that needs no session, and answers with what only a session can do.
 const test = require('node:test');
 const assert = require('node:assert');
-const { round } = require('../src/node/round.js');
 const { issue } = require('./fixtures/acts/github.js');
-const deps = require('../src/node/runner/deps.js');
+const { NOW, ago, claimed, hub } = require('./round-hub.js');
 const card = require('../src/card.js');
 const plan = require('../src/plan.js');
 const bless = require('../src/template/bless.js');
-const defaults = require('../src/settings.js').defaults();
 
-const NOW = Date.parse('2026-12-22T12:00:00Z');
-const ago = (min) => new Date(NOW - min * 60000).toISOString();
-const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.stringify({ owner })} --` + '>', user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: ago(200) });
-
-// A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
-function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null, mute = null } = {}) {
-  const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
-  const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
-  const writes = [];
-  const asked = [];
-  const request = async (method, p, b) => {
-    const m = /^issues\/(\d+)(?:\/(\w+))?/.exec(p);
-    const s = sweeps.find((x) => p === `actions/runs/${x.id}`);
-    if (s) return { ...s, path: '.github/workflows/flow-sweep.yml' };
-    if (/workflows\/flow-sweep/.test(p)) return { workflow_runs: sweeps };
-    if (/^actions\/runs\//.test(p)) throw Object.assign(new Error('gone'), { status: 404 });
-    if (method === 'POST' && m && m[2] === 'comments') notes.get(Number(m[1])).push({ id: 500 + writes.length, body: b.body, user: { login: 'person' }, author_association: 'OWNER', created_at: ago(0) });
-    if (method !== 'GET') { writes.push(`${method} ${p}`); if (m && m[2] === 'labels' && method === 'DELETE') issues.get(Number(m[1])).labels = []; return {}; }
-    return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
-  };
-  const on = new Map(cards.map(([n, , o = {}]) => [n, (o.on || []).map((x) => `o/r#${x}`)]));
-  const read = async () => { const all = [...issues.values()].map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number), blockedBy: on.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [] }; };
-  const gh = {
-    api: async (m, p) => (/labels=/.test(p) ? [...issues.values()].filter((i) => p.includes(encodeURIComponent(i.labels[1] ? i.labels[1].name : 'none'))) : []),
-    run: async (id) => [...runs, ...merges].find((x) => String(x.id) === String(id)),
-    jobs: async (id) => [{ id, name: 'claim', status: 'completed', conclusion: 'success', steps: [] }],
-    annotations: async (id) => { if (mute) throw mute; return signs[id] ? [{ title: signs[id], message: 'x' }] : []; },
-    signedIn: async () => api,
-    runs: async (f) => (f === 'flow-runner.yml' ? runs : f === 'flow-sweep.yml' ? sweeps : f === 'flow-merge.yml' ? merges : []),
-    dispatch: async (w, ref, inputs) => { asked.push([w, inputs || {}]); if (w === 'flow-merge.yml') { merges.unshift({ id: 8000000, status: 'queued', created_at: ago(0) }); return { workflow_run_id: 8000000 }; } if (inputs.ask === 'sign-in' && says) { signs[7000000] = says; runs.push({ id: 7000000, name: `flow-runner #${inputs.card} sign-in dry run`, status: 'completed', conclusion: 'success', created_at: ago(0) }); return { workflow_run_id: 7000000 }; } return { workflow_run_id: 7000007 }; },
-  };
-  let state = {};
-  const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
-  const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
-  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', design_look: 'off', ...settings }, now: () => NOW, ...o });
-  return { go, gh, asked, writes, issues, notes };
-}
 const HARD = ['se:with-person'];
 
 test('R6.g: what needs a session comes with all that create_session takes, at most max_workers at once', async () => {
@@ -434,7 +395,8 @@ test('R5.aa: each new design that the person will read is read by a second agent
   const next = await h.go();
   assert.match(next.did.join('\n'), /^#1: its design goes back to a worker with the remark of the second look\.$/m);
   assert.ok(!/#[23]: its design/.test(next.did.join('\n')), 'the second time the person decides, with the remark on the issue');
-  assert.deepStrictEqual([next.start.map((x) => x.why).join(), next.tell], ['a second look at 1 design(s) before the person reads them: #4', []]);
+  assert.deepStrictEqual(next.start.map((x) => [x.card, x.why]), [[4, 'a second look at 1 design(s) before the person reads them: #4'], [1, 'no run takes it now, so a session does']]);
+  assert.ok(!next.tell.some((t) => /^#[23]/.test(t)), next.tell.join('\n'));
   assert.deepStrictEqual((await hub([[1, ['se:wait-input'], { min: 30 }]], { settings: { visible: 'README.md' } }).go()).start, [], 'the setting switches it off');
 });
 
@@ -449,7 +411,7 @@ test('R5.aa: a design that nobody would notice and that is weak goes back to a w
   const ctx = { rule: { unserved: () => '', hasCode: () => false } };
   const once = at([]);
   const r = await once.go(ctx);
-  assert.deepStrictEqual([once.writes.filter((w) => /comments|labels$/.test(w)), r.tell, r.released], [['POST issues/1/comments', 'POST issues/1/labels'], [], []]);
+  assert.deepStrictEqual([once.writes.filter((w) => /comments|labels$/.test(w)), r.start.map((x) => x.card), r.released], [['POST issues/1/comments', 'POST issues/1/labels'], [1], []]);
   assert.match(r.did.join(), /#1: its design goes back to a worker with the remark/);
   const twice = at([back]);
   const s = await twice.go(ctx);

@@ -8,6 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const dice = require('./dice.js');
 const { sh } = require('./actions.js');
 const { DEV, DESIGN, bodyOf, start } = require('./provisional-world.js');
 const [FROM, TO] = (process.env.FLOW_SEEDS || '1-4').split('-').map(Number);
@@ -15,11 +16,6 @@ const STEPS = Number(process.env.FLOW_STEPS || 24);
 // The setting `visible` of the world names it.
 const SEEN = 'README.md';
 const FILES = ['f.txt', 'g.txt', 'shared.txt', SEEN];
-function dice(seed) {
-  let a = seed * 0x9E3779B1 | 0;
-  const next = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  return { of: (l) => l[Math.floor(next() * l.length)], under: (p) => next() < p, int: (n) => Math.floor(next() * n) };
-}
 async function play(seed) {
   const d = dice(seed), planned = process.env.FLOW_MODE ? process.env.FLOW_MODE === '1' : seed % 2 === 1;
   const N = 6, numbers = Array.from({ length: N }, (x, i) => i + 1);

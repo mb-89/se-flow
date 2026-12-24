@@ -34,8 +34,8 @@ which guidance you follow (\`guidance\`).
      needs its empty shell, in a block too. No test fits, such as for a changed text? Then a row of Choices starts with
      "No new test" and says why. Name each contract that changes in D2, in backticks.
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
-     the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
-     code, then the tests green.
+     the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, with the
+     project's own test command (in an SE project: \`se test\`), then the code, then the tests green.
      A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose, and write it as the
      first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Is it a contradiction, or a choice that
      somebody would notice? Then do not settle it alone: build what stands without it, and ask it as the first open point, with your
