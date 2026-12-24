@@ -255,7 +255,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
-- o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. One
+- o. The tool merges (`flow-merge`; the setting `merge`), and only a round of the integrator or a person starts it. An output needs the yes of the person. A session writes with
+  the token of the person and says so (`by`: `session`): its yes to a design lets the build start, and its yes to an output counts only with the words of
+  the person in quotation marks and the number of the issue. One
   rule accepts it without: its design has its yes, of the person or by the rule (s), each check of it is green, and nothing a person sees has changed.
   The worker does not say so: the tool reads the difference of the build. The setting `visible` names the paths a person
   sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is never seen, whatever
