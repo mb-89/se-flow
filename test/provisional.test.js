@@ -289,7 +289,7 @@ test('R5.y: a decision is read however its writer set the stops, and its message
 test('R5.y: nothing but the bless of the person takes provisional work on: no rule, no close, and an end of the claim puts the design back', async () => {
   const yes = { id: 1, body: require('../src/template/bless.js').record({ tab: 'output', act: 'bless', body: bodyOf(1) }), author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-22T10:00:00Z' };
   const card = (state, notes = []) => fromIssue(issue(1, [state, 'se:provisional'], { body: bodyOf(1) }), { comments: notes });
-  assert.throws(() => acts.steps(card('se:wait-output'), 'pass', { role: 'tool', text: 'x' }), /is provisional: .*yes of the person/);
+  assert.throws(() => acts.steps(card('se:wait-output'), 'pass', { role: 'tool', text: 'x' }), /is provisional; expected the yes of the person/);
   assert.throws(() => acts.steps(card('se:output-blessed', [yes]), 'merge', { role: 'tool', text: 'x', comments: [yes] }), /is provisional/, 'a yes that was not for its design');
   const back = acts.steps(card('se:build'), 'lease ends', { role: 'tool', comments: [], note: 'It ended.' });
   assert.strictEqual(back.to, 'wait-input');

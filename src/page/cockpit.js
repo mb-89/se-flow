@@ -2174,7 +2174,7 @@ function startCockpit() {
     if (!d || !i) return;
     if (d.dataset.inQueue !== 'waiting') { fillInfo(i, d); return; }
     const p = $('.panel', d);
-    if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
+    if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k) || p.shown !== opened.get(k).issue.body) drawPanel(k); return; }
     p.textContent = 'Loading…';
     try {
       // Its comments too: a find in them may say that the text is not the last word (SPEC R5.h).
@@ -2209,6 +2209,7 @@ function startCockpit() {
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
     p.dataset.loaded = '1';
+    p.shown = o.issue.body;
     p.dataset.replies = repliesMark(k);
   }
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
@@ -2571,7 +2572,12 @@ function startCockpit() {
         const o = opened.get(k);
         if (!o || o.issue.updated_at !== i.updated_at) {
           const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { etag: o && o.etag, media: 'application/vnd.github.full+json' });
-          if (r.status !== 304) { opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo }); saveSoon(); }
+          if (r.status !== 304) {
+            opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
+            // The list, out of sight now, still shows the text of before in an open row: a yes there would look given to the new one.
+            if (itemEls.has(k) && itemEls.get(k).open) openPanel(k);
+            saveSoon();
+          }
         }
         if (needsComments(i)) await commentTask(i, false);
         drawSwipe();
