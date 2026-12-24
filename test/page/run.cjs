@@ -3589,10 +3589,12 @@ test('R5.m: out of the tunnel, the drawn text takes the place of the text as wri
   fake.delayFn = (r) => (/\/issues\/3$/.test(r.path) ? held : 0);
   await ctx.setOffline(false);
   await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live' && !(await page.isVisible('#banner')), 8000, 'the network is back');
-  const at = () => page.$eval('#sw-body .bottom-line', (x) => Math.round(x.getBoundingClientRect().top)), was = await at();
+  const at = () => page.$eval('#sw-body .bottom-line', (x) => x.getBoundingClientRect().top), was = await at();
   go();
   await until(async () => (await raw()) === 0 && !!(await page.$('#sw-body .versions')), 8000, 'drawn');
-  eq(await at(), was, 'the lines stay under the eyes');
+  // The browser scrolls by whole pixels.
+  const moved = Math.abs((await at()) - was);
+  assert(moved <= 1, 'the lines stay under the eyes: moved by ' + moved);
   eq(await swCard(page), 3, 'the same card');
 });
 
