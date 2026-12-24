@@ -4242,6 +4242,8 @@ test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked a
     eq(fake.issues.get(1).labels.includes('se:wait-input'), true, 'the question stands: ' + fake.issues.get(1).labels.join());
     eq(fake.issues.get(1).labels.includes('se:input-blessed'), half, 'no second yes');
     if (half) fake.change(1, (i) => { i.labels = i.labels.filter((l) => l !== 'se:input-blessed'); });
+    // The start sets its own time for the next look: an event before its end would bring none.
+    await page.waitForSelector('body[data-ready="1"][data-conn="live"]');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await until(async () => (await items(page, 'waiting')).includes(1), 5000, 'and it is seen');
     await ctx.close();
