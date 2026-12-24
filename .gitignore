@@ -1,2 +1,3 @@
 flow.html
 node_modules/
+!.flow/flow.html

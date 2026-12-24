@@ -1,0 +1,3 @@
+# The settings of the flow for this project; `node .flow/flow.html settings` lists each one with its value.
+# A merge by the tool is a push that starts no workflow, so the tool starts this one.
+after_merge: pages.yml
