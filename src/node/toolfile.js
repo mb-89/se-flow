@@ -79,7 +79,7 @@ const ignored = (root, file = FILE) => spawnSync('git', ['-C', root, 'check-igno
 
 // setup's step: { status, says }.
 function look({ root, dev }) {
-  const says = [`No project holds the tool: a session pulls it from ${dev} once, when its server starts, and a job when it begins.`];
+  const says = [`No project needs the tool in Git: a session pulls it from ${dev} once, when its server starts, and a job when it begins.`];
   if (!fs.existsSync(path.join(root, FILE))) return { status: 'ok', says };
   return { status: 'todo', says: [...says, `${FILE} can go: once .mcp.json and the workflows are as setup writes them, nothing runs it. Remedy: git rm ${FILE}, in the same pull request. Until then all goes on with it.`] };
 }

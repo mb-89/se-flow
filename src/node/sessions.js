@@ -119,7 +119,7 @@ function look({ root, write = false }) {
     }
     // What setup wrote before: the file of the project, or an older line.
     const [first, code] = mine && mine.command === ENTRY.command && Array.isArray(mine.args) ? mine.args.map(String) : [];
-    if (first && mine.args[mine.args.length - 1] === 'mcp' && (first.endsWith(`/${FILE}`) || (first === '-e' && code.includes(MARK)))) { mine.args = ENTRY.args; return `has the server ${SERVER} pull the tool from se-flow`; }
+    if (first && mine.args[mine.args.length - 1] === 'mcp' && (first.endsWith(`/${FILE}`) || (first === '-e' && code.includes(MARK)))) { Object.assign(mine, { timeout: ENTRY.timeout, ...mine, args: ENTRY.args }); return `has the server ${SERVER} pull the tool from se-flow`; }
     if (mine) { left(`${MCP} has another server named ${SERVER}, so setup leaves it; remedy: give that one another name, or set its command to ${JSON.stringify(ENTRY)}.`); return ''; }
     all[SERVER] = ENTRY;
     return `names the flow tool as the MCP server ${SERVER}`;
