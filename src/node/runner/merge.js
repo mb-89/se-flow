@@ -60,6 +60,8 @@ async function candidates(gh, repo) {
 
 // ---------- the check ----------
 
+const NO_VERDICT = 'Your yes stands. The check of the merge gave no answer';
+
 // Runs the check on a branch, and waits for it: { green, url, passed, failed }: the jobs that were green, and those that were
 // not. `green` null: GitHub gave no verdict on this commit. Where the setting runner_check_jobs names jobs, they alone decide,
 // and `spare` names the red ones that nobody requires.
@@ -402,7 +404,13 @@ async function one(ctx, n) {
       if (![403, 404, 422].includes(e.status)) throw e;
       return byHand(e, `The check is \`${settings.runner_check}\`. `);
     }
-    if (c.green === null) { say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`); return false; }
+    if (c.green === null) {
+      say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`);
+      // The yes would stand there with nothing after it. The word changes the issue, so the next round looks at once; said once for each yes, a check that never answers starts no circle.
+      const mine = card.comments.findLastIndex((x) => x.id === yes.c.id);
+      if (!card.comments.slice(mine + 1).some((x) => String(x.body).startsWith(NO_VERDICT))) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${NO_VERDICT} (${plain(c.said)}): ${c.url}\n\nThe tool tries again by itself. You need to do nothing.`) });
+      return false;
+    }
     if (!c.green && alone) {
       const first = S.before(n).filter((x) => !cards.some((y) => y.card.number === x));
       if (first.length) return group(first, `its check is red with ${base} alone (${c.url})`);
@@ -580,7 +588,12 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
     if (mine && !runs.some((r) => r.id === mine.id)) { say(`${WORKFLOWS.merge.name} is on its way: it looks at ${all}.`); return { id: mine.id }; }
     const newest = newestOf(runs);
     if (newest.id) ended(newest);
-    if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.${none ? ` Not blessed yet: ${none}, so the merge waits for the person.` : ''}`); return null; }
+    if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) {
+      // A run that was killed has not looked at all of them.
+      if (yes && newest.conclusion !== 'success') { say(`The last ${WORKFLOWS.merge.name} ended early (${newest.conclusion}). ${yes} ${cards.filter(isDone).length > 1 ? 'have' : 'has'} the yes and may not be merged yet: a new one starts by itself, an hour after that one began at the latest.`); return null; }
+      say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.${none ? ` Not blessed yet: ${none}, so the merge waits for the person.` : ''}`);
+      return null;
+    }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     // What the look does with each: it merges what has the yes, and only looks at what has none, for that waits for the person at the same moment.
     say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name}.${yes ? ` It merges what the person blessed, once its check is green: ${yes}.` : ''}${none ? ` It only looks at ${none}, which nobody has blessed: such an output waits for the person, and goes in without them only where the rule lets it (its checks are green, and nothing that they see has changed).` : ''}`);

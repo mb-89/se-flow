@@ -485,6 +485,20 @@ test('R5.o: held means now: work that was merged and taken out again closes no c
   } finally { await w.close(); }
 });
 
+test('R5.o, R5.af: a check that gives no verdict leaves the yes, says so once on the issue, and the next look tries again', async () => {
+  const w = await built();
+  try {
+    w.check = () => (w.merging() ? 'cancelled' : 'success');
+    await w.answer(1, 'bless');
+    for (let i = 0; i < 2; i += 1) { w.dispatch('flow-merge.yml', 'main'); await w.work(); }
+    assert.strictEqual(w.at(1), 'se:output-blessed');
+    assert.strictEqual(w.words(1).match(/Your yes stands\. The check of the merge gave no answer \(cancelled\)/g).length, 1, w.words(1));
+    w.check = () => 'success';
+    w.dispatch('flow-merge.yml', 'main'); await w.work();
+    assert.strictEqual(w.at(1), 'closed', w.words(1));
+  } finally { await w.close(); }
+});
+
 test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it; a check that GitHub shows late is no refusal', async () => {
   const w = await built({ settings: 'runner_check_jobs: ["real (ubuntu-latest, 22)", check]\n' });
   try {
