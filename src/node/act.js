@@ -137,7 +137,7 @@ async function around(card, act, opts, notes, request, open) {
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
   if (['agent', 'person'].includes(opts.role)) mayGoOut(opts.title, opts.text, ...Object.values(opts.notes || {}));
-  const { request, repo, send } = io(how);
+  const { request, repo, send, then } = io(how);
   // A hand-in says how the commits get to where it looks.
   if (send && opts.built) opts = { ...opts, built: { ...opts.built, send } };
   const open = () => (how.shared || require('./provisional.js').here)(repo.full, opts);
@@ -194,16 +194,20 @@ async function run(number, act, opts, how = {}) {
   // Before the answer: a refusal stops the bless with nothing written.
   if (fix.lines.length) out.forwarded = await forwards.forward(request, card, fix.lines, { write: !opts.dry });
   if (opts.dry) return out;
+  // The writes in the words of GitHub are nothing to somebody who has none.
+  if (then) delete out.steps;
   const results = await acts.perform(plan.steps, request, known).catch(refused);
   if (results.new) out.number = results.new.number;
   if (results.pull) out.pull = results.pull.html_url || results.pull.number;
+  const next = then && then(act, out, opts.kind || template.kindOf(opts.body));
+  if (next) out.then = next;
   return out;
 }
 
 function report(out, json, verb) {
   if (json) console.log(JSON.stringify(out, null, 2));
   else if (out.dry) console.log(`Passes; nothing written (--dry-run). It would write:\n${out.steps.map((s) => '  ' + s).join('\n')}`);
-  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}${out.forwarded ? `; forwarded to ${[...new Set(out.forwarded.map((f) => f.to))].join(', ')}` : ''}.${out.provisional ? `\n${out.provisional}` : ''}`);
+  else console.log(`${verb}: #${out.number}${out.to ? ` is ${out.to}` : ''}${out.behind ? `, blocked by ${out.behind.join(', ')}` : ''}${out.pull ? `; pull request ${out.pull}` : ''}${out.branch ? `; branch ${out.branch}` : ''}${out.forwarded ? `; forwarded to ${[...new Set(out.forwarded.map((f) => f.to))].join(', ')}` : ''}.${[out.provisional, out.then].filter(Boolean).map((t) => `\n${t}`).join('')}`);
   return 0;
 }
 

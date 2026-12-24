@@ -24,6 +24,7 @@ const R = require('../ref.js');
 const blockers = require('../blockers.js');
 const { isOpen } = require('../node/github.js');
 const { CARD, FILE } = require('../node/cli-args.js');
+const { here } = require('../node/local/here.js');
 
 const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--records <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
 
@@ -138,7 +139,7 @@ module.exports = {
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
       const out = C.problems(issue, comments, trace).concat(more);
       // A new card: what `new` refuses beside.
-      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'), ...missing(issue.body, o));
+      if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').roleOf({})), ...missing(issue.body, o));
       if (was) out.push(...kept.gaps(was, issue.body, { comments }), ...acts.ofRecords(issue, issue.body, C.stateIdsOf(issue)[0]));
       const st = C.stateIdsOf(issue)[0];
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');
@@ -150,6 +151,7 @@ module.exports = {
         const name = r.number == null && !r.title ? '' : '#' + (r.number != null ? r.number : '?') + (r.title ? ' ' + r.title : '') + ': ';
         for (const p of r.problems) console.log(name + p);
       }
+      if (here() && !results.some((r) => r.problems.length)) console.log(`It fits.${o.card != null ? ` Next: node flow.html push ${hand.number} ${o.files[0]}` : ' Next: node flow.html new <kind> <file>'}`);
     }
     return results.some((r) => r.problems.length) ? 1 : 0;
   },

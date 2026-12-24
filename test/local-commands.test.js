@@ -29,7 +29,11 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   const short = (b) => b.replace(/^where: .*$/m, 'where: [README.md]');
   const a = agentOf(w), design = short(DESIGN(bodyOf(1)));
   const m = await a.json('new', 'milestone', a.file('---\ntemplate: milestone\n---\n# M1 First\n'));
-  assert.strictEqual((await a.json('new', 'work-item', a.file(design), '--plan', String(m.number))).number, 2);
+  assert.match(m.then, /It is a milestone.*new work-item <file> --plan 1$/);
+  assert.match((await a.run('moves', '1')).out, /a milestone, which has no state: it is met when all it waits for is done\n$/);
+  assert.match((await a.run('check', a.file(design))).out, /^It fits\. Next: node \S+ new <kind> <file>\n$/);
+  const put = await a.json('new', 'work-item', a.file(design), '--plan', String(m.number));
+  assert.deepStrictEqual([put.number, put.steps, /claim 2$/.test(put.then)], [2, undefined, true]);
   const { next } = await a.json('pull', '--as', 'agent');
   assert.deepStrictEqual([next.card.number, next.move.to], [2, 'design']);
   const claimed = await a.json('claim', '2');
@@ -38,7 +42,9 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   await a.json('check', a.file(design), '--card', '2');
   assert.strictEqual((await a.json('push', '2', a.file(design))).to, 'wait-input');
   assert.match((await a.run('waiting')).out, /ER1\.1 .*#2/);
-  assert.strictEqual((await a.json('pull', '--as', 'agent')).next, null);
+  const nothing = await a.json('pull', '--as', 'agent');
+  assert.strictEqual(nothing.next, null);
+  assert.match(nothing.then, /^the person has #2 on their page\. Look again with .* once a minute/);
   await w.page.act(2, 'bless');
   const build = await a.json('claim', '2');
   assert.deepStrictEqual([build.to, build.branch], ['build', 'work/ER1.1']);
@@ -52,6 +58,14 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   await a.json('claim', '2');
   await a.json('release', '2', '--asks', 'Is one word enough? I propose yes.');
   assert.match((await w.store.read(2)).comments.pop().body, /Waits for you: Is one word enough\?/);
+  await w.page.act(2, 'bless');
+  await a.json('claim', '2');
+  await a.json('push', '2', a.file(await w.stamp(2, text, 'Built')), '--nothing-changed');
+  await w.page.act(2, 'bless');
+  assert.match((await a.run('pull', '--as', 'agent')).out, /#2 has the yes, and the program merges it/);
+  await w.look();
+  assert.strictEqual(await w.at(2), 'closed');
+  assert.match((await a.run('pull', '--as', 'agent')).out, /Nothing is left for you: every issue is done, and its work is merged/);
 }));
 
 test('R10.i: an agent answers a comment of the person, and what it may not do is refused with who may', within('folder', async (w) => {

@@ -16,6 +16,8 @@ const { WORKFLOWS } = require('../parts.js');
 const answers = require('../answers.js');
 const { outcome } = require('../release-note.js');
 const { reviewOf, unmarked } = require('../card.js');
+const { here } = require('../node/local/here.js');
+const { afterNothing } = require('../node/local/then.js');
 
 const looks = async (api, repo) => ((await api('GET', `repos/${repo}/actions/workflows/${WORKFLOWS.merge.file}/runs?per_page=5`)) || {}).workflow_runs || [];
 const red = require('../red-runs.js');
@@ -243,6 +245,9 @@ module.exports = {
     // The age is in `read`.
     Object.assign(answer, source.gaps({ ...src, copied: false }));
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, age: src.age, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    // Where one agent works alone, the answer says what comes next.
+    const alone = o.as === 'agent' && !o.fixture && here(o.dir);
+    if (alone) answer.then = r.next ? `Next: node flow.html claim ${r.next.card.number}` : afterNothing([...plan.cards.values()].filter((c) => c.open));
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
       console.log(JSON.stringify(answer, null, 2));
@@ -255,7 +260,7 @@ module.exports = {
     if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map(called).join(', ')}.`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
-      console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html help <card> names what holds one back.`);
+      console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. ${alone ? answer.then : 'Remedy: node flow.html help <card> names what holds one back.'}`);
       if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);
       for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
       return 0;
@@ -270,6 +275,7 @@ module.exports = {
     if (o.as === 'person' && list.length < r.order.length) console.log(`${r.order.length - list.length} more wait for you: node flow.html waiting --all`);
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
+    if (alone) console.log(answer.then);
     for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);
     return 0;
   },

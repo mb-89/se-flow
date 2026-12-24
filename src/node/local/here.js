@@ -3,10 +3,11 @@
 //
 //   here(dir, env) -> null with GitHub, else { root, folder, base, repo, client(from), values }
 //     root: the project's main checkout, also where a worker stands in another worktree of it     folder: where the issues are, beside it
-//     client(from) -> { repo, request, from, send }: what src/node/github-write.js gives, over the store
+//     client(from) -> { repo, request, from, send, then }: what src/node/github-write.js gives, over the store
 'use strict';
 const path = require('path');
 const project = require('../project.js');
+const { afterAct } = require('./then.js');
 
 // A folder never changes its main checkout while a program runs.
 const tops = new Map();
@@ -36,7 +37,7 @@ function here(dir, env = process.env) {
     get repo() { return mine().repo; },
     client(from = 'command') {
       const store = require('../../store/store.js').open(require('./folder.js').folder(folder), { from });
-      return { repo: mine().repo, request: require('../../store/door.js').door(store, mine()), from, send: SEND };
+      return { repo: mine().repo, request: require('../../store/door.js').door(store, mine()), from, send: SEND, then: afterAct };
     },
   };
 }

@@ -28,7 +28,7 @@ const steps = {
   overview: Object.fromEntries(def.procedures.overview.nodes.map((n) => [n.id, () => ''])),
   put: {
     s: () => '',
-    template: (v, role) => (byTool(v, role) ? tool('template') : `${flow} template <kind>`),
+    template: (v, role) => (byTool(v, role) ? tool('template') : v.connection === 'none' ? `${flow} template work-item for an issue, ${flow} template milestone for a milestone` : `${flow} template <kind>`),
     fill: (v, role) => (byTool(v, role) ? tool('new') : `${flow} new <kind> <file>`),
     fits: () => '',
     refuse: () => 'fix every field it names, then fill again',
@@ -62,9 +62,9 @@ const steps = {
   alone: {
     started: () => `each step is a command you type in the project. Its issues are files in a folder beside it: read and write them only with the tool. Push nothing to a remote, and ask no other service. The person answers on their page, which node flow.html local gives them, and never through you`,
     asked: () => '',
-    put_in: () => 'follow the procedure put below. It is to be worked now: name a milestone with --plan <number>, and the issue is ready at once. None there? node flow.html new milestone <file> makes one. Without --plan it waits in the backlog',
+    put_in: () => 'follow the procedure put below. It is to be worked now: new work-item <file> --plan <number of a milestone> makes it ready at once, and without --plan it waits in the backlog. "milestones" in the answer of pull --as agent --json names the current one. None there? Make one yourself: its title is enough. A new issue has the chapter Overview alone. You choose its id, letters and a number like W1, which also names its branch; kind is a word like feature or bug, element the part of the project it is about, guidance what its worker should know',
     next: () => `${flow} pull --as agent --json: "next" is the issue, or null`,
-    nothing: () => `${flow} waiting names what waits for them; ${flow} help <number> says what keeps an issue back`,
+    nothing: () => `the answer of ${flow} pull --as agent says it, and how to wait for them; ${flow} waiting names what waits, with its questions`,
     claim: () => `${flow} claim <number> --json: the answer has its text, its comments and the chapters to deliver, and for a build its branch: git switch <branch>`,
     work: () => `${flow} template worker says how, and ${flow} template work-item gives the format; write the whole new text into a file outside the project`,
     check: () => `${flow} check <file> --card <number>: fix each gap it names, and check again`,
