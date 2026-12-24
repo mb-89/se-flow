@@ -70,6 +70,7 @@ test('R6.a, R6.e: what the dispatcher reads says how to get the id that the prom
   assert.match(prompt.text, /The dispatcher's session is\n<your session id, from mcp__claude-code-remote__get_session without an id>: report to it\./);
   const report = roles.how('dispatcher', values, 'mb-89/SE').procedures[0].steps[5];
   assert.strictEqual(report.match(/\blink\b|https:/g).length, 2, 'the step asks for it, and the example shows it');
+  assert.match(report, /First #12 <title>: <what it does>.*They ask what they would say yes to\? mcp__flow__waiting with the card gives the text of any issue/);
 });
 
 test('R6.e: no agent asks for a go-ahead: the person\'s sentence starts the integrator, and a refusal or their "no" still holds', () => {

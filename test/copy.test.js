@@ -100,6 +100,7 @@ test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at
   assert.doesNotMatch(seen, /An old word/);
   const said = await w.run([...COMMANDS.waiting, '--now']);
   assert.deepStrictEqual(said.merge_first.map((x) => x.ref), [out.ref]);
+  assert.ok(said.first.length && said.first.every((x) => typeof x.says === 'string') && said.first.some((x) => x.says), 'the first ones say what they do');
   assert.deepStrictEqual(said.order.find((x) => x.card.number === design).news, ['a find: The sensor needs 24 V.', 'Which sensor?']);
 
   const again = await w.h.cost(() => w.run([...COMMANDS.waiting, '--now']));

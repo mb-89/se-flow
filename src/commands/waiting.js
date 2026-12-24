@@ -8,9 +8,9 @@ const pull = require('./pull.js');
 // request (cards-source.js). The dispatcher's tool always does.
 module.exports = {
   name: 'waiting',
-  tool: { input: { all: { type: 'boolean', description: 'Every card that waits, in order; without it the first one and their number.' }, repos: { type: 'string', description: 'Other repositories that the person named, as owner/name or name, separated by spaces: where an agent has work there too.' } }, args: (i) => ['--now', ...(i.all ? ['--all'] : []), ...(i.repos ? [`--repos=${i.repos}`] : [])] },
+  tool: { input: { card: { ...args.CARD, description: 'The number of one card, whatever its state: its text, its comments and where it stands, to tell the person what it does, or to judge it.' }, all: { type: 'boolean', description: 'Every card that waits, in order; without it the first one and their number.' }, repos: { type: 'string', description: 'Other repositories that the person named, as owner/name or name, separated by spaces: where an agent has work there too.' } }, args: (i) => (i.card ? [`--card=${i.card}`] : ['--now', ...(i.all ? ['--all'] : []), ...(i.repos ? [`--repos=${i.repos}`] : [])]) },
   run(argv) {
-    args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'all', 'now', 'repos'], ['json', 'all', 'now']);
+    args.parse(argv, ['repo', 'fixture', 'dir', 'json', 'all', 'now', 'repos', 'card'], ['json', 'all', 'now']);
     return pull.run(['--as', 'person', ...argv]);
   },
 };

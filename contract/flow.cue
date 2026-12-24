@@ -138,8 +138,8 @@ package flow
 	// For the person's queue: why `work` is less than the cards that are ready: for each repository looked at, how many of these wait,
 	// in words. Only where some do; the broken ones are in `broken`.
 	ready?: {[string]: string}
-	// For the person's queue: its first three cards, for an answer in words.
-	first?: [...{ref: #Ref, title: string}]
+	// For the person's queue: its first three cards, for an answer in words. `says`: what each one does, the first sentence of its Outcome; '' without one.
+	first?: [...{ref: #Ref, title: string, says?: string}]
 	// The steps of the process that are ready and done with the person: no agent starts one by itself. Not there where there are none.
 	with_you?: [...{ref: #Ref, title: string}]
 	// For the person's queue: a line for each workflow that is red on main, with its reason, what only the owner can repair, and the link.

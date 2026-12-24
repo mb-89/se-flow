@@ -127,7 +127,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card, but the dispatcher a step with the person', () => {
   assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
-  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'pull', 'close', 'watch', 'settings'], 'pull with a card: it judges what lies there');
+  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'close', 'watch', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });
 
@@ -251,6 +251,11 @@ test('R3.f: a claim gives the text of the card and its comments, so a worker ask
   assert.deepStrictEqual([mine.owner, mine.yours, mine.comments.length, mine.chapters], ['session:session_me', true, 1, ['Overview', 'Design']]);
   assert.match(mine.text, /^---\nid: ER1\.4/);
   assert.deepStrictEqual([other.card.state, other.yours], ['wait-input', false]);
+  // The dispatcher and the integrator tell the person what an issue does, or judge it: they read it too, and have no tool that takes one.
+  for (const role of ['dispatcher', 'integrator']) {
+    const it = JSON.parse(said(talk(project(), [as(role), call(1, 'waiting', { card: 8 })]).by[1]));
+    assert.deepStrictEqual([it.card.number, it.card.state, /## Design/.test(it.text)], [8, 'wait-input', true], role);
+  }
 });
 
 test('R2.d: the tool new attaches a find to an open card, or writes a card', () => {
