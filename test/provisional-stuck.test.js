@@ -351,6 +351,19 @@ test('R5.z: the text of a blessed issue changed, and it waits for one that needs
   isIn(w);
 }));
 
+test('R5.z: an issue of a ring that the tool has just asked about goes in with no other one', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER), blockedBy: [1] }], async (w) => {
+  await ring(w, AFTER);
+  // GitHub shows the link no more, so the turn of #2 comes, and a commit came to its branch after the yes.
+  w.issues[2].blockedBy = [];
+  w.issues[2].labels.push({ name: 'se:urgent' });
+  w.write(2, { 'late.txt': 'late\n' });
+  const said = await w.look();
+  assert.match(said, /#2: waits for the person\. Look at its branch and bless it once more/);
+  await w.look();
+  assert.deepStrictEqual([w.files('main'), w.at(2).includes('se:wait-output')], [['shared.txt'], true], said);
+  assert.match(await w.look(), /#1: its own work does not go alone; it goes into main after #2: bless it too\./);
+}));
+
 test('R5.z: a ring in which one link stands on GitHub alone, and in no text, goes in together', within(issues(2), async (w) => {
   await ring(w);
   w.issues[2].blockedBy = [1];

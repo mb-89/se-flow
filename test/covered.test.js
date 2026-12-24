@@ -122,7 +122,8 @@ test('R5.y, R5.o: the yes of a session to an output counts only with the words o
   assert.match(await w.look(), /#1: .*it goes into main after #2: bless it too/);
   assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1)], ['one\ntwo\nthree', 'se:output-blessed']);
   said.body = `${was.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #2 is good".`;
-  assert.strictEqual(yesOf(card(w, 2)).why, undefined);
+  assert.match(yesOf(card(w, 2)).why, /it waits for a yes to its output/, 'the look has sent it back to the person');
+  assert.strictEqual(yesOf({ ...card(w, 2), state: 'done' }).why, undefined);
 }));
 
 test('R5.y: the last look takes no yes that the text, the design or a newer answer left behind', within([{ n: 1, asks: true }], async (w) => {

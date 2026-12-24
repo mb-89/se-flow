@@ -26,6 +26,8 @@ function yesOf(card) {
   if (!bless.standsFor(card.body, yes)) return { why: 'its text has changed since the yes' };
   if (provisional.unblessed(card, yes)) return { why: 'the yes leaves its design out' };
   if (yes.design && !bless.standsFor(card.body, answers.records(card.comments).filter((r) => r.tab === 'input' && !r.bad).pop())) return { why: 'its design has changed since the yes' };
+  // The tool may have asked for another yes since, with a comment that is no answer: the state says it.
+  if (card.state !== 'done') return { why: 'it waits for a yes to its output' };
   const head = merge.blessedHead(card.comments);
   return head ? { head, at: Date.parse(yes.c.created_at) || Infinity } : { why: 'its hand-in names no commit' };
 }
