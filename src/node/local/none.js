@@ -20,6 +20,8 @@ const CHECK_MS = 60 * 60000;
 const GRACE_MS = 1000;
 const MOST_LOG = 4 * 1024 * 1024;
 
+// The name by which the merge asks for the project's own check.
+const CHECK = 'check';
 const refuse = (cause, expected, remedy, status) => Object.assign(new Error(`${cause}; expected ${expected}; remedy: ${remedy}`), status ? { status } : {});
 const missing = (what) => refuse(`${what} is not there`, 'one of this project', 'check its name', 404);
 
@@ -154,7 +156,7 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
       if (had) { had.head_sha = head; return { workflow_run_id: had.id }; }
       fs.mkdirSync(logs, { recursive: true });
       const n = Math.max(0, ...fs.readdirSync(logs).map((f) => parseInt(f, 10) || 0), ...runs.keys()) + 1;
-      const run = { id: n, what, head_sha: head, run_attempt: 1, html_url: `checks/${n}.log` };
+      const run = { id: n, what, event: 'workflow_dispatch', actor: { type: 'Bot' }, created_at: new Date().toISOString(), head_sha: head, run_attempt: 1, html_url: `checks/${n}.log` };
       runs.set(n, run);
       start(run);
       return { workflow_run_id: n };
@@ -206,8 +208,11 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     const q = new URLSearchParams(query), named = (re) => { const m = re.exec(p); return m && m.slice(1).map(decodeURIComponent); };
     if (!p) return { default_branch: base, allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: false };
     let m;
-    // The program of this machine looks at the outputs all the time, so no agent has work with their merge.
-    if (method === 'GET' && /^actions\/workflows\/[^/]+\/runs$/.test(p)) return { workflow_runs: [{ id: 0, status: 'in_progress', created_at: new Date().toISOString() }] };
+    if (method === 'GET' && (m = named(/^actions\/workflows\/([^/]+)\/runs$/))) {
+      // The checks, the newest first. Of the merge: the program of this machine looks at the outputs all the time, so no agent has work with them.
+      if (m[0] === CHECK) return { workflow_runs: [...runs.values()].reverse().map((r) => ({ ...r })) };
+      return { workflow_runs: [{ id: 0, status: 'in_progress', created_at: new Date().toISOString() }] };
+    }
     if (tree && /^actions\//.test(p)) { const a = checks(method, p, body); if (a !== undefined) return a; }
     if ((m = named(/^branches\/(.+)$/))) { const sha = commitOf(g, m[0]); if (!sha) throw missing(`the branch ${m[0]}`); return { name: m[0], commit: { sha } }; }
     if (method === 'GET' && (m = named(/^git\/ref\/heads\/(.+)$/))) { const sha = commitOf(g, m[0]); if (!sha) throw missing(`the branch ${m[0]}`); return { ref: `refs/heads/${m[0]}`, object: { sha } }; }
@@ -245,4 +250,4 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
   };
 }
 
-module.exports = { none };
+module.exports = { none, CHECK };

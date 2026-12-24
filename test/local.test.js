@@ -231,7 +231,11 @@ test('R10.f: the check has a fresh copy with no remote, and leaves nothing behin
     own.sync();
     const { workflow_run_id: id } = await own.request('POST', 'actions/workflows/check/dispatches', { ref: 'main' });
     await own.quiet();
-    assert.strictEqual((await own.request('GET', `actions/runs/${id}`)).conclusion, 'success');
+    const run = await own.request('GET', `actions/runs/${id}`);
+    assert.deepStrictEqual([run.conclusion, run.head_sha], ['success', w.git('rev-parse', 'main')]);
+    // The list of the checks has it, and that of the merge none of them.
+    assert.deepStrictEqual((await own.request('GET', 'actions/workflows/check/runs?per_page=50')).workflow_runs, [run]);
+    assert.deepStrictEqual((await own.request('GET', 'actions/workflows/flow-merge.yml/runs?per_page=5')).workflow_runs.map((r) => [r.id, r.status, r.head_sha]), [[0, 'in_progress', undefined]]);
   } finally { own.close(); }
   const [where, ...rest] = fs.readFileSync(out, 'utf8').trim().split('\n');
   assert.deepStrictEqual(rest, []);

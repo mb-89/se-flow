@@ -12,6 +12,7 @@ const merge = require('../runner/merge.js');
 const rest = require('../runner/rest.js');
 const { door } = require('../../store/door.js');
 const { SEND } = require('./here.js');
+const { CHECK } = require('./none.js');
 
 const ROLE = { page: 'person', command: 'agent', program: 'tool' };
 const LOOK_S = 5;
@@ -52,7 +53,7 @@ function flow({ store, connection, settings }) {
       repo: repo.full, tree: connection.tree, gh: rest.door(repo.full, '', { api: ask }), request, say, between: (a, b) => `git log ${a}..${b}`,
       // It waits for the end of a check, and looks at the clock now and then.
       sleep: () => Promise.race([connection.quiet(), new Promise((ok) => { setTimeout(ok, LOOK_S * 1000).unref(); })]),
-      settings: { ...settings, merge: 'on', runner_base: connection.base, runner_check: 'check', runner_check_jobs: '', after_merge: '', provisional: 'off' },
+      settings: { ...settings, merge: 'on', runner_base: connection.base, runner_check: CHECK, runner_check_jobs: '', after_merge: '', provisional: 'off' },
     });
   }
   return { repo, request: fresh(), act: doIt, plan, look, next: async (opts = {}) => pull.pull({ role: role === 'person' ? 'person' : 'agent', ...opts, plan: (await plan()).plan, settings: { ...settings, provisional: 'off' } }) };
