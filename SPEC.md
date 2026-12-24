@@ -247,8 +247,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
 - m. The waiting cards stand in the order of R3.e. This is an order only: no text of the page speaks of it. A card that MVP
-  has shown stays until the person answers or parks it, whatever changes meanwhile. Its Bless waits until its text is there; while GitHub
-  cannot be asked, that is the text the list brought. The next one is the first of the order
+  has shown stays until the person answers or parks it, whatever changes meanwhile. Its Bless, and the one of an opened row
+  of the list, waits until its text is there; while GitHub cannot be asked, that is the text the list brought. The next one is the first of the order
   at that moment. When a card that blocks others closes, the page reads the links again within a minute. An iteration that
   the person did not choose hides no card that waits for them. (UC5)
 - n. Where the host serves `site/sw.js` beside the page, the page opens with no network once it was open before. The

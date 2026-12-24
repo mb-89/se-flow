@@ -23,7 +23,7 @@ const { roadMap } = require('./road.js');
 const { planDone } = require('./plan-done.js');
 const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
-const { front } = require('../body.js');
+const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
@@ -698,6 +698,7 @@ function startCockpit() {
       setConn('paused');
       // Its first sentence says it; the rest is about its support and its terms.
       setBanner('GitHub asked the page to wait. Polling is paused for ' + wait + ' s (' + e.message.replace(/\.(\s.*)?$/s, '') + ').', 'paused');
+      drawSwipe();
       return;
     }
     if (e.status === 403) {
@@ -709,6 +710,7 @@ function startCockpit() {
     if (e.status === -1) {
       setConn('offline');
       setBanner('No connection to GitHub (' + e.message.replace(/^network: /, '') + '). The page tries again.', 'offline', 'browser');
+      drawSwipe();
       return;
     }
     setConn('error');
@@ -757,7 +759,7 @@ function startCockpit() {
         if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); closeBubble(d, true); }
       });
       $('.bubble-close', bubble).addEventListener('click', () => closeBubble(d, true));
-      d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) { drawAttrs(d); openPanel(d.dataset.key); } });
+      d.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(d.open)); if (d.open) { drawAttrs(d); openPanel(d.dataset.key); } else if (d.dataset.inQueue === 'waiting') drawActs(d, true); });
       itemEls.set(i._key, d);
     }
     table.cells($('.fold-btn', d), i);
@@ -1574,6 +1576,8 @@ function startCockpit() {
     const b = reviewed(d.dataset.repo, issue);
     const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
+    // The list brings the text as it is written, and GitHub draws it only for the card itself: then a chapter shows it as written.
+    const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
     const ticket = el('div', { class: 'ticket work-item' });
     const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
     if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
@@ -1587,6 +1591,8 @@ function startCockpit() {
       ticket.append(c);
       return body;
     };
+    const versions = written('Versions');
+    if (versions) chapter('Versions', false).append(versions);
     // The Bottom line: status bar, the lines to answer, the chapter bottom lines.
     const top = chapter('Bottom line', true, 'bottom-line');
     const s = b.shares;
@@ -1654,7 +1660,7 @@ function startCockpit() {
         body.append(at);
       }
       const sec = all.find((x) => x.level === 2 && x.title === def.name.toLowerCase());
-      if (!sec) { body.append(el('p', { class: 'meta', text: 'Not yet.' })); continue; }
+      if (!sec) { body.append(written(def.name) || el('p', { class: 'meta', text: 'Not yet.' })); continue; }
       // The tests that a design brings are code: closed, up to the next heading or the bottom line (R4.e).
       let tests = null;
       for (const n of sec.nodes) {
@@ -2174,16 +2180,22 @@ function startCockpit() {
     if (!d || !i) return;
     if (d.dataset.inQueue !== 'waiting') { fillInfo(i, d); return; }
     const p = $('.panel', d);
-    if (p.dataset.loaded === '1' && opened.has(k)) { if (p.dataset.replies !== repliesMark(k) || p.shown !== opened.get(k).issue.body) drawPanel(k); return; }
-    p.textContent = 'Loading…';
-    try {
+    if (p.dataset.loaded === '1' && (opened.get(k) || {}).etag) { if (p.dataset.replies !== repliesMark(k) || drawn.get(p) !== opened.get(k)) drawPanel(k); return; }
+    // While GitHub cannot be asked, the text that is here already; opened again later, the row reads it in full.
+    const atHand = () => mute() && (opened.get(k) || asListed(i));
+    let o = atHand();
+    if (!o) try {
+      p.textContent = 'Loading…';
+      delete p.dataset.loaded;
+      drawActs(d, true);
       // Its comments too: a find in them may say that the text is not the last word (SPEC R5.h).
       const [r] = await Promise.all([gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' }), needsComments(i) && commentTask(i, false)]);
-      opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
-      drawPanel(k);
-    } catch (e) { p.textContent = tokens().length ? 'Could not read the issue: ' + e.message : unreadText(); handleError(e); }
+      o = { etag: r.etag, issue: r.data, repo: i._repo };
+    } catch (e) { p.textContent = tokens().length ? 'Could not read the issue: ' + e.message : unreadText(); handleError(e); o = atHand(); }
+    if (o) { opened.set(k, o); drawPanel(k); }
   }
   const repliesMark = (k) => String((notes.get(k) || []).length);
+  const drawn = new WeakMap();     // panel -> the copy of the card it shows
   function drawPanel(k, note, text) {
     const d = itemEls.get(k);
     const o = opened.get(k);
@@ -2202,19 +2214,22 @@ function startCockpit() {
     if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.' }));
     // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
     d.dataset.noSummary = wi || box ? '' : '1';
+    p.dataset.loaded = '1';
+    drawn.set(p, o);
     drawActs(d, true);
     p.append(replies || '', sum);
     const msg = $('.msg', d);
+    if (msg.textContent === UNSEEN) msg.textContent = '';
     const block = writeBlock();
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
-    p.dataset.loaded = '1';
-    p.shown = o.issue.body;
     p.dataset.replies = repliesMark(k);
   }
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
   // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
   // They are drawn again only when what they show changes, so a poll never takes the focus away.
+  // Bless waits until the text of the card is there (SPEC R5.m): on MVP, and in an opened row. A folded row shows no text by design.
+  const UNSEEN = 'Its text is not here yet: bless it once you see it.';
   function drawActs(d, show) {
     const bar = $('.row-acts', d);
     if (!show) {
@@ -2230,7 +2245,8 @@ function startCockpit() {
     const block = writeBlock();
     // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(k, o.issue) : [];
-    const wait = waits.length ? waitText(k, o.issue, waits) : '';
+    const unseen = d.open && $('.panel', d).dataset.loaded !== '1';
+    const wait = unseen ? UNSEEN : waits.length ? waitText(k, o.issue, waits) : '';
     const sig = [tab, parked, noSum, !!block, wait].join('|');
     if (bar.dataset.sig === sig) return;
     const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
@@ -2279,9 +2295,10 @@ function startCockpit() {
     const cb = $('.row-acts [data-act="comment"]', d);
     if (cb) { cb.setAttribute('aria-expanded', 'false'); if (focusBack) cb.focus(); }
   }
-  // A button on a folded row reads the issue first, if it is not read yet: the answer needs the body and its ETag.
   // While GitHub cannot be asked: the text of the list is the card's whole text too, and the outbox reads the card before it writes. Else null.
+  const mute = () => Date.now() < pausedUntil || statusEl.dataset.conn === 'offline';
   const asListed = (i) => (i && readInFull(i) && SEChecks.isWorkItem(i.body) ? { etag: null, issue: i, repo: i._repo } : null);
+  // A button on a folded row reads the issue first, if it is not read yet: the answer needs the body and its ETag.
   async function ensureRead(k, msg) {
     if (opened.has(k)) return opened.get(k);
     const i = issues.get(k);
@@ -2360,6 +2377,10 @@ function startCockpit() {
     if (block) { msg.textContent = block; return; }
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
+    // The answer is for the text on the screen, also where the page has read a newer one since.
+    const panel = d0 && d0.open && $('.panel', d0);
+    const shown = ui ? swNow.o : panel && panel.dataset.loaded === '1' && drawn.get(panel);
+    if (shown) opened.set(k, shown);
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
     const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
     const ls = linesOf(k, seen);
@@ -2476,6 +2497,7 @@ function startCockpit() {
   const SHOW_MS = pollFloorMs < 2000 && hash.has('show') ? Number(hash.get('show')) : 1500;
   let swFrom = Infinity;           // from when on a start shows a card, though it does not know the whole order yet
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
+  let swRaw = false;               // it shows the text as it is written
   let swReadFor = '';              // the keys read last
   let swMissed = false;            // that read failed
   const swTexts = new Map();       // key -> the comment typed on a card that is not on screen
@@ -2510,8 +2532,9 @@ function startCockpit() {
     $('#swipe').dataset.deck = order.map((k) => k.split('#')[1]).join(',');
     // A card that waits no more, for it was answered elsewhere, stands as it was drawn.
     const stays = !!swTop && !order.includes(swTop);
-    const mute = Date.now() < pausedUntil || statusEl.dataset.conn === 'offline';
-    if (!stays) swNow = { i: issues.get(swTop), o: opened.get(swTop) || (mute ? asListed(issues.get(swTop)) : null) };
+    // The text of the list, once shown, stays until the card is read: it does not go while the network comes back.
+    const listed = !!swNow.o && !swNow.o.etag && swNow.i._key === swTop;
+    if (!stays) swNow = { i: issues.get(swTop), o: opened.get(swTop) || (mute() || listed ? asListed(issues.get(swTop)) : null) };
     const { i, o } = swNow;
     const parked = !!i && labelsOf(i).includes(PARKED);
     swEl.card.hidden = !i;
@@ -2524,18 +2547,23 @@ function startCockpit() {
     const cc = ccache.get(swTop);
     const tab = tabOf(o ? o.issue : i);
     const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
+    // A work item is drawn from its text: the same text, read in full after the one of the list, does not move the page, and no more do comments that are none.
+    const sig = [swTop, o ? (wi ? tab + o.issue.body : o.etag) + o.issue.updated_at : '-', cc && cc.comments.length ? cc.updated : '-', parked].join('|');
+    const put = (at, text) => { if ($(at).textContent !== text) $(at).textContent = text; };
     if (!stays) {
       // What stands on it is known once the comments of the others are read, and the text on screen does not move for it.
       const built = (tab === 'output' && builtOn(swTop)) || [];
       const group = blessWith(i);
-      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : '');
+      put('#sw-meta', i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : ''));
     }
-    // A work item is drawn from its text alone, which has no other state at the same moment of change.
-    const sig = [swTop, o ? (wi ? '' : o.etag) + o.issue.updated_at : '-', cc ? cc.updated : '-', parked].join('|');
-    if (!stays && sig !== swDrawn) {
+    put('#sw-title', i.title);
+    // GitHub's drawing takes the place of the text as written, but not of a chapter that the person has open.
+    const drawnNow = sig === swDrawn && swRaw && !!o.etag && !$('details[open]:not(.bottom-line)', swEl.body) && !swEl.body.contains(document.activeElement);
+    if (!stays && (sig !== swDrawn || drawnNow)) {
       swDrawn = sig;
+      swRaw = !!o && !o.etag;
+      const top = () => ($('.bottom-line', swEl.body) || swEl.body).getBoundingClientRect().top, was = drawnNow && top();
       const d = itemEls.get(swTop);
-      $('#sw-title').textContent = i.title;
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
       if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
@@ -2546,6 +2574,8 @@ function startCockpit() {
         swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
         if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
       }
+      // The lines stay under the eyes.
+      if (drawnNow) window.scrollBy(0, top() - was);
     }
     swActs();
     // Until the first read is done the next one still changes, and each change would cost a read.
@@ -2553,29 +2583,31 @@ function startCockpit() {
     if (read.join() !== swReadFor) { swReadFor = read.join(); swRead(read); }
   }
   // Bless is greyed out while a line waits, as the row's Bless is (PS2.10), and until the text of the card is there.
-  const UNSEEN = 'Its text is not here yet: bless it once you see it.';
   function swActs() {
     const o = swTop && swNow.o;
     const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
     const b = $('[data-act="bless"]', swEl.acts);
     if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? waitText(swTop, o.issue, waits) : UNSEEN; }
     else { b.removeAttribute('aria-disabled'); b.title = ''; }
+    if (o && swEl.msg.textContent === UNSEEN) swEl.msg.textContent = '';
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
   }
   // The card on screen and the next one: the issue once (for its HTML and the ETag the answer checks), and its comments
   // with their ETag. A card read already costs nothing until it changes.
   async function swRead(keys) {
+    // While GitHub asks the page to wait, each ask would make the wait longer: the first poll after it reads them.
+    if (Date.now() < pausedUntil) { swMissed = true; return; }
     try {
       for (const k of keys) {
         const i = issues.get(k);
         if (!i || !swDeck.some((x) => x._key === k)) continue;
         const o = opened.get(k);
-        if (!o || o.issue.updated_at !== i.updated_at) {
+        if (!o || !o.etag || o.issue.updated_at !== i.updated_at) {
           const r = await gh(repoPath(i._repo) + '/issues/' + i.number, { etag: o && o.etag, media: 'application/vnd.github.full+json' });
           if (r.status !== 304) {
             opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
-            // The list, out of sight now, still shows the text of before in an open row: a yes there would look given to the new one.
-            if (itemEls.has(k) && itemEls.get(k).open) openPanel(k);
+            // The list, out of sight now, may still show the text of before in an open row: a yes to a line there would look given to the new one.
+            if (itemEls.has(k) && itemEls.get(k).open && Object.keys((lineState.get(k) || { ans: {} }).ans).length) openPanel(k);
             saveSoon();
           }
         }
@@ -2762,6 +2794,8 @@ function startCockpit() {
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
+      // Its reply got lost before: GitHub may have taken the record, and then the card has one comment more.
+      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
       const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
       if (!here || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
@@ -2781,9 +2815,7 @@ function startCockpit() {
       for (const s of steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
-        // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
-        if (record && now.comments > e.had && await isWritten(path, e.seen, s.body.body)) { outbox.note(e, { sent: true }); continue; }
-        outbox.note(e, record ? { had: now.comments, seen: now.updated_at } : { sent: true });
+        outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
         await ACTS.perform([s], ask);
       }
       mayWrite(e.repo, true);

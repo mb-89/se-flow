@@ -3524,6 +3524,81 @@ for (const [how, again] of [['a fault of GitHub, and a restart', true], ['a faul
   });
 }
 
+// A design whose every chapter names its card, and a plain package: that one is no work item, so the list brings no summary of it.
+const NAMED = (n) => CALM.replace('One table of IDs per package', 'Card ' + n + ': one table of IDs per package').replace('Bottom line: 14 errors', 'Bottom line: card ' + n + ', 14 errors')
+  + '\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| 1.0 | 2026-01-01 | created | worker | Card ' + n + ' is new. |\n';
+const BLESS = '#sw-acts [data-act="bless"]', UNSEEN = 'Its text is not here yet: bless it once you see it.';
+const greyed = async (page, sel) => (await page.getAttribute(sel, 'aria-disabled')) === 'true';
+// Taps each fold of the chapters open, and gives what the person then reads.
+const chaptersOf = async (page, at) => { for (const x of await page.$$(at + ' .chapter:not([open]) > summary')) await x.click(); return page.innerText(at); };
+
+for (const [how, viewport] of [['no network', PHONE], ['no network', { width: 360, height: 740 }], ['GitHub asks the page to wait', PHONE]]) {
+  test('R5.l, R5.m: in a tunnel MVP shows each card with the whole text of the list, and each Bless goes out once: ' + how + ', ' + viewport.width + ' wide', async (b, fake) => {
+    const all = [1, 2, 3, 4, 5, 6];
+    for (const n of all) fake.add(card(n, NAMED(n)));
+    const { page, ctx, errors } = await inSwipe(b, fake, { viewport, touch: true, poll: 200 });
+    await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
+    const wait = how !== 'no network', n0 = fake.log.length;
+    if (wait) fake.failFn = () => ({ status: 429, body: { message: 'Too many requests' }, headers: { 'Retry-After': '4' } });
+    else await ctx.setOffline(true);
+    for (const n of all.slice(0, 5)) {
+      await until(async () => (await swCard(page)) === n, 5000, 'card ' + n);
+      await until(() => page.$('#sw-body .ticket'), 3000, 'the text of card ' + n + ': ' + await page.textContent('#sw-body'));
+      const text = await chaptersOf(page, '#sw-body');
+      for (const says of ['card ' + n + ', 14 errors', 'Card ' + n + ': one table of IDs per package', 'a person who sees an error of notes', ...(n > 2 ? ['Card ' + n + ' is new'] : [])]) assert(text.includes(says), 'card ' + n + ' shows "' + says + '": ' + text);
+      assert(!/Not yet\.|<!--|Reading…|Not read yet/.test(text), 'and claims no gap: ' + text);
+      eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
+      eq(await greyed(page, BLESS), false, 'Bless is there');
+      await page.tap(BLESS);
+    }
+    eq(await swCard(page), 6, 'the last one stays');
+    await until(() => page.$('#sw-body .ticket'), 3000, 'with its text');
+    eq((await stored(page, 'se-flow.outbox')).length, 5, 'five answers are kept');
+    eq(writes(fake).length, 0, 'nothing went out');
+    if (wait) assert(fake.log.length - n0 <= 3, 'the page asks no more while it waits: ' + fake.log.slice(n0).map((r) => r.path).join());
+    // The network comes back slowly: the text that stands on the screen stays, and so does what the person opened.
+    await chaptersOf(page, '#sw-body');
+    await page.evaluate(() => {
+      window.scrollTo(0, 200);
+      window.gone = 0;
+      new MutationObserver(() => { window.gone += 1; }).observe(document.querySelector('#sw-body'), { childList: true });
+    });
+    let go;
+    const held = new Promise((ok) => { go = ok; });
+    fake.delayFn = (r) => (/\/issues\/6$/.test(r.path) ? held : 0);
+    fake.failFn = null;
+    await ctx.setOffline(false);
+    await until(() => all.slice(0, 5).every((n) => fake.issues.get(n).labels.includes('se:input-blessed')), 15000, 'all go out');
+    await until(() => fake.log.some((r) => /\/issues\/6$/.test(r.path)), 8000, 'the last card is asked for');
+    await page.waitForTimeout(500);
+    eq(await page.evaluate(() => window.gone), 0, 'its text stays while it is read');
+    eq(await greyed(page, BLESS), false, 'and so does Bless');
+    go();
+    await until(async () => ((await savedState(page)).opened.find(([k]) => k.endsWith('#6')) || [0, {}])[1].etag, 8000, 'it is read in full');
+    await page.waitForTimeout(300);
+    eq(await page.evaluate(() => window.gone + ' ' + window.scrollY), '0 200', 'nothing moves under the eyes');
+    eq(all.slice(0, 5).map((n) => fake.issues.get(n).comments.length).join(), '1,1,1,1,1', 'one record each');
+    eq((await stored(page, 'se-flow.outbox')).length, 0, 'nothing waits any more');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+  });
+}
+
+test('R5.m: with no network, a card whose text the list does not bring says so, and is not blessed', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, INPUT_BODY));
+  const { page, ctx } = await inSwipe(b, fake, { viewport: PHONE, touch: true, poll: 200 });
+  await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
+  await ctx.setOffline(true);
+  for (const n of [1, 2]) { await until(async () => (await swCard(page)) === n, 5000, 'card ' + n); await page.tap(BLESS); }
+  await until(async () => (await page.textContent('#sw-body')).trim() === 'Not read yet', 5000, 'the third has no text');
+  eq(await greyed(page, BLESS), true, 'Bless is grey');
+  await page.tap(BLESS, { force: true });
+  eq(await page.textContent('#sw-msg'), UNSEEN, 'and says why');
+  eq((await stored(page, 'se-flow.outbox')).length, 2, 'no answer to it');
+  await ctx.setOffline(false);
+  await until(async () => /one thing/.test(await page.textContent('#sw-body')) && !(await greyed(page, BLESS)), 8000, 'the text comes, and Bless with it');
+  eq(await page.textContent('#sw-msg'), '', 'the line goes');
+});
+
 test('R5.l: a fault of GitHub keeps the answer: it goes out by itself, once, also where the fault came after the record; and it holds back no other', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add(card(n));
   const { page, errors } = await inSwipe(b, fake, { poll: 200 });
@@ -3563,21 +3638,179 @@ test('R5.m: Bless waits until the text of the card is there', async (b, fake) =>
   const held = new Promise((r) => { go = r; });
   fake.delayFn = (r) => (/\/issues\/2$/.test(r.path) ? held : 0);
   const { page } = await inSwipe(b, fake, { viewport: PHONE });
-  const bless = '#sw-acts [data-act="bless"]';
   await swBless(page);
   await until(async () => (await swCard(page)) === 2, 5000, 'the next card');
   eq((await page.textContent('#sw-body')).trim(), 'Reading…', 'its text is on its way');
-  eq(await page.getAttribute(bless, 'aria-disabled'), 'true', 'Bless is grey');
-  await page.click(bless, { force: true });
-  eq(await page.textContent('#sw-msg'), 'Its text is not here yet: bless it once you see it.', 'and says why');
+  eq(await greyed(page, BLESS), true, 'Bless is grey');
+  await page.click(BLESS, { force: true });
+  eq(await page.textContent('#sw-msg'), UNSEEN, 'and says why');
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(400);
   eq((await swCard(page)) + ' ' + writes(fake).filter((r) => r.path.includes('/issues/2')).length, '2 0', 'nothing goes out');
   go();
-  await until(async () => (await page.getAttribute(bless, 'aria-disabled')) !== 'true', 5000, 'Bless is back');
+  await until(async () => !(await greyed(page, BLESS)), 5000, 'Bless is back');
   assert(await page.$('#sw-body .ticket'), 'with the text');
   await swBless(page);
   await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'blessed');
+});
+
+test('R5.m: a row of the list opened with no network, or while GitHub asks the page to wait, shows the text of the list, and Bless of an opened row waits for its text', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, NAMED(n)));
+  fake.add({ number: 4, title: 'TPL1.4 Card', labels: WAITS, body: INPUT_BODY });
+  const { page, ctx, errors } = await open(b, fake, { viewport: PHONE, touch: true });
+  await ready(page);
+  const row = (n) => '[data-item="' + n + '"]', fold = (n) => page.tap(row(n) + ' > summary > .fold-btn');
+  // On its way: grey, with its one line; folded again, the row answers as each folded row does.
+  let go;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/\/issues\/4$/.test(r.path) ? held : 0);
+  await fold(4);
+  await until(() => greyed(page, act(4, 'bless')), 3000, 'grey while it loads');
+  await page.tap(act(4, 'bless'), { force: true });
+  eq(await page.textContent(row(4) + ' .msg'), UNSEEN, 'and says why');
+  await fold(4);
+  await until(async () => !(await greyed(page, act(4, 'bless'))), 3000, 'a folded row can be blessed');
+  await fold(4);
+  go();
+  await until(async () => (await page.textContent(row(4) + ' .msg')) === '', 3000, 'the text is there, and the line goes');
+  eq(await greyed(page, act(4, 'bless')), false, 'Bless is back');
+  await fold(4);
+  const shows = async (n) => {
+    await fold(n);
+    await until(() => page.$(row(n) + ' .panel .ticket'), 3000, 'the text of row ' + n + ': ' + await page.textContent(row(n) + ' .panel'));
+    const text = await chaptersOf(page, row(n) + ' .panel');
+    assert(text.includes('Card ' + n + ': one table of IDs per package') && !text.includes('Not yet.'), 'the whole text of row ' + n + ': ' + text);
+    eq(await greyed(page, act(n, 'bless')), false, 'and Bless');
+    eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
+  };
+  await ctx.setOffline(true);
+  await shows(1);
+  await page.tap(act(1, 'bless'));
+  await until(async () => (await stored(page, 'se-flow.outbox')).length === 1, 3000, 'the answer is kept');
+  await ctx.setOffline(false);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 8000, 'it goes out');
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live', 5000, 'the network is back');
+  fake.failFn = () => ({ status: 429, body: { message: 'Too many requests' }, headers: { 'Retry-After': '3' } });
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'paused', 5000, 'GitHub asks the page to wait');
+  const n0 = fake.log.length;
+  await shows(2);
+  eq(fake.log.length, n0, 'nothing is asked meanwhile');
+  fake.failFn = null;
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live', 8000, 'the wait is over');
+  // Opened again, the row reads the card in full, as before.
+  await fold(2);
+  await fold(2);
+  await until(() => page.$(row(2) + ' .panel .versions'), 5000, 'drawn by GitHub');
+  // A fault is no tunnel: no text, no yes to it.
+  fake.failFn = (r) => (/\/issues\/3$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
+  await fold(3);
+  await until(async () => /Could not read the issue: boom/.test(await page.textContent(row(3) + ' .panel')), 3000, 'it says so');
+  eq(await greyed(page, act(3, 'bless')), true, 'Bless is grey');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l, R5.m: out of the tunnel on a slow network, an answer on MVP is for the text on the screen, also when the page has read a newer one', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, NAMED(n), [{ body: 'A plain word.' }]));
+  const { page, ctx, errors } = await inSwipe(b, fake, { viewport: PHONE, touch: true });
+  await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
+  await ctx.setOffline(true);
+  await page.tap('#sw-acts [data-act="park"]');
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'offline', 5000, 'the page knows');
+  eq(await swCard(page), 2, 'the second');
+  fake.change(3, (i) => { i.body = i.body.replace('Card 3: one table', 'Card 3: two tables'); });
+  let go;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/\/issues\/3$/.test(r.path) ? 0 : held);
+  await ctx.setOffline(false);
+  await page.tap('#sw-acts [data-act="park"]');
+  await until(() => fake.log.some((r) => /\/issues\/3\/comments/.test(r.path)), 5000, 'the new text is read, its comments are on their way');
+  eq((await swCard(page)) + ' ' + /Card 3: one table/.test(await chaptersOf(page, '#sw-body')), '3 true', 'the text of the list is on the screen');
+  await page.tap(BLESS);
+  go();
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'the answers are settled');
+  eq(writes(fake).filter((r) => /\/issues\/3\//.test(r.path)).length, 0, 'nothing is written on the text nobody saw');
+  await until(async () => /your answer was not sent/.test(await page.textContent('#lost ul') + await page.textContent('#sw-msg')), 3000, 'it says that the text changed');
+  if ((await swCard(page)) !== 3) await page.tap('#sw-acts [data-act="park"]');
+  await until(async () => (await swCard(page)) === 3 && /Card 3: two tables/.test(await page.textContent('#sw-body')), 5000, 'it waits again, with the new text');
+  await page.tap(BLESS);
+  await until(() => fake.issues.get(3).labels.includes('se:input-blessed'), 8000, 'seen, it is blessed');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l, R5.m: a row left open in the list, whose card MVP has read anew: its answer is for the text it shows, and opened again it shows the new one', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, NAMED(n)));
+  const { page } = await open(b, fake, { viewport: PHONE, poll: 200 });
+  await ready(page);
+  for (const n of [1, 2]) await openItem(page, n);
+  const says = async (n) => /two tables of IDs/.test(await page.textContent('[data-item="' + n + '"] .panel')) ? 'new' : 'old';
+  for (const n of [1, 2]) fake.change(n, (i) => { i.body = i.body.replace('one table', 'two tables'); i.body_html = undefined; });
+  await page.waitForTimeout(600);
+  await page.click('#tabs [data-tab="mvp"]');
+  await until(async () => (await savedState(page)).opened.filter(([, o]) => /two tables/.test(o.issue.body)).length === 2, 5000, 'MVP reads both');
+  await page.click('#tabs [data-tab="queues"]');
+  eq((await says(1)) + ' ' + (await says(2)), 'old old', 'the rows the person reads stay');
+  await page.click(act(1, 'bless'));
+  await until(async () => !(await stored(page, 'se-flow.outbox')).length, 5000, 'the answer is settled');
+  eq(writes(fake).length, 0, 'nothing is written on the text the row did not show');
+  await until(async () => /your answer was not sent/.test(await page.textContent('[data-item="1"] .msg')) && (await says(1)) === 'new', 3000, 'it says that the text changed, and shows it');
+  for (let n = 0; n < 2; n += 1) await page.click('[data-item="2"] > summary > .fold-btn');
+  await until(async () => (await says(2)) === 'new', 5000, 'opened again, the new text');
+});
+
+for (const [how, after] of [['a fault of GitHub', 'se:package,se:iter-2,se:input-blessed'], ['a new text', WAITS.join()]]) {
+  test('R5.l: the reply to a record gets lost, then ' + how + ': the page does not say that the answer is not written, and writes it once', async (b, fake) => {
+    const { page, ctx } = await inList(b, fake, { poll: 200 }, [1]);
+    await ctx.route('**/issues/1/comments', async (r) => { if (r.request().method() !== 'POST') return r.continue(); await r.fetch(); await ctx.setOffline(true); await r.abort(); });
+    const said = [];
+    await ctx.exposeBinding('says', (_, x) => { said.push(x); });
+    await page.evaluate(() => new MutationObserver(() => window.says(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true }));
+    await page.click(act(1, 'bless'));
+    await until(async () => fake.issues.get(1).comments.length === 1 && (await page.textContent('#banner')).includes('No connection'), 5000, 'GitHub has it, the page does not know');
+    await ctx.unroute('**/issues/1/comments');
+    let faults = 0;
+    if (how === 'a new text') fake.change(1, (i) => { i.body = i.body.replace('14 errors get', '15 errors get'); });
+    else fake.failFn = (r) => (/\/issues\/1$/.test(r.path) && faults++ < 2 ? { status: 502, body: { message: 'boom' } } : null);
+    await ctx.setOffline(false);
+    await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'settled');
+    await page.waitForTimeout(500);
+    eq(said.filter((x) => /Not written|not sent/.test(x)).length, 0, 'no such word');
+    eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.join(), '1 ' + after, 'one record');
+    eq((await items(page, 'waiting')).includes(1), how === 'a new text', 'a new text waits for its own answer');
+  });
+}
+
+test('R5.m: a new title, and the mark that a card is for a human, show on the MVP card on screen, and an open chapter stays open', async (b, fake) => {
+  fake.add(card(1));
+  const { page } = await inSwipe(b, fake, { poll: 200 });
+  await page.click('#sw-body .chapter:not([open]) > summary');
+  const folds = await page.$$eval('#sw-body .chapter[open]', (l) => l.length);
+  fake.change(1, (i) => { i.title = 'TPL1.1 New name'; });
+  await until(async () => (await page.textContent('#sw-title')) === 'TPL1.1 New name', 4000, 'the new title: ' + await page.textContent('#sw-title'));
+  fake.change(1, (i) => { i.labels = WAITS.concat('se:with-person'); });
+  await until(async () => (await page.textContent('#sw-meta')).includes('for a human'), 4000, 'for a human: ' + await page.textContent('#sw-meta'));
+  eq(await page.$$eval('#sw-body .chapter[open]', (l) => l.length), folds, 'the chapter stays open');
+});
+
+test('R5.m: out of the tunnel, the drawn text takes the place of the text as written while no chapter is open', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, NAMED(n)));
+  const { page, ctx } = await inSwipe(b, fake, { poll: 200 });
+  await until(async () => (await savedState(page)).opened.length === 2, 5000, 'two cards are read');
+  await ctx.setOffline(true);
+  for (const n of [1, 2]) { await until(async () => (await swCard(page)) === n, 5000, 'card ' + n); await swBless(page); }
+  const raw = () => page.$$eval('#sw-body .section-body > pre', (l) => l.length);
+  await until(async () => (await swCard(page)) === 3 && (await raw()) > 0, 5000, 'the third, as written');
+  let go;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (/\/issues\/3$/.test(r.path) ? held : 0);
+  await ctx.setOffline(false);
+  await until(async () => (await page.getAttribute('body', 'data-conn')) === 'live' && !(await page.isVisible('#banner')), 8000, 'the network is back');
+  const at = () => page.$eval('#sw-body .bottom-line', (x) => x.getBoundingClientRect().top), was = await at();
+  go();
+  await until(async () => (await raw()) === 0 && !!(await page.$('#sw-body .versions')), 8000, 'drawn');
+  // The browser scrolls by whole pixels.
+  const moved = Math.abs((await at()) - was);
+  assert(moved <= 1, 'the lines stay under the eyes: moved by ' + moved);
+  eq(await swCard(page), 3, 'the same card');
 });
 
 test('R5.l: the network goes after the record and before the label: the label follows', async (b, fake) => {
