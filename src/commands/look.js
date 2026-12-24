@@ -11,7 +11,7 @@ const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expe
 
 const SEEN = 'Would the owner notice it? Look for something of the result that a person of the project would see: a page, a text, a command, an output, a document, a rule, how something behaves for them. Think of what it leads to, not only of the files it names. They would, or you doubt it: seen.';
 const FITS = 'Does it still fit? The text can be older than what was decided and built since. Look up each file, command, issue and number that it names, on the base branch: is it there, and is it as the text says? Is an issue that it waits for closed as not planned? Does a comment add or take away work that the text does not have? Then: fix, with the sentence and what overtook it.';
-const GAPS = 'Would a builder have to make something up? Look for each number, limit, unit, format, order and error case that they would choose, for two sentences that contradict, and for a promise that the named functions cannot keep. It counts only where the sources that the design names do not answer it, two careful builders could build different things, and somebody would notice. Then: fix, with the sentence, what two builders would do, and the value that you would set.';
+const GAPS = 'Would a builder have to make something up? Look for each number, limit, unit, format, order and error case that they would choose, for two sentences that contradict, and for a promise that the named functions cannot keep. It counts only where the sources that the design names do not answer it, two careful builders could build different things, and somebody would notice. A small thing that is easy to turn round, such as a rare case or the form of a name, is no gap: the builder chooses, and the person reads the choice. Else: fix, with the sentence, what two builders would do, and the value that you would set.';
 const RIGHT = 'Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. A matter of taste is no fix.';
 const asks = (body) => { const all = rule.claims(body) ? [SEEN, FITS, GAPS, RIGHT] : [FITS, GAPS]; return `${all.length} questions, apart.\n${all.map((q, i) => `${i + 1}. ${q}`).join('\n')}\nAt most three points, the heaviest first. Nothing found is a good answer: say so (nothing), and invent none.`; };
 
@@ -35,8 +35,9 @@ module.exports = {
     if (card.state !== 'wait-input') throw refuse(`#${n} is ${card.state || 'closed'}`, 'a design that waits', 'leave it, and go on with the next card');
     const { visible } = project.load().values;
     if (!a.found) {
-      const out = { number: n, title: card.title, design: card.body, visible, ask: asks(card.body), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
-      console.log(a.json ? JSON.stringify(out, null, 2) : `#${n} ${card.title}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}`);
+      const { comments } = act.read(card, await act.comments(request, n));
+      const out = { number: n, title: card.title, design: card.body, comments, visible, ask: asks(card.body), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
+      console.log(a.json ? JSON.stringify(out, null, 2) : `#${n} ${card.title}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}${comments.map((c) => `\n\n--- ${c.by}, ${c.at}\n${c.text}`).join('')}`);
       return 0;
     }
     if (!rule.FOUND[a.found]) throw refuse(`--found is "${a.found}"`, `one of ${Object.keys(rule.FOUND).join(', ')}`, 'say one of them');
