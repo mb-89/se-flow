@@ -295,7 +295,10 @@
       "new": true
     },
     {
-      "from": "wait-input",
+      "from": [
+        "wait-input",
+        "wait-output"
+      ],
       "to": "sent-back",
       "act": "look fails",
       "by": [
@@ -768,7 +771,7 @@
     {
       "id": "design_look",
       "value": "on",
-      "does": "Whether a second agent reads each new design that goes to the person, before they answer: does it still fit what was decided and built since, and is there a number, a limit or an error case that a builder would make up? A gap goes back to a worker, once. It costs about 100,000 tokens for a design. off: only a design that says that nobody notices it gets a second look.",
+      "does": "Whether a second agent reads each new design that goes to the person, and each result with a story, before they answer: does its first screen say what the issue holds, does it still fit what was decided and built since, and is there a number, a limit or an error case that a builder would make up? A gap goes back to a worker, once. It costs about 100,000 tokens for a design. off: only a design that says that nobody notices it gets a second look.",
       "new": true
     },
     {
@@ -1639,7 +1642,7 @@
     {
       "cmd": "look <issue>",
       "who": "agent",
-      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it).",
+      "says": "The second look at a design or a result that waits. Of one with a story it gives the first screen alone, until retold says what that means; then the text and what a person sees. With found, it writes its word: nothing, seen (the person would notice a design that says they would not), or fix (the story says something else than the issue, or it is wrong or weak).",
       "json": true,
       "new": true
     },

@@ -205,7 +205,7 @@ function tries(comments) {
     const r = answers.parse(c);
     if (isAsked(c)) asked = c.body.includes(ONCE_MORE);
     if (r && byTool(r) && r.stands) n -= last && last.conflict ? 1 : 0;
-    else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output') { n += 1; last = r; }
+    else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output' && !r.look) { n += 1; last = r; }
     else if (r && ofPerson(r)) { n = r.act !== 'bless' ? 0 : asked ? Math.min(n, TRIES - 1) : n; asked = false; }
   }
   return n;

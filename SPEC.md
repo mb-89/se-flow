@@ -186,6 +186,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   replaces a record is refused until the file on its branch says so. A design that waits already is not sent back for this,
   and without the setting nothing is asked. The page shows a kept record grey, a replaced one yellow, and one that the list
   leaves out red, and an opened line has the text of the record; a design with no list shows nothing of it. (UC4, UC5)
+- j. A hand-in tells its story (24 Dec, on a phone: "I do not understand what I bless"). The section `## Story` of the text has the effect as a headline, `Today` (what is
+  wrong for the person now) and `After` (what they get), in their words. The push refuses, with every gap at once: a line that is missing; a sentence of more than 25 words; a file,
+  a test, a code name or the ID of a row in it, while a command that they type may stand in backticks; a question to them whose Proposal does not say the advice, and what follows from
+  yes and from no (`<advice>. Yes: ... No: ...`), asked so that yes takes the advice, which no program can see and the second look asks; and a remark of their last answer, in its text or on a line, that no item under `Since your answer` takes up. An item
+  quotes three words of the remark or more, and says what became of it. The words of any open point that waits for them hold to the same. No program can say whether the story is
+  true: the second look tells it again (R5.aa). A new issue may leave the section out, and one from before that waits is not sent back for it. A step (R2.e) has none.
+  The yes to a result covers its story; the yes to a design does not freeze it, for the build says what was built. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
@@ -411,7 +418,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   as every other (o): one that changes something a person sees waits for them.
   Every other new design gets a second look too (the setting `design_look`; 24 Dec: ten real designs, nine with a gap that somebody would notice), for two things
   alone: does it still fit what was decided and built since, and would a builder have to make something up? A gap goes back to a worker with the remark, once;
-  after that the remark stands on the issue, and the person decides. The look holds up nobody: they may answer before it. (UC4, UC5, UC7)
+  after that the remark stands on the issue, and the person decides. The look holds up nobody: they may answer before it.
+  Where the issue tells its story (R4.j), that agent first gets the first screen alone and says what changes for the person and what their yes does; then it gets the rest and compares. A
+  difference is a gap too, and so is a choice of the agent that the person would notice. A result with a story gets the same look, once for each text, but for one that comes back
+  from its merge. What it said stands on the issue with its word. (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
   corrected by a card that says so with `corrects`), with the kind of decision; and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
   path or group, for designs and builds, from the next round on. (UC5)
@@ -445,6 +455,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - ag. What an agent can do never waits for the person (24 Dec: "If you need an agent session, request it without involving a human ... In general. If something is missing you can just do, do it").
   A hand-in whose check or open point waits for a session of an agent is refused. The worker asks the integrator, which starts the session, and the result comes into the same hand-in. Where
   the integrator could not either, its words stand there, and the person hears it. (UC3, UC4, UC6)
+- ah. An issue with a story (R4.j) opens on it, in MVP and in the list: the effect, Today, After, Your yes, You decide, and Since your answer, with their own words before each
+  item. The tool writes "Your yes" from the state, and "You decide" from the points that Bless waits for: each stands below it, a question open with the advice and what follows from Bless and
+  from Send back. All else is one tap away, closed: the shares, the choices of the agent, what an issue took, the rows of the template, the versions. What Bless waits for stays as it is,
+  so nothing that waits for them is hidden, and "You decide" names the number of checks that are met only in part. An issue without a story shows as before. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker sessions, each

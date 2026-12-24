@@ -16,7 +16,7 @@ const sweep = require('../src/node/runner/sweep.js');
 const { tmp } = require('./tmp.js');
 
 const FILE = fs.readFileSync(path.join(__dirname, 'fixtures', 'records.md'), 'utf8');
-const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
+const BODY = require('./told.js')(fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8'));
 const all = R.recordsOf(FILE);
 // Two records apply to every design here: DEC-U1 says so, and DEC-U7 says nothing.
 const names = (front) => R.recordsFor({ element: 'Nothing', kind: 'fix', where: [], ...front }, all).map((x) => x.record.id).filter((id) => !['DEC-U1', 'DEC-U7'].includes(id));

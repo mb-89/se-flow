@@ -11,7 +11,7 @@ const def = require('../flow.json');
 const runner = require('../src/node/runner/run.js');
 const { tmp } = require('./tmp.js');
 
-const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8');
+const BODY = require('./told.js')(fs.readFileSync(path.join(__dirname, 'fixtures', 'work-item.md'), 'utf8'));
 const ROW = { date: '2026-12-21', event: 'Build', by: 'session:a', what: 'Built it.' };
 
 const design = def.states.find((x) => x.id === 'design').labels[0];

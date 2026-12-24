@@ -20,9 +20,9 @@ const { fake, issue, body: FULL } = require('./fixtures/acts/github.js');
 const L = acts.labelOf;
 const OPS = '### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n';
 const CHS = '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n';
-const ASK = '| OP1 | Rename `guard/check`? | | decision | Rename it now or keep the old name: each caller sees it. | Rename it now. | |\n';
+const ASK = '| OP1 | Rename the check? | | decision | Rename it now or keep the old name: each caller sees it. | Rename it now. Yes: each caller gets the new name. No: the old one stays. | |\n';
 const ASK2 = '| OP2 | Where do old logs go? | | decision | Delete them or keep them for a week. | Keep them. | |\n';
-const NO_OPTIONS = '| OP1 | Rename `guard/check`? | It is a contract. | decision | PS3.1 left this decision to the person. | Rename it. | |\n';
+const NO_OPTIONS = '| OP1 | Rename the check? | It is a contract. | decision | PS3.1 left this decision to the person. | Rename it. | |\n';
 
 // The sample card up to its Design, with `lists` in place of its open points; `top` is the card before the Design.
 const cut = FULL.slice(0, FULL.indexOf('\n## Implementation'));
@@ -73,7 +73,7 @@ test('R4.d: the next hand-in keeps each point of a refused one, or a row names w
   const gone = (body) => kept.gaps(card, body, { comments });
   assert.deepStrictEqual(gone(design(OPS + ASK + ASK2)), [], 'both kept, one reworded');
   assert.strictEqual(gone(design('')).length, 2, 'both gone');
-  assert.match(gone(design(''))[0], /point OP1 \("Rename `guard\/check`\?"\) was in a hand-in the check refused and is gone: keep it, or answer it in a row of ### Choices/);
+  assert.match(gone(design(''))[0], /point OP1 \("Rename the check\?"\) was in a hand-in the check refused and is gone: keep it, or answer it in a row of ### Choices/);
   // The point left over takes the ID of the deleted one: the deleted one is still missed.
   assert.match(gone(design(OPS + ASK2.replace('OP2', 'OP1'))).join('\n'), /^point OP1 \("Rename/);
   assert.deepStrictEqual(gone(design(CHS + '| CH1 | OP1: the old name stays. | A rename. | No caller asks. |\n\n' + OPS + ASK2)), [], 'a choice names it');
@@ -106,10 +106,10 @@ test('R4.d: a redo keeps the points and the requirements of the card, except a l
 test('R4.d: the ID alone keeps no point: another text under it, or a question that asks no more, is refused', () => {
   const card = { body: design(OPS + ASK) };
   const gaps = (rows) => kept.gaps(card, design(rows), {});
-  assert.deepStrictEqual(gaps(OPS + ASK.replace('Rename `guard/check`?', 'Rename `guard/check` now, or keep the name?')), [], 'the text goes on');
-  assert.match(gaps(OPS + '| OP1 | Name the flag `--fix` or `--repair`? | | decision | One or the other. | `--fix` | |\n').join('\n'), /^point OP1 \("Rename `guard\/check`\?"\) was on the card and says something else now: keep it, or answer it/);
+  assert.deepStrictEqual(gaps(OPS + ASK.replace('Rename the check?', 'Rename the check now, or keep the name?')), [], 'the text goes on');
+  assert.match(gaps(OPS + '| OP1 | Name the flag `--fix` or `--repair`? | | decision | One or the other. | `--fix` | |\n').join('\n'), /^point OP1 \("Rename the check\?"\) was on the card and says something else now: keep it, or answer it/);
   assert.match(gaps(OPS + ASK.replace('| | decision |', '| It is a contract. | mechanism |')).join('\n'), /^point OP1 .* and asks the person no more: /);
-  assert.deepStrictEqual(gaps(CHS + '| CH1 | OP1: the old name stays. | A rename. | No caller asks. |\n\n' + OPS + ASK.replace('Rename `guard/check`?', 'Name the flag?')), [], 'a choice says what became of it');
+  assert.deepStrictEqual(gaps(CHS + '| CH1 | OP1: the old name stays. | A rename. | No caller asks. |\n\n' + OPS + ASK.replace('Rename the check?', 'Name the flag?')), [], 'a choice says what became of it');
   // The same for the points of a refused hand-in.
   assert.strictEqual(kept.gaps({ body: top }, design(OPS + ASK2.replace('OP2', 'OP1')), { earlier: [design(OPS + ASK)] }).length, 1);
 });
@@ -126,7 +126,7 @@ test('R4.d: a question the reader cannot see is refused, however it is written; 
   const bare = rows.split('\n').map((l) => l.replace(/^\|\s?/, '').replace(/\s?\|$/, '')).join('\n');
   const under = (t) => design('### Open points\n\n' + t + '\n');
   const seen = (b) => C.bottomLine(C.workItem(b), 'design').questions.map((q) => q.id + ' ' + q.text);
-  assert.deepStrictEqual(seen(under(bare)), ['OP1 Rename `guard/check`?']);
+  assert.deepStrictEqual(seen(under(bare)), ['OP1 Rename the check?']);
   assert.deepStrictEqual(kept.gaps({ body: top }, under(bare), {}), []);
   // A row without its first pipe goes on in the table over it.
   assert.deepStrictEqual(seen(under(rows + '\n' + ASK2.slice(2).trimEnd())).length, 2);
@@ -141,7 +141,7 @@ test('R4.d: a refused push leaves its points on the card, once, and the push aft
   const comments = [];
   const gh = fake({ 'GET issues/7': issue(7, [L('design')], { body: top }), 'GET issues/7/comments?per_page=100&page=1': () => comments, 'POST issues/7/comments': (b) => { comments.push(owner(b.body)); return {}; } });
   const push = (body, more) => act.run(7, 'push', { role: 'agent', body: body + V, ...more }, { request: gh.request, repo: gh.repo });
-  await assert.rejects(push(design(OPS + NO_OPTIONS), { dry: true }), /1 gap/);
+  await assert.rejects(push(design(OPS + NO_OPTIONS), { dry: true }), /name the options/);
   assert.deepStrictEqual(gh.writes(), [], 'a dry run writes nothing');
   await assert.rejects(push(design(OPS + NO_OPTIONS)), /name the options/);
   await assert.rejects(push(design(OPS + NO_OPTIONS)), /name the options/);
@@ -202,7 +202,7 @@ test('R5.j: pull --as person names the questions first, then the choices', async
     await pull.run(['--as', 'person', '--fixture', file, '--all']);
     await pull.run(['--as', 'person', '--fixture', file, '--all', '--json']);
   } finally { console.log = log; }
-  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\.\n +OP2 is with #9: Where do old logs go\?\n +Outside the table of Open points: - And who tells the callers\?/);
+  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename the check\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\. Yes: [^\n]*\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\.\n +OP2 is with #9: Where do old logs go\?\n +Outside the table of Open points: - And who tells the callers\?/);
   const next = JSON.parse(said[1]).order.find((x) => x.card.number === 206);
   assert.deepStrictEqual([next.questions.map((q) => q.id), next.choices.map((c) => c.instead)], [['OP1'], ['Rename it.']]);
   assert.strictEqual(next.also.length, 2);

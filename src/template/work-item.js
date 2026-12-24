@@ -40,7 +40,7 @@ module.exports = {
   // What "Why not you" names per need, and one cell filled as the worker writes it: what the need asks comes first,
   // the reason may follow. worker.js and the checks read both from here.
   why_not: {
-    decision: { says: 'the options the person chooses from, as `<a> or <b>`; the Proposal is the one you would take', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
+    decision: { says: 'the options the person chooses from, as `<a> or <b>`; the Proposal is the one you would take, and says what follows from yes and from no', example: '`auto` or an explicit opt-in: which the person wants is a product choice' },
     mechanism: { says: 'the path outside `where` that must change, in backticks', example: '`src/commands/index.js` must list the new command: it is outside `where`' },
     access: { says: 'what the run was refused, quoted; a tool you can install, you install', example: '"403 Resource not accessible by integration" on the release upload: the run token cannot write releases' },
     design: { says: 'the row of this issue that is wrong, such as `D3`, or the other issue', example: 'D3 names the old label `wait`; the flow calls it `wait-input`' },
@@ -136,9 +136,25 @@ module.exports = {
       ],
     },
   ],
-  // Sections a body may have besides the chapters: the version list.
-  other: ['Versions'],
+  // Sections a body may have besides the chapters: the version list, and the story, which the person reads first (story.js).
+  other: ['Versions', 'Story'],
+  story: {
+    name: 'Story',
+    // The longest sentence, in words.
+    words: 25,
+    lines: [
+      { key: 'effect', label: 'Effect', says: 'what it does for the person, as a headline in their words' },
+      { key: 'today', label: 'Today', says: 'what is wrong for them now' },
+      { key: 'after', label: 'After', says: 'what they get' },
+    ],
+    // Below it: an item for each remark of their last answer.
+    since: 'Since your answer',
+    // How the Proposal of a question goes on after the advice.
+    yes: 'Yes:',
+    no: 'No:',
+  },
   // What a bless of each review covers (SE, 21 Dec): input the front matter, Overview and Design; output the
-  // Implementation and Field report. Writing outside that part leaves the bless standing.
-  blessed: { input: ['Overview', 'Design'], output: ['Implementation', 'Field report'] },
+  // Implementation and Field report, with the Story they read. The build writes the Story anew, so the yes to a design does not freeze it.
+  // Writing outside that part leaves the bless standing.
+  blessed: { input: ['Overview', 'Design'], output: ['Story', 'Implementation', 'Field report'] },
 };

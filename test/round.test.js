@@ -416,6 +416,23 @@ test('R5.aa: each new design that the person will read is read by a second agent
   assert.deepStrictEqual((await hub([[1, ['se:wait-input'], { min: 30 }]], { settings: { visible: 'README.md' } }).go()).start, [], 'the setting switches it off');
 });
 
+test('R5.aa: a result that tells its story is read by a second agent too; what the look finds goes back to a worker once', async () => {
+  const rule = require('../src/design-rule.js');
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const h = hub([1, 2].map((n) => [n, ['se:wait-output'], { min: 30 }]), { settings: { visible: 'README.md', design_look: 'on' } });
+  const body = require('./fixtures/acts/github.js').body;
+  h.issues.get(1).body = body;
+  h.issues.get(2).body = body.replace(/## Story\n[^]*?(?=## Overview)/, '');
+  const first = await h.go();
+  assert.deepStrictEqual(first.start.map((x) => [x.card, x.why]), [[1, 'a second look at 1 issue(s) before the person reads them: #1']], 'one without a story gets none');
+  await h.go({ started: '1=session_l' });
+  h.notes.get(1).push({ id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body, found: 'fix', evidence: 'It leaves out the second change.', retold: 'An error gets a number.', tab: 'output' })), created_at: ago(10) });
+  const next = await h.go();
+  assert.match(next.did.join('\n'), /^#1: its result goes back to a worker with the remark of the second look\.$/m);
+  assert.ok(h.writes.includes('POST issues/1/labels') && h.writes.some((w) => /^DELETE issues\/1\/labels\/se(:|%3A)wait-output/.test(w)), h.writes.join());
+  assert.ok(h.notes.get(1).some((c) => /"look":true/.test(c.body) && /It leaves out the second change\.\n\nRepair it, and hand it in again\./.test(c.body)));
+});
+
 test('R5.h, R5.aa: a design that a comment says it replaces goes to a worker, who brings it into the text: no yes covers a comment', async () => {
   const me = { user: { login: 'person' }, author_association: 'OWNER' };
   const find = { id: 9, ...me, body: `${require('../src/answers.js').FIND}agent:\n\nThis text replaces the design above. A bless holds for this text.`, created_at: ago(10) };

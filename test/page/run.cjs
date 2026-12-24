@@ -7772,6 +7772,60 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
   }
 });
 
+// ---------- The story of an issue (SPEC R5.ah) ----------
+const STORY_BODY = require('../told.js')(WI_BODY).replace('| OP3 | Offer', '| OP4 | Say it in the help too? | It is long. | decision | Say it or not. | Say it. | #2772 |\n| OP3 | Offer');
+const onScreen = (page, at) => page.$eval(at + ' .story', (s) => [...s.children].filter((x) => x.dataset.lineOf).map((x) => x.dataset.lineOf + '|' + x.textContent.replace(/\s+/g, ' ').trim()));
+test('R5.ah: an issue with a story opens on it, in MVP and in the list: what changes, what the yes does, what they decide; all else is one tap away', async (b, fake) => {
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: STORY_BODY });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 360, height: 740 }, touch: true });
+  await ready(page);
+  await openItem(page, 1);
+  for (const at of ['[data-item="1"]', '#sw-body']) {
+    if (at === '#sw-body') { await page.click('#tabs [data-tab="mvp"]'); await page.waitForSelector('#sw-body .story'); }
+    eq(JSON.stringify(await onScreen(page, at)), JSON.stringify(['effect|You find the cause of an error by its number.',
+      'today|Today: an error of the notes says what went wrong, and nothing leads you to the cause.',
+      'after|After: each such error has a number, and a search for it gives the cause and the repair.',
+      'yes|Your yes: It is built. It goes into the project as soon as its tests pass.', 'decide|You decide: 2 points, below. Bless waits for them. 1 check is met only in part: open the checks below.']), 'the four lines');
+    eq(await page.$eval(at + ' .ticket', (t) => t.firstElementChild.className), 'story', 'nothing stands above it');
+    if (at !== '#sw-body') eq(await page.$eval(at, (d) => !!(d.querySelector('.panel').compareDocumentPosition(d.querySelector('.attrs')) & 4)), true, 'its attributes stand below');
+    eq(JSON.stringify(await page.$$eval(at + ' .story details.ln', (l) => l.map((x) => x.dataset.line + ' ' + x.open))), '["OP3 true","F6 false"]', 'what Bless waits for, and nothing else; a question is open');
+    eq(await page.$eval(at + ' .story [data-line="F6"] .ltext', (x) => x.textContent), 'In SE: a command that lists the wrap sites of an error.', 'what the row says, and not the question of the template');
+    eq(JSON.stringify(await page.$$eval(at + ' .story [data-line="OP3"] .detail .parts-head', (l) => l.slice(0, 4).map((x) => x.textContent + ' ' + x.nextElementSibling.textContent))),
+      '["The problem: The remedy is text; the person types the command by hand.","My advice: Add a --fix flag to se note in a new card.","Yes, with Bless: it is made so.","No, with Send back: a worker takes the other way."]', 'the advice, and what follows');
+    eq(JSON.stringify(await page.$$eval(at + ' .ticket > details', (l) => l.map((x) => x.querySelector('summary').textContent + ' ' + x.open))),
+      '["What the agent decided, and its checks false","Versions false","Overview false","Design false","Implementation false","Field report false"]', 'the rest is closed');
+    eq(JSON.stringify(await page.$$eval(at + ' details.bottom-line > .section-body > .lines > details.ln', (l) => l.map((x) => x.dataset.line))), '["M1","OP2","OP4"]', 'an issue took it, or it is only yellow: one tap away');
+  }
+  eq((await sideways(page)).join('; '), '', 'nothing scrolls to the side');
+  assert(await page.isVisible('#sw-acts [data-act="bless"][aria-disabled="true"]') || await page.isDisabled('#sw-acts [data-act="bless"]'), 'Bless waits as before');
+  await page.click('#sw-body [data-line="OP3"] [data-act="bless"]');
+  await page.click('#sw-body [data-line="F6"] [data-act="bless"]');
+  await page.click('#sw-acts [data-act="bless"]');
+  const c = await until(() => fake.issues.get(1).comments[0], 5000, 'the answer');
+  eq(JSON.stringify(marker(c).lines), '{"OP3":"bless","F6":"bless","M1":"bless","OP2":"bless","OP4":"bless","DV1":"bless"}', 'the record names every line, as before');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.ah: what became of their last answer stands there with their own words; a design says that an agent builds it', async (b, fake) => {
+  const told = require('../told.js')(WI_BODY.slice(0, WI_BODY.indexOf('## Implementation')), 'What is "trc 001"?');
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: told, comments: [{ body: answer('input', 'send-back', 'x') + '\n\nWhat is "trc 001"?' }] });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await page.waitForSelector('#sw-body .story');
+  const lines = await onScreen(page, '#sw-body');
+  eq(lines[3], 'yes|Your yes: An agent builds it. The result comes to you once more. Only where nothing that you see has changed does it go in by itself.', 'the yes');
+  eq(lines[4], 'decide|You decide: 1 point, below. Bless waits for it.', 'the marked fact');
+  eq(lines[5], 'since|Since your answer:\u201cWhat is \'trc 001\'?\u201dit is done.', 'the remark and what became of it');
+});
+
+test('R5.ah: an issue without a story shows as before: the versions, then the Bottom line, open', async (b, fake) => {
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await page.waitForSelector('#sw-body .ticket .lines');
+  eq(await page.$('#sw-body .story'), null, 'no story');
+  eq(JSON.stringify(await page.$$eval('#sw-body .ticket > details', (l) => l.map((x) => x.querySelector('summary').textContent + ' ' + x.open))), '["Bottom line true","Overview false","Design false","Implementation false","Field report false"]', 'as before');
+  eq(JSON.stringify(await page.$$eval('#sw-body details.bottom-line > .section-body > .lines > details.ln', (l) => l.map((x) => x.dataset.line + ' ' + x.open + ' ' + x.querySelector('.ltext').textContent)).then((l) => l.slice(0, 2))), '["OP3 false Offer the remedy as a command?","F6 false Which tool did you wish for, and where does it belong?"]', 'its lines');
+});
+
 // The look (SPEC R5.d): every word of the page can be read, in light and dark, also on a button that is off. A word in the map stands on the
 // mark before it; while a line is picked, the marks of the others are dim, and that is how it shows.
 const faint = (page) => page.evaluate(() => {

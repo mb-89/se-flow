@@ -7,6 +7,7 @@ const B = require('./body.js');
 const answers = require('./answers.js');
 const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
+const story = require('./template/story.js');
 const claimOwner = require('./owner.js');
 const merge = require('./merge.js');
 const { packageId } = require('./order.js');
@@ -14,7 +15,9 @@ const sha256 = require('./sha256.js');
 const { unmarked } = require('./card.js');
 
 const NOTHING = /^nothing\.?$/i;
-const partOf = (body) => sha256(bless.blessedPart(body, 'input'));
+// The text that a look is of: the part that a bless covers, and the story in it (src/template/story.js).
+const partOf = (body, tab = 'input') => sha256([bless.blessedPart(body, tab), ...(tab === 'input' && story.has(body) ? [B.chapter(body, checks.TEMPLATE.story.name).text.trimEnd()] : [])].join('\n\n'));
+const tabOf = (card) => bless.TAB[card.state] || 'input';
 
 // ---------- the second look ----------
 
@@ -26,26 +29,30 @@ const FOUND = {
   seen: ['a person would notice something', ''],
   fix: ['a person would notice nothing, and it is wrong or weak', 'something overtook it, or it has a gap'],
 };
+// Of a result, which the person reads in any case.
+const FOUND_RESULT = { nothing: 'its first screen says what the issue holds, and it fits what is there', fix: 'its first screen says something else than the issue, or something overtook it' };
 const MARK = 'flow:look';
 const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');
-const lookRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found][claims(body) ? 0 : 1]}.\n\n${unmarked(String(evidence).trim())}`;
+// `retold`: what the first screen said to it, before it read the rest (R5.ah).
+const lookRecord = ({ by, body, found, evidence, retold = '', tab = 'input' }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body, tab), found, ...(tab === 'input' ? {} : { tab }) })} --` + `>\n**A second look at the ${tab === 'input' ? 'design' : 'result'}** (${by}): ${tab === 'input' ? FOUND[found][claims(body) ? 0 : 1] : FOUND_RESULT[found]}.\n\n${unmarked(String(evidence).trim())}${retold ? `\n\nThe first screen, told again before the rest was read: ${unmarked(String(retold).replace(/\s+/g, ' ').trim())}` : ''}`;
 function looks(card) {
   return (card.comments || []).filter(answers.trusted).flatMap((c) => {
     const m = LOOK.exec(String(c.body || ''));
     if (!m) return [];
     // A look of the first days said only whether it found nothing.
     const read = (r) => ({ ...r, found: FOUND[r.found] ? r.found : r.nothing ? 'nothing' : 'seen' });
-    try { return [{ ...read(JSON.parse(m[1])), evidence: c.body.split('\n\n').slice(1).join('\n\n').trim() }]; } catch (e) { return []; }
+    try { return [{ ...read(JSON.parse(m[1])), evidence: c.body.split('\n\n').slice(1).filter((p) => !/^(?:The first screen, told again|<!-- flow:)/.test(p)).join('\n\n').trim() }]; } catch (e) { return []; }
   });
 }
 // The look at the text as it stands, or null.
-const lookAt = (card) => looks(card).filter((l) => l.part === partOf(card.body)).pop() || null;
+const lookAt = (card) => looks(card).filter((l) => l.part === partOf(card.body, tabOf(card))).pop() || null;
 // How often a second agent's word sent the design back to a worker.
 const fixes = (card) => answers.records(card.comments).filter((r) => !r.bad && r.by === 'tool' && r.tab === 'input' && r.act === 'send-back').length;
-// Who wrote the design: the owner of the claim before its last hand-in, '' where nobody is named.
+const resultFixes = (card) => answers.records(card.comments).filter((r) => !r.bad && r.by === 'tool' && r.look && r.tab === 'output').length;
+// Who wrote the design, or the result that waits: the owner of the claim before its last hand-in, '' where nobody is named.
 function authorOf(card) {
   const list = card.comments || [];
-  const i = list.findLastIndex((c) => answers.trusted(c) && String(c.body || '').startsWith('Handed in (wait-input)'));
+  const i = list.findLastIndex((c) => answers.trusted(c) && String(c.body || '').startsWith(`Handed in (${card.state === 'wait-output' ? 'wait-output' : 'wait-input'})`));
   return i < 0 ? '' : claimOwner.ownerOf(list.slice(0, i));
 }
 
@@ -94,7 +101,7 @@ function forGaps(card, ctx) {
   if (!ctx.each || card.marks.withPerson || card.marks.parked || !checks.isWorkItem(card.body) || checks.isStep(card.body)) return null;
   const look = card.comments && lookAt(card);
   if (!look) return card.comments && merge.waitsFor(card.comments) ? null : { to: 'look', why: 'no second agent has read it for gaps', gaps: true };
-  return look.found === 'fix' && look.by !== authorOf(card) && !fixes(card) ? { to: 'fix', why: 'a second agent found a gap in it', by: look, gaps: true } : null;
+  return look.found === 'fix' && look.by !== authorOf(card) && !(card.state === 'wait-output' ? resultFixes(card) : fixes(card)) ? { to: 'fix', why: 'a second agent found a gap in it', by: look, gaps: true } : null;
 }
 
 // { to, why, by, gaps }:
@@ -104,7 +111,10 @@ function forGaps(card, ctx) {
 //   wait   the person decides, and why; `says`: the design says itself that nobody notices it, so the reason is worth a word
 // `ctx`: { visible, byRule, unserved(list) -> why the requirements are none or '', group: what the person did to its group or '', hasCode, each: whether every design gets a look }.
 // A card whose comments are not read yet is judged without them, so most cost no read.
-const judge = (card, ctx = {}) => { const got = byRule(card, ctx); return (got.to === 'wait' && card.state === 'wait-input' && forGaps(card, ctx)) || got; };
+// A result gets a look too where it tells its story, but for one that comes back from its merge: what the person said yes to is judged there.
+const fromMerge = (card) => { const last = answers.records(card.comments).filter((r) => !r.bad).pop(); return !!last && last.by === 'tool' && !!last.rows; };
+const ofResult = (card, ctx) => (story.has(card.body) && !fromMerge(card) && forGaps(card, ctx)) || { to: 'wait', why: 'the person reads the result' };
+const judge = (card, ctx = {}) => { if (card.state === 'wait-output') return ofResult(card, ctx); const got = byRule(card, ctx); return (got.to === 'wait' && card.state === 'wait-input' && forGaps(card, ctx)) || got; };
 function byRule(card, ctx) {
   const says = claims(card.body);
   const wait = (why) => ({ to: 'wait', why, says });

@@ -42,6 +42,7 @@ const bless = require('./template/bless.js');
 const versions = require('./template/versions.js');
 const runPart = require('./template/run-part.js');
 const kept = require('./template/kept.js');
+const story = require('./template/story.js');
 const live = require('./live.js');
 const edited = require('./template/edited.js');
 const records = require('./template/records.js');
@@ -141,8 +142,8 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 
 // What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
 // person blessed (src/template/bless.js). opts:
-// { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(live.gaps(body), template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
+// { comments, earlier, tests, red, read: the tool hands it in, for work that no agent of the flow wrote }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(live.gaps(body), template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), opts.read ? [] : story.gaps(body, to, opts.comments), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : [],
   to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 
@@ -372,7 +373,7 @@ const ACTS = {
     if (o.claim === undefined && o.owner && holder && holder !== o.owner) {
       throw refuse(`the claim of #${n} is of ${holder}, not of ${o.owner}`, 'the claim the work was done under', `look whether ${holder} has ended; then node flow.html release ${n} --owner ${holder}, node flow.html claim ${n}, and push again`);
     }
-    mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments, tests: o.tests, red: o.red }), t.to);
+    mustHaveNoGaps(refusals(card, body, t.to, { comments: o.comments, tests: o.tests, red: o.red, read: o.read }), t.to);
     // The git steps come first, as in the pull: one that fails leaves the card as it was, to be pushed again.
     const steps = [];
     const ahead = !!o.read || !!(card.marks && card.marks.provisional);
@@ -458,11 +459,11 @@ const ACTS = {
     if (provisional.unblessed(asked(card, o), answers.newest(asked(card, o).comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
   },
-  // A second agent found a design wrong or weak, and nobody would notice it: a worker's, with the remark.
+  // A second agent found a design wrong or weak, or the first screen of a hand-in says something else than the issue: a worker's, with the remark.
   'look fails'(card, o) {
     const t = transition(card.state, 'look fails', 'tool');
     unchanged(card, o);
-    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'send-back', o.text, { look: true }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   'merge fails'(card, o) {
     const t = transition(card.state, 'merge fails', 'tool');

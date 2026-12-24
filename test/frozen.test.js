@@ -45,7 +45,7 @@ test('R4.g: a hand-in that changes the blessed part is refused, and one that wri
   assert.strictEqual(push('build', row(BODY.replace('A missing store', 'A lost store')), [YES]).to, 'wait-output');
   // After a send back to the design the text is open again.
   const back = [YES, answer('input', 'send-back', BODY, 'Two tables.')];
-  assert.strictEqual(push('design', row(OTHER), back).to, 'wait-input');
+  assert.strictEqual(push('design', row(require('./told.js')(OTHER, 'Two tables.')), back).to, 'wait-input');
 });
 
 const edit = (state, from, to, notes) => {

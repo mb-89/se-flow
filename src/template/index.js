@@ -61,6 +61,9 @@ function rules(t) {
     ...(keys.includes('blocked_by') ? ['blocked_by holds issues alone: "#12" or "owner/name#12".'] : []),
     ...(keys.includes('where') ? ['where names files and folders that are there; one that the work makes says so: "src/x.js (new)".'] : []),
     ...((t.other || []).includes('Versions') ? [`Versions: each update adds a row; What changed has at most ${WORDS} words; By stays empty.`] : []),
+    ...(t.story ? [`${t.story.name}: what the person reads before they bless; each hand-in needs it, a new card may leave it out. Each sentence has at most ${t.story.words} words, and no file, test, code name or ID of a row. The build says in it what was built.`,
+      `Under "${t.story.since}" stands an item for each remark of the person's last answer: - "<three words or more of theirs>": <what became of it>. Without a remark, leave it out.`,
+      `A point that needs ${t.needs[0]} asks so that yes takes your advice: not "Refuse it?" where you advise only to warn. Its Proposal says: <your advice>. ${t.story.yes} <what happens then>. ${t.story.no} <what happens then>.`] : []),
     ...(t.chapters.length ? [`${first.length ? `A new card has the chapter ${first.join(', ')}` : 'A new card may have no chapter yet'}. Leave out each chapter whose work is not done: one with empty rows is refused.`,
       'The first chapter has its line "Outcome: ". Each chapter ends with its line "Bottom line: ".'] : []),
     ...(t.met && qs.length ? [`Met is ${t.met.join(', ')}. Each one but ${t.met[0]} says why in its Evidence; partly says "${t.partly[0]} <item>; <item>. ${t.partly[1]} <item>."`, 'The column ! holds ! for what the person must see, or nothing.'] : []),
@@ -80,6 +83,7 @@ function skeleton(kind) {
   out.push('---', '# <id> <title>', '', `<!-- What the check asks. Take this comment out.\n${rules(t).map((r) => (r.startsWith(' ') ? r : `- ${r}`)).join('\n')}\n--${'>'}`, '');
   // Every update adds a row; push fills By (src/template/versions.js).
   if ((t.other || []).includes('Versions')) out.push('## Versions', '', ...table(require('./versions.js').HEAD, [['v1', '<YYYY-MM-DD>', 'Card', '', `<what this version is, in at most ${require('./versions.js').WORDS} words>`]]), '');
+  if (t.story) out.push(`## ${t.story.name}`, '', ...t.story.lines.map((l) => `- **${l.label}:** <${l.says}>`), '');
   for (const ch of t.chapters) {
     out.push(`## ${ch.name}`, '');
     if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');

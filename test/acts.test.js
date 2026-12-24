@@ -504,7 +504,8 @@ test('R1.b: a dry run reads, refuses or passes, and writes nothing', async () =>
 // ---------- the records ----------
 
 test('R5.a: the part a bless covers has the hashes SE records for the same card', () => {
-  const cut = { input: sha256(bless.blessedPart(BODY, 'input')).slice(0, 16), output: sha256(bless.blessedPart(BODY, 'output')).slice(0, 16) };
+  const card = require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures', 'acts', 'card.md'), 'utf8');
+  const cut = { input: sha256(bless.blessedPart(card, 'input')).slice(0, 16), output: sha256(bless.blessedPart(card, 'output')).slice(0, 16) };
   assert.deepStrictEqual(cut, { input: '9fa16bfaa0e4dae7', output: '9591357892795737' });
 });
 
@@ -551,8 +552,8 @@ test('R4.a, R5.aa: the evidence of a second look holds no private data either', 
   https.fetch = async (url, init) => { asked.push(init.method); const x = /comments/.test(url) ? [] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };
   Object.assign(process.env, { GH_TOKEN: 'x', FLOW_PROJECT: require('./tmp.js').tmp() });
   try {
-    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'fix', '--evidence', `The page shows ${MAIL} to each reader.`, '--repo', 'o/r']), /line 1 holds an email address.*remedy: /);
-    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'seen', '--evidence', 'The page shows a new word.', '--repo', 'o/r']), /goes to the person anyway.*expected nothing or fix/);
+    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'fix', '--evidence', `The page shows ${MAIL} to each reader.`, '--retold', 'An error has a number, and the yes brings it in.', '--repo', 'o/r']), /line 1 holds an email address.*remedy: /);
+    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'seen', '--evidence', 'The page shows a new word.', '--retold', 'An error has a number, and the yes brings it in.', '--repo', 'o/r']), /goes to the person anyway.*expected nothing or fix/);
   } finally { https.fetch = real; process.env = env; }
   assert.ok(!asked.includes('POST'));
 });
@@ -563,7 +564,7 @@ test('R5.aa: the second look reads the comments too: one may say what the text d
   https.fetch = async (url) => { const x = /comments/.test(url) ? [{ id: 1, body: 'There is no server any more.', user: { login: 'person' }, author_association: 'OWNER', created_at: '2026-12-23T10:00:00Z' }] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };
   Object.assign(process.env, { GH_TOKEN: 'x', FLOW_PROJECT: require('./tmp.js').tmp() });
   console.log = (t) => said.push(t);
-  try { for (const how of [[], ['--json']]) await require('../src/commands/look.js').run(['7', '--repo', 'o/r', ...how]); } finally { https.fetch = real; process.env = env; console.log = log; }
+  try { for (const how of [[], ['--json']]) await require('../src/commands/look.js').run(['7', '--retold', 'An error has a number, and the yes brings it in.', '--repo', 'o/r', ...how]); } finally { https.fetch = real; process.env = env; console.log = log; }
   assert.match(said[0], /There is no server any more\./);
   assert.match(JSON.stringify(JSON.parse(said[1]).comments), /There is no server any more\./);
 });

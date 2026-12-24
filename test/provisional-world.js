@@ -13,6 +13,8 @@ const looks = require('../src/node/runner/merge.js');
 const acts = require('../src/acts.js');
 const act = require('../src/node/act.js');
 const versions = require('../src/template/versions.js');
+const { remarks } = require('../src/template/story.js');
+const told = require('./told.js');
 const { repository } = require('../src/node/repository.js');
 const { shared } = require('../src/node/shared.js');
 const { sync } = require('../src/node/provisional.js');
@@ -60,7 +62,7 @@ async function start(cards, { setting = 'on' } = {}) {
     sh(['add', '-A'], mine); sh(['commit', '-q', '-m', `Build ${n}, ${nth += 1}`], mine); sh(['push', '-q', 'origin', `work/ER1.${n}`], mine);
   };
   w.claim = (n) => act.run(n, 'pull', { ...opts, by: 'a worker session' }, how);
-  w.push = (n, text, { nothing = false } = {}) => act.run(n, 'push', { ...opts, body: versions.stamp(issues[n].body, text, { date: '2026-12-23', event: 'Built', by: '', what: 'The work.' }), built: { nothing, local: () => '' } }, how);
+  w.push = (n, text, { nothing = false } = {}) => act.run(n, 'push', { ...opts, body: versions.stamp(issues[n].body, told(text, ...remarks(issues[n].notes)), { date: '2026-12-23', event: 'Built', by: '', what: 'The work.' }), built: { nothing, local: () => '' } }, how);
   w.build = async (n, files, text) => { const r = await w.claim(n); w.write(n, files); await w.push(n, text || bodyOf(n)); return r; };
   w.request = request;
   w.sync = ({ tree: at, ...o } = {}) => sync(at ? shared(repository({ tree: at, repo: 'o/r' }), { base: 'main', branch: DEV }) : open(), { request, repo: 'o/r', ...o });

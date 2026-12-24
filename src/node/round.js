@@ -32,6 +32,7 @@ const { apart, order } = require('../pull.js');
 const { HELD, UNPROVEN, waitsFor } = require('../merge.js');
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
+const story = require('../template/story.js');
 const sha256 = require('../sha256.js');
 const { idOf } = require('../acts.js');
 const { sameFiles, filesOf } = require('../same-files.js');
@@ -125,13 +126,13 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
   // What the person did to a card counts for its group: they are looking at it.
   const theirs = (g) => { const c = g && own.find((x) => designRule.groupOf(x) === g && (x.marks.parked || x.marks.withPerson || (x.state === 'sent-back' && (x.answer || {}).act === 'send-back' && x.answer.by !== 'tool'))); return c ? `the person marked, parked or sent back #${c.number} of its group ${g}` : ''; };
   const ctx = (c) => ({ visible: settings.visible, byRule: settings.by_rule, unserved: rule.unserved, hasCode: rule.hasCode, each: each(c), group: theirs(designRule.groupOf(c)) });
-  await github.pool(own.filter((c) => c.state === 'wait-input'), github.POOL, async (c) => {
+  await github.pool(own.filter((c) => c.state === 'wait-input' || (c.state === 'wait-output' && story.has(c.body))), github.POOL, async (c) => {
     let got = designRule.judge({ ...c, comments: null }, ctx(c));
     if (got.to === 'look') {
       if (!c.comments && src.api) await github.comments(repo, src.api, c);
       got = designRule.judge({ ...c, comments: c.comments || [] }, ctx(c));
       // Their yes would be for the text of the issue, and not for the newer one that they have just read.
-      if (newer(c.comments)) {
+      if (c.state === 'wait-input' && newer(c.comments)) {
         await deps.fix(repo, c.number, { text: 'A comment says that it replaces the design, and no yes covers a comment. Bring what it says into the text of the issue, look whether it still fits, and hand it in again.', bodySha: sha256(c.body) });
         out.changed += 1;
         out.stay.push([c.number, 'it goes to a worker, not to you: a comment says that it replaces the design, and your yes would not cover it. The worker brings it into the text; write no such comment']);
@@ -147,10 +148,10 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
       did.push(`#${c.number}: its design starts by the rule, for a person would notice nothing (${got.by.by} looked too).`);
     } else if (got.to === 'fix') {
       const remark = got.by.evidence.replace(/\s+/g, ' ');
-      if (designRule.fixes(c) > 0 && !again.includes(c.number)) { out.weak.push({ card: c.number, why: `a second agent found its design weak once more, and nobody but you is asked: ${remark}` }); return; }
-      await deps.fix(repo, c.number, { text: `${got.gaps ? `A second agent (${got.by.by}) read it before the person, and found` : `A person would notice nothing of it, so nobody asks them. The second agent (${got.by.by}) found it wrong or weak`}: ${remark}\n\nRepair the design, and hand it in again.`, bodySha: sha256(c.body) });
+      if (!got.gaps && designRule.fixes(c) > 0 && !again.includes(c.number)) { out.weak.push({ card: c.number, why: `a second agent found its design weak once more, and nobody but you is asked: ${remark}` }); return; }
+      await deps.fix(repo, c.number, { text: `${got.gaps ? `A second agent (${got.by.by}) read it before the person, and found` : `A person would notice nothing of it, so nobody asks them. The second agent (${got.by.by}) found it wrong or weak`}: ${remark}\n\nRepair ${c.state === 'wait-input' ? 'the design' : 'it'}, and hand it in again.`, bodySha: sha256(c.body) });
       out.changed += 1;
-      did.push(`#${c.number}: its design goes back to a worker with the remark of the second look.`);
+      did.push(`#${c.number}: its ${c.state === 'wait-input' ? 'design' : 'result'} goes back to a worker with the remark of the second look.`);
     }
   });
   out.look.sort((a, b) => a.number - b.number);
@@ -385,7 +386,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     free.sessions -= 1;
     const cards = wantLook.map((c) => c.number);
     st.looker = { cards, at: now(), id: null };
-    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} ${wantLook.every((c) => c.state === 'wait-input') ? 'design(s)' : 'issue(s)'} ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
   const wantReply = comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS);
   if (wantReply.length && !st.replier && free.sessions > 0) {

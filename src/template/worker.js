@@ -3,7 +3,7 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, in_base: IN_BASE, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, story: STORY, in_way: IN_WAY, in_base: IN_BASE, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
 const { WORKER: LIVE } = require('../live.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
@@ -66,7 +66,13 @@ which guidance you follow (\`guidance\`).
    Where the format has the list \`### Records\`, the project keeps its decisions as records: name each one that applies to the
    design, as \`${KEPT}\` or \`${REPLACED}\`, with why, in a row \`RC1\`, \`RC2\` and so on; \`check\` names the ones that you left out. One row may name several kept
    ones, with commas. Replace one only where the build also changes its text in the file of the records.
-4. End each chapter with its line \`Bottom line: <one sentence>\`.
+4. End each chapter with its line \`Bottom line: <one sentence>\`. Then write \`## ${STORY.name}\`, the first thing that the person reads, before the
+   Overview: ${STORY.lines.map((l) => `\`- **${l.label}:** <${l.says}>\``).join(', ')}. Write it for somebody who does not know the issue and
+   reads it on a phone: what is different for them, not what you did. At most ${STORY.words} words in a sentence, and no file, test, code name or ID of a row;
+   a command that they type may stand there, in backticks. A build says in it what was built, not what was planned. Did the person write something
+   with their last answer? Then \`- **${STORY.since}:**\` has an item for each remark: \`  - "<three words or more of theirs>": <what became of it>\`.
+   The page adds what their yes does, and your questions. Your choices stand one tap away: so a choice that they would see or notice in their
+   work is a question to them, no choice of yours. So is a look of theirs that a check still lacks. A second agent reads the ${STORY.name} alone and tells it again: what it gets wrong comes back to you.
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed, in at most ${WORDS} words. Write
    no model name anywhere on the card: a session may not.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
@@ -82,9 +88,11 @@ which guidance you follow (\`guidance\`).
 ## What the person decides
 
 - A question that is the person's is a good hand-in: an open point that needs \`decision\`, with its options and, as
-  its Proposal, the one you would take. The person sees it first, and one tap answers it.
+  its Proposal, the one you would take: \`<your advice>. ${STORY.yes} <what happens then>. ${STORY.no} <what happens then>.\`
+  The person sees it first, and one tap answers it. Bless is yes to the question as it stands: so ask it so that yes takes your advice. You advise only to warn?
+  Then ask "Only warn?", and never "Refuse it?".
 - A choice you make yourself is a row of \`### Choices\`: what you chose, the other option in "Instead of", and why. The
-  person sees each row and can overturn it. Write no choice only in the text.
+  person finds each row one tap away and can overturn it. Write no choice only in the text.
 - Never delete a point to pass a check. The push compares: a point of a refused hand-in, or of the card before, that
   is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`.
 

@@ -188,7 +188,7 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   PS2.12. Everything that links goes here, never into prose.
 - **Four chapters**, as `##` headings, in this order: `Overview` (the planner), `Design`, `Implementation` and
   `Field report` (the worker). A chapter is due from a state on: the Overview always, the Design from
-  `se:wait-input`, the other two from `se:wait-output`. No other `##` section, except `## Versions`. Never write
+  `se:wait-input`, the other two from `se:wait-output`. No other `##` section, except `## Versions` and `## Story`. Never write
   `## Bottom line`: the cockpit generates that chapter.
 - **Each chapter** is free text, then its rows, then one line at its end: `Bottom line: <one sentence>`. The
   Overview has a line `Outcome: <one sentence>`.
@@ -224,6 +224,10 @@ cockpit can read. The template's rows and values are se-flow's `src/template/wor
   either. Where a deviation needs outside work, the Point is only its ID (`DV2`), never its text again. The worker
   leaves Disposition empty; the integrator writes the issue that takes it (`#12`, `owner/repo#12`), or `person`
   where it finds none. IDs are `OP1`, `OP2`, ...
+- **Story** (`## Story`, before the Overview): what the person reads first, in their words, with the lines `- **Effect:**`, `- **Today:**`, `- **After:**`, and
+  `- **Since your answer:**` with a line `  - "<their words>": <what became of it>` for each remark of their last answer. At most 25 words in a sentence; no file, test, code name
+  or ID of a row. A hand-in needs it. The page adds what their yes does and what they decide. The Proposal of a point that needs `decision` then says
+  `<your advice>. Yes: <what happens then>. No: <what happens then>.` An issue without a Story shows as before.
 - **A hand-in drops no point.** Each choice, deviation and open point of the issue before, and of each hand-in the check
   refused, is there again, or a row of Choices or Deviations names it (`OP2: <what became of it>`). The same holds for
   a requirement in `serves`. A line the person answered may go. A refused hand-in leaves its points in a comment.

@@ -14,6 +14,7 @@ const TRAVEL = require('../travel.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
+const STORY = require('../template/story.js');
 const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
@@ -1440,12 +1441,12 @@ function startCockpit() {
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
   // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
   // note are for the text the person read: with another text of the line, they are gone.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
+  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, told: Set of the questions opened once, body, says }
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
   function linesOf(k, issue) {
-    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
+    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), told: new Set(), body: null, says: {} });
     const ls = lineState.get(k);
     if (ls.body !== issue.body) {
       const says = SEChecks.sayings(issue.body);
@@ -1493,9 +1494,11 @@ function startCockpit() {
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
-        if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
+        const a = STORY.askedIn(l);
+        if (a) box.replaceChildren(...[...(l.problem ? [['The problem:', l.problem]] : []), ['My advice:', a.advice], ['Yes, with Bless:', a.yes], ['No, with Send back:', a.no]].flatMap(([h, t]) => [el('p', { class: 'parts-head', text: h }), el('p', {}, ...said(t))]));
+        if (l.problem && !a) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
+        box.append(el('p', { class: 'parts-head', text: a ? 'The choice:' : 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
+        if (!a) box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
       }
     } else {
       box.append(el('p', { class: 'meta', text: l.question + (l.kind === 'question' ? ' · Met: ' + (MET_WORD[l.met] || l.met) : '') + (l.important ? ' · important (!)' : '') }));
@@ -1514,11 +1517,13 @@ function startCockpit() {
   function lineRow(k, d, l, last, issue) {
     const st = linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
+    // A question of a story opens with its advice, once.
+    if (STORY.has(issue.body) && SEChecks.isQuestion(l) && !st.told.has(l.id)) { st.told.add(l.id); st.open.add(l.id); }
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
     const fold = el('button', { type: 'button', class: 'fold-btn', 'aria-expanded': String(ln.open), 'aria-controls': 'ln-' + id },
       el('span', { class: 'dot ' + l.colour, role: 'img', 'aria-label': COLOUR_WORD[l.colour] }), el('span', { class: 'lid', text: l.id }),
-      el('span', { class: 'ltext', text: l.kind !== 'point' ? l.question : l.fate ? l.text + ': ' + l.fate : l.text }));
+      el('span', { class: 'ltext' }, ...(STORY.has(issue.body) && l.colour === 'r' ? said(STORY.textOf(l)) : [l.kind !== 'point' ? l.question : l.fate ? l.text + ': ' + l.fate : l.text])));
     const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
     ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
@@ -1569,6 +1574,18 @@ function startCockpit() {
     ln.append(sm, det);
     return ln;
   }
+  // A command that the person types stands in backticks.
+  const said = (t) => String(t).split(/`([^`]+)`/).map((x, n) => (n % 2 ? el('code', { text: x }) : x));
+  // The first screen of an issue (R5.ah): what the agent wrote, what the yes does and what the person decides, a line each.
+  function storyEl(s, review, b) {
+    const line = (id, label, ...say) => el('p', { 'data-line-of': id }, el('b', { text: label + ':' }), ' ', ...say);
+    return el('section', { class: 'story', 'data-section': 'Story' },
+      el('p', { class: 'story-effect', 'data-line-of': 'effect' }, ...said(s.effect)),
+      line('today', 'Today', ...said(s.today)), line('after', 'After', ...said(s.after)),
+      line('yes', 'Your yes', STORY.YES[review]), line('decide', 'You decide', STORY.decides(b.lines).says),
+      ...(s.since.length ? [el('div', { 'data-line-of': 'since' }, el('p', {}, el('b', { text: 'Since your answer:' })),
+        el('dl', {}, ...s.since.flatMap((x) => [el('dt', { text: '\u201c' + x.quote + '\u201d' }), el('dd', {}, ...said(x.text))])))] : []));
+  }
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
@@ -1580,7 +1597,9 @@ function startCockpit() {
     const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
     const ticket = el('div', { class: 'ticket work-item' });
     const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
-    if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
+    // An issue that tells its story opens on it (R5.ah); one from before opens as it did.
+    const story = STORY.of(issue.body);
+    if (vAt >= 0 && !story) ticket.append(versionsEl(all[vAt], comments));
     const base = 'wi-' + d.dataset.key.replace(/[^\w-]/g, '_') + '-';
     const slug = (n) => base + n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const chapter = (name, open, cls) => {
@@ -1592,12 +1611,16 @@ function startCockpit() {
       return body;
     };
     const versions = written('Versions');
-    if (versions) chapter('Versions', false).append(versions);
+    if (versions && !story) chapter('Versions', false).append(versions);
     // The Bottom line: status bar, the lines to answer, the chapter bottom lines.
-    const top = chapter('Bottom line', true, 'bottom-line');
+    const told = story && storyEl(story, review, b);
+    if (told) ticket.append(told);
+    const top = chapter('Bottom line', !story, 'bottom-line');
+    if (story) top.previousSibling.textContent = 'What the agent decided, and its checks';
     const s = b.shares;
     const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
     for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
+    if (story) top.append(el('p', { text: 'You need not answer these. Bless takes them as they are.' }));
     top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[review] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
@@ -1605,18 +1628,17 @@ function startCockpit() {
     const shown = b.lines.filter((l) => l.colour === 'y' || l.colour === 'r');
     const rest = b.lines.filter((l) => !shown.includes(l));
     // An open point the worker wrote beside the table is one too.
+    const asked = story ? shown.filter((l) => l.colour === 'r') : [];
     const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
-    if (shown.length || beside.length) {
-      const box = el('div', { class: 'lines' });
-      for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
-      box.append(...beside);
-      top.append(box);
-    } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
+    const rowsOf = (list) => list.map((l) => lineRow(k, d, l, last[l.id], issue));
+    // What Bless waits for stands in sight, below "You decide"; all else is one tap away.
+    if (asked.length || (story && beside.length)) told.querySelector('[data-line-of="decide"]').after(el('div', { class: 'lines' }, ...rowsOf(asked), ...beside));
+    const below = shown.filter((l) => !asked.includes(l));
+    if (below.length || (beside.length && !story)) top.append(el('div', { class: 'lines' }, ...rowsOf(below), ...(story ? [] : beside)));
+    else if (!story) top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
-      const box = el('div', { class: 'lines' });
-      for (const l of rest) box.append(lineRow(k, d, l, last[l.id], issue));
-      top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), box));
+      top.append(el('details', { class: 'grey-lines' }, el('summary', { text: rest.length + ' ' + words + ' line' + (rest.length === 1 ? '' : 's') }), el('div', { class: 'lines' }, ...rowsOf(rest))));
     }
     const ul = el('ul', { class: 'bls' });
     for (const x of b.bottoms) {
@@ -1625,6 +1647,7 @@ function startCockpit() {
       ul.append(el('li', {}, a, ': ', x.text != null ? x.text : el('span', { class: 'meta', text: 'not yet' })));
     }
     top.append(ul);
+    if (story) { const at = chapter('Versions', false); if (vAt >= 0) at.append(versionsEl(all[vAt], comments)); else at.append(versions || el('p', { class: 'meta', text: 'Not yet.' })); }
     // What a step of the process asked for.
     const work = all.find((x) => x.level === 2 && x.title === 'work' && w.template.other.includes('Work'));
     if (work) { const body = chapter('Work', false); for (const n of work.nodes) body.append(clean(inert(n))); }
@@ -2221,6 +2244,8 @@ function startCockpit() {
     drawn.set(p, o);
     drawActs(d, true);
     p.append(replies || '', newerEl(k), sum);
+    // A story comes before the attributes of its row.
+    p[wi && STORY.has(o.issue.body) ? 'after' : 'before']($('.attrs', d));
     const msg = $('.msg', d);
     if (msg.textContent === UNSEEN) msg.textContent = '';
     const block = writeBlock();
@@ -2874,7 +2899,7 @@ function startCockpit() {
   const typed = loadJson(KEY.typed, { notes: [], lines: [] });
   for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
-  for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
+  for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), told: new Set(), body: null }, l));
   function keepTyped() {
     const some = (x) => Object.keys(x).length > 0;
     const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);

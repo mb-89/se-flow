@@ -94,6 +94,17 @@ button.dictate { border-radius: 50%; color: var(--muted); }
 :is(.ticket, .reply) pre code { background: none; padding: 0; }
 .replies, .summary { border-radius: var(--round-control); }
 
+/* The story: the first screen of an issue. */
+.story { padding-block: var(--space-2) var(--space-3); }
+.story p { margin: 0 0 var(--space-2); }
+.story .story-effect { font-size: var(--text-md); font-weight: var(--strong); line-height: var(--leading-tight); margin-bottom: var(--space-3); }
+.story .lines { margin-bottom: var(--space-3); }
+.story dl { margin: 0; }
+.story dt { color: var(--muted); }
+.story dd { margin: 0 0 var(--space-2); }
+/* What needs no answer looks like it: its buttons come when its line is open. */
+.story ~ .bottom-line details.ln:not([open]):not(:has([aria-pressed="true"])) .row-acts { display: none; }
+
 /* Tables, the same in the documents: a quiet head on a strong line, hairlines between rows, no lines between columns. */
 :is(.ticket, .reply) :is(th, td) { border-bottom: var(--hair) solid var(--line); padding: var(--space-1) var(--space-3); }
 .versions :is(th, td) { padding-inline: var(--space-2); }

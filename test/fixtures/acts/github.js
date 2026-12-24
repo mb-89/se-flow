@@ -4,7 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const body = fs.readFileSync(path.join(__dirname, 'card.md'), 'utf8');
+const told = require('../../told.js');
+
+const body = told(fs.readFileSync(path.join(__dirname, 'card.md'), 'utf8'));
 // As a build hands it in: a hand-in with a measured time is refused (SPEC R4.h). The file keeps its times, for SE recorded the hashes of its text.
 const handedIn = body.replace('Work 41 min, overhead 12 min, lost 9 min: a merge', 'Lost: a merge');
 
