@@ -337,6 +337,11 @@ test('R7: a stop on the top tier goes to the person; a refused push is a stop', 
   assert.strictEqual(await runner.handIn(ctx), 1);
   assert.strictEqual(writes[0][2].withPerson, true);
   assert.match(writes[0][2].note, /^Stopped by the runner: push refused the card: no chapter `Design`/);
+  // The mark is in the tool's own words, whatever the reason holds.
+  const other = stubs(), more = handInCtx({}, { ended: true, is_error: false }, { 'card.md': 'body' });
+  more.ctx.deps = { ...other.deps, push: async () => { throw new Error('one line\n\nand another'); } };
+  await runner.handIn(more.ctx);
+  assert.match(require('../src/draft.js').toolsWords(other.writes[0][2].note), /and another\. The card is back in its queue with the mark with-person/);
 });
 
 test('R7.d: a run without credits releases the card as api-closed: no step up, no with-person', async () => {

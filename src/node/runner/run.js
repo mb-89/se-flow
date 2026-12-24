@@ -413,8 +413,8 @@ async function handInCard(ctx) {
       }
     }
   }
-  // A refusal may quote the agent's text or a file's name.
-  why = unmarked(why);
+  // A refusal may quote the agent's text or a file's name. It stays one paragraph: the tool's own words end with the first one (draft.js toolsWords).
+  why = unmarked(why).replace(/\r?\n\s*\n/g, '\n');
   // A stronger model has the same budget and costs more, so it would come less far.
   const up = how === 'stopped' && kind !== 'budget' && !refusedPush ? higher(c.model) : null;
   if (up) {
