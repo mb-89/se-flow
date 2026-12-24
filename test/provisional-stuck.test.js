@@ -82,8 +82,10 @@ test('R5.z: a line that an issue took away once, and that stands in its newest w
 // Both take the same line away; #1 gets a no, so the line comes back on the shared branch, and #1 writes that it stays.
 const both = async (w) => {
   await w.claim(1); await w.claim(2);
-  w.write(2, { 'shared.txt': 'two\nthree\n', 'b.txt': 'b\n' }); await w.push(2, bodyOf(2));
-  w.write(1, { 'shared.txt': 'two\nthree\n' }); await w.push(1, bodyOf(1));
+  // #1 writes first: a line is of the issue that wrote it first.
+  w.write(1, { 'shared.txt': 'two\nthree\n' });
+  w.write(2, { 'shared.txt': 'two\nthree\n', 'b.txt': 'b\n' });
+  await w.push(2, bodyOf(2)); await w.push(1, bodyOf(1));
   await w.answer(1, 'send back', { text: 'Leave it.' });
   await w.sync();
   await w.build(1, { 'shared.txt': 'one\ntwo\nthree\n', 'a.txt': 'a\n' });
@@ -464,4 +466,22 @@ test('R5.z: a line belongs to the issue that wrote it first: a later squash of a
   await w.answer(1, 'bless');
   await w.look();
   assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1)], ['one\ntwo\nthree\nof 1', 'closed']);
+}));
+
+test('R5.z: a squash holds the work of another issue whole also where that one took a line away that the squash never had', within(issues(2), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo\nthree\nmore\n' });
+  await w.answer(1, 'send back', { text: 'Another word.' });
+  await w.claim(1);
+  w.write(1, { 'shared.txt': 'one\ntwo\nthree\nmuch\n' });
+  await w.push(1, bodyOf(1));
+  await w.claim(2);
+  const m = w.clone('work/ER1.2');
+  sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m);
+  w.put(m, { 'b.txt': 'b\n' }, 'Build 2');
+  sh(['reset', '-q', '--soft', sh(['merge-base', 'origin/main', 'HEAD'], m).trim()], m);
+  sh(['commit', '-q', '-m', 'All of 2'], m);
+  w.send(m, '-f');
+  await w.answer(1, 'send back', { text: 'No.' });
+  await w.sync();
+  await assert.rejects(w.push(2, bodyOf(2)), /changes what no commit of it says: .*shared\.txt "\+ much" of #1/);
 }));

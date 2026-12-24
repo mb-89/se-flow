@@ -94,7 +94,11 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
   // Those of these commits that change no other file.
   const within = (commits, files) => (commits.length ? run(['-c', 'core.quotePath=false', 'log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=%x1e%H', ...commits], { whole: true }).split('\x1e').slice(1).map((t) => t.split('\n').filter(Boolean)).filter(([, ...all]) => all.length && all.every((f) => files.has(f))).map(([x]) => x) : []);
   const add = (into, map, sign = 1) => { for (const [key, n] of map) into.set(key, (into.get(key) || 0) + sign * n); };
-  const holds = (map, part) => { const words = [...part].filter(([key, n]) => n && isWord(key) && isText(key)); return words.length > 0 && words.every(([key, n]) => Math.sign(map.get(key) || 0) === Math.sign(n) && Math.abs(map.get(key)) >= Math.abs(n)); };
+  // Whether a change holds this one whole. A line that this one takes away may be one that `at` never had.
+  const holds = (map, part, at) => {
+    const words = [...part].filter(([key, n]) => n && isWord(key) && isText(key)), adds = words.some(([, n]) => n > 0);
+    return words.length > 0 && words.every(([key, n]) => ((map.get(key) || 0) * Math.sign(n) >= Math.abs(n)) || (n < 0 && adds && !count(at, key)));
+  };
 
   // By the commit that was read: `own`, what may go in, and `read`, what must; `last`: whether its last own commit with a line adds it (1) or takes it away (-1).
   // `free`: what needs no yes; `since`: the place of its newest join on the shared branch.
@@ -135,8 +139,8 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
       const went = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).out || Infinity;
       const before = new Map();
       for (const y of may) if (y.written <= went) add(before, y.map);
-      const same = may.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map));
-      if (!same && !holds(before, x.map)) continue;
+      const same = may.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map, head));
+      if (!same && !holds(before, x.map, head)) continue;
       const theirs = new Map([...x.map].filter(([key, n]) => !may.some((y) => y.written > went && Math.sign(y.map.get(key) || 0) === Math.sign(n))));
       // A copy that it took back later is no word against their line.
       const less = (into) => { for (const [key, n] of theirs) { const had = into.get(key) || 0; if (had * n > 0) into.set(key, Math.abs(n) >= Math.abs(had) ? 0 : had - n); } };

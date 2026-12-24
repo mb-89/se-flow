@@ -13,8 +13,8 @@ const { sh } = require('./actions.js');
 const { DEV, DESIGN, bodyOf, start } = require('./provisional-world.js');
 const [FROM, TO] = (process.env.FLOW_SEEDS || '1-4').split('-').map(Number);
 const STEPS = Number(process.env.FLOW_STEPS || 24);
-// The setting `visible` of the world names it.
-const SEEN = 'README.md';
+// Nobody sees the other files, so the rule takes a build of a blessed design that leaves this one alone.
+const SEEN = 'README.md', RULES = { visible: `!*.txt ${SEEN}` };
 const FILES = ['f.txt', 'g.txt', 'shared.txt', SEEN];
 // What the dice alone would seldom bring: each story has one of these, with other events between its steps. A and B are two issues; `near` puts the line beside
 // one of the other.
@@ -107,7 +107,7 @@ async function play(seed) {
     if (what === 'red' && w.tip('main') !== main) flag('red: main moved though the check is red');
     return said;
   };
-  const look = async (what = 'look') => { w.shift += 2000; const t = await watched(what, () => w.look()); log.push('  look: ' + t.split('\n').join('\n        ')); return t; };
+  const look = async (what = 'look') => { w.shift += 2000; const t = await watched(what, () => w.look(RULES)); log.push('  look: ' + t.split('\n').join('\n        ')); return t; };
   const push = async (n, tries = 0) => {
     // The design as it stands on the issue.
     const line = /## Design[\s\S]*?(Bottom line:[^\n]*)/.exec(w.issues[n].body);
@@ -148,7 +148,7 @@ async function play(seed) {
     let i = 0; const was = numbers.map((n) => wordsOf(n).length);
     w.fails = (m) => { if (hits(m)) i += 1; return i > k && (hits(m) || k) ? [404, { message: 'the machine is gone' }] : null; };
     log.push(`  (${what} dies after ${k} requests)`);
-    try { log.push('  ' + JSON.stringify(what === 'sync' ? (await w.sync()).did : await w.look())); } catch (e) { log.push(`  died: ${e.message.slice(0, 160)}`); } finally { w.fails = null; }
+    try { log.push('  ' + JSON.stringify(what === 'sync' ? (await w.sync()).did : await w.look(RULES))); } catch (e) { log.push(`  died: ${e.message.slice(0, 160)}`); } finally { w.fails = null; }
     numbers.forEach((n, k) => { if (wordsOf(n).slice(was[k]).some((t) => /Accepted by the rule/.test(t))) allow(n); });
   };
   try {
