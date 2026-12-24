@@ -77,7 +77,7 @@ function roadMap(p) {
   let landed = false;              // all of the map is there, or the person scrolls by themselves: from here on only still() moves the page
   let again = null;                // where the person left for MVP, with Answer: { pick, open, more, top: of the list, y: of the page }
   let back = null;                 // { from, to }: where the page stood before the sheet moved it, and where it stands since
-  let timer = null, last = 0, pressed = false;
+  let timer = null, last = 0, pressed = false, missed = false;
   const more = new Set();          // the lists shown in full
   const wide = () => getComputedStyle(sheet).position !== 'fixed'; // the sheet stands beside the map
 
@@ -417,6 +417,9 @@ function roadMap(p) {
   // Draws only where something it shows has changed, not under a finger, and not more often than a person can follow.
   function draw() {
     if (timer || pressed || plan.hidden) return;
+    // Off the screen it has no width, and no word would fit: it draws once it has one.
+    missed = !root.clientWidth;
+    if (missed) return;
     const wait = last + DRAW_MS - performance.now();
     if (wait > 0) { timer = setTimeout(() => { timer = null; draw(); }, wait); return; }
     last = performance.now();
@@ -475,7 +478,7 @@ function roadMap(p) {
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { if (pressed) setTimeout(() => { pressed = false; draw(); }, CLICK_MS); }, true);
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && pick && !plan.hidden && !document.querySelector('dialog[open]')) shut(); });
   // Another width shows at once: the old drawing may not fit into it.
-  new ResizeObserver(() => { if (data && map.clientWidth && map.clientWidth !== width) { atOnce(); draw(); } }).observe(root);
+  new ResizeObserver(() => { if (root.clientWidth && (missed || (data && map.clientWidth !== width))) { atOnce(); draw(); } }).observe(root);
 
   return {
     draw,
