@@ -170,14 +170,18 @@ function handedHead(comments) {
 
 // ---------- what comes after a merge that did not go ----------
 
-// A question of the tool to the person.
-const isAsked = (c) => def.github.bots.includes((c.user || {}).login) && String(c.body || '').startsWith(WAITS);
+// A question to the person that the tool wrote: its own, or that of a worker, which goes out with the token of a person (`release --asks`).
+const isAsked = (c) => answers.ofTool(c) && String(c.body || '').startsWith(WAITS);
+// Why nobody builds a design ahead that a worker gave back with a question, or ''.
+const openQuestion = (comments) => (waitsFor(comments) ? 'a worker asked the person something about it, and nobody has answered yet' : '');
+const byBot = (c) => def.github.bots.includes((c.user || {}).login);
 
 // The state that the newest word of the tool gives an output, '' where the newest word is not the tool's. A card that is in two states was left between
 // them, for the word stands before the labels.
 function toolSays(comments) {
   for (const c of (comments || []).filter(answers.trusted).reverse()) {
-    if (isAsked(c)) return 'wait-output';
+    // The question of a worker is about a design.
+    if (isAsked(c)) return byBot(c) ? 'wait-output' : '';
     const r = answers.parse(c);
     if (r) return r.tab === 'output' && byTool(r) ? (r.act === 'send-back' ? 'sent-back' : 'done') : '';
   }
@@ -279,4 +283,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion };

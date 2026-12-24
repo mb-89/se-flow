@@ -32,6 +32,24 @@ test('R5.af: a comment waits for an answer only where the person wrote it, plain
   assert.ok(!asks('se:wait-input', [by({ author_association: 'NONE', user: { login: 'stranger' } }, 'Why?')]), 'a stranger starts nothing');
 });
 
+const asked = (at = c('se:build', [yes('input')])) => person(acts.steps(at, 'ask', { role: 'agent', text: 'May the old branch go? I propose: yes.' }).steps.find((s) => /comments$/.test(s.path)).body.body);
+
+test('R5.af, R5.y: an issue that came back with a question of its worker is built ahead by nobody until the person answers; a provisional build asks nothing', () => {
+  const merge = require('../src/merge.js');
+  const plan = require('../src/plan.js');
+  const { defaults } = require('../src/settings.js');
+  const settings = { ...defaults(), provisional: 'on' };
+  const q = asked();
+  const waits = c('se:wait-input', [yes('input'), q]);
+  const pulls = (x) => engine.guards['the setting provisional lets it'](x, { settings, plan: plan.build([x]) });
+  assert.strictEqual(merge.waitsFor(waits.comments), 'May the old branch go? I propose: yes.', 'the question goes out with the token of a person');
+  assert.match(pulls(waits), /a worker asked the person something/);
+  assert.throws(() => acts.steps(waits, 'pull', { role: 'agent', by: 'a worker', provisional: 'on', comments: waits.comments }), /a worker asked the person something/);
+  assert.strictEqual(pulls(c('se:wait-input', [yes('input'), q, yes('input')])), null, 'their answer frees it');
+  assert.strictEqual(pulls(c('se:wait-input', [tool('Handed in (wait-input).')])), null);
+  assert.throws(() => acts.steps(c('se:build', [], ['se:provisional']), 'ask', { role: 'agent', text: 'May I?' }), /is a provisional build.*decide it yourself, and write what you chose as a row of ### Choices/);
+});
+
 test('R5.af: a build that needs a word of the person goes back to them with its question; their bless starts it again', () => {
   const at = c('se:build', [yes('input')]);
   assert.throws(() => acts.steps(at, 'ask', { role: 'agent', text: ' ' }), /the question is empty/);

@@ -29,7 +29,7 @@ const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
-const { HELD, UNPROVEN } = require('../merge.js');
+const { HELD, UNPROVEN, waitsFor } = require('../merge.js');
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -48,6 +48,10 @@ const SESSION = 'session:';
 const [WAIT_S, LOOK_S, CALL_S, CUT_S] = [30, 10, 50, 55];
 // A call with `wait` does the whole round so often, also while the run goes on: the reports of workers wait for nothing.
 const ROUND_MIN = 10;
+// A merge without a check ends in a minute, and one with a check in half an hour (31 minutes on average in SE, 24 Dec 2026), one after the other. So a
+// call waits for a run that began at most SOON_MIN ago. For an older one the integrator ends its turn, and looks again after MERGE_MIN: the run needs nobody.
+const [SOON_MIN, MERGE_MIN] = [3, 20];
+const AWAY = `${WORKFLOWS.merge.name} works on GitHub by itself, one check after the other: set your timer to ${MERGE_MIN} minutes with the message "${WORKFLOWS.merge.name} is on its way: ask for a round.", and end your turn. Such a look does not count as one without work.`;
 // So long GitHub may take to list a run that was started.
 const LISTED_MIN = 5;
 // So many sessions that end on a card with no claim are no accident: what stops them stops the next one too.
@@ -189,7 +193,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!got.ended && !news) {
       const what = st.merging ? WORKFLOWS.merge.name : 'the check of the sign-in';
       const min = Math.round((now() - on.at) / MIN);
-      return { repo, did: [`${what} is ${(got.run || {}).status === 'queued' ? 'still waiting to start' : 'still running'} (run ${on.id}, started ${min} min ago).`], start: [], look: [], archive: [], released: [], tell: [], waits: '', then: `Still running: call round with wait again, now.`, idle: false };
+      return { repo, did: [`${what} is ${(got.run || {}).status === 'queued' ? 'still waiting to start' : 'still running'} (run ${on.id}, started ${min} min ago).`], start: [], look: [], archive: [], released: [], tell: [], waits: '', then: st.merging && now() - on.at >= SOON_MIN * MIN ? AWAY : `Still running: call round with wait again, now.`, idle: false };
     }
   }
   const did = [];
@@ -306,9 +310,12 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A card that has moved on since has no lost start.
   for (const n of Object.keys(st.lost)) if (anew.includes(Number(n)) || !ready.some((x) => x.number === Number(n))) delete st.lost[n];
   const released = [];
+  // The designs that a worker gave back with a question to the person: nobody builds them ahead.
+  const asks = new Set();
   const again_ = {};
   for (const n of new Set([...open.map((x) => x.number), ...anew.filter((x) => by.has(x))])) {
     const gave = gaveUp(await read(by.get(n)));
+    if (by.get(n).state === 'wait-input' && waitsFor(by.get(n).comments)) { asks.add(n); continue; }
     const lost = st.lost[n] || [];
     if (lost.length >= LOST) { released.push({ card: n, why: `${lost.length} sessions started on it and ended with no claim (${lost.join(', ')}); the last one says why` }); continue; }
     if (!gave) continue;
@@ -317,7 +324,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A card that no round looked at now keeps its word: it may be on its way.
   st.again = { ...Object.fromEntries(Object.entries(st.again).filter(([n]) => by.has(Number(n)) && !open.some((x) => x.number === Number(n)))), ...again_ };
   // What only the integrator hears stands in `released`, and not in `tell`.
-  const want = open.filter((x) => !released.some((r) => r.card === x.number));
+  const want = open.filter((x) => !asks.has(x.number) && !released.some((r) => r.card === x.number));
   let shut = '';
   // The check of the sign-in is on its way: the cards of the API box wait for it.
   let asking = false;
@@ -481,15 +488,16 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   if (seen.red) tell.push(...seen.red.filter((x) => !st.red.includes(x.id)).map(red.told));
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   // What comes next, so that the integrator judges nothing. A round that would only find the same again is not asked for.
-  const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', (merging || asking) && 'wait'].filter(Boolean).join(', ');
+  const far = !!merging && now() - merging.at >= SOON_MIN * MIN;
+  const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', ((merging && !far) || asking) && 'wait'].filter(Boolean).join(', ');
   const handOver = old && !Object.keys(st.sessions).length;
   const tidy = done.length ? 'Archive the sessions of "archive".' : '';
   // It ends each turn with one timer. How it counts hangs on its workers.
-  const rest = `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
+  const rest = far ? AWAY : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
   const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}The tool on ${ref} is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
     start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
     !say ? rest
-      : merging || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
+      : (merging && !far) || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.

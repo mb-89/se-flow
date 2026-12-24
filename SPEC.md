@@ -486,7 +486,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   Nothing wakes the integrator when a merge ends. So each answer says in `then` what comes next: one more round, with `wait`
   where a merge is on its way, or the end of the turn. A cloud session cuts a call after 60 s, so each call answers before: a round
   with `wait` waits half a minute, and says that the merge has ended, and does the next steps, or that it still runs, and asks for the next
-  call. A call that was cut may come again with the same words: no run starts twice, no worker is named twice, and what nobody heard is said again. It works no card: one that was sent
+  call. That goes on for three minutes. A merge with a long check needs hours for some results, and nobody has to watch it: then the round names a
+  timer of 20 minutes, and such a look does not count as one without work. A call that was cut may come again with the same words: no run starts twice, no worker is named twice, and what nobody heard is said again. It works no card: one that was sent
   back `sent_back_limit` times goes to a worker on the next stronger model. Neither the integrator nor the dispatcher uses a
   shell in any step. (UC6)
 - h. Two builds that change the same file are named before both run. `round` looks at the open cards whose design is blessed or whose build runs. For each file that

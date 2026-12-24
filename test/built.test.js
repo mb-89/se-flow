@@ -54,6 +54,15 @@ test('R4.f: a contract changes only where D2 names it: a block goes by its quote
   assert.match(say(null)[0], /changed in `package`, `vc\/read`, `#Result`,/);
 });
 
+test('R4.f, R5.af: what the person saw with their yes frees a file outside `where`, and no contract', () => {
+  const o = { files: [file('a/c.cue'), file('b/far.go')], texts: { 'a/c.cue': { before: '"vc/read": 1\n', after: '"vc/read": 2\n' } }, contracts: ['a/c.cue'] };
+  const say = (seen) => problemsOf(card('[a/]', { d2: '' }), built(), { ...o, seen });
+  assert.strictEqual(say([]).length, 2);
+  const [one, ...none] = say(['a/c.cue', 'b/far.go']);
+  assert.match(one, /^the contract `a\/c\.cue` changed in `vc\/read`/);
+  assert.deepStrictEqual(none, []);
+});
+
 test('R4.e, R4.f: a test of the Design that was never red on the base needs a deviation; a design with no test has nothing to run', () => {
   const c = card('[test/]', { tests: TESTS });
   const texts = { 'test/new.test.js': { after: 'one\n\ntwo' }, 'test/old.test.js': { after: 'b\nc' } };

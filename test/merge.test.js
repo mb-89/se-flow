@@ -257,6 +257,15 @@ test('R6.e: `work` names only what an agent can do now, and stays empty where ev
   const gave = [yes('input', BODY, 1), word('Released: the person must say it (session:session_a). The card is back in its queue.', 2)];
   assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave })], [look]), {}, 'a worker gave it back, and no round starts it before a word');
   assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave.slice(0, 1) })], [look]), { 'o/r': 1 });
+  // A list of issues brings no comments of one that is ready: they are asked for, where nothing else is work for sure.
+  const bare = (n) => card.fromIssue({ ...issue(n, []), body: BODY, comments: 1 }, { repo: 'o/r' });
+  const asks4 = [];
+  const read = (cards, last) => workOf({ plan: plan.build(cards, { repo: 'o/r' }), repo: 'o/r', api: async (m, p) => { if (/issues\/\d+\/comments/.test(p)) { asks4.push(p); return [last]; } return /runs/.test(p) ? { workflow_runs: [look] } : []; } }, values, values, now);
+  assert.deepStrictEqual(await read([bare(5)], gave[1]), {}, 'its design was given back');
+  assert.deepStrictEqual(await read([bare(5)], word('Claimed by it (design).', 2)), { 'o/r': 1 });
+  asks4.length = 0;
+  assert.deepStrictEqual(await read([bare(5), mk(6, '', { text: BODY })], gave[1]), { 'o/r': 2 });
+  assert.deepStrictEqual(asks4, [], 'another card is work for sure, so nothing is read');
 });
 
 test('R5.p: an output that went back after its yes asks for a second one, with why, and what is different since', () => {

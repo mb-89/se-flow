@@ -107,8 +107,16 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
   const of = plan.nameOf;
   const add = (cards) => { for (const c of cards) out[of(c)] = (out[of(c)] || 0) + 1; };
   const open = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open);
-  // One that a worker gave back waits for a word, and no round starts it before that.
-  add(forAgents(plan, values).order.map((x) => x.card).filter((c) => !gaveUp(c)));
+  // One that a worker gave back, or with a question to the person, waits for a word, and no round starts it before that. Its comments say it. They are
+  // read only where no other card of the repository is work for sure.
+  const known = (c) => c.comments || !c.commentCount;
+  const free = (c) => !gaveUp(c) && !(c.state === 'wait-input' && merge.waitsFor(c.comments));
+  const mine = forAgents(plan, values).order.map((x) => x.card);
+  for (const r of new Set(mine.map(of))) {
+    const cards = mine.filter((c) => of(c) === r && !(known(c) && !free(c)));
+    if (api && !cards.some(known)) await github.pool(cards, github.POOL, (c) => github.comments(r, api, c));
+    add(cards.filter(free));
+  }
   add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
   // A comment of the person that nobody has answered (src/said.js) is work too. It changed its issue, so only what changed lately is read.
   const wrote = async (cards, r) => {

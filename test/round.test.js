@@ -313,6 +313,22 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
   await h.go({ wait: true, clock: { now: () => 0, sleep: async () => assert.fail('nothing to wait for') } });
 });
 
+test('R6.g: a merge whose check takes long is waited for three minutes; then the integrator gets a timer and ends its turn, and the merge needs nobody', async () => {
+  const merges = [];
+  const h = hub([[1, ['se:accepted']]], { merges, settings: { merge: 'on' } });
+  await h.go();
+  merges[0].status = 'in_progress';
+  const clock = () => { let t = 0; return { now: () => t, sleep: async (s) => { t += s * 1000; } }; };
+  const call = (min) => h.go({ wait: true, clock: clock(), now: () => NOW + min * 60000 });
+  assert.match((await call(1)).then, /^Still running: call round with wait again, now\.$/);
+  let calls = 0;
+  for (let min = 1; ; min += 0.5) { calls += 1; if (!/again, now/.test((await call(min)).then)) break; }
+  assert.ok(calls <= 6, `${calls} calls, and not one each half minute for as long as a check takes`);
+  for (const min of [4, 24]) assert.match((await call(min)).then, /^flow-merge works on GitHub by itself, .*set your timer to 20 minutes with the message "flow-merge is on its way: ask for a round\.", and end your turn\. Such a look does not count as one without work\.$/, `after ${min} min, also from a whole round`);
+  merges[0].status = 'completed'; merges[0].conclusion = 'success'; h.issues.get(1).state = 'closed';
+  assert.match((await call(44)).then, /^Go on with your timer: no worker/);
+});
+
 test('R5.o, R6.g: a first round on a repository with hundreds of cards that wait stays short: the outputs whose work the base holds stand in one line, each other cause in one', async () => {
   const at = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
@@ -604,6 +620,17 @@ test('R5.af, R6.g: a comment of the person on an issue that waits for them is wo
   const done = await h.go();
   assert.match(done.archive[0].why, /its answer is over: /);
   assert.deepStrictEqual(done.start, []);
+});
+
+test('R5.af, R5.y: with the setting provisional on, the round starts no build of an issue whose worker asked the person, and one again after their answer', async () => {
+  const b = issue(0, []).body;
+  const q = { ...OWNER, id: 43, created_at: ago(10), body: 'Waits for you: May the old branch go? I propose: yes.\n\n<!-- flow:tool -->' };
+  const h = hub([[1, ['se:wait-input'], { comments: [blessed(b), q] }], [2, ['se:wait-input'], { comments: [] }]], { settings: { provisional: 'on' } });
+  assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [2]);
+  assert.doesNotMatch((await h.go()).tell.join('\n'), /#1/);
+  h.notes.get(1).push({ ...blessed(b), id: 44, created_at: ago(1) });
+  h.issues.get(1).labels = h.issues.get(2).labels.map((l) => (l.name === 'se:wait-input' ? { name: 'se:input-blessed' } : l));
+  assert.deepStrictEqual((await h.go({ started: '2=session_b' })).start.map((x) => x.card), [1]);
 });
 
 test('R5.af: a session that left no answer is followed by one more, then the person hears it', async () => {

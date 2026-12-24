@@ -99,7 +99,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
 test('R6.e: an integrator ends each turn with one timer, looks then for work and at its workers, and closes itself after the last look with neither', () => {
   const t = text('integrator');
   all(t,
-    /9\. Was it your last look, .*\(the last is timer 4 of 4\. A look with a worker at work does not count, .* yes: go to 12; no: go to 10\./,
+    /9\. Was it your last look, .*\(the last is timer 4 of 4\. A look with a worker at work, or with a merge on its way, does not count, .* yes: go to 12; no: go to 10\./,
     /10\. Set one timer to yourself, unless the person said otherwise \(another time, more looks, none, stay open\)\. .*send_later with delay_minutes 45 and the message "Timer 1 of 4: look for work\."/,
     /Each message that comes before it starts a round, also a worker's word that it has claimed/,
     /Never two at a time: .*mcp__claude-code-remote__delete_trigger and the trigger_id .*, and do the round: the person may have answered/,

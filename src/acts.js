@@ -212,7 +212,7 @@ function judged(card, body, branch, to, o) {
   const judge = (r) => {
     const texts = {};
     for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: textIn(r[k]) }; }
-    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r).filter((f) => !had(r).includes(f.filename)), moved: r.moved, texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
+    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), seen: had(r), moved: r.moved, texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
   };
   return { reads, judge, files };
 }
@@ -301,7 +301,7 @@ const ACTS = {
     // The git steps come first: one that fails leaves the card's labels as they were, with no dead claim.
     const steps = [];
     if (t.to === 'build' && (step ? card.state === 'ready' : ahead || card.state === 'input-blessed')) {
-      const off = ahead && provisional.off(card, o.provisional);
+      const off = ahead && (provisional.off(card, o.provisional) || merge.openQuestion(o.comments));
       if (off) throw refuse(`#${n} is wait-input: it waits for the person, and nobody builds it ahead, for ${off}`, 'a design with their yes, or one that the setting provisional lets a session build', 'take another card (node flow.html pull --as agent)');
       // The guard "bless fits body": the newest bless covers the body as it stands. A step has no design to bless.
       const r = answers.newest(o.comments);
@@ -491,6 +491,7 @@ const ACTS = {
   // what the worker proposes, and the build starts again with it.
   ask(card, o) {
     const t = transition(card.state, 'lease ends', 'tool', 'wait-input');
+    if (card.marks.provisional) throw refuse(`#${card.number} is a provisional build, and the person has not read its design yet`, 'a build of a blessed design', 'decide it yourself, and write what you chose as a row of ### Choices: they read it with the result');
     if (!String(o.text || '').trim()) throw refuse('the question is empty', 'what you need to know, and what you propose', 'write both in at most three sentences');
     return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]), comment(card.number, `${merge.WAITS}${require('./card.js').unmarked(String(o.text).trim())}\n\nBless it, and the build goes on as proposed here. Send it back with a word for another way. The design is the one that you blessed.`)] };
   },

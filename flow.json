@@ -285,7 +285,6 @@
       "reserved": true
     },
     {
-
       "from": "wait-input",
       "to": "input-blessed",
       "act": "pass",

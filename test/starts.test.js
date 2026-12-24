@@ -333,6 +333,10 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
   ends();
   r.now += 5 * MIN;
   assert.match(await r.look(), /has looked at #5, and neither the cards nor the settings nor the tool has changed since/);
+  // A run that was killed has not looked at all: nobody may take the result for merged.
+  r.runs['flow-merge.yml'][0].conclusion = 'cancelled';
+  assert.match(await r.look(), /The last flow-merge ended early \(cancelled\)\. #5 has the yes and may not be merged yet: a new one starts by itself, an hour after that one began at the latest\./);
+  r.runs['flow-merge.yml'][0].conclusion = 'success';
   r.issues.push(waiting(7, 'se:wait-output', r.now));
   assert.match(await r.look(), /It merges what the person blessed, once its check is green: #5\. It only looks at #7, which nobody has blessed: such an output waits for the person/, 'an output may need no yes: the merge judges it');
   ends();

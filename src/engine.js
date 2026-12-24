@@ -61,7 +61,8 @@ const guards = {
   'it was sent back': (c) => (sentBack(c) ? null : 'the newest answer is no send back'),
   'nobody has blessed its design': (c) => (c.marks.provisional && c.comments && !/^bless/.test((c.answer || {}).act) ? null : 'its design has a yes'),
   // A build that does not wait for the yes to its design (SPEC R5.y).
-  'the setting provisional lets it': (c, ctx) => provisional.off(c, ctx && ctx.settings && ctx.settings.provisional) || null,
+  // A design that came back with a question of its worker is built by nobody before the answer; where its comments are not read, the round and the claim read them.
+  'the setting provisional lets it': (c, ctx) => provisional.off(c, ctx && ctx.settings && ctx.settings.provisional) || require('./merge.js').openQuestion(c.comments) || null,
   // Git knows it, and no card does.
   'its work was merged by hand': () => 'only node flow.html provisional finds such work',
   'bless fits body': (c) => {

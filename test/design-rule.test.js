@@ -28,6 +28,11 @@ const CTX = { visible: 'README.md docs/ se/page/', byRule: 'on', unserved: (l) =
 const says = (c, o = {}) => { const j = rule.judge(c, { ...CTX, ...o }); return `${j.to}: ${j.why}`; };
 const front = (key, value) => (new RegExp(`^${key}: `, 'm').test(GOOD) ? GOOD.replace(new RegExp(`^${key}: .*$`, 'm'), `${key}: ${value}`) : GOOD.replace('refs:', `${key}: ${value}\nrefs:`));
 
+test('R5.aa, R5.af: a question that a worker asked with the token of the person stops the rule, until they answer', () => {
+  const q = acts.steps(card.fromIssue(issue(7, ['se:build'], { body: GOOD }), { comments: [] }), 'ask', { role: 'agent', text: 'May the old branch go? I propose: yes.' }).steps.find((s) => /comments$/.test(s.path)).body.body;
+  assert.strictEqual(says(mk(GOOD, [claim, handed, look(GOOD), { ...at(4), body: q }])), 'wait: the tool asked the person about it');
+});
+
 test('R5.aa: a design that nobody would notice, that asks nothing and serves something starts by the rule', () => {
   assert.strictEqual(says(mk()), 'pass: ');
   assert.strictEqual(rule.judge(mk(), CTX).by.by, 'session:second');
