@@ -1,0 +1,306 @@
+// The flow without GitHub (SPEC R10.e, R10.f, R10.g): one issue goes the whole way over each store, with the acts, the order and the merge that a
+// project on GitHub has, and with a real Git repository and a real check. Nothing may leave the machine.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+const { tmp } = require('./tmp.js');
+const { sh } = require('./actions.js');
+const { DESIGN, bodyOf } = require('./provisional-world.js');
+const versions = require('../src/template/versions.js');
+const settings = require('../src/settings.js');
+const store = require('../src/store/store.js');
+const { memory } = require('../src/store/memory.js');
+const { remote } = require('../src/store/remote.js');
+const { folder } = require('../src/node/local/folder.js');
+const { serve } = require('../src/node/local/program.js');
+const { none } = require('../src/node/local/none.js');
+const { flow } = require('../src/node/local/index.js');
+
+// Nothing of a test leaves the machine: a connection to another one fails the test, and so does a program that would make one.
+const left = [];
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...a) {
+  const o = Array.isArray(a[0]) ? a[0][0] : a[0];
+  if (o && typeof o === 'object' && !o.path && !['127.0.0.1', 'localhost'].includes(o.host)) { left.push(`${o.host}:${o.port}`); throw new Error(`a connection to ${o.host}`); }
+  return connect.apply(this, a);
+};
+const bin = tmp(), asked = path.join(bin, 'asked');
+for (const p of ['gh', 'curl', 'ssh', 'leak']) fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho "${p} $*" >> ${asked}\nexit 1\n`, { mode: 0o755 });
+// Where git would ask GitHub, it starts `leak` instead, and it reaches nothing else but files.
+Object.assign(process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: 'file:ext' });
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_REPOSITORY']) delete process.env[k];
+test.afterEach(() => { assert.deepStrictEqual(left.splice(0), []); assert.ok(!fs.existsSync(asked), fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8') : ''); });
+
+const STORES = {
+  memory: async () => { const k = memory(); return { at: (from) => store.open(k, { from }), end: async () => {} }; },
+  folder: async (dir) => {
+    const at = (from) => store.open(folder(dir, { every: 30 }), { from });
+    const program = await serve(at('page'));
+    return { at: (from) => (from === 'page' ? remote(program.address) : at(from)), end: () => program.close() };
+  },
+};
+
+const VALUES = { ...settings.defaults(), visible: 'README.md' };
+// A project with a remote that nobody may ask, its base checked out, and the three doors to the store: the page, a command, the program.
+async function world(kind, { check = 'test ! -e bad.txt', values = VALUES } = {}) {
+  const home = tmp(), dir = path.join(home, 'project'), beside = path.join(home, 'project.issues');
+  sh(['init', '-q', '-b', 'main', dir]);
+  for (const [k, v] of [['user.name', 'p'], ['user.email', 'p@example.com'], ['remote.origin.url', 'https://github.com/o/r.git'], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], [`url.ext::${path.join(bin, 'leak')} .insteadOf`, 'https://github.com/']]) sh(['config', k, v], dir);
+  const w = { dir, beside, git: (...a) => sh(a, dir), said: [] };
+  w.commit = (files, message) => { for (const [f, t] of Object.entries(files)) { if (t == null) fs.rmSync(path.join(dir, f)); else fs.writeFileSync(path.join(dir, f), t); } w.git('add', '-A'); w.git('commit', '-q', '-m', message); };
+  w.commit({ 'README.md': 'the project\n' }, 'base');
+  const s = await STORES[kind](beside);
+  const merger = none({ dir, folder: beside, check });
+  const over = (from, connection) => flow({ store: s.at(from), connection, settings: values });
+  Object.assign(w, { store: s.at('command'), page: over('page', none({ dir })), agent: over('command', none({ dir })), program: over('program', merger) });
+  w.look = async () => { const out = await w.program.look((t) => w.said.push(t)); return { ...out, said: w.said.splice(0).join('\n') }; };
+  w.at = async (n) => { const i = await w.store.read(n); return i.state === 'closed' ? 'closed' : i.labels.filter((l) => l !== 'se:package').sort().join(' '); };
+  w.built = (n, text = bodyOf(n)) => ({ body: text });
+  // An agent works on the branch of its claim, in the project's own checkout, and leaves the base checked out.
+  w.work = (n, files) => { w.git('checkout', '-q', `work/ER1.${n}`); w.commit(files, `Build ${n}`); w.git('checkout', '-q', 'main'); };
+  w.stamp = async (n, text, event) => versions.stamp((await w.store.read(n)).body, text, { date: '2026-12-24', event, by: '', what: 'The work.' });
+  // Up to a build that waits for the person.
+  w.upTo = async (n, files) => {
+    await w.agent.act(null, 'create', { body: DESIGN(bodyOf(n)) });
+    await w.page.act(n, 'plan');
+    await w.agent.act(n, 'pull');
+    await w.agent.act(n, 'push', { body: DESIGN(bodyOf(n)) });
+    await w.page.act(n, 'bless');
+    await w.agent.act(n, 'pull');
+    w.work(n, files);
+    await w.agent.act(n, 'push', { body: await w.stamp(n, bodyOf(n), 'Built') });
+  };
+  w.end = async () => { merger.close(); await s.end(); };
+  return w;
+}
+const within = (kind, run, o) => async () => { const w = await world(kind, o); try { await run(w); } finally { await w.end(); } };
+
+// The same words with the same name for each commit and each time, in the order in which they come.
+function plain(x) {
+  const names = new Map();
+  return JSON.parse(JSON.stringify(x).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TIME').replace(/\b[0-9a-f]{40}\b|`[0-9a-f]{7}`/g, (m) => { const k = m.replace(/`/g, '').slice(0, 7); if (!names.has(k)) names.set(k, `commit ${names.size + 1}`); return names.get(k); }));
+}
+
+// ---------- the whole way ----------
+
+async function wholeWay(w) {
+  const states = [], seen = async (what) => states.push(`${what}: ${await w.at(1)}`);
+  const design = DESIGN(bodyOf(1));
+  const put = await w.agent.act(null, 'create', { body: design });
+  assert.strictEqual(put.number, 1);
+  await seen('put in');
+  assert.strictEqual((await w.agent.next()).next, null, 'nobody planned it yet');
+  await w.page.act(1, 'plan');
+  await seen('planned');
+  const first = (await w.agent.next()).next;
+  assert.deepStrictEqual([first.card.number, first.move.to], [1, 'design']);
+  await w.agent.act(1, 'pull', { by: 'a worker' });
+  await seen('claimed');
+  assert.strictEqual((await w.agent.next()).next, null, 'one at a time');
+  await w.agent.act(1, 'push', { body: design });
+  await seen('designed');
+  assert.strictEqual((await w.page.next()).next.card.number, 1, 'it waits for the person');
+  await w.page.act(1, 'bless');
+  await seen('blessed');
+  const second = (await w.agent.next()).next;
+  assert.deepStrictEqual([second.card.number, second.move.to], [1, 'build']);
+  const claimed = await w.agent.act(1, 'pull', { by: 'a worker' });
+  assert.strictEqual(claimed.branch, 'work/ER1.1');
+  await seen('claimed');
+  w.work(1, { 'README.md': 'the project, with more words\n' });
+  await w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Built') });
+  await seen('built');
+  const early = await w.look();
+  assert.strictEqual(w.git('log', '--format=%s', 'main'), 'base', `nothing goes in before the yes: ${early.said}`);
+  assert.strictEqual((await w.page.next()).next.card.number, 1);
+  await w.page.act(1, 'bless');
+  await seen('blessed');
+  const merged = await w.look();
+  assert.strictEqual(merged.changed, 1, merged.said);
+  await seen('merged');
+  return { states, issue: await w.store.read(1), log: w.git('log', '--first-parent', '--format=%s%n%b', 'main'), files: w.git('ls-tree', '-r', 'main'), text: fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), status: w.git('status', '--porcelain'), remote: w.git('for-each-ref', 'refs/remotes') };
+}
+
+const results = {};
+for (const kind of Object.keys(STORES)) {
+  test(`R10.g: ${kind}: one issue goes the whole way, from its text to the merge`, within(kind, async (w) => {
+    const r = results[kind] = await wholeWay(w);
+    assert.deepStrictEqual(r.states, ['put in: se:backlog', 'planned: ', 'claimed: se:design', 'designed: se:wait-input', 'blessed: se:input-blessed', 'claimed: se:build', 'built: se:wait-output', 'blessed: se:output-blessed', 'merged: closed']);
+    assert.strictEqual(r.text, 'the project, with more words\n', 'the files of the checkout moved with the base');
+    assert.strictEqual(r.status, '');
+    assert.strictEqual(r.remote, '', 'and no branch of the remote is there');
+    assert.match(r.log, /^Merge work\/ER1\.1: .*\n[\s\S]*blessed by the person/);
+    const yes = r.issue.comments.filter((c) => /se:answer/.test(c.body));
+    assert.deepStrictEqual(yes.map((c) => c.from), ['page', 'page'], 'each yes says where it came from');
+  }));
+}
+test('R10.g: the results are the same over both stores', () => {
+  const [a, b] = Object.values(results).map(plain);
+  for (const x of [a, b]) delete x.issue.version;
+  assert.deepStrictEqual(a, b);
+});
+
+// ---------- the yes ----------
+
+test('R10.c: no command gives a yes of the person, whatever its environment says', within('folder', async (w) => {
+  await w.agent.act(null, 'create', { body: DESIGN(bodyOf(1)) });
+  await w.page.act(1, 'plan');
+  await w.agent.act(1, 'pull');
+  await w.agent.act(1, 'push', { body: DESIGN(bodyOf(1)) });
+  const was = await w.store.read(1);
+  for (const env of [{}, { COPILOT_CLI: '1', COPILOT_AGENT_SESSION_ID: 'x' }, { AI_AGENT: 'github_copilot_vscode_agent' }, { TERM: 'xterm' }]) {
+    await assert.rejects(w.agent.act(1, 'bless', { role: 'person', env }), /this comes from the command, and that is no person; expected the agent; remedy: the person makes the move on the page/);
+    for (const name of ['bless', 'send back', 'park', 'urgent', 'backlog']) await assert.rejects(w.agent.act(1, name, { text: 'why not', env }), /of person, not of agent/, name);
+  }
+  await assert.rejects(w.program.act(1, 'bless'), /of person, not of tool/);
+  assert.deepStrictEqual(await w.store.read(1), was, 'nothing is written');
+}));
+
+// ---------- two at once ----------
+
+for (const kind of Object.keys(STORES)) {
+  test(`R10.a: ${kind}: two that claim, answer or write at the same moment never both do`, within(kind, async (w) => {
+    const all = await Promise.all([1, 2, 3].map((n) => w.agent.act(null, 'create', { body: DESIGN(bodyOf(n)) })));
+    assert.deepStrictEqual(all.map((x) => x.number).sort(), [1, 2, 3], 'each new issue has its own number');
+    await w.page.act(1, 'plan');
+    const claims = await Promise.allSettled([1, 2, 3].map((k) => w.agent.act(1, 'pull', { by: `worker ${k}`, owner: `session:${k}` })));
+    assert.strictEqual(claims.filter((x) => x.status === 'fulfilled').length, 1);
+    for (const x of claims.filter((y) => y.status === 'rejected')) assert.match(x.reason.message, /has changed since it was read|was claimed by session:\d|no move "pull"/);
+    const i = await w.store.read(1);
+    assert.deepStrictEqual([i.comments.length, i.labels.filter((l) => l === 'se:design').length], [1, 1], 'and the others left no word');
+  }));
+}
+
+test('R10.a: an answer whose issue changed since it was read is not written, and leaves nothing behind', within('folder', async (w) => {
+  await w.agent.act(null, 'create', { body: DESIGN(bodyOf(1)) });
+  await w.page.act(1, 'plan');
+  await w.agent.act(1, 'pull');
+  await w.agent.act(1, 'push', { body: DESIGN(bodyOf(1)) });
+  const { door } = require('../src/store/door.js'), acts = require('../src/acts.js');
+  const request = door(w.store.from && store.open(folder(w.beside), { from: 'page' }), none({ dir: w.dir }));
+  const card = acts.cardOf(await request('GET', 'issues/1'));
+  await w.agent.act(1, 'attach', { text: 'A find.' });
+  const was = await w.store.read(1);
+  await assert.rejects(acts.perform(acts.steps(card, 'bless', { role: 'person' }).steps, request), /#1 has changed since it was read, so nothing was written/);
+  assert.deepStrictEqual(await w.store.read(1), was);
+}));
+
+// ---------- the check and the merge ----------
+
+test('R10.f: a red check merges nothing: the issue goes back with what the check said, and comes in once it is green', within('folder', async (w) => {
+  await w.upTo(1, { 'README.md': 'more\n', 'bad.txt': 'x\n' });
+  await w.page.act(1, 'bless');
+  const r = await w.look();
+  assert.strictEqual(await w.at(1), 'se:sent-back', r.said);
+  assert.strictEqual(w.git('log', '--format=%s', 'main'), 'base');
+  const said = (await w.store.read(1)).comments.pop();
+  assert.match(said.body, /merged in is red: checks\/1\.log, also after its failed jobs ran once more[\s\S]*The command ended with 1/);
+  assert.strictEqual(said.from, 'program');
+  assert.ok(fs.existsSync(path.join(w.beside, 'checks', '1.log')));
+  await w.agent.act(1, 'pull');
+  // The same commit once more is no work.
+  await assert.rejects(w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Rebuilt') }), (e) => /the branch work\/ER1\.1 holds no work of this build; .*remedy: git commit your work on the branch work\/ER1\.1/.test(e.message) && !/git push|origin|GitHub/.test(e.message));
+  w.work(1, { 'bad.txt': null });
+  await w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Rebuilt') });
+  await w.page.act(1, 'bless');
+  assert.strictEqual((await w.look()).changed, 1);
+  assert.strictEqual(await w.at(1), 'closed');
+}));
+
+test('R10.f: the check runs on the work with the newest base in it, and a conflict goes back to a worker', within('folder', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.upTo(2, { 'a.txt': 'two\n' });
+  await w.upTo(3, { 'README.md': 'three\n' });
+  for (const n of [1, 2, 3]) await w.page.act(n, 'bless');
+  const r = await w.look();
+  assert.deepStrictEqual([await w.at(1), await w.at(2), await w.at(3)], ['closed', 'closed', 'se:sent-back'], r.said);
+  assert.match((await w.store.read(3)).comments.pop().body, /conflicts with main[\s\S]*README\.md/);
+  assert.strictEqual(w.git('show', 'main:README.md'), 'one');
+  assert.strictEqual(w.git('show', 'main:a.txt'), 'two');
+}));
+
+test('R10.f: a base that moves while the check runs is checked again, and one with open changes of the person stays as it is', within('folder', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.page.act(1, 'bless');
+  // The first check makes a commit in the project, as somebody at work there would.
+  const flag = path.join(w.beside, 'moved');
+  const own = none({ dir: w.dir, folder: w.beside, check: `[ -e "${flag}" ] || { touch "${flag}"; cd "${w.dir}" && echo x > by-hand.txt && git add by-hand.txt && git commit -q -m "By hand"; }` });
+  const program = flow({ store: store.open(folder(w.beside), { from: 'program' }), connection: own, settings: VALUES });
+  fs.writeFileSync(path.join(w.dir, 'README.md'), 'my own words, not committed\n');
+  const said = [];
+  try {
+    assert.deepStrictEqual((await program.look((t) => said.push(t))).changed, 0, said.join('\n'));
+    assert.match(said.join('\n'), /main moved [\s\S]*#1: left as it is, main is checked out in .*expected no change there that is not committed; remedy: /);
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), 'my own words, not committed\n');
+    assert.strictEqual(await w.at(1), 'se:output-blessed', 'the yes stands');
+    w.git('checkout', '-q', '--', 'README.md');
+    assert.strictEqual((await program.look((t) => said.push(t))).changed, 1, said.join('\n'));
+  } finally { own.close(); }
+  assert.deepStrictEqual([w.git('show', 'main:README.md'), w.git('show', 'main:by-hand.txt')], ['one', 'x']);
+}));
+
+test('R10.f: an output that nobody sees goes in by the rule, as on GitHub, and the record says that the tool wrote it', within('memory', async (w) => {
+  await w.upTo(1, { 'f.js': 'let a = 1;\n' });
+  const r = await w.look();
+  assert.strictEqual(await w.at(1), 'closed', r.said);
+  const yes = (await w.store.read(1)).comments.filter((c) => /se:answer/.test(c.body)).pop();
+  assert.strictEqual(yes.from, 'program');
+  assert.match(yes.body, /"by":"tool"[\s\S]*Accepted by the rule/);
+}));
+
+test('R10.f: the check has a fresh copy with no remote, and leaves nothing behind', within('memory', async (w) => {
+  const out = path.join(w.beside, 'seen');
+  const own = none({ dir: w.dir, folder: w.beside, check: `{ pwd; git remote; git status --porcelain; } > "${out}"` });
+  try {
+    own.sync();
+    const { workflow_run_id: id } = await own.request('POST', 'actions/workflows/check/dispatches', { ref: 'main' });
+    await own.quiet();
+    assert.strictEqual((await own.request('GET', `actions/runs/${id}`)).conclusion, 'success');
+  } finally { own.close(); }
+  const [where, ...rest] = fs.readFileSync(out, 'utf8').trim().split('\n');
+  assert.deepStrictEqual(rest, []);
+  assert.ok(!fs.existsSync(where));
+}));
+
+// ---------- the command ----------
+
+// Runs the built file as a person does at their own terminal.
+const { spawn } = require('node:child_process');
+const BUILT = require('./built.js');
+function start(cwd, args, env = {}) {
+  const own = { ...process.env, ...env };
+  for (const k of Object.keys(own)) if (/^CLAUDE|^GITHUB_|^FLOW_|^NODE_TEST_CONTEXT$/.test(k) && !(k in env)) delete own[k];
+  const child = spawn(process.execPath, [BUILT, 'local', ...args], { cwd, env: own });
+  const p = { out: '', child, ended: new Promise((ok) => { child.on('close', ok); }) };
+  for (const x of [child.stdout, child.stderr]) x.on('data', (d) => { p.out += d; });
+  p.says = async (re) => { const end = Date.now() + 15000; while (!re.test(p.out)) { if (Date.now() > end) throw new Error(`it did not say ${re}: ${p.out}`); await new Promise((ok) => { setTimeout(ok, 20); }); } return re.exec(p.out); };
+  return p;
+}
+
+test('R10.d, R10.f: the command gives the page its address, and merges what the person blesses there', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': 'visible: README.md\n' }, 'settings');
+  await w.upTo(1, { 'README.md': 'one\n' });
+  const p = start(w.dir, ['--check', 'test ! -e bad.txt', '--port', '0']);
+  try {
+    const [, address] = await p.says(/as you do: (http:\S+)/);
+    const page = flow({ store: remote(address), connection: none({ dir: w.dir }), settings: VALUES });
+    await page.act(1, 'bless');
+    const end = Date.now() + 20000;
+    while (await w.at(1) !== 'closed') { if (Date.now() > end) throw new Error(p.out); await new Promise((ok) => { setTimeout(ok, 50); }); }
+    assert.strictEqual(w.git('show', 'main:README.md'), 'one');
+  } finally { p.child.kill('SIGINT'); }
+  assert.strictEqual(await p.ended, 0, p.out);
+  assert.ok(!fs.existsSync(path.join(w.beside, 'lock')));
+}));
+
+test('R10.d: the command starts neither without a check nor in the session of an agent', within('memory', async (w) => {
+  const none_ = start(w.dir, []);
+  assert.strictEqual(await none_.ended, 1);
+  assert.match(none_.out, /no check is named.*expected .*remedy: node \S*flow\.html local --check/);
+  const agent = start(w.dir, ['--check', 'true'], { CLAUDE_CODE_SESSION_ID: 'x' });
+  assert.strictEqual(await agent.ended, 1);
+  assert.match(agent.out, /this runs in a Claude Code session, and a person's acts are the person's/);
+}));

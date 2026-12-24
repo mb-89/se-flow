@@ -1,13 +1,13 @@
 // The runner's own calls to GitHub's REST API: start a workflow and read its runs, their jobs and their signs
 // (`start`, `watch`). Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The time limit, the retry and
-// the errors are the one door's (src/node/door.js).
+// the errors are the one door's (src/node/door.js), or those of `api`, another way to the answers (src/node/local/index.js).
 const { github } = require('../door.js');
 
-function door(repo, token, { fetchImpl, wait, cache } = {}) {
+function door(repo, token, { fetchImpl, wait, cache, api = null } = {}) {
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw new Error(`runner: the repository is "${repo || ''}"; expected owner/name; remedy: pass --repo owner/name or set GITHUB_REPOSITORY`);
   }
-  const api = github({ token, fetchImpl, wait, cache });
+  api = api || github({ token, fetchImpl, wait, cache });
   const r = `repos/${repo}`;
   // The runs this door started and has not read yet. GitHub knows a new run a moment after it gave its id.
   const fresh = new Set();

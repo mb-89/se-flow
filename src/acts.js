@@ -184,14 +184,14 @@ const newLabels = (kind, to) => (kind === 'milestone' ? [def.github.milestone] :
 // ---------- the acts ----------
 
 // A session pushes its commits itself, and may forget it. `o.built`: { local(branch): the commit of the checkout's branch, or '',
-// nothing: the worker says that nothing had to change }.
-const pushFirst = (card, branch) => `git push origin HEAD:${branch}, then push #${card.number} again; where nothing had to change, say so: push with nothing_changed (--nothing-changed)`;
-const noWork = (card, branch) => refuse(`the branch ${branch} on GitHub holds no work of this build`, 'your commits on it: the merge takes what is there', pushFirst(card, branch));
+// nothing: the worker says that nothing had to change, send(branch): how the commits get there, where it is no push to GitHub }.
+const pushFirst = (card, branch, send = (b) => `git push origin HEAD:${b}`) => `${send(branch)}, then push #${card.number} again; where nothing had to change, say so: push with nothing_changed (--nothing-changed)`;
+const noWork = (card, branch, send) => refuse(`the branch ${branch}${send ? '' : ' on GitHub'} holds no work of this build`, 'your commits on it: the merge takes what is there', pushFirst(card, branch, send));
 function unpushed(card, branch, there, o) {
   const [sha, mine] = [(there.commit || {}).sha, o.built.local(branch)];
   if (mine && mine !== sha) return refuse(`your checkout has ${branch} at ${mine.slice(0, 7)}, and GitHub has it at ${String(sha).slice(0, 7)}`, 'the same commit in both', pushFirst(card, branch));
   // A rework: the commit of the hand-in before it is no new work.
-  return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch) : null;
+  return !o.built.nothing && sha && merge.handedHead(o.comments) === sha ? noWork(card, branch, o.built.send) : null;
 }
 
 // GitHub gives a file as base64; one that is too large for it comes empty, and one that is not there is null.
@@ -221,11 +221,11 @@ function judged(card, body, branch, to, o) {
 
 // What a hand-in of a build asks of its branch: it is on GitHub, at the commit of the checkout, and it holds work. A new step has no
 // card yet: then its work is asked for always.
-function hasWork({ branch, base }, { given = true, nothing = false, local = () => '', comments, card = { number: '<the new step>' } }) {
-  const o = { built: { nothing, local }, comments };
+function hasWork({ branch, base }, { given = true, nothing = false, local = () => '', send, comments, card = { number: '<the new step>' } }) {
+  const o = { built: { nothing, local, send }, comments };
   // The claim makes the branch, so a branch that is there says nothing of the work.
   return [{ method: 'GET', path: `branches/${branch}`, save: 'branch', stop: (r) => (given ? unpushed(card, branch, r.branch, o) : null) },
-    { method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (given && !nothing && !(r.work.files || []).length ? noWork(card, branch) : null) }];
+    { method: 'GET', path: `compare/${enc(base)}...${enc(branch)}`, save: 'work', stop: (r) => (given && !nothing && !(r.work.files || []).length ? noWork(card, branch, send) : null) }];
 }
 // The pull request of a branch; one that is open already stays. `of`: the words that name the issue, and its number.
 function opens({ branch, base, title }, of, more = '') {
@@ -613,7 +613,9 @@ function fill(x, results) {
 // Runs the steps in order. request(method, path, body) answers the parsed JSON, or throws an Error with .status. A step with `ask` asks
 // more than one question: ask(request) gives its answer.
 // seed: answers known before the first step, such as { repo: { owner, name } }.
+// A request that can write several things as one (`whole`, src/store/door.js) gets them so.
 async function perform(list, request, seed) {
+  if (request.whole) return request.whole((r) => perform(list, r, seed));
   const results = Object.assign({}, seed);
   for (const s of list) {
     if (s.unless && s.unless(results)) continue;

@@ -41,4 +41,5 @@ module.exports = [
   require('./round.js'),
   require('./watch.js').watch,
   require('./watch.js').start,
+  require('./local.js'),
 ];

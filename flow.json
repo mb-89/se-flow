@@ -1806,6 +1806,13 @@
       "says": "The tool as an MCP server on standard input and output: a project's .mcp.json names it, and its agents call the commands as tools. The person's acts are no tools there.",
       "json": false,
       "new": true
+    },
+    {
+      "cmd": "local --check <command>",
+      "who": "person",
+      "says": "On trial, for a project without GitHub issues: keeps the issues as text files in a folder beside the project, gives the page the way to them on this machine alone, and merges what has its yes once the command is green on it. Its page is still to come.",
+      "json": false,
+      "new": true
     }
   ],
   "tools": {
