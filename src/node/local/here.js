@@ -67,7 +67,7 @@ function here(dir, env = process.env) {
     get repo() { return mine().repo; },
     client(from = 'command') {
       const store = require('../../store/store.js').open(require('./folder.js').folder(folder), { from });
-      return { repo: mine().repo, request: require('../../store/door.js').door(store, mine()), from, base, send: SEND, then: afterAct };
+      return { repo: mine().repo, request: require('../../store/door.js').door(store, mine()), from, base, send: SEND, then: (...a) => afterAct(...a, settings.values) };
     },
   };
 }

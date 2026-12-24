@@ -15,7 +15,7 @@ const git = (env, ...args) => { try { return execFileSync('git', ['-C', env.FLOW
 
 function whereGaps(body, repo, base, env = process.env) {
   if (!ofCheckout(repo, env)) return [];
-  const there = git(env, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', `${here(env.FLOW_PROJECT, env) ? 'refs/heads' : 'refs/remotes/origin'}/${base}`);
+  const there = git(env, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', `${here(undefined, env) ? 'refs/heads' : 'refs/remotes/origin'}/${base}`);
   if (!there.length) return [];
   const files = [...new Set([...there, ...git(env, 'ls-files', '-z', '--full-name', ':/')])];
   const home = repo.toLowerCase();

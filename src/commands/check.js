@@ -138,7 +138,9 @@ module.exports = {
     }
     const one = hand || list.length === 1;
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
-      const out = C.problems(issue, comments, trace).concat(more);
+      // A milestone has a form of its own, and is no issue with an estimate.
+      const milestone = issue.number == null && template.kindOf(issue.body) === 'milestone';
+      const out = (milestone ? template.gaps(issue.body, 'backlog', { kind: 'milestone' }) : C.problems(issue, comments, trace)).concat(more);
       // A new card: what `new` refuses beside.
       if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').roleOf({})), ...missing(issue.body, o));
       if (was) out.push(...kept.gaps(was, issue.body, { comments }), ...acts.ofRecords(issue, issue.body, C.stateIdsOf(issue)[0]));

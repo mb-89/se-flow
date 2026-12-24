@@ -18,13 +18,14 @@ function word(comments) {
   return `${asked ? `${whose} said yes to your question ${quoted(asked)}: go on where you stopped.` : ''}${says ? ` With their yes they said: ${quoted(says)}. The build does that too.` : ''}`.trim();
 }
 
-// After an act: out is the answer of src/node/act.js, `kind` the template of a new issue, comments: of the issue before the act.
-function afterAct(act, out, kind, comments) {
+// After an act: out is the answer of src/node/act.js, `kind` the template of a new issue, comments: of the issue before the act, values: the settings.
+function afterAct(act, out, kind, comments, values) {
   const n = out.number;
   if (act === 'create' && kind === 'milestone') return `It is a milestone: it has no work of its own, and is met when its issues are done. Next: node flow.html new work-item <file> --plan ${n}`;
   if (act === 'create' && out.to === 'backlog') return 'It waits in the backlog until the person plans it. Work for now goes in with --plan <the number of a milestone>.';
   if (act === 'create' && out.to === 'ready') return `Next: node flow.html claim ${n}`;
-  if (act === 'pull') return [word(comments), `${out.branch ? `Next: git switch ${out.branch}, and do the work there. Then` : 'Next:'} write the whole new text of the issue into a file outside the project, node flow.html check <file> --card ${n}, and node flow.html push ${n} <file>. The column By in Versions is the tool's.`].filter(Boolean).join(' ');
+  if (act === 'pull') return [word(comments), `${out.branch ? `Next: git switch ${out.branch}, git merge ${values.runner_base}, and do the work there. Then take` : 'Next: take'} the text of this answer into a file outside the project, not an older one of yours, for the tool writes into it too. ${
+    out.branch ? 'Fill the chapters Implementation and Field report, and keep the others.' : `Write the chapter Design. This project ${values.red_tests === 'on' ? 'asks for the new tests in it, under ### Tests' : 'asks for no tests in it'}.`} Then node flow.html check <file> --card ${n}, and node flow.html push ${n} <file>. The column By in Versions is the tool's.`].filter(Boolean).join(' ');
   if (act === 'ask') return `The person has your question now: tell them so. Their yes takes what you proposed. Then ${WAIT}.`;
   if (out.to === 'wait-input') return `The person has it now, on their page: tell them so. Then ${WAIT}.`;
   if (out.to === 'wait-output') return `The program checks and merges it once the person has blessed it, or by itself where they see nothing of the change: tell them so. Go back to the base branch. Then ${WAIT}.`;
@@ -42,7 +43,7 @@ function afterNothing(cards, merged) {
   const later = back.length ? ` ${back.join(', ')} waits in the backlog until the person plans it: tell them.` : '';
   if (now.length) return `${done}${now.join('; ')}.${person.length || merge_.length ? ` ${WAIT[0].toUpperCase()}${WAIT.slice(1)}.` : ''}${later}`;
   if (open.length > back.length) return `${done}Nothing can start now: node flow.html help <number> says what keeps an issue back.${later}`;
-  return `${done}Nothing is left for you now: tell the person, and end.${later}`;
+  return `${done}Nothing is left for you now: tell the person, and end.${cards.length > open.length ? ' A milestone that stays open asks nothing of you.' : ''}${later}`;
 }
 
 module.exports = { afterAct, afterNothing };

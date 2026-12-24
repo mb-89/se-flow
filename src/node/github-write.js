@@ -14,8 +14,9 @@ const named = (url) => (/github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) |
 
 // The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
 // FLOW_PROJECT, else the current folder).
-function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
-  const at = here(dir, env);
+function repoOf(given, env = process.env, of) {
+  const dir = of || env.FLOW_PROJECT || '.';
+  const at = here(of, env);
   if (at) {
     if (given && given.toLowerCase() !== at.repo.full.toLowerCase()) throw needs(`the repository ${given}`);
     return at.repo;
@@ -38,7 +39,7 @@ const ofCheckout = (full, env) => { try { return repoOf(null, { FLOW_PROJECT: en
 
 function client(opts = {}) {
   const env = opts.env || process.env;
-  const at = here(env.FLOW_PROJECT || process.env.FLOW_PROJECT, env);
+  const at = here(undefined, env.FLOW_PROJECT ? env : process.env);
   if (at) { repoOf(opts.repo, env); return at.client(); }
   const repo = repoOf(opts.repo, env);
   const api = door.github({

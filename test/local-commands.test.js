@@ -30,6 +30,7 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   const a = agentOf(w), design = short(DESIGN(bodyOf(1)));
   assert.match((await a.json('pull', '--as', 'agent')).then, /^There is no issue yet\. Did the person ask for something\? Then put it in: step 3 of/);
   assert.strictEqual((await a.run('waiting')).out, 'Nothing waits for the person.\n');
+  assert.match((await a.run('check', a.file('---\ntemplate: milestone\n---\n# M1 First\n'))).out, /^It fits\./);
   const m = await a.json('new', 'milestone', a.file('---\ntemplate: milestone\n---\n# M1 First\n'));
   assert.match(m.then, /It is a milestone.*new work-item <file> --plan 1$/);
   assert.match((await a.run('moves', '1')).out, /a milestone, which has no state: it is met when all it waits for is done\n$/);
@@ -39,6 +40,7 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   const { next } = await a.json('pull', '--as', 'agent');
   assert.deepStrictEqual([next.card.number, next.move.to], [2, 'design']);
   const claimed = await a.json('claim', '2');
+  assert.match(claimed.then, /^Next: take the text of this answer .*Write the chapter Design\. This project asks for no tests in it\./);
   assert.deepStrictEqual([claimed.to, claimed.text, claimed.chapters], ['design', design, ['Overview', 'Design']]);
   assert.strictEqual((await a.json('pull', '--as', 'agent', '--card', '2')).yours, true, 'it knows its own claim, though no variable names the session');
   await a.json('check', a.file(design), '--card', '2');
@@ -50,6 +52,7 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   await w.page.act(2, 'bless');
   const build = await a.json('claim', '2');
   assert.deepStrictEqual([build.to, build.branch], ['build', 'work/ER1.1']);
+  assert.match(build.then, /^Next: git switch work\/ER1\.1, git merge main, and do the work there\..*Implementation and Field report, and keep the others/);
   const text = await w.stamp(2, short(bodyOf(1)), 'Built');
   await a.no(/the branch work\/ER1\.1 holds no work of this build; .*remedy: commit your work on the branch work\/ER1\.1 \(git refuses the commit\? Ask the person: .*\), then push #2 again/s, 'push', '2', a.file(text));
   w.work(1, { 'README.md': 'one\n' });

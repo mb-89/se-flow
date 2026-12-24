@@ -66,7 +66,7 @@ const steps = {
       `none there? ${flow} template milestone gives the form; keep its front matter, write a title like "M1 First repairs", and ${flow} new milestone <file> prints its number`,
       `${flow} template work-item gives the form of the issue: a new one has its front matter, the chapter Versions and the chapter Overview, no other`,
       'you choose its id, letters and a number like W1, and its branch gets that name; kind is a word like bug or feature, element the part of the project it is about, guidance what its worker should know, estimate_min your guess',
-      'design_trivial and implementation_trivial only say what the form explains; what the person asked for goes the same way either way',
+      'design_trivial and implementation_trivial say what the form explains; you write a design in any case',
       `${flow} check <file>, then ${flow} new work-item <file> --plan <number of the milestone>`,
       'a find of your own, for later: the same without --plan, and it waits in the backlog for the person'].map((t, k) => `\n     ${'abcdefg'[k]}. ${t}`).join(''),
     next: () => `${flow} pull --as agent --json: "next" is the issue, or null`,
