@@ -4276,6 +4276,103 @@ test('R5.i, R5.m: a tab that the phone stopped saves an old copy late: the issue
   await until(async () => (await items(one, 'waiting')).includes(1), 5000, 'it waits');
 });
 
+test('R5.l: an answer that never left the phone, and the same question asked again since: the old yes answers nothing, and comes back to the person', async (b, fake) => {
+  for (const [what, old] of [['of this page', false], ['of an earlier page, which kept no time', true]]) for (const [a, words] of [['bless', ''], ['send-back', 'Shorter.'], ['park', '']]) {
+    const name = a + ' ' + what;
+    fake.issues.clear();
+    const { page, ctx } = await inList(b, fake, { init: cutter }, [1]);
+    await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the read'], how: 'before' });
+    if (words) await comment(page, 1, words);
+    await page.click(act(1, a));
+    await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, name + ': it waits');
+    // Blessed elsewhere, and asked again with the same text.
+    fake.change(1, (i) => { i.events = [{ event: 'labeled', label: 'se:wait-input', at: '2026-01-01T00:00:00Z' }]; i.labels = IS_BLESSED.split(','); i.comments.push(fake.mkComment({ body: answer('input', 'bless', i.body) })); });
+    asksAgain(fake, 1);
+    const was = fake.issues.get(1).labels.join(), n0 = writes(fake).length;
+    if (old) await page.evaluate(() => localStorage.setItem('se-flow.outbox', JSON.stringify(JSON.parse(localStorage.getItem('se-flow.outbox')).map(({ given, ...e }) => e))));
+    await page.reload();
+    await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, name + ': settled');
+    await ready(page);
+    eq(writes(fake).length - n0, 0, name + ': nothing is written');
+    eq(fake.issues.get(1).labels.join(), was, name + ': the question stands');
+    await until(async () => (await items(page, 'waiting')).includes(1), 5000, name + ': it waits');
+    assert((await page.textContent('#lost ul')).includes('your answer was not sent'), name + ': and the page says so');
+    // The page that got the answer is gone, so the words wait on the card in MVP.
+    if (words) { await page.evaluate(() => window.dispatchEvent(new Event('pagehide'))); assert((await page.evaluate(() => localStorage.getItem('se-flow.typed'))).includes(words), name + ': with the words'); }
+    await ctx.close();
+  }
+});
+
+test('R5.l: an answer to an issue that has not changed asks GitHub for no events; a word of somebody else in between does not stop it', async (b, fake) => {
+  const { page } = await inList(b, fake, { init: cutter }, [1, 2]);
+  await page.click(act(2, 'bless'));
+  await until(() => fake.issues.get(2).labels.join() === IS_BLESSED, 5000, 'the first is out');
+  eq(fake.log.filter((r) => r.path.endsWith('/events')).length, 0, 'no question about events');
+  await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the read'], how: 'before' });
+  await page.click(act(1, 'bless'));
+  await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, 'it waits');
+  fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: 'A word.' })); });
+  await page.evaluate(() => { window.cut = null; window.dispatchEvent(new Event('online')); });
+  await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, 'it goes out');
+  eq(fake.log.filter((r) => r.path.endsWith('/events')).length, 1, 'one question');
+});
+
+test('R5.l: a browser without AbortSignal.timeout (iOS before 16) reads, answers, and ends a call that hangs; no clock of a call that is over runs on', async (b, fake) => {
+  const older = `delete AbortSignal.timeout; window.clocks = new Set();
+    { const { setTimeout, clearTimeout } = window;
+      window.setTimeout = (f, ms, ...x) => { const id = setTimeout((...y) => { window.clocks.delete(id); f(...y); }, ms, ...x); if ([1777, 5331, 30000].includes(ms)) window.clocks.add(id); return id; };
+      window.clearTimeout = (id) => { window.clocks.delete(id); clearTimeout(id); }; }
+    (${cutter})();`;
+  const { page } = await inList(b, fake, { init: older, hash: hashOf(fake, 0) + '&giveup=1777&poll=60000&show=60000&view=queues' }, [1, 2]);
+  await page.click(act(2, 'bless'));
+  await until(() => fake.issues.get(2).labels.join() === IS_BLESSED, 5000, 'an answer goes out');
+  await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the old label'], how: 'silence' });
+  await page.click(act(1, 'bless'));
+  await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, 'the silent call ends');
+  await page.evaluate(() => { window.cut = null; window.dispatchEvent(new Event('online')); });
+  await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, 'and it goes on');
+  await until(() => page.evaluate(() => window.clocks.size === 0), 1500, 'no clock is left');
+});
+
+test('R5.i, R5.m: another tab that saves while this one starts takes no issue out of its copy', async (b, fake) => {
+  const { page } = await inList(b, fake);
+  await until(async () => ((await savedState(page)) || { issues: [] }).issues.length === 3, 5000, 'saved');
+  await page.context().addInitScript(() => {
+    const { get } = IDBObjectStore.prototype;
+    // Right behind the read of the page's record, another tab writes.
+    IDBObjectStore.prototype.get = function (k) {
+      if (k === 'snap' && this.transaction.mode === 'readonly' && !window.wrote) {
+        window.wrote = true;
+        const { db } = this.transaction;
+        this.transaction.addEventListener('complete', () => db.transaction('state', 'readwrite').objectStore('state').delete('card acme/proj#1'));
+      }
+      return get.call(this, k);
+    };
+  });
+  await page.reload();
+  await ready(page);
+  await page.waitForSelector('body[data-conn="live"]');
+  eq(await page.evaluate(() => window.wrote), true, 'the other tab has saved');
+  eq((await items(page, 'waiting')).sort().join(), '1,2,3', 'each issue is there');
+});
+
+test('R5.i: with two tabs open, a save writes the cards that changed and no other', async (b, fake) => {
+  const { page: one, ctx } = await inList(b, fake);
+  const has = (p, t) => until(async () => ((await savedState(p)) || { issues: [] }).issues.some((i) => i.title === t), 5000, 'saved: ' + t);
+  await has(one, 'TPL1.3 Card');
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  await two.waitForTimeout(500);
+  for (const p of [one, two]) await p.evaluate(() => { const { put } = IDBObjectStore.prototype; window.puts = []; IDBObjectStore.prototype.put = function (v, k) { window.puts.push(k); return put.call(this, v, k); }; });
+  for (const [n, page] of [one, two, one, two].entries()) {
+    fake.change(1, (i) => { i.title = 'TPL1.1 New ' + n; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await has(page, 'TPL1.1 New ' + n);
+  }
+  for (const p of [one, two]) eq((await p.evaluate(() => [...new Set(window.puts.filter((k) => k.startsWith('card ')))])).join(), 'card acme/proj#1', 'the changed card alone');
+});
+
 // ---------- GitHub asks the page to wait (SPEC R5.l, R5.s) ----------
 // The secondary limit comes with calls left in the hour, and at times with no header at all.
 const WAITS_A_BIT = [{ status: 403, headers: { 'Retry-After': '2', 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }, { status: 403, headers: { 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }];

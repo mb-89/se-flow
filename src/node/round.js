@@ -300,16 +300,19 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   // Read where a card changed since the last round (the first one looks HEARD_DAYS back), and where a comment waited then: a queue that stands costs nothing.
   async function heardOn(waiting) {
-    const { at, cards: had } = st.heard || { at: now() - HEARD_DAYS * 24 * 60 * MIN, cards: [] };
+    const { at, cards: had, open = [] } = st.heard || { at: now() - HEARD_DAYS * 24 * 60 * MIN, cards: [] };
     st.heard = { at: now(), cards: had };
     await github.pool(waiting.filter((c) => src.api && !c.comments && c.commentCount && (had.includes(c.number) || (Date.parse(c.updatedAt) || 0) >= at)), github.POOL, (c) => github.comments(repo, src.api, c));
     // The merge closes an issue, and no list of open ones has it then: its notes wait all the same.
-    const closed = had.filter((n) => src.api && !waiting.some((c) => c.number === n)).map((n) => ({ number: n, state: 'closed', marks: {}, commentCount: 1 }));
+    // One that a merge took between two rounds was in no list with its yes: it is read once.
+    const gone = open.filter((n) => !by.has(n) && !had.includes(n));
+    const closed = had.filter((n) => !waiting.some((c) => c.number === n)).concat(gone).filter(() => src.api).map((n) => ({ number: n, state: 'closed', marks: {}, commentCount: 1 }));
     await github.pool(closed, github.POOL, (c) => github.comments(repo, src.api, c));
     const fresh = (c) => noted(c).filter((x) => x.at > now() - HEARD_DAYS * 24 * 60 * MIN);
     const out = waiting.concat(closed).filter((c) => unanswered(c) || fresh(c).length).sort((a, b) => a.number - b.number);
     for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue in the backlog.`);
     st.heard.cards = out.map((c) => c.number);
+    st.heard.open = cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => c.number);
     return out;
   }
   const isOver = (s) => !HELPERS.some((k) => st[k] && st[k].id === s.session) && !holding.has(s.session) && !Object.values(st.sessions).some((x) => x.id === s.session);

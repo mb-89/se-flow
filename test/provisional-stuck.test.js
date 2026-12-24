@@ -367,3 +367,14 @@ test('R5.z: main gets another version of an issue than the shared branch has: th
   assert.match((await w.sync()).did.join('\n'), /main came into provisional\/dev/);
   assert.strictEqual(w.show(DEV, 'shared.txt'), 'one\ntwo AA\nthree');
 }));
+
+test('R5.z, R5.o: a provisional output that the person blessed with changes goes in with that one yes, once the integrator has settled the words', within(issues(1), async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.answer(1, 'bless', { text: 'Let us talk about it.' });
+  assert.match(await w.look(), /#1: blessed with changes: it goes on when the integrator says/);
+  await require('../src/node/act.js').run(1, 'yes stands', { text: 'Your yes stands.', stands: w.issues[1].notes.findLast((c) => /bless-with-changes/.test(c.body)).id }, { request: w.request, repo: { owner: 'o', name: 'r', full: 'o/r' }, env: {} });
+  await w.look();
+  assert.strictEqual(w.at(1), 'closed', w.words(1));
+  assert.doesNotMatch(w.words(1), /Waits for you/);
+  assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /blessed by the person/);
+}));

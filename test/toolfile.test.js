@@ -48,7 +48,7 @@ test('R9.e: setup puts no tool into a project; a copy of before goes on to work,
   assert.strictEqual(run().sessions.status, 'ok', 'one run settles it');
 });
 
-test('R6.e: the tool that runs is old where the base holds another one; any other file, and no answer, say nothing', async () => {
+test('R6.e: the tool that runs is old where the base holds another one, or none any more; any other file, and no answer, say nothing', async () => {
   const p = project(page('0.1.0', D1), page('0.1.0', D1));
   const at = path.join(p.root, FILE);
   // A process of its own for each question, as it keeps what it loaded.
@@ -67,7 +67,8 @@ test('R6.e: the tool that runs is old where the base holds another one; any othe
   const path1 = 'repos/o/r/contents/.flow?ref=a%2Fb';
   assert.deepStrictEqual(ask(at, `[{ name: 'flow.html', sha: '${sha}' }]`), [false, [path1]], 'the checkout moved on, and the process did not');
   assert.deepStrictEqual(ask(at, "[{ name: 'flow.html', sha: 'x' }]"), [true, [path1]]);
-  assert.deepStrictEqual(ask(at, '[]'), [false, [path1]]);
+  assert.deepStrictEqual(ask(at, '[]'), [true, [path1]], 'the project holds none any more');
+  assert.deepStrictEqual(ask(at, "(() => { throw Object.assign(new Error('Not Found'), { status: 404 }); })()"), [true, [path1]]);
   assert.deepStrictEqual(ask(at, 'null'), [false, [path1]]);
   assert.deepStrictEqual(ask(p.file, "[{ name: 'flow.html', sha: 'x' }]"), [false, []], 'it is not the file of the project');
 });
