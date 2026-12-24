@@ -373,3 +373,41 @@ test('R5.z: a squash made the work of another issue part of a branch, and that w
   sh(['fetch', '-q', 'origin'], m); sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m); w.send(m);
   await assert.rejects(w.push(2, bodyOf(2)), /changes what no commit of it says: a\.txt "\+ (the file itself|a)" of #1/);
 }));
+
+// #2 is one commit that holds the line of #1 as if it were its own.
+const squashed = async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo\nthree\nof 1\n' });
+  await w.claim(2);
+  const m = w.clone('work/ER1.2');
+  sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m);
+  w.put(m, { 'b.txt': 'b\n' }, 'Build 2');
+  sh(['reset', '-q', '--soft', sh(['merge-base', 'origin/main', 'HEAD'], m).trim()], m);
+  sh(['commit', '-q', '-m', 'All of 2'], m);
+  w.send(m, '-f');
+};
+
+test('R5.z: a worker takes the line of another issue back that its squash had copied: that is no word against it, and the hand-in asks for it', within(issues(2), async (w) => {
+  await squashed(w);
+  // The shared branch comes in, and with it the work of #1 itself.
+  w.solve('work/ER1.2', DEV, {}, 'Take the shared branch in');
+  w.write(2, { 'shared.txt': 'one\ntwo\nthree\n' });
+  await assert.rejects(w.push(2, bodyOf(2)), /changes what no commit of it says: shared\.txt "- of 1" of #1/);
+}));
+
+test('R5.z: a line that main took away again after its issue went in goes from the shared branch too: the hand-in asks nobody to bring it back', within(issues(3), async (w) => {
+  await squashed(w);
+  await w.push(2, bodyOf(2));
+  await w.answer(1, 'bless');
+  await w.look();
+  // #3 and main change one line, which keeps main out of the shared branch.
+  await w.build(3, { 'shared.txt': 'one of 3\ntwo\nthree\nof 1\n' });
+  w.main({ 'shared.txt': 'one of main\ntwo\nthree\n' });
+  await w.answer(2, 'send back', { text: 'Without the last line.' });
+  await w.claim(2);
+  assert.match(w.show(DEV, 'shared.txt'), /of 1$/);
+  w.write(2, { 'shared.txt': `${w.show('work/ER1.2', 'shared.txt').replace(/\nof 1$/, '')}\n` });
+  await w.push(2, bodyOf(2));
+  await w.answer(2, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.files('main'), w.at(2)], ['one of main\ntwo\nthree', ['b.txt', 'shared.txt'], 'closed']);
+}));

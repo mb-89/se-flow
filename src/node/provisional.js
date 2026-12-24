@@ -72,12 +72,14 @@ function join(S, card, id, branch, work, body) {
   // What the base brings needs no yes, and what is there of it already comes in no second time.
   const more = [...(to ? [[S.repo.run(['merge-base', from, to]), to]] : []), ...S.of(card.number).slice(0, -1).map((x) => [x.commit, S.from(x)])];
   const bare = uncovered(S.repo, { from, tip: j.commit, base: S.main, more, shared: j.commit, issues: [{ number: card.number, head: work }] })
-    // What stands there hides it for as long: the two go into the base together.
-    .filter((x) => !(x.under || []).length);
+    // What stands there hides it for as long: the two go into the base together. A line that the base has no more, of work that is in it already, goes from
+    // here too: whoever keeps it would bring it back.
+    .filter((x) => !(x.under || []).length && !(x.line.startsWith('- ') && !x.lacks && !S.live().some((y) => y.number === x.of && y.number !== card.number) && !holdsLine(S.repo, S.main, x)));
   if (!bare.length) return got;
   S.back(got.was);
   return { why: `its branch ${branch} changes what no commit of it says: ${inWords(bare)}; expected its own work alone; remedy: git merge origin/${S.branch} into ${branch}, and take back there what is still not its own, or write it in a commit of its own` };
 }
+const holdsLine = (repo, commit, { file, line }) => { try { return repo.run(['show', `${commit}:${file}`]).split('\n').some((l) => l.trim() === line.slice(2)); } catch (e) { if (e.fault) throw e; return false; } };
 const noJoin = (S, id, branch, { others, missed }) => (others ? `its branch ${branch} holds the work of ${refs(others)}, which is not on ${S.branch}; expected its own work and what is there; remedy: node flow.html provisional brings it there, or make the branch again without it`
   : missed ? `${S.branch} has work of it that ${branch} does not hold (${missed.map((j) => `${short(j.commit)} "${j.subject}"`).join(', ')}); expected all of it, for the person reads it as one; remedy: git merge origin/${S.branch} into ${branch}, name its decisions, and hand it in again` : '');
 
