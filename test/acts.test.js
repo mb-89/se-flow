@@ -422,7 +422,7 @@ test('R5.a: a bless writes the record first, then the labels; a park goes with t
   assert.strictEqual(r.body_sha256, crypto.createHash('sha256').update(BODY).digest('hex'));
   assert.strictEqual(r.part_sha256, crypto.createHash('sha256').update(bless.blessedPart(BODY, 'input')).digest('hex'));
   assert.deepStrictEqual(add.body, { labels: [L('input-blessed')] });
-  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('wait-input'), L('parked')]);
+  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('parked'), L('wait-input')]);
   assert.strictEqual(out.to, 'input-blessed');
 });
 
@@ -462,7 +462,7 @@ test('R5.a: a drop takes a design that waits into the backlog: one record with t
   assert.deepStrictEqual([r.tab, r.act, r.text], ['input', 'drop', 'We do not need this.']);
   assert.strictEqual(r.part_sha256, sha256(bless.blessedPart(BODY, 'input')));
   assert.deepStrictEqual(add.body, { labels: [L('backlog')] });
-  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('wait-input'), L('parked')]);
+  assert.deepStrictEqual(rm.map((c) => decodeURIComponent(c.path.split('/').pop())), [L('parked'), L('wait-input')]);
   assert.strictEqual(out.to, 'backlog');
   // A drop is no bless: the old text cannot be built from it.
   assert.strictEqual(bless.standsFor(BODY, r), false);

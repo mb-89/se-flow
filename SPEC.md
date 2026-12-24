@@ -201,7 +201,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
-  blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)
+  blocked. MVP reads the comments only of its card and the next one. The tabs of a browser share the saved copy, and
+  an old one never hides an issue that waits. (UC5, UC2)
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it
   blocks the bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its
   impact and likelihood, stands by that, the highest first; then what the person decides; then the order of the card.
@@ -219,7 +220,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - Right before it writes, the page reads the card. Its state or its text changed since the answer? Then nothing is
     written, and one short sentence says so.
   - Each answer is sent once, also with several tabs. One that GitHub refuses brings its card back with the reason.
-    After a lost reply the same record may stand twice: the newest counts.
+    After a lost reply the same record may stand twice: the newest counts. A call with no reply ends after 20 seconds,
+    and counts as no network.
+  - The page goes on with what is left at its next start, when the network is back, when it comes into sight, and with
+    each poll. Until then the row of the card says that the answer is kept.
+  - An old answer never answers a card that was put back to the person since, also with the same text.
+  - Where the page never comes back, the round ends the move: it takes the old label off, and nothing else, where the
+    person's own answer proves the new state. That answer is of the text as it stands, the new label came with it, and
+    nobody has set a label or written a word since, but for a find.
   - An answered card is not listed until it needs the person again. (UC5)
 - m. The waiting cards stand in the order of R3.e. This is an order only: no text of the page speaks of it. A card
   that MVP has shown stays until the person answers or parks it, whatever changes meanwhile. Its Bless, and the one of
@@ -419,10 +427,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   agents the calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes
   on with the rest. (UC6)
 - g. The integrator needs one tool, `round`, and judges nothing itself.
-  - The tool ends dead claims, starts the merge, and decides for each ready card: a session where it may need a person
-    (`box_may_take`), the batch for a design that is not urgent, else a run or a session, whichever has fewer. It
-    starts the runs, at most `max_workers` at once and within `day_budget_usd`. Where the API takes no work, sessions
-    take the cards.
+  - The tool ends dead claims and an answer of the person that was cut short (R5.l), starts the merge, and decides for
+    each ready card: a session where it may need a person (`box_may_take`), the batch for a design that is not urgent,
+    else a run or a session, whichever has fewer. It starts the runs, at most `max_workers` at once and within
+    `day_budget_usd`. Where the API takes no work, sessions take the cards.
   - It answers with what only a session can do: the workers to start, the sessions to look at or archive, and what to
     tell the person, each once. A workflow that is red on main is one of these.
   - Each answer says in `then` what comes next, and each call answers before a cloud session cuts it. A call that

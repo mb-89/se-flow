@@ -128,6 +128,12 @@ function fromIssue(issue, more) {
 // Why an issue of GitHub closed says that it was dropped, and not done.
 const dropped = (reason) => /^(not_planned|duplicate)$/i.test(reason || '');
 
+// When the label of a state was set last, by the label events of the card (oldest first), or ''.
+function setAt(events, id) {
+  const names = def.states.find((s) => s.id === id).labels;
+  return (events.filter((e) => e.event === 'labeled' && names.includes((e.label || {}).name)).pop() || { created_at: '' }).created_at;
+}
+
 // A design that waits for the person and is marked with-person: they look at it in a session, not on the phone (SPEC R3.e). On a
 // result the mark says only how the work was done. `labels`: the names of the labels of an open card.
 const forHuman = (labels) => stateOf(labels, true) === 'wait-input' && labels.includes(labelOf('with-person'));
@@ -137,5 +143,5 @@ const forHuman = (labels) => stateOf(labels, true) === 'wait-input' && labels.in
 const reviewOf = (labels) => (stateOf(labels, true) !== 'wait-output' ? 'design' : labels.includes(labelOf('provisional')) ? 'both' : 'implementation');
 
 module.exports = {
-  reviewOf, fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, forHuman, dropped, trusted, unmarked, sizeOf, sentBacksOf,
+  reviewOf, fromIssue, fromComments, sortRefs, stopOf, stoppedOf, labelsOf, stateOf, labelOf, setAt, forHuman, dropped, trusted, unmarked, sizeOf, sentBacksOf,
 };

@@ -168,6 +168,20 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
       return { from: plan.from, to: plan.to };
     },
 
+    // Ends the move of a card in two states, where the person's own answer proves it: { from, to, answer }, or null (SPEC R5.l).
+    // Read anew: the page may have ended it itself by now.
+    async endCutMove(repo, n) {
+      const [acts, { request: rq }] = [need(mods, 'acts', 'src/acts.js', 'A3'), door(repo)];
+      const [card, comments] = [acts.cardOf(await rq('GET', `issues/${n}`)), await act().comments(rq, n)];
+      const { provenMove } = need(mods, 'engine', 'src/engine.js', 'A2');
+      const events = [];
+      for (let page = 1; events.length === (page - 1) * 100; page += 1) events.push(...((await rq('GET', `issues/${n}/events?per_page=100&page=${page}`)) || []));
+      if (!provenMove({ ...card, comments }, events)) return null;
+      const plan = acts.steps(card, 'end cut move', { comments, events });
+      await acts.perform(plan.steps, rq);
+      return plan;
+    },
+
     // A card's claim now: { held, owner } (src/owner.js).
     async claimOf(repo, n) {
       const { request: rq } = door(repo);

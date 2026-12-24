@@ -18,6 +18,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
   const asked = [];
+  const it = {};                   // `events`: the label events of its cards
   const request = async (method, p, b) => {
     const m = /^issues\/(\d+)(?:\/(\w+))?/.exec(p);
     const s = sweeps.find((x) => p === `actions/runs/${x.id}`);
@@ -26,6 +27,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
     if (/^actions\/runs\//.test(p)) throw Object.assign(new Error('gone'), { status: 404 });
     if (method === 'POST' && m && m[2] === 'comments') notes.get(Number(m[1])).push({ id: 500 + writes.length, body: b.body, user: { login: 'person' }, author_association: 'OWNER', created_at: ago(0) });
     if (method !== 'GET') { writes.push(`${method} ${p}`); const i = m && m[2] === 'labels' && issues.get(Number(m[1])); if (i && method === 'DELETE') i.labels = i.labels.filter((l) => l.name !== decodeURIComponent(p.split('/').pop())); return {}; }
+    if (m && m[2] === 'events') return it.events || [];
     return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
   };
   const on = new Map(cards.map(([n, , o = {}]) => [n, (o.on || []).map((x) => `o/r#${x}`)]));
@@ -43,7 +45,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
   const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', design_look: 'off', ...settings }, now: () => NOW, ...o });
-  return { go, gh, asked, writes, issues, notes };
+  return Object.assign(it, { go, gh, asked, writes, issues, notes });
 }
 
 module.exports = { NOW, ago, claimed, hub };

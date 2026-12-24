@@ -505,6 +505,14 @@ const ACTS = {
     if (!String(o.text || '').trim()) throw refuse('the question is empty', 'what you need to know, and what you propose', 'write both in at most three sentences');
     return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]), comment(card.number, `${merge.WAITS}${require('./card.js').unmarked(String(o.text).trim())}\n\nBless it, and the build goes on as proposed here. Send it back with a word for another way. The design is the one that you blessed.`)] };
   },
+  // The end of a move that was cut short, where the person's answer proves it (src/engine.js provenMove): only what the answer
+  // takes off goes.
+  'end cut move'(card, o) {
+    const t = require('./engine.js').provenMove({ ...card, comments: o.comments }, o.events);
+    if (!t) throw refuse(`no answer of the person proves where #${card.number} goes`, 'their own answer to its text as it stands, and nothing newer', 'a person takes one of its two state labels off on GitHub');
+    const old = def.states.find((s) => s.id === t.from).labels.filter((l) => card.labels.includes(l));
+    return { from: t.from, to: t.to, steps: relabel(card.number, [], [card.marks.parked ? labelOf('parked') : null, card.marks.provisional && t.to === 'done' ? labelOf('provisional') : null, ...old]), answer: t.answer };
+  },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels, guards } = require('./engine.js');
@@ -543,7 +551,8 @@ function answer(card, act, move, o) {
   const t = transition(card.state, move, o.role);
   const n = card.number;
   const steps = [comment(n, bless.record({ tab, act, body: card.body, text: act === 'send-back' ? withWaiting(o.text, o.waiting) : o.text, lines: o.lines, notes: o.notes, forwards: o.forwards, both: card.marks && card.marks.provisional, built: act === 'send-back' ? o.built : null }))];
-  steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null, card.marks && card.marks.provisional && t.to === 'done' ? labelOf('provisional') : null]));
+  // The label by which the card waits goes last: while it stands, something is left to do.
+  steps.push(...relabel(n, [labelOf(t.to)], [card.marks && card.marks.parked ? labelOf('parked') : null, card.marks && card.marks.provisional && t.to === 'done' ? labelOf('provisional') : null, labelOf(card.state)]));
   return { from: card.state, to: t.to, steps, act };
 }
 

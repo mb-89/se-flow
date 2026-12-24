@@ -4119,6 +4119,163 @@ test('R5.l: a token that runs out in the middle loses no answer', async (b, fake
   eq(fake.issues.get(1).comments.length, 1, 'once');
 });
 
+// ---------- A move that was cut short (SPEC R5.l), and a card that waits again (R5.m) ----------
+// Cuts one call of an answer in this tab: `window.cut = { method, path, how }`, each time until it is null. The ways a
+// network goes: 'before': the call never leaves; 'after': GitHub has it, and its reply is lost; 'body': the reply ends in the
+// middle; 'hang': GitHub has it, and nothing more is ever heard; 'silence': the same, and GitHub never got it, as in a train.
+const IS_BLESSED = 'se:package,se:iter-2,se:input-blessed';
+const cutter = () => {
+  const { fetch } = window;
+  window.cutBy = 0;
+  window.fetch = async (url, o = {}) => {
+    const c = window.cut, hit = c && (o.method || 'GET') === c.method && new RegExp(c.path).test(new URL(url).pathname) && (c.method !== 'GET' || /full/.test(o.headers.Accept));
+    if (!hit) return fetch(url, o);
+    window.cutBy += 1;
+    if (c.how === 'before') throw new TypeError('Failed to fetch');
+    const silent = () => new Promise((ok, no) => { if (o.signal) o.signal.addEventListener('abort', () => no(o.signal.reason)); });
+    if (c.how === 'silence') return silent();
+    const r = await fetch(url, o);
+    if (c.how === 'after') throw new TypeError('Failed to fetch');
+    if (c.how === 'body') return new Response(new ReadableStream({ start(s) { s.error(new TypeError('network error')); } }), { status: r.status, headers: r.headers });
+    return silent();
+  };
+};
+const CALLS_OF_ANSWER = { 'the read': { method: 'GET', path: '/issues/1$' }, 'the record': { method: 'POST', path: '/issues/1/comments$' }, 'the new label': { method: 'POST', path: '/issues/1/labels$' }, 'the old label': { method: 'DELETE', path: '/issues/1/labels/' } };
+const KEPT = 'Your answer is kept, and goes out by itself.';
+const GIVE_UP = '&giveup=400';
+for (const how of ['before', 'after', 'body', 'hang', 'silence']) {
+  for (const back of ['the network', 'a reload', 'the second tab', 'the return to the tab']) {
+    test('R5.l: an answer is cut at each of its calls (' + how + '), and ' + back + ' ends it, once', async (b, fake) => {
+      for (const [name, c] of Object.entries(CALLS_OF_ANSWER)) {
+        fake.issues.clear();
+        const { page, ctx } = await inList(b, fake, { init: cutter, hash: hashOf(fake, 0) + GIVE_UP + '&poll=60000&show=60000&view=queues' }, [1]);
+        const two = back === 'the second tab' && await ctx.newPage();
+        if (two) { await two.goto(page.url()); await ready(two); }
+        const said = [];
+        await ctx.exposeBinding('says', (_, x) => { said.push(x); });
+        await page.evaluate((x) => { window.cut = x; new MutationObserver(() => window.says(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true }); }, { ...c, how });
+        await page.click(act(1, 'bless'));
+        await until(() => page.evaluate(() => window.cutBy > 0), 5000, name + ': the cut');
+        await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, name + ': the top says that it is not saved yet');
+        await until(async () => (await page.textContent('[data-item="1"] .msg')) === KEPT, 3000, name + ': and the card: ' + await page.textContent('[data-item="1"] .msg'));
+        eq((await stored(page, 'se-flow.outbox')).length, 1, name + ': the page keeps it');
+        eq((await items(page, 'waiting')).includes(1), false, name + ': it does not wait again');
+        if (back === 'the network') await page.evaluate(() => { window.cut = null; window.dispatchEvent(new Event('online')); });
+        else if (back === 'the return to the tab') await page.evaluate(() => { window.cut = null; document.dispatchEvent(new Event('visibilitychange')); });
+        else if (back === 'a reload') await page.reload();
+        else { await page.close(); await two.evaluate(() => window.dispatchEvent(new Event('online'))); }
+        const now = two || page;
+        await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, name + ': the move is whole').catch((e) => { throw new Error(e.message + ': ' + fake.issues.get(1).labels.join()); });
+        await until(async () => !(await stored(now, 'se-flow.outbox')).length, 5000, name + ': nothing waits any more');
+        eq(fake.issues.get(1).comments.length, 1, name + ': one record');
+        eq(said.filter((x) => /Not written|not sent/.test(x)).length, 0, name + ': nobody said that it is lost');
+        await until(async () => (await now.textContent('[data-item="1"] .msg')) === '' && !(await now.textContent('#banner')).trim(), 5000, name + ': the signs go');
+        await ctx.close();
+      }
+    });
+  }
+}
+
+test('R5.l: a call that hangs holds up the answer behind it only for a moment, with no word from the browser', async (b, fake) => {
+  const { page } = await inList(b, fake, { init: cutter, hash: hashOf(fake, 0) + GIVE_UP + '&poll=200&show=60000&view=queues' }, [1, 2]);
+  await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the old label'], how: 'hang' });
+  await page.click(act(1, 'bless'));
+  await page.click(act(2, 'bless'));
+  await until(() => fake.issues.get(2).labels.join() === IS_BLESSED, 8000, 'the second one is out');
+  eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.join(), '1 ' + IS_BLESSED, 'and the first');
+});
+
+test('R5.l: a parked issue that is answered, cut before each of its two old labels goes, with a note of an agent meanwhile: the move ends', async (b, fake) => {
+  for (const label of ['parked', 'wait-input']) {
+    fake.issues.clear();
+    const { page, ctx } = await open(b, fake, { init: cutter, poll: 60000, view: 'mvp' }, fake.add({ ...card(1), labels: WAITS.concat('se:parked') }));
+    await ready(page);
+    await until(() => page.$('#sw-body .ticket'), 5000, 'the card is read');
+    await page.evaluate((x) => { window.cut = x; }, { method: 'DELETE', path: label + '$', how: 'before' });
+    await page.click('#sw-acts [data-act="bless"]');
+    await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, label + ': MVP says that it is not saved yet');
+    fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: 'A point of another issue.\n\n<!-- flow:tool -->' })); });
+    await page.evaluate(() => { window.cut = null; window.dispatchEvent(new Event('online')); });
+    await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, label + ': whole').catch((e) => { throw new Error(e.message + ': ' + fake.issues.get(1).labels.join()); });
+    await ctx.close();
+  }
+});
+
+// The flow asks the same once more, as the merge does where commits came to the branch (src/merge.js, "merge waits").
+const asksAgain = (fake, n) => fake.change(n, (i) => {
+  i.comments.push(fake.mkComment({ user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE', body: 'Waits for you: Look at its branch and bless it once more.\n\n<!-- flow:head {"sha":"5d13d96"} -->' }));
+  i.labels = WAITS.concat('se:with-person');
+});
+for (const how of ['the page stays open', 'the page is closed meanwhile', 'a second tab is open']) {
+  test('R5.m: an issue that the person answered and that the flow puts back to them is there again, with the same text: ' + how, async (b, fake) => {
+    const { page, ctx } = await inList(b, fake, { poll: 200, init: cutter }, [1]);
+    const two = how.startsWith('a second') && await ctx.newPage();
+    if (two) { await two.goto(page.url()); await ready(two); }
+    await page.click(act(1, 'bless'));
+    await until(async () => fake.issues.get(1).labels.join() === IS_BLESSED && !(await stored(page, 'se-flow.outbox')).length, 5000, 'answered');
+    await until(async () => ((await savedState(page)).moved || []).length || (await savedState(page)).issues.some((i) => i.number === 1 && i.labels.some((l) => l.name === 'se:input-blessed')), 5000, 'saved');
+    const url = page.url();
+    if (how.includes('closed')) await page.goto('about:blank');
+    asksAgain(fake, 1);
+    if (how.includes('closed')) { await page.goto(url); await ready(page); }
+    for (const p of [page, two].filter(Boolean)) {
+      await until(async () => (await items(p, 'waiting')).includes(1), 5000, 'the list has it');
+      await p.click('[data-tab="mvp"]');
+      await until(async () => (await swDeck(p)).split(',').includes('1'), 3000, 'and MVP: ' + await swDeck(p));
+    }
+  });
+}
+
+test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked again since: the old yes answers nothing new, and the issue waits', async (b, fake) => {
+  for (const half of [false, true]) {
+    fake.issues.clear();
+    const { page, ctx } = await inList(b, fake, { init: cutter }, [1]);
+    await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the old label'], how: 'after' });
+    await page.click(act(1, 'bless'));
+    await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, 'GitHub has it all');
+    await until(async () => (await page.textContent('#banner')).includes('No connection'), 5000, 'and the page does not know');
+    asksAgain(fake, 1);
+    // The tool writes its new label first, and takes the old one off a moment later.
+    if (half) fake.change(1, (i) => { i.labels = i.labels.concat('se:input-blessed'); });
+    await page.reload();
+    await until(async () => !(await stored(page, 'se-flow.outbox')).length, 8000, 'settled');
+    eq(fake.issues.get(1).labels.includes('se:wait-input'), true, 'the question stands: ' + fake.issues.get(1).labels.join());
+    eq(fake.issues.get(1).labels.includes('se:input-blessed'), half, 'no second yes');
+    if (half) fake.change(1, (i) => { i.labels = i.labels.filter((l) => l !== 'se:input-blessed'); });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(async () => (await items(page, 'waiting')).includes(1), 5000, 'and it is seen');
+    await ctx.close();
+  }
+});
+
+test('R5.i, R5.m: a tab that the phone stopped saves an old copy late: the issue that waits again is there at the next start', async (b, fake) => {
+  const { page: one, ctx } = await inList(b, fake, { poll: 60000 });
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  const look = async (p) => { const n = Number(await polls(p)); await p.evaluate(() => window.dispatchEvent(new Event('online'))); await until(async () => (await polls(p)) > n, 5000, 'it has asked'); };
+  const savedAs = (n, l) => until(async () => (await savedState(two)).issues.find((i) => i.number === n).labels.some((x) => x.name === l), 5000, '#' + n + ' is saved as ' + l);
+  await two.waitForTimeout(500);
+  // The second tab reads the answer, and stops before it has saved.
+  await two.evaluate(() => { const { setTimeout } = window; window.late = []; window.setTimeout = (f, ms, ...x) => (ms === 200 ? (window.late.push(f), 0) : setTimeout(f, ms, ...x)); });
+  fake.change(1, (i) => { i.labels = IS_BLESSED.split(','); i.comments.push(fake.mkComment({ body: answer('input', 'bless', i.body) })); });
+  await look(two);
+  asksAgain(fake, 1);
+  await look(one);
+  await savedAs(1, 'se:with-person');
+  await one.waitForTimeout(500);
+  await two.evaluate(() => window.late.forEach((f) => f()));
+  await savedAs(1, 'se:input-blessed');
+  fake.change(2, (i) => { i.title = 'TPL1.2 New'; });
+  await look(one);
+  await until(async () => (await savedState(one)).issues.some((i) => i.title === 'TPL1.2 New'), 5000, 'the first tab saves again');
+  await two.close();
+  await one.reload();
+  await ready(one);
+  await one.waitForSelector('body[data-conn="live"]');
+  await until(async () => (await items(one, 'waiting')).includes(1), 5000, 'it waits');
+});
+
 // ---------- GitHub asks the page to wait (SPEC R5.l, R5.s) ----------
 // The secondary limit comes with calls left in the hour, and at times with no header at all.
 const WAITS_A_BIT = [{ status: 403, headers: { 'Retry-After': '2', 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }, { status: 403, headers: { 'X-RateLimit-Remaining': '4321' }, body: { message: 'You have exceeded a secondary rate limit' } }];
