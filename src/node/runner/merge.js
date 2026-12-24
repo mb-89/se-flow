@@ -590,7 +590,8 @@ async function collisions(ctx, open) {
     if (!conflicts) continue;
     // What moved since the list was read, and a branch that is not at its hand-in, are for a later look.
     const now = await read(ctx, c.number), head = merge.handedHead(now.comments);
-    if (now.state !== 'wait-output' || !head || !tip.startsWith(head)) continue;
+    // Where the tool asks them something already, two workers have failed at it: a session more is no help.
+    if (now.state !== 'wait-output' || !head || !tip.startsWith(head) || merge.waitsFor(now.comments)) continue;
     out.push(c.number);
     ctx.say(`#${c.number}: ${merge.COLLIDES} (${short(tip)}): ${conflicts.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ''}`);
   }

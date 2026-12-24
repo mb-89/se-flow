@@ -719,6 +719,10 @@ test('R5.o, R6.g: one session joins the waiting results that collide with main, 
   assert.deepStrictEqual(r.start.map((x) => [x.card, x.title]), [[46, 'worker o/r#46 (join)']]);
   assert.match(r.start[0].prompt, /cards 46:[\s\S]*mcp__flow__joined/);
   assert.doesNotMatch(r.tell.join('\n'), /collide/);
+  // What the tool asks the person is told all the same.
+  const asks = hub([[46, ['se:wait-output'], { comments: [{ ...OWNER, id: 5, created_at: ago(20), body: 'Waits for you: It still conflicts with main. Send it back with a word on how to go on.\n\n<!-- flow:tool -->' }] }]], { merges, settings: { merge: 'on' } });
+  asks.gh.annotations = h.gh.annotations;
+  assert.match((await asks.go()).tell.join('\n'), /It still conflicts with main/);
   assert.deepStrictEqual((await h.go({ started: '46=session_a' })).start, [], 'it is on its way');
   // A comment on it ends no join, and starts no second one.
   const later = new Date(Date.now() + 60000).toISOString();

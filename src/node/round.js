@@ -503,8 +503,8 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const lacks = new Set();
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
-    const why = leftBy(c);
-    if (why.startsWith(COLLIDES)) continue;
+    // A session joins what collides, and the person need not hear of it.
+    const why = leftBy(c).startsWith(COLLIDES) ? '' : leftBy(c);
     if (why.startsWith(LACKS)) { lacks.add(why.slice(LACKS.length)); continue; }
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);

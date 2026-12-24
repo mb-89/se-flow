@@ -53,6 +53,9 @@ module.exports = {
     await tree.fetch();
     const got = held.told(tree.run, tree.tip(main), { number: from, where, made: blocker.createdAt, text: `${IN_BASE} ${a.commit || ''}` });
     if (!got || got.out) throw refuse(got ? `the work of #${from} was taken out again: ${got.out}` : `${a.commit || 'nothing'} does not prove that ${main} holds the work of #${from}`, `a commit of ${main} that is newer than #${from} and changed a file of its where`, 'name that commit with --commit, or leave the link');
+    // A commit of somebody else changes the same files too: work that is still on the branch of the blocker is not in.
+    const tip = tree.tip(acts.branchOf(blocker));
+    if (tip && tree.difference(tree.tip(main), tip).length && !(held.branch(tree.run, tree.tip(main), tip) || {}).held) throw refuse(`the branch of #${from} has work that ${main} lacks`, 'a blocker whose whole work is in', 'leave the link: it goes with the merge');
     const proof = `${got.why[0].toUpperCase()}${got.why.slice(1)}. ${why}`;
     // A link that somebody set again after it went needs two agents again.
     const last = blockers.unlinks(await act.comments(request, n)).filter((x) => x.from === from).pop();

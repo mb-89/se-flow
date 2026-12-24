@@ -26,6 +26,9 @@ function main() {
   put('a.txt', 'one\n'); put('c.txt', 'one\n');
   const made = { tree, a: put('a.txt', 'two\n'), b: put('b.txt', 'one\n'), c: put('c.txt', 'two\n') };
   git(tree, 'revert', '--no-edit', made.c); git(tree, 'push', '-q', 'origin', 'main');
+  // The work of 7 stands on its branch alone, and somebody else changed the same file in main.
+  git(tree, 'checkout', '-q', '-b', 'work/ER1.5', made.a); put('d.txt', 'of 7\n'); git(tree, 'push', '-q', 'origin', 'work/ER1.5');
+  git(tree, 'checkout', '-q', 'main'); made.d = put('d.txt', 'of another\n'); git(tree, 'push', '-q', 'origin', 'main');
   return made;
 }
 let made;
@@ -79,6 +82,7 @@ test('R3.e: no link goes by one session alone, without a proof, from an issue th
     [{}, undefined, /does not prove that main holds the work of #7/, 'b'],
     [taken, undefined, /was taken out again/, 'c'],
     [{ links: [blocker('wait-output', 'a.txt', { created_at: '2099-01-01T00:00:00Z' })] }, undefined, /does not prove/],
+    [{ links: [blocker('wait-output', 'd.txt', { title: 'ER1.5 Another', body: body.replace(/^where: .*$/m, 'where: [d.txt]').replace(/ER1\.4/g, 'ER1.5') })] }, undefined, /the branch of #7 has work that main lacks/, 'd'],
     [{ links: [blocker('wait-output', '')] }, undefined, /names no files in its where/],
     [{ links: [blocker('ready', 'a.txt')] }, undefined, /#7 has no result yet/],
     [{ links: [] }, undefined, /has no link to #7/],
