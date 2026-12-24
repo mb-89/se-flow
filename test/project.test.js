@@ -108,12 +108,12 @@ test('R7.c: the acknowledgement runs agent_setup first, and no agent runs when i
   assert.strictEqual(ctx.state.state, 'released');
 });
 
-test('R9.a: every workflow job takes flow.html of the project\'s default branch, downloads none, and hands its event to it; no setting is in a file', () => {
+test('R9.a: every workflow job takes flow.html from se-flow, stops where it gets none, and hands its event to it; no setting is in a file', () => {
   assert.strictEqual(workflows.DEV_URL, 'https://mb-89.github.io/se-flow/dev/');
   const texts = { runner: workflows.runner(), sweep: workflows.sweep(), gate: workflows.gate(), merge: workflows.merge() };
   for (const [name, text] of Object.entries(texts)) {
-    const fetches = text.split('cp "$FLOW_PROJECT/.flow/flow.html" "$FLOW" || ').length - 1;
-    assert.doesNotMatch(text, /curl|FLOW_HTML_URL|https:\/\/mb-89/, name);
+    const fetches = text.split(`-o "$FLOW" ${workflows.DEV_URL} && grep -q 'id="flow-manifest"' "$FLOW" || {`).length - 1;
+    assert.doesNotMatch(text, /FLOW_HTML_URL|\.flow\/flow\.html/, name);
     assert.strictEqual(text.split('ref: ${{ github.event.repository.default_branch }}').length, text.split('uses: actions/checkout@').length, `${name}: the default branch, whatever branch the run was started on`);
     assert.strictEqual(fetches, name === 'runner' ? 3 : 1, `${name}: each job fetches the file; the one that asks for the next look needs none`);
     assert.match(text, /VARS: \$\{\{ toJSON\(vars\) \}\}/, `${name}: the variables come in whole`);

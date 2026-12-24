@@ -1,11 +1,11 @@
-// The tool file in a project (SPEC R9.d): the sessions of a project, the integrator and its workers, run flow.html from
-// the project's checkout at PATH, so no start of a session downloads it. `setup --write` puts it there; `setup` says
-// when it is older than the file that runs. The jobs of the workflows take the same file, from the default branch (workflows.js).
+// The tool file: what it says of itself, and the copy that a project of before holds at FILE (SPEC R9.e). Its sessions run that one until setup has
+// written the server and the workflows that take the tool from se-flow (src/node/pulled.js, workflows.js).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { FILE } = require('../manifest.js');
+const pull = require('./pulled.js');
 
 // What a file says of itself: { version, build, built }, or null where it is no flow.html. The manifest block holds the
 // version; `built` is the time of the commit it was built from ('' where the build knew none, or the file is from
@@ -37,8 +37,11 @@ function compare(there, running) {
 // The file of the project that this process runs, as Git names its content: the SHA of its blob; '' where another file runs, or
 // the sources. A server keeps what it loaded while its checkout moves on, so `mcp` asks at its start.
 let blob = null;
+// What the file that runs says of itself, where it is the one that this machine pulled: another session may put a newer one there.
+let pulled = null;
 function running(root, file = process.argv[1]) {
   if (blob !== null) return blob;
+  if (file && path.resolve(file) === pull.at()) pulled = about(read(file));
   try {
     const at = path.join(root, FILE);
     const text = fs.realpathSync(at) === fs.realpathSync(file) ? fs.readFileSync(at) : null;
@@ -47,11 +50,12 @@ function running(root, file = process.argv[1]) {
   return blob;
 }
 
-// Whether the branch `ref` holds another tool than the one that runs (SPEC R6.e). A session takes the tool with its checkout, so
-// one that differs came to the branch after it. One small question, the list of the folder, through the saved copy, so its ETag
+// Whether there is a newer tool than the one that runs (SPEC R6.e): at se-flow, or, where the project holds one, on the branch `ref`. A session takes that
+// with its checkout, so one that differs came to the branch after it. One small question, the list of the folder, through the saved copy, so its ETag
 // makes an unchanged answer free. Without an answer nothing is said.
 async function isOld({ api, save }, repo, ref, root) {
   const mine = running(root);
+  if (pulled) return pull.newer(pulled, { about, compare });
   if (!mine || !api) return false;
   const [folder, name] = [path.posix.dirname(FILE), path.posix.basename(FILE)];
   try {
@@ -61,56 +65,23 @@ async function isOld({ api, save }, repo, ref, root) {
   } catch (e) { return false; }
 }
 
-// What a job of an older workflow file, which downloads its tool, says where that is not the one that the sessions of the project run, or ''. It names both builds.
+// What a job says, which takes the tool from se-flow, where the project still holds another one for its sessions, or ''. It names both builds.
 function differ(root, running) {
   const [jobs, sessions] = [read(running), read(path.join(root, FILE))];
   if (!about(jobs) || !about(sessions) || jobs === sessions) return '';
   const of = (text) => { const a = about(text); return a.build ? `build ${a.build}` : `version ${a.version}, with no build named`; };
   const is = { newer: 'a newer', older: 'an older', other: 'another' }[compare(about(jobs), about(sessions))];
-  return `The jobs of the workflows run ${is} flow.html (${of(jobs)}) than the sessions, which run ${FILE} of the project (${of(sessions)}); remedy: node flow.html setup --write, and commit the workflows it writes: they take the project's own file.`;
+  return `The jobs of the workflows run ${is} flow.html (${of(jobs)}) than the sessions, which run ${FILE} of the project (${of(sessions)}); remedy: node flow.html setup --write, commit what it writes, and git rm ${FILE}: then both take the tool from se-flow.`;
 }
 
 // Whether git leaves the file out of the project's commits (a .gitignore that names flow.html).
 const ignored = (root, file = FILE) => spawnSync('git', ['-C', root, 'check-ignore', '-q', '--no-index', file]).status === 0;
 
-// setup's step: { status, says }. `running`: the path of the flow.html that runs, or null (from the sources).
-function look({ root, running, write = false, dev }) {
-  const at = path.join(root, FILE);
-  const mine = read(running);
-  const theirs = read(at);
-  const [me, there] = [about(mine), about(theirs)];
-  const out = { status: 'ok', says: [] };
-  const exists = fs.existsSync(at);
-  const how = `The sessions run it as node ${FILE} <command>, so none downloads the tool.`;
-  if (!me) {
-    out.status = 'unknown';
-    out.says.push(`Setup runs from the sources, so it has no file to put at ${FILE}. Remedy: run setup from flow.html.`);
-    return out;
-  }
-  const is = theirs === mine ? 'same' : there ? compare(there, me) : exists ? 'broken' : 'missing';
-  if (is === 'same') {
-    out.says.push(`${FILE}: ${name(me)}, the same as the one that runs. ${how}`);
-    if (running && fs.realpathSync(running) === fs.realpathSync(at)) out.says.push(`It is the one that runs, so setup cannot say whether there is a newer one. To look: take ${dev} into a folder outside the project, and run its setup here.`);
-  } else if (is === 'newer') {
-    out.status = 'todo';
-    out.says.push(`${FILE} is ${name(there)}: newer than the one that runs (${name(me)}), so setup leaves it. Remedy: run setup with node ${FILE} setup.`);
-  } else {
-    const cause = { missing: `${FILE} is missing`, broken: `${FILE} is no flow.html`, older: `${FILE} is ${name(there || me)}: older than the one that runs (${name(me)})`, other: `${FILE} is another build of ${name(there || me)} than the one that runs` }[is];
-    if (write) {
-      fs.mkdirSync(path.dirname(at), { recursive: true });
-      fs.copyFileSync(running, at);
-      out.status = 'wrote';
-      out.says.push(`${cause}: written, ${name(me)}. Commit it. ${how}`);
-    } else {
-      out.status = 'todo';
-      out.says.push(`${cause}; setup --write puts this one there. ${how}`);
-    }
-  }
-  if (ignored(root)) {
-    out.status = 'todo';
-    out.says.push(`Git leaves ${FILE} out (.gitignore), so no session gets it. Remedy: add the line !${FILE} to .gitignore.`);
-  }
-  return out;
+// setup's step: { status, says }.
+function look({ root, dev }) {
+  const says = [`No project holds the tool: a session pulls it from ${dev} once, when its server starts, and a job when it begins.`];
+  if (!fs.existsSync(path.join(root, FILE))) return { status: 'ok', says };
+  return { status: 'todo', says: [...says, `${FILE} can go: once .mcp.json and the workflows are as setup writes them, nothing runs it. Remedy: git rm ${FILE}, in the same pull request. Until then all goes on with it.`] };
 }
 
 // A text for a person or an agent names the file as it was run: `node flow.html` stands for that everywhere in the code.
@@ -118,7 +89,11 @@ function asRun(text, file = process.argv[1], cwd = process.cwd()) {
   if (!file || !file.endsWith('.html')) return text;
   const near = path.relative(cwd, file);
   const at = near.startsWith('..') ? path.resolve(cwd, file) : near;
-  return String(text).split('node flow.html').join(`node ${/\s/.test(at) ? `"${at}"` : at}`);
+  const quoted = (x) => (/\s/.test(x) ? `"${x}"` : x);
+  // From outside a project only FLOW_PROJECT says which one is meant, so the next command needs it too.
+  const { FLOW_PROJECT: of, GITHUB_ACTIONS: job } = process.env;
+  const out = of && job !== 'true' && path.relative(of, cwd).startsWith('..') && path.resolve(cwd, file) !== path.resolve(of, FILE);
+  return String(text).split('node flow.html').join(`${out ? `FLOW_PROJECT=${quoted(path.resolve(of))} ` : ''}node ${quoted(at)}`);
 }
 
-module.exports = { about, differ, running, isOld, about, compare, look, ignored, asRun };
+module.exports = { about, differ, running, isOld, compare, look, ignored, asRun };

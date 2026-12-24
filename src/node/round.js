@@ -501,7 +501,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const tidy = done.length ? 'Archive the sessions of "archive".' : '';
   // It ends each turn with one timer. How it counts hangs on its workers.
   const rest = far ? AWAY : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
-  const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}The tool on ${ref} is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
+  const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}There is a newer tool than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
     start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
     !say ? rest
       : (merging && !far) || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`

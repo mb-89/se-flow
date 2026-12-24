@@ -101,7 +101,13 @@ async function run(opts) {
   if (!fs.existsSync(file)) throw new Error(`${file} is not there; expected the built file; remedy: node build.js`);
   const list = examples(dir);
   const lines = list.map((e, i) => (e.line != null ? e.line : JSON.stringify(Object.assign({ id: i + 1 }, e.request))));
-  const answers = (await serve(file, dir, lines)).map((l) => JSON.parse(l));
+  // In a copy outside every project: the examples ask a tool that has no project's settings.
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-examples-'));
+  let answers;
+  try {
+    fs.cpSync(dir, at, { recursive: true });
+    answers = (await serve(file, at, lines)).map((l) => JSON.parse(l));
+  } finally { fs.rmSync(at, { recursive: true, force: true }); }
   const results = list.map((e, i) => {
     const a = answers[i];
     const problems = [];

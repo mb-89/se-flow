@@ -78,8 +78,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     sh(['add', '-A'], seed);
     sh(['commit', '-q', '--allow-empty', '-m', message], seed);
   };
-  // The tool of the jobs is the one of the project.
-  commit({ 'README.md': 'the project\n', '.flow/flow.html': fs.readFileSync(FLOW_HTML, 'utf8'), ...files }, 'base');
+  commit({ 'README.md': 'the project\n', ...files }, 'base');
   for (const [name, own] of Object.entries(branches)) { sh(['checkout', '-q', '-b', name, 'main'], seed); commit(own, `the start of ${name}`); }
   sh(['push', '-q', git, '--all'], seed);
   const world = { git, issues, tokens: {}, calls: [], refused: [], api: { status: 200, body: { content: [] } }, runs: [], queue: [], pulls: [], mergedPulls: {}, allows: {}, shift: 0, checks: [], check: () => 'success', statuses: [], rules: null };

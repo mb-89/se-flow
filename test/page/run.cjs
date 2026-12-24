@@ -4744,7 +4744,7 @@ test('R5.r: the plus names each step for the repository just typed, looks where 
   await page.click('#adding [data-action="close"]');
   await until(async () => (await page.getAttribute('#where .conn[data-repo="acme/new"]', 'data-state')) === 'warn', 5000, 'yellow');
   await page.click('#where > summary');
-  assert((await page.textContent('#where .conn[data-repo="acme/new"]')).includes('Its setup lacks 4 of 4 workflows, the file .flow/flow.html.'), await page.textContent('#where .conn[data-repo="acme/new"]'));
+  assert((await page.textContent('#where .conn[data-repo="acme/new"]')).includes('Its setup lacks 4 of 4 workflows.'), await page.textContent('#where .conn[data-repo="acme/new"]'));
   await page.click('#where .conn[data-repo="acme/new"] [data-act="fix"]');
   await page.waitForSelector(step('files'));
   fake.lacks['acme/new'] = {};

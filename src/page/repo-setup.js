@@ -4,7 +4,6 @@
 'use strict';
 const def = require('../definition.js');
 const parts = require('../parts.js');
-const { FILE } = require('../manifest.js');
 
 const FILES = Object.values(parts.WORKFLOWS).map((w) => w.file);
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
@@ -17,14 +16,13 @@ async function look(ask, waits = () => false) {
   const all = async (path, n = 1) => { const l = await list(path + (n > 1 ? '&page=' + n : '')); return l && l.length === 100 ? l.concat(await all(path, n + 1) || []) : l; };
   let repo;
   try { repo = await ask(''); } catch (e) { if (![401, 403, 404].includes(e.status) || waits(e)) throw e; return { found: false }; }
-  const [flows, tool, labels, rules] = await Promise.all([list('/contents/.github/workflows'), list('/contents/' + FILE.split('/')[0]),
+  const [flows, labels, rules] = await Promise.all([list('/contents/.github/workflows'),
     all('/labels?per_page=100'), list('/rules/branches/' + encodeURIComponent(repo.default_branch))]);
   const names = (l) => l && l.map((x) => String(x.name).toLowerCase());
   const have = names(labels);
   return {
     found: true, hidden: !!repo.private, issues: repo.has_issues !== false, base: repo.default_branch,
     files: flows && FILES.filter((f) => !names(flows).includes(f)),
-    tool: tool && names(tool).includes(FILE.split('/')[1]),
     // The mark of provisional work is missing nowhere: GitHub makes a label at its first use, and most projects never use this one.
     labels: have && parts.labelsOf().filter((l) => !have.includes(l.name.toLowerCase()) && l.name !== def.marks.provisional.label),
     rules: rules && rules.map((r) => r.type),
@@ -36,7 +34,7 @@ function missing(f) {
   if (!f.found) return [];
   const labels = (f.labels || []).length;
   return [!f.issues && 'the issues, which are off', !f.files && 'a right of the token to read its files',
-    f.files && f.files.length && f.files.length + ' of ' + FILES.length + ' workflows', f.tool === false && 'the file ' + FILE,
+    f.files && f.files.length && f.files.length + ' of ' + FILES.length + ' workflows',
     labels && labels + (labels === 1 ? ' label' : ' labels')].filter(Boolean);
 }
 
@@ -51,7 +49,7 @@ function tokenUrl(repo, hidden) {
 const forAgent = (repo) => `Set up se-flow in the repository ${repo}, in one pull request.
 1. Take the tool, outside the project: curl -fsSL -o /tmp/flow.html ${parts.DEV_URL}
 2. In a checkout of ${repo}, run: node /tmp/flow.html setup --write --repo ${repo}
-   It writes the workflows ${FILES.join(', ')}, the tool at ${FILE}, and the files of the sessions: .mcp.json, .claude/agents, the rules in .claude/settings.json, and a draft of my work model. Name the rules in the pull request.
+   It writes the workflows ${FILES.join(', ')}, and the files of the sessions: .mcp.json, .claude/agents, the rules in .claude/settings.json, and a draft of my work model. Name the rules in the pull request.
 3. Run setup again without --write. Do each step it still names that a file of the project settles.
 4. Ask me whether the project has a Claude sign-in for its runs, and write it down: setup --write --sign-in yes, or no.
 5. Open the pull request. Tell me what is left that only I can do: secrets and settings of the repository, and the work model, which I read and correct myself.
@@ -76,8 +74,8 @@ function steps(repo, f, know = {}) {
         'If you have a token for ' + repo.split('/')[0] + ', open it on GitHub, choose Edit, and add the repository to it. The token stays the same, so you paste nothing.',
         'Else make a new one. Its page opens filled in. Choose "Only select repositories" and ' + repo + '; the rights are ' + right + '. Then paste it here.'],
       links: reached ? [] : [{ text: 'Your tokens', href: TOKENS_URL }, { text: 'A new token, filled in', href: tokenUrl(repo, on ? f.hidden : true) }], act: reached ? null : 'token' },
-    { id: 'files', title: 'The files of the flow', done: !on || !f.files || f.tool === null ? null : !f.files.length && f.tool,
-      says: [on && f.files && (f.files.length || !f.tool) ? 'Missing: ' + f.files.concat(f.tool ? [] : FILE).join(', ') + '.' : on && f.files ? 'The ' + FILES.length + ' workflows and ' + FILE + ' are there.' : 'The page cannot see them' + (on ? ': the token may not read the files.' : '.'),
+    { id: 'files', title: 'The files of the flow', done: !on || !f.files ? null : !f.files.length,
+      says: [on && f.files && f.files.length ? 'Missing: ' + f.files.join(', ') + '.' : on && f.files ? 'The ' + FILES.length + ' workflows are there.' : 'The page cannot see them' + (on ? ': the token may not read the files.' : '.'),
         'An agent does this step. Copy the text and give it to a session with this repository.'],
       links: [{ text: 'Its workflows', href: at + '/actions' }], copy: forAgent(repo) },
     { id: 'labels', title: 'The labels', done: open(f.labels), act: on && f.labels && f.labels.length ? 'labels' : null,
