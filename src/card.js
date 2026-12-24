@@ -31,7 +31,7 @@ function stateOf(labels, open) {
   return hits.length === 1 ? hits[0].id : null;
 }
 
-// The label of a state or a mark, for writers (card A3): a state's first label (none for ready), a mark's label.
+// The label of a state or a mark, for writers: a state's first label (none for ready), a mark's label.
 // No state (null) has no label.
 function labelOf(id) {
   if (id == null) return null;

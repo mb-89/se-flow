@@ -1,6 +1,6 @@
 // The engine (SPEC R1.a–c): every act looks up its transition in flow.json. A move the definition does not list is
 // refused, and the refusal names the moves that are listed. Each guard flow.json names is one function in `guards`.
-// Shared: runs in node and in the browser. The engine decides; writers (card A3) and the runner (A4) apply.
+// Shared: runs in node and in the browser. The engine decides; writers and the runner (A4) apply.
 const def = require('./definition.js');
 const card = require('./card.js');
 const B = require('./body.js');
@@ -30,7 +30,7 @@ const sentBack = (c) => !!c.answer && c.answer.act === 'send-back' && (c.state !
 const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
 
 // A check a writer gives: (card, target) -> [problems]. `fits` defaults to the template's gaps of the target state
-// (card A3's src/template/index.js, on card A1's checks).
+// (src/template/index.js, on src/template/checks.js).
 function checked(ctx, name, c, target) {
   let fn = ctx && ctx[name];
   if (typeof fn !== 'function' && name === 'fits') fn = (x, to) => require('./template/index.js').gaps(x.body, to, { comments: x.comments || null });
@@ -77,7 +77,7 @@ const guards = {
   // Only who makes the change knows it (src/travel.js); the card alone does not say.
   'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
-  // Without ctx.checks, card A1's checks of the card in its state.
+  // Without ctx.checks, the checks of the card in its state.
   'its own checks fail': (c, ctx) => {
     const fn = (ctx && ctx.checks) || ((x) => require('./template/checks.js').problems(x, x.comments || null));
     return (fn(c) || []).length ? null : 'its own checks pass';

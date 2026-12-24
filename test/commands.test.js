@@ -1,4 +1,4 @@
-// The commands of card A2 through the built flow.html (SPEC R3.a, R6, R8.a, R9.c).
+// The commands that read, through the built flow.html (SPEC R3.a, R6, R8.a, R9.c).
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');

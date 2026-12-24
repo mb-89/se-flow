@@ -1,4 +1,4 @@
-# A release of se-flow (PLAN.md "Versions"; card B1): a tag vX.Y.Z builds flow.html, checks it like every pull request
+# A release of se-flow (PLAN.md "Versions"): a tag vX.Y.Z builds flow.html, checks it like every pull request
 # and against the contract, refuses a tag whose version step is smaller than the contract's change asks
 # (contract/step.js), and attaches flow.html to the release. Then Pages hosts it under release/.
 name: release

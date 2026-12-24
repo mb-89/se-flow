@@ -1,5 +1,5 @@
-// The acts (card A3): put in, push back, bless, send back, park, urgent, the claim and the gate. Every act runs
-// against recorded GitHub answers (test/fixtures/acts/github.js), never the network. The checks of card A1 are a
+// The acts: put in, push back, bless, send back, park, urgent, the claim and the gate. Every act runs
+// against recorded GitHub answers (test/fixtures/acts/github.js), never the network. The checks are a
 // stub here, so these tests judge the acts; test/acts-checks.test.js runs them with the real checks.
 'use strict';
 const test = require('node:test');

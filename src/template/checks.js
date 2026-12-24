@@ -72,7 +72,7 @@ function problems(issue, comments, trace) {
 }
 // ---------- The work item template ----------
 // A body whose front matter says `template: work-item` is a work item: four chapters of rows, and the Bottom line
-// chapter the page generates. The template is src/template/work-item.js (card A3): it exists once.
+// chapter the page generates. The template is src/template/work-item.js: it exists once.
 const TEMPLATE = require('./work-item.js');
 // A step (src/template/step.js) has chapters of the same rows, so everything here reads it too, by its own template.
 const STEP = require('./step.js');

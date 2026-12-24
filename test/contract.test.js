@@ -1,4 +1,4 @@
-// The contract (card B1; PLAN.md "Contracts between repositories", "How SE takes the file in", "Versions"):
+// The contract (PLAN.md "Contracts between repositories", "How SE takes the file in", "Versions"):
 // the examples against the build, serve, the manifest block, the consumers' check and the release's step.
 const test = require('node:test');
 const assert = require('node:assert');

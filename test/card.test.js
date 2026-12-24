@@ -82,7 +82,7 @@ test('R3.b: send-backs are counted per tab, by trusted writers only', () => {
   assert.deepStrictEqual(card.fromIssue(issue(1, ['se:sent-back']), { comments: cs }).sentBack, { input: 1, output: 2 });
 });
 
-test('R9.a: the shared modules of card A2 require no node built-ins: they run in the page too', () => {
+test('R9.a: the shared modules require no node built-ins: they run in the page too', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   for (const f of ['card.js', 'answers.js', 'engine.js', 'plan.js', 'pull.js', 'roles.js', 'settings.js', 'yaml.js', 'sha256.js', 'body.js']) {

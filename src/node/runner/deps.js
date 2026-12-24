@@ -47,8 +47,8 @@ function modules() {
   };
 }
 
-function need(mods, name, file, card) {
-  if (!mods[name]) throw new Error(`runner: ${file} (card ${card}) is not in this flow.html; expected the module of card ${card}; remedy: use a flow.html with card ${card} in it, or --fixture with recorded entries for a dry run`);
+function need(mods, name, file) {
+  if (!mods[name]) throw new Error(`runner: ${file} is not in this flow.html; expected a whole build; remedy: node build.js, or --fixture with recorded entries for a dry run`);
   return mods[name];
 }
 
@@ -65,10 +65,10 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
       const [owner, name] = String(repo).split('/');
       return { request, repo: { owner, name, full: repo } };
     }
-    if (!clients.has(repo)) clients.set(repo, need(mods, 'write', 'src/node/github-write.js', 'A3').client({ repo, env, cache }));
+    if (!clients.has(repo)) clients.set(repo, need(mods, 'write', 'src/node/github-write.js').client({ repo, env, cache }));
     return clients.get(repo);
   }
-  const act = () => need(mods, 'act', 'src/node/act.js', 'A3');
+  const act = () => need(mods, 'act', 'src/node/act.js');
   const plans = new WeakMap();
 
   const comment = (repo, n, text) => door(repo).request('POST', `issues/${n}/comments`, { body: text });
@@ -93,11 +93,11 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     trusted: () => def.github.trusted,
     bots: () => def.github.bots,
 
-    // The open cards; `fixture` names a recording of GitHub's answers (card A2's format) instead.
+    // The open cards; `fixture` names a recording of GitHub's answers instead.
     async readCards(repo, o) { return (await self.read(repo, o)).cards; },
     // The same with the plan over them and the door they came through (cards-source.js).
     async read(repo, { fixture } = {}) {
-      const got = fresh && fresh.repo === repo ? fresh.got : await need(mods, 'source', 'src/node/cards-source.js', 'A2').cardsFor({ repo, fixture, now: true });
+      const got = fresh && fresh.repo === repo ? fresh.got : await need(mods, 'source', 'src/node/cards-source.js').cardsFor({ repo, fixture, now: true });
       fresh = null;
       if (got.plan) plans.set(got.cards, got.plan);
       return got;
@@ -108,8 +108,8 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // each one that is no entry is held back is in `held`, and for the card named by hand in `why`. `byItself`: the
     // tool named the card, so only the runner's own queue counts. `lift` leaves the high mark of the person's queue out.
     async pull(cards, { settings = projectValues(), card: wanted, only = wanted ? [wanted] : null, lift = false, byItself = false } = {}) {
-      const p = need(mods, 'pull', 'src/pull.js', 'A2');
-      const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js', 'A2').build(cards);
+      const p = need(mods, 'pull', 'src/pull.js');
+      const plan = plans.get(cards) || need(mods, 'plan', 'src/plan.js').build(cards);
       const entry = (x) => ({ card: x.card, phase: x.move.to, move: x.move, chapters: chaptersOf(x.card, x.move.to), tiers: x.tiers, terms: x.terms, score: x.score });
       const ask = (role) => p.pull({ role, plan, settings, only, lift });
       let r = ask('runner');
@@ -154,12 +154,12 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // `owner`: the owner the caller looked at. Where the claim is somebody else's by now, or the card is closed, nothing is
     // written (to: null).
     async release(repo, n, { withPerson = false, addLabels = [], note, owner } = {}) {
-      const acts = need(mods, 'acts', 'src/acts.js', 'A3');
+      const acts = need(mods, 'acts', 'src/acts.js');
       const { request: rq, repo: r } = door(repo);
       const card = acts.cardOf(await rq('GET', `issues/${n}`));
       if (!card.open) return { from: card.state, to: null };
       const comments = await act().comments(rq, n);
-      if (owner !== undefined && !(need(mods, 'engine', 'src/engine.js', 'A2').held(card) && claimOwner.ownerOf(comments) === owner)) return { from: card.state, to: null };
+      if (owner !== undefined && !(need(mods, 'engine', 'src/engine.js').held(card) && claimOwner.ownerOf(comments) === owner)) return { from: card.state, to: null };
       const plan = acts.steps(card, 'lease ends', {
         comments, note, add: [withPerson ? acts.labelOf('with-person') : null, ...addLabels],
       });
@@ -170,8 +170,8 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // A card's claim now: { held, owner } (src/owner.js).
     async claimOf(repo, n) {
       const { request: rq } = door(repo);
-      const card = need(mods, 'acts', 'src/acts.js', 'A3').cardOf(await rq('GET', `issues/${n}`));
-      return { held: card.open && need(mods, 'engine', 'src/engine.js', 'A2').held(card), owner: claimOwner.ownerOf(await act().comments(rq, n)) };
+      const card = need(mods, 'acts', 'src/acts.js').cardOf(await rq('GET', `issues/${n}`));
+      return { held: card.open && need(mods, 'engine', 'src/engine.js').held(card), owner: claimOwner.ownerOf(await act().comments(rq, n)) };
     },
 
     // Whether the owner of a claim has ended: { ended: true | false | null, why, sweep }. A run: GitHub knows. A batch
@@ -203,7 +203,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // the mark with-person: the card may be what ends the job. A sweep says nothing about one card. A card GitHub
     // refuses to release has its own line, and the look goes on with the next one.
     async watchdog(repo, { dryRun = false, keep = [] } = {}) {
-      const engine = need(mods, 'engine', 'src/engine.js', 'A2');
+      const engine = need(mods, 'engine', 'src/engine.js');
       const { request: rq } = door(repo);
       const got = await self.read(repo);
       let ended = false;
@@ -234,7 +234,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     },
 
     // What A3's push would refuse in the answer of a batch. opts: { comments, earlier }, see src/template/kept.js.
-    check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js', 'A3').handInGaps(card, body, TARGET[phase], { ...opts, ...asked() }),
+    check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js').handInGaps(card, body, TARGET[phase], { ...opts, ...asked() }),
   };
   return self;
 }

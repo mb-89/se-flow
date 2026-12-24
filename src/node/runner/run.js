@@ -1,4 +1,4 @@
-// One run of the runner (SPEC R7, UC7; PLAN.md "How the work runs", step 4). The integrator or the
+// One run of the runner (SPEC R7, UC7; SPEC R6.g). The integrator or the
 // round of the integrator starts a run for one card (the inputs card and ask); the run takes that card or none, and
 // picks no other. It walks flow.json's procedure `runner`: each node is one function in the table `steps`, keyed by the node's id
 // (SPEC R1.c), and each decision answers the label of its edge.
@@ -40,7 +40,7 @@ const PROC = def.procedures.runner;
 // How each comment of the runner starts (src/api.js): readers (the next run, propose, an integrator) go by these words.
 const { WORDS, mark, API_CLOSED } = require('../../api.js');
 
-// Only what the repository's owner, members and the runner wrote reaches the agent (flow.json's github, card A2).
+// Only what the repository's owner, members and the runner wrote reaches the agent (flow.json's github).
 const { trusted, unmarked } = require('../../card.js');
 
 // The comments the agent reads: only what the repository's owner, members and the runner wrote.
@@ -55,7 +55,7 @@ function commentsText(comments) {
 // The state a push of the phase leads to (flow.json's push transitions): wait-input for a design.
 const pushTarget = (phase) => (def.transitions.find((t) => t.act === 'push' && t.from === phase) || {}).to;
 
-// The worker's prompt. The worker's steps come from the tool itself (`how agent`, card A2). `flow`: the agent's own
+// The worker's prompt. The worker's steps come from the tool itself (`how agent`). `flow`: the agent's own
 // copy of the file, in its work folder.
 function promptFor({ repo, flow, claim, inputs, outputs, asksRed = false }) {
   const chapters = (claim.chapters || []).length ? claim.chapters.map((c) => `\`${c}\``).join(', ') : 'the chapters `how agent` names for this phase';

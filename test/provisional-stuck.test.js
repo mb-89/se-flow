@@ -23,6 +23,8 @@ test('R5.z: the shared branch is gone, and the branch of a blessed issue is at t
   await w.look();
   w.check = () => 'success';
   sh(['branch', '-D', DEV], w.git);
+  // Joined again in the same second, the work of #1 would be the same commit as before, so nothing would be gone.
+  await new Promise((ok) => { setTimeout(ok, 1005 - (Date.now() % 1000)); });
   assert.match((await w.sync()).did.join('\n'), /ER1\.2 \(#2\) joined provisional\/dev/);
   // It was built with the work of #1 beside it, and that branch is gone: the two go in together.
   assert.match(await w.look(), /#2: .*it goes into main after #1: bless it too/);

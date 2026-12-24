@@ -88,7 +88,7 @@ function build(max = MAX_BYTES) {
   const { code, id } = bundle();
   // The loader: the page runs the bundle from the file's last comment, once the parser has read it.
   const loader = "<script>document.addEventListener('DOMContentLoaded',function(){var s='*'+'/';var c=[].slice.call(document.childNodes).reverse().filter(function(n){return n.nodeType===8&&n.data.indexOf(s)===0;})[0];if(c)(new Function(c.data.slice(2)))();});</script>";
-  // The manifest block of the loader contract (card B1): a loader reads it without running the file.
+  // The manifest block of the loader contract: a loader reads it without running the file.
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const manifest = require('./src/manifest.js').make(pkg.version, pkg.name, id);
   const block = '<script type="application/json" id="flow-manifest">' + JSON.stringify(manifest).replace(/</g, '\\u003c') + '</script>';

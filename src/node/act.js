@@ -1,6 +1,6 @@
 // Node runs an act (SPEC R4, R5): reads the card and its comments, asks src/acts.js for the writes, and makes them
 // with src/node/github-write.js. The commands new, push, bless, send-back, park and urgent use it, and so do
-// card A2's pull (the claim) and card A4's runner.
+// `pull` (the claim) and the runner.
 //
 //   run(number, act, opts, io) -> { number, from, to, steps, results, dry }
 //   parse(args, flags)          -> { _: [positional], <flag>: value }

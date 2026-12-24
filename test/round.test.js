@@ -237,7 +237,7 @@ test('R7.d, R6.g: nobody knows whether the runs have a sign-in: one dry run says
   assert.deepStrictEqual(h.asked, [['flow-runner.yml', { card: '1', ask: 'sign-in', dry_run: 'true' }]]);
   assert.deepStrictEqual(r.start.map((x) => x.card), [1], 'no card waits for the next round');
   assert.match(r.did.join('\n'), /run 7000000, a dry run\)\.\nThe check of the sign-in says: no sign-in, took no card\./);
-  assert.match(r.tell.join('\n'), /sessions take its cards: run 7000000: no sign-in, took no card; remedy: .*dry_run ticked/);
+  assert.match(r.tell.join('\n'), /sessions take the issues: run 7000000: no sign-in, took no card; remedy: .*dry_run ticked/);
   const next = await h.go({ now: () => NOW + 60000 });
   assert.strictEqual(h.asked.length, 1, 'the answer stands');
   assert.deepStrictEqual(next.tell, [], 'and the person hears it once');

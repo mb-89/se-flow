@@ -91,7 +91,7 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes the newest tool from ${workflows.DEV_URL} when it starts, as the sessions do: a new version comes in by itself, and the project commits nothing for it. Where the address cannot be read, the job stops.`);
+  file.says.push(`Each job of the workflows takes the newest tool from ${workflows.DEV_URL} when it starts, as the sessions do: a new version comes in by itself. Where the address cannot be read, the job stops.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const [id, name] of [['trace', values.trace], ['agent_setup', values.agent_setup], ...filesOf(values.records).map((f) => ['records', f])]) {
@@ -135,13 +135,12 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   // (`platform`, the rows session-*). So setup promises no start without a question.
   const agents = step('sessions', 'The three agents');
   Object.assign(agents, sessions.look({ root, write }));
-  agents.says.push(`Then start the dispatcher in the Claude app: a session with the agent dispatcher, in Auto mode. It starts one integrator for each repository with work, with ${repo || '<owner>/<name>'} as the only source, and the integrator starts the workers. In a cloud session the allow rules do not count (seen on 22 Dec 2026, as Claude Code's page cloud-environments says): Auto mode checks each call by what the tool says of itself, and the agents do not depend on the rules. What Auto mode may refuse them, and what they do then, is in how dispatcher, how integrator and how agent.`);
+  agents.says.push(`Then start a session in the Claude app with ${repo || '<owner>/<name>'} as its only source, in Auto mode, and say: "I want to work on this project." It becomes the dispatcher by itself. In a cloud session the allow rules do not count: what Auto mode may refuse, and what an agent does then, is in its how.`);
   Object.assign(step('work-model', 'Who works here, in your words'), sessions.lookAtModel({ root, write }));
 
   const labels = step('labels', 'The labels');
   const wanted = parts.labelsOf();
-  if (!wanted.length) labels.says.push('flow.json names no labels yet (card A2 adds them); nothing to make.');
-  else if (!gh) { labels.status = 'unknown'; labels.says.push(`Without a token setup cannot read the labels. Remedy: set GH_TOKEN and pass --repo; it makes ${wanted.length} labels.`); }
+  if (!gh) { labels.status = 'unknown'; labels.says.push(`Without a token setup cannot read the labels. Remedy: set GH_TOKEN and pass --repo; it makes ${wanted.length} labels.`); }
   else try {
     const have = new Set((await gh.labels()).map((l) => l.name));
     const missing = wanted.filter((l) => !have.has(l.name));

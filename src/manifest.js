@@ -1,4 +1,4 @@
-// The manifest of the file (PLAN.md "How SE takes the file in"; card B1): what a loader needs to know before it runs
+// The manifest of the file (PLAN.md "How SE takes the file in"): what a loader needs to know before it runs
 // the file. The build puts it into the page as a block of JSON (build.js), `manifest` prints it, and `serve` answers it.
 // Everything comes from flow.json and package.json. Shared: runs in node and in the browser.
 const def = require('./definition.js');

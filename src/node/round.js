@@ -472,7 +472,7 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),
     unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
     // A project that said that it has no sign-in needs no word about it.
-    shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `The API box is closed, and sessions take its cards: ${shut}.` : '',
+    shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `No run starts now, and sessions take the issues: ${shut}.` : '',
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',

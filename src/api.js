@@ -12,7 +12,7 @@ const { trusted } = require('./card.js');
 const WORDS = {
   claimed: 'Claimed by the runner',
   handedIn: 'Handed in by the runner',
-  // flow.json's stop words: the first is the runner's; pull reads them all (card A2).
+  // flow.json's stop words: the first is the runner's; pull reads them all.
   stopped: def.github.stopped[0],
   released: 'Released by the runner',
   escalated: 'Escalated by the runner',

@@ -1,5 +1,5 @@
 // `pull --as <role>` (SPEC R3.a): the next card for the role and the chapters to deliver, or why there is none.
-// It reads and answers; the claim is the writer's (card A3). `--all` gives the whole queue in order.
+// It reads and answers; the claim is the writer's. `--all` gives the whole queue in order.
 const { called } = require('../named.js');
 const args = require('../node/cli-args.js');
 const { gaveUp, unanswered, HEARD_DAYS } = require('../said.js');
@@ -25,7 +25,7 @@ const { need } = require('../node/token.js');
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now', 'repos'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
-// wait-output), by the template of its kind (card A3). A review delivers nothing.
+// wait-output), by the template of its kind. A review delivers nothing.
 function chapters(c, to) {
   const t = require('../template/index.js');
   const push = require('../engine.js').transitions.find((x) => x.act === 'push' && x.from === to);

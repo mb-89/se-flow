@@ -95,7 +95,7 @@ test('R6.g: a start that GitHub refuses holds back no other start, and the round
 
 test('R6.g, R7.d: with no sign-in, with no workflows, or with the API closed, every card goes to a session', async () => {
   const unsigned = repository([build(1), [2, []]]);
-  assert.match(await unsigned.look({ signedIn: async () => false }), /The API box is closed, and sessions take its cards: it has no sign-in/);
+  assert.match(await unsigned.look({ signedIn: async () => false }), /No run starts now, and sessions take the issues: it has no sign-in/);
   const none = repository([build(1), [2, []]]);
   await none.look({ runs: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); } });
   for (const r of [unsigned, none]) assert.deepStrictEqual([r.started.length, r.looks, r.sessions.map((x) => x[0]).sort()], [0, 1, [1, 2]]);
@@ -376,7 +376,7 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
 test('R7.i: a day that cost day_budget_usd starts no more runs: sessions take the cards, and the person hears it', async () => {
   const r = repository([build(1), build(2)], { day_budget_usd: 100 });
   r.costs = [cost(30, T0 - 25 * HOUR), cost(60, T0 - 23 * HOUR), cost(45, T0 - 2 * HOUR), { ...cost(500, T0 - HOUR), ...person('Cost: $500.00 of API credits', T0 - HOUR) }];
-  assert.match(await r.look(), /The API box is closed, and sessions take its cards: the runs of the last 24 hours cost \$105\.00, and the ceiling is \$100\.00 \(day_budget_usd\); it opens again at 2026-12-21 11:00 UTC/);
+  assert.match(await r.look(), /No run starts now, and sessions take the issues: the runs of the last 24 hours cost \$105\.00, and the ceiling is \$100\.00 \(day_budget_usd\); it opens again at 2026-12-21 11:00 UTC/);
   assert.deepStrictEqual([r.started.length, r.sessions.map((x) => x[0]).sort()], [0, [1, 2]]);
   r.now += 61 * MIN;
   await r.look();

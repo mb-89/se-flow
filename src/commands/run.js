@@ -3,7 +3,7 @@
 // By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
 // nothing. The stage watchdog is the look at the claims by hand: it ends those whose owner has ended.
-// `--fixture <file>` reads the cards from a recording instead of GitHub: card A2's recording of GitHub's answers, or
+// `--fixture <file>` reads the cards from a recording instead of GitHub: the recording of GitHub's answers, or
 // a list of cards with pull's recorded entries.
 const fs = require('fs');
 const path = require('path');
@@ -90,7 +90,7 @@ function context(v) {
     const f = JSON.parse(fs.readFileSync(v.fixture, 'utf8'));
     if (!v['dry-run']) throw new Error('--fixture reads recorded cards, and a run on them may write nothing; expected --dry-run with it; remedy: add --dry-run');
     ctx.repo = ctx.repo || f.repo || 'owner/name';
-    // A recording of GitHub's answers (card A2's format) goes through pull itself; a list of cards with pull's
+    // A recording of GitHub's answers goes through pull itself; a list of cards with pull's
     // recorded entries stands in for pull.
     if (f.responses) ctx.fixture = path.resolve(v.fixture);
     else ctx.cards = f.cards || [];

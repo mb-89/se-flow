@@ -1,4 +1,4 @@
-// `manifest`: the file's manifest (card B1), the same as the block in the page.
+// `manifest`: the file's manifest, the same as the block in the page.
 const manifest = require('../manifest.js');
 
 module.exports = {

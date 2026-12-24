@@ -1,4 +1,4 @@
-// The consumers' check (PLAN.md "Contracts between repositories", point 3; card B1): for each repository in
+// The consumers' check (PLAN.md "Contracts between repositories", point 3): for each repository in
 // contract/consumers.yaml, its expectation must unify with contract/flow.cue, and its examples must pass against the
 // built flow.html. A consumer that has no expectation file yet passes with a note; one that has it is checked on every
 // pull request. The files come from raw.githubusercontent.com, the list of examples from GitHub's API; through the

@@ -1,4 +1,4 @@
-// The start check (PLAN.md "How the work runs", step 4): `watch` reads a run's state from its steps and their signs;
+// The start check (SPEC R6.g): `watch` reads a run's state from its steps and their signs;
 // `start` starts a run for one card and watches it.
 const test = require('node:test');
 const assert = require('node:assert');
