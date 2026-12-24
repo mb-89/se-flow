@@ -3,7 +3,7 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, in_base: IN_BASE } = require('./work-item.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
 const needs = Object.entries(WHY_NOT).map(([n, x]) => '   - `' + n + '`: ' + x.says + '. A cell: | ' + x.example + ' |').join('\n');
@@ -44,8 +44,8 @@ which guidance you follow (\`guidance\`).
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
    Always with the card for a rework: without it the check cannot see an old point that you dropped without an answer.
 7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
-   Where nothing had to change, hand in with \`--nothing-changed\` instead. The Implementation then
-   names the commit of the base that has the work: the tool checks it.
+   Where nothing had to change, hand in with \`--nothing-changed\` instead. The Implementation then says
+   \`${IN_BASE} <commit>\` for the commit that has the work: the tool checks it.
 8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 

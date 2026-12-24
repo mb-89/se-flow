@@ -10,7 +10,7 @@ const answers = require('./answers.js');
 const bless = require('./template/bless.js');
 const checks = require('./template/checks.js');
 const versions = require('./template/versions.js');
-const { partly: PARTLY } = require('./template/work-item.js');
+const { partly: PARTLY, in_base: IN_BASE } = require('./template/work-item.js');
 const def = require('./definition.js');
 const { TESTS } = require('./test-files.js');
 
@@ -112,7 +112,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (byRule) return wait(byRule);
   // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
   if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
-  if (files && !files.length && !tries(card.comments)) return { to: 'back', why: 'it changes nothing, and its Implementation names no commit of the base that has its work: one since the issue was made, in the files of its `where`', notes: [] };
+  if (files && !files.length && !tries(card.comments)) return { to: 'back', why: `it changes nothing, and its Implementation names no commit that has its work: write "${IN_BASE} <commit>" there. The commit is newer than the issue, changed a file of its \`where\`, and was not taken out again`, notes: [] };
   if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
