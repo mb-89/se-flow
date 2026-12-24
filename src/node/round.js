@@ -4,6 +4,7 @@
 //   { repo, did: [lines], start: [what create_session takes, and the card], look: [{ session, card, why }],
 //     archive: [{ session, card, why }], the sessions it started whose claim has ended, each once,
 //     released: [{ card, why }], a worker gave it back, or could not claim it twice: once the cause is gone, `again` starts it, "12 14",
+//     words: [{ card, title, words }], what the person wrote with a yes to a result: `words` says what became of it,
 //     tell: [lines for the person, each once], waits, idle, then: what the integrator does next, in one sentence }
 // What the integrator did with the last answer comes in: `started` and `ended`, "12=session_x 14=session_y".
 // With `wait`, the call first waits for the run that the last round started, or found on its way: a merge, or the check of the sign-in. It ends by
@@ -30,7 +31,8 @@ const signIn = require('./runner/sign-in.js');
 const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
-const { HELD, UNPROVEN, waitsFor } = require('../merge.js');
+const said = require('../merge.js');
+const { HELD, UNPROVEN, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -221,7 +223,11 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   let src = await deps.read(repo);
   // The designs that start by the rule, before anything else, so their builds are work of this same round.
   const designs = await byTheRule({ repo, src, deps, settings, rule, did, again: st.named, now });
-  if (designs.changed) src = await deps.read(repo);
+  // What the tool sent back for a red check that is green now is done again before a worker gets it.
+  const back = src.cards.filter((c) => c.kind === 'card' && c.open && c.state === 'sent-back' && !engine.held(c) && (!c.repo || c.repo === repo.toLowerCase()));
+  if (src.api) await github.pool(back.filter((c) => !c.comments), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
+  const taken = await merge.takeBack({ gh, repo, settings, cards: back, stand: (n, o) => deps.stand(repo, n, o), say: (l) => did.push(l) });
+  if (designs.changed || taken.length) src = await deps.read(repo);
   // The base has a newer tool than this session, which keeps the one of its checkout: it starts no worker, and hands over once
   // each session it started holds its card, for no other integrator knows of those.
   const old = await toolIsOld(src, ref);
@@ -231,7 +237,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const lists = await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => runsOf(gh, w)));
   const runs = lists.flatMap((l) => l || []);
   const { proposal } = await settled(src, settings, { now: now(), lift, left: (c) => heldBack(c, runs, now()) });
-  const ready = proposal.cards.filter((x) => by.has(x.number));
+  // The words of a yes with changes: the integrator says what became of them, and until then nobody works on them.
+  if (src.api) await github.pool(cards.filter((c) => c.state === 'done' && !c.comments), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
+  const spoken = cards.filter((c) => !engine.held(c)).map((c) => ({ card: c.number, title: c.title, words: said.openWords(c) })).filter((x) => x.words);
+  const ready = proposal.cards.filter((x) => by.has(x.number) && !spoken.some((w) => w.card === x.number));
 
   // The sessions: those that hold a card, and those that are on their way to one.
   const look = [];
@@ -451,7 +460,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
   const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes(why))) ? '' : why; };
   const [stay, unproven, still] = [[], [], []];
-  for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state))) {
+  for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
     const why = leftBy(c);
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
@@ -508,7 +517,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // It ends each turn with one timer. How it counts hangs on its workers.
   const rest = far ? AWAY : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
   const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}There is a newer tool than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
-    start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
+    spoken.length && 'Say with the tool words what became of each entry of "words".', start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
     !say ? rest
       : (merging && !far) || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
@@ -523,10 +532,10 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // An agent tells the person what stands here, so each issue has its id.
   const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));
   return {
-    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), tell: tell.map(says),
+    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), words: spoken, tell: tell.map(says),
     waits: says([second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
-    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !live(runs),
+    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !live(runs),
   };
 }
 

@@ -21,6 +21,8 @@ function door(repo, token, { fetchImpl, wait, cache } = {}) {
       fresh.delete(String(id));
       return got;
     },
+    // Starts the failed jobs of a run once more: the run keeps its id, and its next attempt begins.
+    rerun: (id) => api('POST', `${r}/actions/runs/${id}/rerun-failed-jobs`),
     jobs: async (id) => ((await api('GET', `${r}/actions/runs/${id}/jobs?per_page=100`)) || {}).jobs || [],
     // A job's annotations: each part of the runner signs its state there (the title is the state).
     annotations: async (jobId) => (await api('GET', `${r}/check-runs/${jobId}/annotations?per_page=100`)) || [],

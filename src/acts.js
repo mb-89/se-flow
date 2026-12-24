@@ -454,6 +454,13 @@ const ACTS = {
     if (provisional.is(asked(card, o))) throw refuse(`#${card.number} is provisional`, 'the yes of the person: no rule accepts it', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
+  // The yes of `stands`, the id of its comment, holds on: the tool took its own send-back back, or the words of that yes are settled.
+  'yes stands'(card, o) {
+    const t = transition(card.state, 'yes stands', 'tool');
+    const got = merge.lastYes({ ...card, comments: o.comments });
+    if (!got || got.yes.c.id !== o.stands || require('./engine.js').held(card)) throw refuse(`#${card.number} has changed since it was judged`, 'the yes that was asked about, with only the tool\'s answer since, and no worker at it', `node flow.html moves ${card.number} says where it stands`);
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...(t.to === card.state ? [] : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+  },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
     if (provisional.unblessed(asked(card, o), answers.newest(asked(card, o).comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');

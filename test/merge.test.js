@@ -332,8 +332,9 @@ test('R5.o: after a second join the yes of the tool leads to that of the person;
   const twice = joined(PLAIN, { more: [stood(6), failed(PLAIN, 7), head('c'.repeat(40), 8)] });
   assert.deepStrictEqual([merge.yesBefore(twice, S52).yes.id, merge.yesBefore(twice, S52).head], [3, 'b'.repeat(40)]);
   assert.strictEqual(merge.tries(twice.comments), 1);
-  const red = [yes('output', PLAIN, 3), failed(PLAIN, 4, false), stood(5), failed(PLAIN, 6, false), stood(7)];
+  const red = [yes('output', PLAIN, 3), failed(PLAIN, 4, false), head('c'.repeat(40), 4), stood(5), failed(PLAIN, 6, false), head('d'.repeat(40), 6), stood(7)];
   assert.strictEqual(merge.tries(red), 2, 'a check that is red for good ends with the person');
+  assert.strictEqual(merge.tries([yes('output', PLAIN, 3), failed(PLAIN, 4, false), stood(5)]), 0, 'with no hand-in between, the tool took its send-back back');
 });
 
 test('R5.p: `stands` asks for no second yes before the merge has looked, and the look counts as work', () => {

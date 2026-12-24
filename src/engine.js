@@ -73,6 +73,7 @@ const guards = {
   'needs no person': (c) => (c.comments ? merge.judge(c).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'nobody would notice it, and it serves something': (c, ctx) => (c.comments ? require('./design-rule.js').judge(c, ctx || {}).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'a second agent found it weak': (c, ctx) => (c.comments && require('./design-rule.js').judge(c, ctx || {}).to === 'fix' ? null : 'no second agent found it wrong or weak'),
+  'only the tool answered since the yes': (c) => (merge.lastYes(c) ? null : 'no yes to the output covers its text, or a person or a hand-in came since'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Only who makes the change knows it (src/travel.js); the card alone does not say.
   'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),

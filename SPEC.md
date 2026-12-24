@@ -249,10 +249,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     the project. `runner_check_jobs` names the jobs that decide. So the rules of the base hold for the tool too. A
     blessed output that is not merged frees no build. The comment of a merge names each other output that changes a
     file of this one too, but for the files of `shared_files`.
-  - After the yes. A conflict or a red check sends the card back, twice at most, with the tests that failed and a link
-    to the run. The yes stands where the rework changed nothing that the person sees, no Design, and no row of
-    Choices, Deviations or Open points; else the tool asks again and names what changed. A yes with changes, and
-    provisional work, always ask again.
+  - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
+    sends the card back, twice at most, with the tests that failed and a link to the run. The yes stands where the
+    rework changed nothing that the person sees, no Design, and no row of Choices, Deviations or Open points; else the
+    tool asks again and names what changed. Provisional work always asks again.
+  - A yes ends only with a reason. Where the check that sent an output back is green in a later attempt, and neither
+    the text nor the branch has changed since the yes, `round` takes that send-back back. A yes with changes stands
+    too: the integrator says what became of the words (`words`), and only words that ask for work on this result send
+    it back.
   - In the base already. A hand-in that changes nothing names the commit (`In the base already:`), and the tool closes
     the card where Git confirms it. Work that was taken out again does not count. What nothing proves is named for a
     person to look at. Work that the base holds is never built again. After a yes the integrator closes with a proof
