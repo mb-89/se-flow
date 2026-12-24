@@ -125,7 +125,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // what was begun, and touches no other issue.
 async function sync(S, { request, repo: full, name, dry, on = true, now = () => new Date().toISOString() }) {
   const { repo } = S;
-  const cards = async (of) => (await paged(request, `issues?state=open&labels=${encodeURIComponent(`${def.github.card},${labelOf(of)}`)}`)).filter((i) => !i.pull_request).map(acts.cardOf);
+  const cards = async (of) => (await paged(request, `issues?state=open&labels=${encodeURIComponent(`${def.github.card},${labelOf(of)}`)}`)).filter((i) => !i.pull_request).map((i) => Object.assign(acts.cardOf(i), { waits: (i.issue_dependencies_summary || {}).blocked_by || 0 }));
   const waiting = (await Promise.all(['wait-output', 'done'].map(cards))).flat().sort((a, b) => a.number - b.number);
   const known = new Map(waiting.map((c) => [c.number, Promise.resolve(c)]));
   const cardOf = (n) => {
@@ -209,12 +209,13 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
         }
         try {
           const got = join(S, c, acts.idOf(c), branch, tip, c.body);
-          if (got.commit) { did.push(`#${c.number} joined ${S.branch}.`); says.delete(c.number); more = true; } else if (got.conflicts) says.set(c.number, { why: `it is handed in and does not fit on ${S.branch} (${list(got.conflicts)})`, back: S.mixed(tip, c.number), then: ': nothing can be built on it before its merge' }); else if (got.why) says.set(c.number, { why: got.why, back: true });
+          if (got.commit) { did.push(`#${c.number} joined ${S.branch}.`); says.delete(c.number); more = true; } else if (got.conflicts) says.set(c.number, { why: `it is handed in and does not fit on ${S.branch} (${list(got.conflicts)})`, back: S.mixed(tip, c.number) || (c.state === 'done' && c.waits > 0), then: ': nothing can be built on it before its merge' }); else if (got.why) says.set(c.number, { why: got.why, back: true });
         } catch (e) { if (e.fault) throw e; says.set(c.number, { why: `it did not join ${S.branch}: ${e.message}` }); }
       }
       left = left.filter((c) => !back.has(c.number) && !S.of(c.number).some((j) => j.work === works.get(c.number)));
     }
-    // One that holds its own work alone goes into the base without this branch. For any other this is the only way, and a worker makes it fit.
+    // One that holds its own work alone goes into the base without this branch. For any other this is the only way, and a worker makes it fit; and so for
+    // one with the yes that must wait for others: they may wait for it too, and only here can they go in together.
     for (const [n, { why, back: again, then = '' }] of says) {
       if (again) back.set(n, { why, text: `Its work cannot go on as it is: ${why}. Merge \`origin/${S.branch}\` into \`${acts.branchOf(await cardOf(n))}\`, solve what conflicts, and hand it in again.` });
       else did.push(`#${n}: ${why}${then}.`);
@@ -226,6 +227,7 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
   const state = {};
   for (const [n, { why, text }] of back) {
     const card = await cardOf(n);
+    if (!card.state) { did.push(`#${n}: ${why}. It has two labels of a state, for a move of it was cut short: the next look of the merge ends that, and it goes back after it.`); continue; }
     if (card.marks.parked) { did.push(`#${n}: ${why}. It is parked, so no worker gets it.`); continue; }
     if (!dry) await acts.perform(acts.steps(card, 'merge fails', { text, comments: await saidOf(n) }).steps, request, io);
     state[n] = 'sent-back';

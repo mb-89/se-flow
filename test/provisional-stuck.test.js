@@ -424,3 +424,44 @@ test('R5.z: a line that main took away again after its issue went in goes from t
   await w.look();
   assert.deepStrictEqual([w.show('main', 'shared.txt'), w.files('main'), w.at(2)], ['one of main\ntwo\nthree', ['b.txt', 'shared.txt'], 'closed']);
 }));
+
+test('R5.z: a blessed issue that does not fit on the shared branch and waits for another one goes to a worker: its merge would never come', within(issues(2), async (w) => {
+  await w.build(2, { 'shared.txt': 'one\ntwo 2\nthree\n' });
+  sh(['branch', '-D', DEV], w.git);
+  await w.build(1, { 'shared.txt': 'one\ntwo 1\nthree\n' });
+  await w.answer(2, 'bless');
+  assert.match((await w.sync()).did.join('\n'), /#2: it is handed in and does not fit on provisional\/dev \(shared\.txt\): nothing can be built on it before its merge/);
+  w.issues[2].blockedBy = [1];
+  assert.match((await w.sync()).did.join('\n'), /#2 goes back to a worker: it is handed in and does not fit/);
+}));
+
+test('R5.o, R5.z: a move cut short between "waits" and "sent back" is ended by the next look, and stops no other command', within(issues(2), async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  w.issues[1].notes.push({ id: 900, body: require('../src/template/bless.js').record({ tab: 'output', act: 'send-back', by: 'tool', body: w.issues[1].body, text: 'Merge it.' }), user: { login: 'github-actions[bot]' }, author_association: 'NONE', created_at: new Date().toISOString() });
+  w.issues[1].labels.push({ name: 'se:sent-back' });
+  await w.sync();
+  assert.match(await w.look(), /#1: a move to sent-back was cut short; it is ended\./);
+  assert.strictEqual(w.at(1).replace('se:provisional ', ''), 'se:sent-back');
+}));
+
+test('R5.z: a blessed issue that waits for another one hears at once that the shared branch has work of it that nobody read', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER), blockedBy: [1] }], async (w) => {
+  await ring(w, AFTER);
+  w.hand(2, { 'more.txt': 'more\n' }, 'Provisional ER1.2 #2');
+  assert.match(await w.look(), /#2: waits for the person\. Read it once more and bless it: provisional\/dev has work of it that the yes was not for/);
+}));
+
+test('R5.z: a line belongs to the issue that wrote it first: a later squash of another one that holds it takes nothing away', within(issues(2), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo\nthree\nof 1\n' });
+  await w.claim(2);
+  const m = w.clone('work/ER1.2');
+  sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m);
+  sh(['reset', '-q', '--soft', sh(['merge-base', 'origin/main', 'HEAD'], m).trim()], m);
+  // Two commits of one second would leave open which one came first.
+  sh(['commit', '-q', '--date', new Date(Date.now() + 60000).toISOString(), '-m', 'All of 2'], m);
+  w.send(m, '-f');
+  w.write(2, { 'b.txt': 'b\n' });
+  await w.push(2, bodyOf(2));
+  await w.answer(1, 'bless');
+  await w.look();
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1)], ['one\ntwo\nthree\nof 1', 'closed']);
+}));

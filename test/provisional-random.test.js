@@ -16,6 +16,17 @@ const STEPS = Number(process.env.FLOW_STEPS || 24);
 // The setting `visible` of the world names it.
 const SEEN = 'README.md';
 const FILES = ['f.txt', 'g.txt', 'shared.txt', SEEN];
+// What the dice alone would seldom bring: each story has one of these, with other events between its steps. A and B are two issues; `near` puts the line beside
+// one of the other.
+const PLOTS = [
+  ['plan A', 'claim A', 'hand A', 'park A', 'look', 'look', 'unpark A'],
+  ['claim A', 'hand A', 'yes A', 'red', 'look'],
+  ['claim A', 'hand A', 'late A', 'yes A', 'look'],
+  ['claim A', 'hand A', 'claim B', 'squash B', 'no A', 'sync', 'hand B', 'yes B', 'look'],
+  ['claim A', 'hand A', 'claim B near', 'hand B', 'park B', 'drop A', 'sync', 'look', 'unpark B'],
+  ['claim A', 'hand A', 'claim B near', 'hand B', 'no A', 'sync', 'claim A near', 'hand A', 'yes B', 'late B', 'look', 'yes A', 'look', 'look'],
+  ['claim A', 'hand A', 'yes A', 'race A', 'look'],
+];
 async function play(seed) {
   const d = dice(seed), planned = process.env.FLOW_MODE ? process.env.FLOW_MODE === '1' : seed % 2 === 1;
   const N = 6, numbers = Array.from({ length: N }, (x, i) => i + 1);
@@ -43,7 +54,10 @@ async function play(seed) {
     for (const l of known) if (!now.has(l) && !gone.has(l)) flag(`${step}: main lacks "${l}"`);
     known = new Set([...known].filter((l) => !gone.has(l)).concat([...now]));
   };
-  const edit = (n, at) => {
+  const edit = (n, at, near = 0) => {
+    const by = (g) => at(g).findIndex((l) => l.startsWith(`#${near} `));
+    const beside = near && FILES.find((g) => by(g) >= 0);
+    if (beside) { const all = [...at(beside)]; all.splice(by(beside) + 1, 0, `#${n} v${version += 1}`); return { [beside]: `${all.join('\n')}\n` }; }
     const f = d.of(FILES), all = [...at(f)];
     if (all.length > 1 && d.under(0.2)) takes[n].push(...all.splice(d.int(all.length), 1));
     all.splice(d.int(all.length + 1), 0, `#${n} v${version += 1}`);
@@ -110,7 +124,7 @@ async function play(seed) {
     }
   };
   const under = new Set();
-  const claim = async (n) => {
+  const claim = async (n, near) => {
     const again = state(n) === 'sent-back';
     try { await w.claim(n); } catch (e) {
       if (/remedy: node flow.html provisional joins it/.test(e.message)) { log.push(`  claim #${n}: ${e.message}`); await sync(); try { await w.claim(n); } catch (x) { log.push(`  claim #${n} refused: ${x.message.slice(0, 200)}`); return false; } } else if (/open blockers|remedy: take another issue/.test(e.message)) { log.push(`  claim #${n} refused: ${e.message.slice(0, 200)}`); return false; } else throw e;
@@ -121,7 +135,7 @@ async function play(seed) {
     if (/changes what no commit of it says/.test(last)) try { mend(n, last); } catch (e) { log.push('  nothing to mend'); }
     const why = again && w.words(n).split('\n----\n').filter((x) => /Sent back by the tool/.test(x)).pop() || '';
     if (/is not what the yes was for/.test(why)) try { mend(n, why); } catch (e) { log.push('  nothing to mend'); }
-    w.write(n, edit(n, (f) => text(`work/ER1.${n}`, f)));
+    w.write(n, edit(n, (f) => text(`work/ER1.${n}`, f), near));
     under.add(n); return true;
   };
   const hand = async (n) => { under.delete(n); await push(n); };
@@ -139,16 +153,26 @@ async function play(seed) {
   };
   try {
     await sync(); known = new Set(lines('main'));
+    const free = numbers.filter((n) => !deps[n].length), A = d.of(free), OTHER = d.of(numbers.filter((n) => n !== A && (free.length < 2 || free.includes(n))));
+    const plot = [...PLOTS[seed % PLOTS.length]];
+    log.push(`plot: ${plot.join(', ')}; A is #${A}, B is #${OTHER}`);
     for (let i = 0; i < STEPS; i += 1) {
       const waits = numbers.filter((n) => state(n) === 'wait-output' && !parked.has(n));
       const can = numbers.filter((n) => ['wait-input', 'input-blessed', 'sent-back'].includes(state(n)) && !parked.has(n) && !under.has(n));
-      const [kind, n] = d.of([...can.flatMap((x) => [['claim', x], ['claim', x], ['claim', x]]), ...[...under].flatMap((x) => [['hand', x], ['hand', x], ['hand', x]]), ...(planned ? numbers.filter((x) => state(x) === 'wait-input').flatMap((x) => [['plan', x], ['plan', x]]) : []), ...waits.flatMap((x) => [['yes', x], ['yes', x], ['no', x]]),
+      let forced = null;
+      while (!forced && plot.length && d.under(0.75)) {
+        const [kind, who, near] = plot.shift().split(' '), x = { A, B: OTHER }[who] || 0;
+        const is = x ? state(x) : '';
+        const may = { plan: planned && is === 'wait-input', claim: can.includes(x), hand: under.has(x), squash: under.has(x), unpark: parked.has(x), race: is === 'output-blessed', late: ['wait-output', 'output-blessed'].includes(is) }[kind];
+        if (may === undefined ? !x || waits.includes(x) : may) forced = [kind, x, near && (x === A ? OTHER : A)];
+      }
+      const [kind, n, near] = forced || d.of([...can.flatMap((x) => [['claim', x], ['claim', x], ['claim', x]]), ...[...under].flatMap((x) => [['hand', x], ['hand', x], ['hand', x]]), ...(planned ? numbers.filter((x) => state(x) === 'wait-input').flatMap((x) => [['plan', x], ['plan', x]]) : []), ...waits.flatMap((x) => [['yes', x], ['yes', x], ['no', x]]),
         ...(waits.length > 2 && !dropped.size ? [['drop', d.of(waits)]] : []), ...(waits.length && parked.size < 2 ? [['park', d.of(waits)]] : []), ...(waits.length ? [['design', d.of(waits)], ['late', d.of(waits)], ['session', d.of(waits)], ['old yes', d.of(waits)]] : []),
         ...numbers.filter((x) => state(x) === 'output-blessed').flatMap((x) => [['late', x], ['text', x], ['link', x], ['race', x], ['race', x], ['race', x]]), ...[...under].flatMap((x) => [['squash', x], ['squash', x]]), ...[...parked].map((x) => ['unpark', x]),
         ['main', 0], ['sync', 0], ['sync2', 0], ['look', 0], ['look', 0], ['red', 0], ['die sync', 0], ['die look', 0], ['die look', 0], ['cut look', 0], ['cut look', 0], ...(d.under(0.2) ? [['branch gone', 0]] : [])]);
-      const step = `${i}. ${kind}${n ? ` #${n}` : ''}`;
+      const step = `${i}. ${kind}${n ? ` #${n}` : ''}${near ? ` near #${near}` : ''}`;
       log.push(step); w.shift += 2000;
-      if (kind === 'claim') { stale.delete(n); await claim(n); }
+      if (kind === 'claim') { stale.delete(n); await claim(n, near); }
       else if (kind === 'hand') { await hand(n); if (state(n) === 'wait-output' && d.under(0.25)) { log.push('  and the person parks it'); parked.add(n); w.issues[n].labels.push({ name: 'se:parked' }); } }
       else if (kind === 'plan') await w.answer(n, 'bless');
       else if (kind === 'yes') await bless(n);

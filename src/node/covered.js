@@ -130,7 +130,8 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     // rebase keeps its words and the time of writing. Else both may have written the same: then the change may lack it no more than it may bring it alone.
     const files = new Set([...read.keys()].map(nameOf));
     for (const x of patches(within(copied, files))) {
-      const may = all.has(x.commit) ? each.filter((y) => alone.includes(y.commit) && !c.inside(y.commit).has(x.commit)) : each;
+      // Who wrote it first made it: a later copy by the other issue takes nothing away.
+      const may = each.filter((y) => y.written >= x.written && (!all.has(x.commit) || (alone.includes(y.commit) && !c.inside(y.commit).has(x.commit))));
       const went = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).out || Infinity;
       const before = new Map();
       for (const y of may) if (y.written <= went) add(before, y.map);

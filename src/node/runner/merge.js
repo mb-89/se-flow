@@ -261,7 +261,6 @@ async function one(ctx, n, blocked = false) {
   if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
-  if (blocked && yes.act !== 'bless-with-changes') return false;
 
   // A yes of the tool that goes on with one of the person is theirs, and Git names them.
   const said = (yes.stands && answers.records(card.comments).find((r) => r.c.id === yes.stands)) || yes;
@@ -272,6 +271,7 @@ async function one(ctx, n, blocked = false) {
   // Where the branch is at the tool's own commit, that names the commits it is from.
   const start = (head && S.worksIn(was).find((w) => w.startsWith(head))) || was;
   const close = async (text) => {
+    if (blocked) return false;
     say(`#${n}: ${text}`);
     if (!ctx.dryRun) await act(ctx, card, 'merge', { text });
     return true;
@@ -311,6 +311,7 @@ async function one(ctx, n, blocked = false) {
   // Why the shared branch cannot say what the own work of a card is, or ''.
   const missing = (x, y) => (!S.of(x).length ? `its own work is not on ${S.branch}` : S.unread(x, y).length ? `${S.branch} has work of it that the yes was not for (${names(S.unread(x, y))})` : S.of(x).some((j) => [j.work, j.commit].includes(y)) ? '' : `its newest hand-in is not on ${S.branch}`);
   if ((ahead || alone) && S.unread(n, at).length) return waits(`Read it once more and bless it: ${missing(n, at)}. \`node flow.html provisional\` puts the decisions of that work on the issue.`, { head: start });
+  if (blocked) return false;
   if (alone && missing(n, at)) {
     const others = S.foreign(repo.tip(base), at, n);
     say(`#${n}: ${others.length && !yes.design ? `its branch holds the work of ${others.map((x) => `#${x}`).join(', ')}, which is not in ${base}, and ${S.branch} does not have its own` : missing(n, at)}; ${REMEDY}`);
@@ -497,8 +498,8 @@ async function look(o) {
     if (!free.length) {
       for (const i of all) {
         // Whether its yes stands is said at once: what it depends on may wait for that yes, where the two only go in together.
-        try { if (isDone(i) && await one(ctx, i.number, true)) { out.changed += 1; continue; } } catch (e) { out.failed += 1; ctx.say(`#${i.number}: left as it is, ${e.message}`); leave(i.number); continue; }
         ctx.say(`#${i.number}: waits until what it depends on is merged.`);
+        try { if (isDone(i) && await one(ctx, i.number, true)) { out.changed += 1; continue; } } catch (e) { out.failed += 1; ctx.say(`#${i.number}: left as it is, ${e.message}`); }
         leave(i.number);
       }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');

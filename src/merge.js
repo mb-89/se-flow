@@ -126,8 +126,8 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person' };
 }
 
-// A card with the label of the yes and that of another state: a move was cut short.
-const cut = (card) => !card.state && card.labels.includes(def.states.find((s) => s.id === 'done').labels[0]);
+// A card with two labels of a state, one of them that of an output: a move was cut short.
+const cut = (card) => !card.state && def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).some((id, i, all) => all.length > 1 && ['done', 'wait-output'].includes(id));
 // The open cards that the merge looks at: those with the yes, those that wait and may need none, and those that a look left between two states.
 const comes = (card) => card.open && (card.state === 'done' || cut(card) || (card.state === 'wait-output' && !card.marks.parked));
 // Whether a look of the merge may merge the card with no word of the person: then a round has work with it, though no worker
