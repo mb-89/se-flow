@@ -159,11 +159,30 @@ function deadlineOfSE(se) {
   return v == null ? '' : String(v);
 }
 
+// Whether settings files that cannot be read name another connection than GitHub, however it is written: then nothing may ask GitHub. A comment says
+// nothing, and neither does another part of se.yaml.
+function namesOther(files) {
+  return Object.entries(files).some(([name, text]) => {
+    let lines = String(text).split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, ''));
+    if (name === 'se.yaml') {
+      const at = lines.findIndex((l) => /^\s*["']?flow["']?\s*:/.test(l)), deep = (l) => l.search(/\S/);
+      const end = at < 0 ? -1 : lines.findIndex((l, i) => i > at && l.trim() && deep(l) <= deep(lines[at]));
+      lines = at < 0 ? [] : lines.slice(at, end < 0 ? undefined : end);
+    }
+    return lines.some((l) => /\bconn?ection\b/i.test(l) && !/\bconnection["']?\s*:\s*["']?github\b/.test(l));
+  });
+}
+
 // The settings from the texts of the project's files. The deadline of the section goes before SE's.
 function fromFiles(files) {
   const se = files['se.yaml'] == null ? null : yaml.parse(files['se.yaml']);
   const s = section(se, files);
-  if (s.values.connection !== 'none' && files['flow.yaml'] != null && s.from !== 'flow.yaml' && (yaml.parse(files['flow.yaml']) || {}).connection === 'none') throw new Error('flow.yaml says connection: none, and the section flow in se.yaml counts, which does not say it; expected one of them to hold the settings; remedy: write connection: none into se.yaml, or take that section out');
+  if (s.values.connection !== 'none' && files['flow.yaml'] != null && s.from && s.from !== 'flow.yaml') {
+    // That file does not count, and may be of another tool: only its word about the connection matters.
+    let there = {};
+    try { there = yaml.parse(files['flow.yaml']) || {}; } catch (e) { if (namesOther({ 'flow.yaml': files['flow.yaml'] })) there = { connection: 'none' }; }
+    if (there.connection === 'none') throw new Error('flow.yaml says connection: none, and the section flow in se.yaml counts, which does not say it; expected one of them to hold the settings; remedy: write connection: none into se.yaml, or take that section out');
+  }
   const theirs = s.source.deadline === 'default' && deadlineOfSE(se);
   if (theirs) { s.values.deadline = theirs; s.source.deadline = 'se.yaml plan.deadline'; }
   // Work ahead of the yes needs a shared branch, which only a project on GitHub has yet.
@@ -171,4 +190,4 @@ function fromFiles(files) {
   return s;
 }
 
-module.exports = { filesOf, defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };
+module.exports = { namesOther, filesOf, defaults, resolve, fromFiles, all, RUNNER, PROJECT, RETIRED };

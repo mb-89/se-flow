@@ -123,7 +123,7 @@ test('R10.i: the texts for the agent of such a project send it nowhere else, and
 
 test('R10.f, R10.i: no slip in the settings, no older branch or worktree and no variable opens the way to GitHub', within('folder', async (w) => {
   const a = agentOf(w, { GH_TOKEN: 'a-token', GITHUB_REPOSITORY: 'o/r' });
-  const SLIPS = ['connection: maybe\n', 'connection: None\n', 'connection: off\n', '"connection": none\nno_such: 1\n', 'connection : none\nno_such: 1\n', '{connection: none}\n', 'connection: none\nno_such: 1\n'];
+  const SLIPS = ['connection: maybe\n', 'Connection: none\n', 'connection none\n', 'conection: none\n', 'connection: None\n', 'connection: off\n', '"connection": none\nno_such: 1\n', 'connection : none\nno_such: 1\n', '{connection: none}\n', 'connection: none\nno_such: 1\n'];
   for (const text of SLIPS) {
     fs.writeFileSync(path.join(w.dir, 'flow.yaml'), text);
     await Promise.all([['close', '1'], ['moves', '1']].map((c) => a.no(/setting|settings|connection/, ...c)));
@@ -146,6 +146,53 @@ test('R10.f, R10.i: no slip in the settings, no older branch or worktree and no 
   fs.rmSync(path.join(w.dir, 'flow.yaml'));
   await a.no(/the issues of this project are in \S+project\.issues, and the settings here do not say so; expected .*remedy: take the newest base branch/, 'moves', '1');
 }));
+
+// Whether a folder counts as a project without GitHub: its main checkout, null for GitHub, or the refusal.
+const { here } = require('../src/node/local/here.js');
+const says = (dir, env = {}) => { try { const h = here(dir, env); return h && h.root; } catch (e) { assert.match(e.message, /expected .*remedy: /s); return e.message.split(';')[0]; } };
+const { sh } = require('./actions.js');
+const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } };
+const repo = (dir, files) => { sh(['init', '-q', '-b', 'main', dir]); put(dir, files); sh(['add', '-A'], dir); sh(['commit', '-q', '-m', 'x'], dir); return dir; };
+
+test('R10.f: a link, a worktree, a submodule and a bare repository: each has its own project, or a refusal', () => {
+  const at = tmp(), p = repo(path.join(at, 'p'), { 'old.txt': 'x' });
+  sh(['branch', 'old'], p);
+  put(p, { 'flow.yaml': FILE, 'sub/x': '' });
+  sh(['add', '-A'], p); sh(['commit', '-q', '-m', 'none'], p);
+  fs.symlinkSync(p, path.join(at, 'link'));
+  fs.symlinkSync(path.join(p, 'sub'), path.join(at, 'link-sub'));
+  sh(['worktree', 'add', '-q', path.join(at, 'w'), 'old'], p);
+  for (const d of ['p', 'p/sub', 'link', 'link-sub', 'w']) assert.strictEqual(says(path.join(at, d)), p, d);
+  // A bare repository has no checkout beside which the issues could be.
+  sh(['clone', '-q', '--bare', p, path.join(at, 'b.git')]);
+  for (const b of ['main', 'old']) sh(['worktree', 'add', '-q', path.join(at, `b-${b}`), b], path.join(at, 'b.git'));
+  for (const b of ['main', 'old']) assert.match(says(path.join(at, `b-${b}`)), /has no main checkout/, b);
+  assert.deepStrictEqual(fs.readdirSync(at).filter((f) => f.endsWith('.issues')), []);
+  // A submodule is another project, and its older worktree finds its checkout.
+  const outer = repo(path.join(at, 'outer'), { 'flow.yaml': FILE }), lib = repo(path.join(at, 'lib'), { a: 'x' });
+  sh(['-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lib, 'lib'], outer);
+  assert.strictEqual(says(path.join(outer, 'lib')), null);
+  sh(['worktree', 'add', '-q', '-b', 'older', path.join(at, 'lib-w')], path.join(outer, 'lib'));
+  put(path.join(outer, 'lib'), { 'flow.yaml': FILE });
+  assert.strictEqual(says(path.join(at, 'lib-w')), path.join(outer, 'lib'));
+});
+
+test('R10.f: a project on GitHub stays one, whatever else its files say of a connection', () => {
+  const at = tmp(), github = { 'flow.yaml': ['connection: github\n', 'connection: github\nno_such: 1\n', '# our connection: slow\nno_such: 1\n', 'depth: 1 # connection none\nno_such: 1\n', 'tasks: |\n  x\n'],
+    'se.yaml': ['components:\n  db:\n    connection: postgres://x\n  flow:\n    no_such: 1\n', 'components:\n  db:\n    connection: none\n'] };
+  let n = 0;
+  for (const [name, texts] of Object.entries(github)) for (const t of texts) assert.strictEqual(says(repo(path.join(at, `g${n += 1}`), { [name]: t })), null, t);
+  // The flow.yaml of another tool beside the section of se.yaml.
+  const both = repo(path.join(at, 'both'), { 'se.yaml': 'components:\n  flow:\n    depth: 1\n', 'flow.yaml': 'tasks: |\n  connection to the server\n' });
+  put(both, { 'flow.yaml': 'tasks: |\n  x\n' });
+  assert.strictEqual(says(both), null);
+  assert.strictEqual(require('../src/node/project.js').load(both).values.depth, 1);
+  assert.match(says(repo(path.join(at, 'slip'), { 'se.yaml': 'components:\n  flow:\n    connection: None\n' })), /connection/);
+  // A folder of that name with other things in it says nothing.
+  put(path.join(at, 'g1.issues'), { 'notes.md': 'x' });
+  assert.strictEqual(says(path.join(at, 'g1')), null);
+  assert.strictEqual(says(at), null, 'no repository at all');
+});
 
 test('R10.i: the commands and the program have one base, and the agent keeps its claim over a new session', within('folder', async (w) => {
   w.commit({ 'flow.yaml': FILE }, 'settings');
@@ -211,6 +258,25 @@ test('R10.j: setup shows a person the file for an agent, writes it only when tol
   assert.strictEqual(fs.readFileSync(at, 'utf8'), 'My own words.\n');
 }));
 
+test('R10.j: setup in a part of a bigger repository, for another folder, and beside something that is no folder', async () => {
+  const at = tmp(), big = repo(path.join(at, 'big'), { 'proj/flow.yaml': FILE }), other = path.join(at, 'other');
+  fs.mkdirSync(other);
+  const files = (d) => fs.readdirSync(d, { recursive: true }).filter((f) => !/^\.git(\/|$)/.test(f)).sort();
+  assert.match((await command(path.join(big, 'proj'), ['setup', '--write'], {})).out, /Written: \.github\/copilot-instructions\.md/);
+  assert.deepStrictEqual(files(big), ['.github', '.github/copilot-instructions.md', 'proj', 'proj/flow.yaml'], 'nothing of GitHub came');
+  const { instructions } = require('../src/node/local/instructions.js');
+  for (const make of [(p) => fs.writeFileSync(p, 'x'), (p) => fs.symlinkSync(other, p)]) {
+    const root = fs.mkdtempSync(path.join(at, 'r-'));
+    make(path.join(root, '.github'));
+    assert.throws(() => instructions(root, '/x/flow.html', true), /\.github is no folder of the project, but a (file|link); expected .*; remedy: /);
+  }
+  assert.deepStrictEqual(files(other), []);
+  const root = fs.mkdtempSync(path.join(at, 'r-'));
+  fs.mkdirSync(path.join(root, '.github'));
+  fs.symlinkSync(path.join(at, 'nowhere'), path.join(root, '.github', 'copilot-instructions.md'));
+  for (const write of [false, true]) assert.strictEqual(instructions(root, '/x/flow.html', write).status, 'there');
+});
+
 test('R10.j: the file names the tool by a path that holds no name of a user', () => {
   const { instructions } = require('../src/node/local/instructions.js');
   const said = (root, tool, home) => /tool `node (.+?) <command>`/.exec(instructions(root, tool, false, home).text)[1];
@@ -218,4 +284,6 @@ test('R10.j: the file names the tool by a path that holds no name of a user', ()
   assert.strictEqual(said(root, path.join(root, 'tools', 'flow.html'), home), 'tools/flow.html');
   assert.strictEqual(said(root, path.join(root, '..', 'flow.html'), home), '../flow.html');
   assert.strictEqual(said(root, path.join(home, '.cache', 'se-flow', 'flow.html'), home), '~/.cache/se-flow/flow.html');
+  assert.strictEqual(said(root, path.join(home, 'My Tools', 'flow.html'), home), '~/"My Tools/flow.html"');
+  assert.strictEqual(said(path.join(home, '..', 'project'), path.join(home, 'flow.html'), home), '~/flow.html');
 });

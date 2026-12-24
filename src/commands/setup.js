@@ -29,8 +29,8 @@ module.exports = {
       },
     });
     if (v['sign-in'] !== undefined && !['yes', 'no'].includes(v['sign-in'])) throw new Error(`--sign-in is "${v['sign-in']}"; expected yes or no; remedy: say whether the project has a Claude sign-in for its runs, or leave it out`);
-    const root = path.resolve(v.root || gitOut(['rev-parse', '--show-toplevel'], process.cwd()) || process.cwd());
-    const alone = here(root);
+    // Asked for the folder itself: the project may be a part of a bigger repository.
+    const alone = here(path.resolve(v.root || process.cwd()));
     if (alone) {
       byPerson('what a project tells its agents is the person\'s to say');
       const s = instructions(alone.root, process.argv[1], v.write);
@@ -39,6 +39,7 @@ module.exports = {
       console.log(`Setup of se-flow in ${alone.root}, a project with no GitHub issues (connection: none).\n\n${says}\n\n${s.text}\nThen start the program of your page: node flow.html local --check "<the command that tests the project>"`);
       return 0;
     }
+    const root = path.resolve(v.root || gitOut(['rev-parse', '--show-toplevel'], process.cwd()) || process.cwd());
     let repo = '';
     try { repo = repoOf(v.repo, process.env, root).full; } catch (e) { if (v.repo) throw e; }
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';

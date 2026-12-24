@@ -8,7 +8,9 @@ function list() {
   const { version, build } = require('../version.js');
   const built = new Set(require('./index.js').map((c) => c.name));
   const lines = [`se-flow ${version}, build ${build}: node flow.html <command>`, ''];
-  const none = !!require('../node/local/here.js').here();
+  // The list is there for everybody, also where the project is in doubt.
+  let none = false;
+  try { none = !!require('../node/local/here.js').here(); } catch (e) { /* each command that needs to know says it */ }
   if (none) lines.push('This project has no GitHub issues (connection: none). An agent starts with: node flow.html how agent', '');
   const { WITHOUT } = require('./index.js'), away = [];
   for (const c of def.commands) {

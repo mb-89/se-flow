@@ -41,12 +41,12 @@ function say(text) {
 const filesAt = (root) => Object.fromEntries((root ? NAMES : []).map((name) => [name, path.join(root, name)]).filter(([, p]) => fs.existsSync(p)).map(([name, p]) => [name, fs.readFileSync(p, 'utf8')]));
 // The settings with no word about a project that has none: null there. Files that cannot be read are the matter of `load`, but for one that names another
 // connection than GitHub, however it is written, for then nothing may ask GitHub.
-const OTHER = /["']?connection["']?\s*:\s*(?!["']?github\b)/;
 function settingsAt(root) {
   const files = filesAt(root);
   try { return settings.fromFiles(files); } catch (e) {
-    const other = Object.values(files).some((t) => OTHER.test(t));
-    throw other && !/remedy: /.test(e.message) ? Object.assign(new Error(`the settings in ${root} cannot be read: ${e.message}; expected lines like "connection: none"; remedy: write them so`), { other }) : Object.assign(e, { other });
+    const other = settings.namesOther(files);
+    if (!other || !/^yaml/.test(e.message)) throw Object.assign(e, { other });
+    throw Object.assign(new Error(`the settings in ${root} cannot be read: ${e.message}${/remedy: /.test(e.message) ? '' : '; expected lines like "connection: none"; remedy: write them so'}`), { other });
   }
 }
 function quietly(dir, env) {
