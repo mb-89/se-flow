@@ -69,14 +69,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - e. A step of the process is a small card (`new step`): it names its step, and its one chapter is the result. It has
   no design to bless. With its result on the branch `work/<id>` it waits for the bless at once, with a pull request.
   Without it, it is ready, and its section Work says what to write; the claim makes the branch, and the hand-in brings
-  the result. `after` names the steps before it, and `new` links to them. All else is as for every output. (UC1, UC4,
-  UC5)
+  the result. `after` names the steps before it, and `new` links to them. A name that no open issue has is refused.
+  All else is as for every output. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps
+  `step`, `with_person`, `after` and `bless`. (UC1, UC4, UC5)
 
 - f. `streams` says for each stream how much is left, when it probably ends, and how many days are left before the
   `deadline`. A stream is a line of issues that runs beside the others: the file of the setting `streams` names them,
-  else the group of an issue does. The time comes from the issues finished lately; too few give no day. It names what
-  waits for another stream, what no worker gets, and refuses an issue that waits for a later milestone. It only reads,
-  and writes the measured time nowhere. (UC2)
+  else the group of an issue does. The time comes from the issues finished lately; too few give no day. Lately is the
+  last 14 days, and too few is fewer than 3. The time that an issue waited counts too. It names what waits for another
+  stream (both issues), what no worker gets (with why), and refuses an issue that waits for a later milestone or
+  another iteration, directly or through others: it counts in no stream. It only reads, and writes the measured time
+  nowhere. The open issues of the current iteration stand in rounds of at most `max_workers`, each after its blockers:
+  first what a worker has now, then what is urgent, then what most others wait for. (UC2)
 
 **R3 Pulling work.** The tool shall give each caller the next card by one rule:
 - a. One command, `pull --as <role>`, for an agent and the runner. `waiting` lists what waits for the person: it only
@@ -97,8 +101,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   card has waited is not a term. A project sets the weights; the tiers and terms are code. (UC3)
 - e. The cards that wait for the person have one order, on the page and in `waiting`: the first key of `flow.json` in
   which two cards differ decides. Parked cards come last, and before them designs with the mark with-person, for these
-  are done in a session, not on the phone; the page says so on them. The links are those that GitHub keeps, never the
-  text of a card: where a text names an open blocker that has no link, `round` and `check --issue` say so. (UC5)
+  are done in a session, not on the phone; the page says so on them and can bless them there all the same. The links
+  are those that GitHub keeps, never the text of a card: where a text names an open blocker that has no link, `round`
+  and `check --issue` say so. Only a ref, or the ID of an open card, counts as such a name. (UC5)
 - f. A claim names its owner: the run of a workflow, or the session. It ends with its owner, never by a clock, and the
   card goes back where it was claimed from. GitHub says whether a run has ended: every start of the runner and of the
   sweep asks, and one look is enough. A batch outlives its run, so a sweep's claims stay until the answers are
@@ -108,9 +113,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   mark of an earlier claim on the card. (UC3, UC6, UC7)
 - g. The tool spares GitHub's hourly quota, which the person's page shares with all their sessions.
   - A command that only reads answers from a saved copy, and asks only for what changed; the answer says its age. A
-    claim, the runner and each act ask GitHub.
-  - Once most of the hour is used, sessions read from the copy alone, and say so: the rest is the person's.
-  - `calls` says what each door of a machine asked in the last hour.
+    copy of the last minute answers alone. A claim, the runner and each act ask GitHub.
+  - Once most of the hour is used, sessions read from the copy alone, and say so: the rest is the person's. Most is
+    4,000 calls, and it lasts until the hour is over.
+  - `calls` says what each door of a machine asked in the last hour. A job writes it into its log.
   - Each read writes the cards that wait for the person into a small file, so that another program can show them.
   - Labels go out as those to add and those to remove, so a label that the person sets in that moment stays. (UC3,
     UC5)
@@ -119,10 +125,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R4 Pushing work and Git.** The tool shall take work back only through the template:
 - a. `push` checks the chapters of the target state and refuses with every gap; `check` with the card asks the same
-  function. Each update adds a row to `## Versions`, and push fills in who made it. No text on a card names a model.
-  Nothing private goes to GitHub: no secret, email address, name of a machine or of a company's own GitHub, and no
-  home path with a user's name. A text that an agent hands in is refused, and the refusal names the line and the kind,
-  never the text. In a comment that a command writes, a … stands in its place. (UC4)
+  function. The template holds every part that push asks for. Each update adds a row to `## Versions`, and push fills
+  in who made it. No text on a card names a model. Nobody asks an agent for one. Nothing private goes to GitHub: no
+  secret, email address, name of a machine or of a company's own GitHub, and no home path with a user's name. A text
+  that an agent hands in is refused, and the refusal names the line and the kind, never the text. Only a line that it
+  adds or changes counts. An invented value and code stop nothing. The title of a new issue, a find, an answer and the
+  evidence of a second look are such texts too. In a comment that a command writes, a … stands in its place. (UC4)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a
   branch through GitHub's API, so there the claim makes it with `git push`. Each text that an agent gets names the
@@ -138,13 +146,22 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   answered, and for the requirements in `serves`. (UC4, UC5)
 - e. The tests fail first (`red_tests`). A design brings its new tests as code blocks, and `red <file>` runs them on
   the base before anything is built, outside the checkout, with a time limit and no token. Each must fail at its own
-  check; at least one test is there, and every other end is refused by its name. A design with no test says why in its
-  Choices. The hand-in of the design asks this, and the hand-in of the build asks it again for the blessed tests. In a
-  run they never run in a job that may write on GitHub. (UC4, UC7)
+  check; at least one test is there, and every other end is refused by its name. A test of several parts is red where
+  one part fails so and none fails otherwise. In a file that a patch changes, a test that reads the same before and
+  after does not count. The languages are Go, Node and Python. A design with no test says why in its Choices ("No new
+  test"). The hand-in of the design asks this, and the hand-in of the build asks it again for the blessed tests. One
+  that was never red needs a deviation that names its file. A card that waits or is blessed already is asked nothing.
+  In a run they never run in a job that may write on GitHub. (UC4, UC7)
 - f. A build stays inside its design. `push` compares the branch with the base, and refuses with every problem at
   once: a file that `where` does not hold, a test of the Design that is not as it was blessed, and a contract
   (`contracts`) that changed though D2 does not name it. A row of Deviations that names the file and says why lets
-  each through; the refusal prints that row. `push` then writes the list of changed files, `### Changes`. (UC4, UC5)
+  each through; the refusal prints that row. A renamed file counts with both names, and one that was moved in the base
+  counts by its name today. An entry of `where` may start with its repository and end with a note; one of another
+  repository allows nothing here. Of a patch, each line that it adds must still be there. `push` then writes the list
+  of changed files, `### Changes`. It is the first part of the Implementation, with a line for each file. A contract
+  counts by blocks: a block begins at the left margin and goes by the quoted name of its first line, else by the word
+  it begins with. Comments do not count. GitHub names at most 300 files: at 300, a deviation says "more than 300
+  files". (UC4, UC5)
 - g. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the
   bless until the issue goes back to its design. A hand-in that changes them is refused, and the gate undoes an edit
   from outside and says so. Rows of Versions, the Implementation and the Field report are free. The person's text of a
@@ -152,9 +169,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
   longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
 - h. The tool writes into the Field report of each build where the time of its run went (`### Run`), from the record
-  of the run. It gives shares, never a measured time: no issue holds one, and a hand-in with one is refused. The
-  minutes stay on the machine or in the log of the job. A command shows its program, flags and the project's paths,
-  and nothing else. Nobody else writes the part. Where nothing can be measured, it says why. (UC4, UC5)
+  of the run. It gives shares, never a measured time: no issue holds one, and a hand-in with one in F1 or F5 is
+  refused. The minutes stay on the machine or in the log of the job. A command shows its program, sub-commands, flags
+  and the project's paths, and nothing else. Nobody else writes the part (one that stands there is replaced). Where
+  nothing can be measured, it says why and the hand-in goes on. (UC4, UC5)
 - i. No design departs from a decision of the project unseen. The setting `records` names the files of the decision
   records; a record is a heading `### DEC-<id>` whose bullet `Applies to` (or `Element`) names issues, groups, ranges,
   elements, paths or "every issue". The hand-in of a design is refused for each record that applies and that its list
@@ -165,7 +183,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   design with no list shows nothing of it. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
-- a. Only a person blesses, sends back, parks, marks urgent, plans and backlogs. What the tool passes or sends back
+- a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
   by itself (o, aa) is a record of the tool, and says so: nobody else's yes is ever written as the person's. (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (o). (UC5)
@@ -177,9 +195,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   the controls.
   - Statistics shows one repository over its days, and asks GitHub only when the person clicks Update. First the
     burn-down: the open issues of the plan, the new, finished and dropped ones of each day, and the day we arrive as a
-    range, or that there is no end at this pace. Then what waits for the person, what agents can start, the backlog,
-    the check time on the main branch, the lines of code, the size of the repository and the number of tests.
-  - Code is what people of the project write to run. Finished has the person's yes; a dropped issue counts in no pace.
+    range that counts new issues, or that there is no end at this pace. Then what waits for the person, what agents
+    can start, the backlog, the check time on the main branch, the lines of code, the size of the repository and the
+    number of tests.
+  - Code is what people of the project write to run. Documents, pages, generated and foreign files are left out. The
+    lines are those of the last commit of each day; the tests are counted on the day of a click. Finished has the
+    person's yes; a dropped issue counts in no pace.
   - "Clean up" shows when the check takes over 10 minutes on two days, or over 5 for a week, until a day has 5 or
     less.
   - The numbers stay on the device. A part that GitHub does not give keeps its old numbers with their day, and one
@@ -215,13 +236,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   to paste the token. The page says "Nothing waits for you" only when it has read every repository; else it says
   "Not read yet", or "Reading…" while it reads. (UC5)
 - l. An answer goes out at once and stands.
-  - Where GitHub cannot take it, it stays on the device, with what the person typed, and goes out by itself later,
-    also after a restart. Where the browser cannot keep it, one sentence says to leave the page open.
+  - Where GitHub cannot take it (no network, a refused token, a fault 5xx, or a wait that it asks for), it stays on
+    the device, with what the person typed, and goes out by itself later, also after a restart. Where the browser
+    cannot keep it, one sentence says to leave the page open.
   - Right before it writes, the page reads the card. Its state or its text changed since the answer? Then nothing is
-    written, and one short sentence says so.
-  - Each answer is sent once, also with several tabs. One that GitHub refuses brings its card back with the reason.
-    After a lost reply the same record may stand twice: the newest counts. A call with no reply ends after 20 seconds,
-    and counts as no network.
+    written, the answer is thrown away, and one short sentence says so.
+  - Each answer is sent once, also with several tabs. Every tab hears what became of it. A label that could not be
+    written is tried again under the same rule, but never put back on a card that has moved on. One that GitHub
+    refuses brings its card back with the reason. After a lost reply the same record may stand twice: the newest
+    counts. A call with no reply ends after 20 seconds, and counts as no network.
   - The page goes on with what is left at its next start, when the network is back, when it comes into sight, and with
     each poll. Until then the row of the card says that the answer is kept.
   - An old answer never answers a card that was put back to the person since, also with the same text.
@@ -239,45 +262,61 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   network goes first, so the page is the newest one whenever the network answers. After five seconds with no answer the
   last page seen opens; a newer one that then comes takes its place, and what was typed stays. Without that file the
   page works as before (R9.a). (UC5)
-- o. The tool merges (`flow-merge`; the setting `merge`), and only a round or a person starts it. (UC4, UC5, UC7)
+- o. The tool merges (`flow-merge`; the setting `merge`), and only a round or a person starts it. A round starts it
+  again only where a card, a setting, a workflow or the tool has changed, and each hour while a yes waits. (UC4, UC5,
+  UC7)
   - The yes. An output needs the yes of the person. A session that writes it for them must quote their words and the
-    number of the issue, for it writes with their token.
+    number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
+    Its yes to a design lets the build start without a quote.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges
     that from the difference, not the worker. The record names the files, choices, deviations and open points. A step
-    with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows.
+    with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
+    step waits for the person.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the
     person with the reason. A row that ends with `In the way: <why>` goes to the person at once, for a worker could do
-    no more. At most `max_workers` cards wait for a rework at once.
+    no more. What is `Missing:` alone is no reason, and neither is the text of the template. At most `max_workers`
+    cards wait for a rework at once (the one that most others wait for first).
   - The merge. One at a time: the newest base goes into the branch, `runner_check` runs on exactly that commit, and
-    GitHub merges that commit alone, by a way that the rules of the base allow. The job runs no agent and no code of
-    the project. `runner_check_jobs` names the jobs that decide. So the rules of the base hold for the tool too. A
-    blessed output that is not merged frees no build. The comment of a merge names each other output that changes a
-    file of this one too, but for the files of `shared_files`.
+    GitHub merges that commit alone, by a way that the rules of the base allow (a merge commit, else a squash, else a
+    rebase). The job runs no agent and no code of the project. `runner_check_jobs` names the jobs that decide. So the
+    rules of the base hold for the tool too. The tool merges only the commit that the hand-in before the yes names, by
+    its pull request. Where the branch changed after the hand-in or the text after the yes, or a rule of the base
+    cannot be met, it waits for the person with one sentence. Where the base moves meanwhile, it starts again. A
+    blessed output that is not merged frees no build. A blessed output with no branch keeps its yes, and `round` names
+    it for the integrator. The comment of a merge names each other output that changes a file of this one too, but for
+    the files of `shared_files`.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
-    sends the card back, twice at most, with the tests that failed and a link to the run. The yes stands where the
-    rework changed nothing that the person sees, no Design, and no row of Choices, Deviations or Open points; else the
-    tool asks again and names what changed. Provisional work always asks again.
+    sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
+    with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
+    answer of the person starts the count again; a plain comment does not. The yes stands where the rework changed
+    nothing that the person sees, no Design, and no row of Choices, Deviations or Open points; else the tool asks
+    again and names what changed. A conflict over which the yes stood counts no rework; a red check does. Provisional
+    work always asks again. So does work that stands on the shared branch (z).
   - A yes ends only with a reason. Where the check that sent an output back is green in a later attempt, and neither
     the text nor the branch has changed since the yes, `round` takes that send-back back. A yes with changes stands
     too: the integrator says what became of the words (`words`), and only words that ask for work on this result send
     it back.
   - In the base already. A hand-in that changes nothing names the commit (`In the base already:`), and the tool closes
-    the card where Git confirms it. Work that was taken out again does not count. What nothing proves is named for a
-    person to look at. Work that the base holds is never built again. After a yes the integrator closes with a proof
-    (`close`).
+    the card where Git confirms it. The commit is newer than the issue and changed a file that the issue names.
+    Without such a commit a worker gets the card back once. Work that was taken out again does not count. What nothing
+    proves is named for a person to look at and goes back to no worker by itself. Work that the base holds is never
+    built again. Its output waits for the yes of the person. After a yes the integrator closes with a proof (`close`).
+    Words prove little: a commit that names the card counts only where it changes a file of the card, and what the
+    card added is still in the base or was taken out on purpose.
 - p. An output that went back to a worker after its yes needs a second one only where the first does not stand (o).
   While the merge has not looked yet, nobody is asked; then `round` names the card with the sentence of the tool, or
   with why it went back, what the worker did since, and each deviation. `round` names each card that stands still,
   with one sentence that says what sets it going again. The page does not show it. (UC6)
 - q. The repositories are one list on the device, at the top of the page. Each has a light, one sentence why, and what
-  repairs it. Red: the page cannot read or write it. Yellow: it works, and something is missing, or a run on its main
-  is red; then it names each red workflow, since when, why, and what only the person can repair. What the token may
-  not read is said, never shown as green. No light is a colour alone. Remove keeps the token. A link with `#repos=`
-  adds to the list, and never one that the person removed. (UC5, UC9)
+  repairs it. Closed, the list shows how many there are and one light. Red: the page cannot read or write it or GitHub
+  does not answer. Yellow: it works, and something is missing, or a run on its main is red; then it names each red
+  workflow, since when, for how many runs, why, and what only the person can repair. What the token may not read is
+  said, never shown as green. No light is a colour alone. The page asks at most every five minutes. Remove keeps the
+  token. A link with `#repos=` adds to the list, and never one that the person removed. (UC5, UC9)
 - r. The plus asks for a repository and then names, in order, what the flow needs there: the repository, a token, the
   files, the labels, what its workflows may do, the Claude sign-in, a rule for its base. Each step has its direct link
   and a sign: done, to do, or not visible to the page. GitHub's page for a new token opens filled in, with "Issues:
@@ -288,14 +327,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - s. The list is one table, grouped from the start by what a card needs: it waits for the person, is worked on, can
   start (the buffer), is blocked, or has a problem. A group with no card is not there, but for the buffer, so that an
   empty one is seen. The group of a card is `group` of its front matter, else its ID up to the first dot.
-  - A folded row shows the rank, the title, the shares of green, yellow and red, the group and the buttons; the opened
-    row shows the rest.
-  - Rank 1 is the most important: the order of m, then that of R3.c; the parked cards last.
-  - The header of the buffer says how many issues the agents finished a step of in the last 60 minutes.
+  - A folded row shows the rank, the title, the shares of green, yellow and red, the group and the buttons (and
+    "parked" on a parked card); the opened row shows the rest.
+  - Rank 1 is the most important: the order of m, then that of R3.c; then what is being worked on, what is blocked and
+    the problems; the parked cards last.
+  - The header of the buffer says how many issues the agents finished a step of in the last 60 minutes. Each issue
+    counts once, and what the person does counts nothing. The number is not there while a repository cannot be read.
   - A number that is not read yet is `?`, never 0; a count that is not complete has a plus.
-  - The person sorts, groups, filters and picks columns, and the device remembers it. A filter hides rows and changes
-    nothing else. Its words are the filter language of SE, without `/pattern/`, for a pattern can lock the page.
-  - Park, a sort and a new grouping leave the page where it is. (UC5)
+  - The person sorts, groups, filters and picks columns, and the device remembers it with the folds. A filter hides
+    rows and changes nothing else. Its words are the filter language of SE, without `/pattern/`, for a pattern can
+    lock the page. A word before a colon that names no column is a plain word. A text that cannot be read keeps the
+    last filter, and one line says why.
+  - Park, a sort and a new grouping leave the page where it is. A tap beside the open menu only closes it. One comment
+    box is open at a time. (UC5)
 - t. A tap goes only to the card the finger aimed at. An answering button takes a tap only when it stood under that
   point, for that card, for half a second before the finger came down. It does not matter what moved it: a poll, a
   message, a sort, an answer or the person's own scroll. The same holds for the folds beside the buttons, in the list,
@@ -319,11 +363,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     height, so the higher one has more to go. Two borders cross them: how far it is built, and how far it is designed.
     Provisional work has a look of its own, and counts as neither.
   - Milestones stand under the lines as goals, with the issues to go. At the top stand the totals: done, waiting for
-    the person, and blocked behind that.
-  - It opens on the band between the borders, and new data moves neither the lines nor what the person looks at.
-  - A tap on a line, a stop, a goal or a number shows its issues, what blocks them, and the way to answer in MVP. "All
-    issues" is the list of the same issues.
-  - The done issues are read for the Plan alone, once for each device. (UC2, UC5)
+    the person, with the number and the order of MVP, and blocked behind that.
+  - It opens on the band between the borders (unless all is in sight or the person scrolls first), and new data moves
+    neither the lines nor what the person looks at. Only other repositories order the lines anew.
+  - A tap on a line, a stop, a goal or a number shows its issues, what blocks them, and the way to answer in MVP.
+    After the answer the Plan opens on the same list. "All issues" is the list of the same issues.
+  - The done issues are read for the Plan alone, once for each device and repository, then once in a visit what
+    changed since. (UC2, UC5)
 
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and
   `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Step: <step>` with the evidence that
@@ -337,34 +383,44 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     refused). The issue has the mark `se:provisional`.
   - This is no bless: no page and no record says so, no rule accepts it, and nothing goes into the base or closes the
     issue before the person's yes.
-  - They review design, decisions and result together. Each decision has Keep and Change. One Bless takes all of it as
-    it stands; what changes after it needs a new one. A send back names what is built on it.
+  - They review design, decisions and result together. Each decision has Keep and Change. Change without a word takes
+    the other option, and asks for the word where none is named. One Bless takes all of it as it stands; what changes
+    after it needs a new one. Where the merge does not go, the next Bless is for all of it again. A send back names
+    what is built on it and carries the decisions that they changed.
   - A design for a human, or a parked one, is never built ahead. `review_ceiling` holds no provisional build. No run
     of the API makes one. (UC3, UC4, UC5, UC6, UC7)
 - z. Provisional work has one shared branch (`provisional_branch`), so work can stand on work that is not reviewed
   yet.
-  - Each hand-in is one change there, of one issue. The branch takes in the base whenever that moves, and no push to
-    it is forced.
+  - Each hand-in is one change there, of one issue. Its commit is `Provisional <ID> #<issue>`, with its decisions as
+    lines under "Provisional decisions:". Handed-in work with a blessed design joins too. A hand-in that holds work of
+    another issue that nobody handed in is refused. The branch takes in the base whenever that moves, and no push to
+    it is forced. Where the base conflicts with the branch, nobody solves it there: the merge of the issue sends it to
+    a worker. Where the branch was gone, what waits joins it again from the commit that was handed in.
   - A yes moves the change of its issue to the base, and nothing it stands next to, once the check is green on it.
-    Where it cannot go alone, the tool names the issues that must go first, and the page shows them as one group.
+    Where it cannot go alone or its check is red alone, the tool names the issues that must go first, and the page
+    shows them as one group.
   - Only a no of the person, or their close as not planned, takes work out. The tool names what stands on it. What no
-    longer fits goes to a worker.
+    longer fits goes to a worker. The rework starts with the refused work back in place. Where later work changed the
+    same lines, that work stays, and the rework goes on top. A dropped issue goes out in any case.
   - Into the base go only lines of issues with a yes to exactly that state. The tool names each other line and whose
-    it is.
+    it is. While there is one, nothing goes in. A line that another open issue brings goes in with that one; one that
+    no issue brings goes to a worker. Files and their modes count as lines do.
   - A commit that somebody made there by hand is named, until `provisional --commit <commit> --card <n>` says whose it
-    is; its decisions then get the same review.
+    is; its decisions then get the same review. That issue is read once more, also after a yes. So is one whose work
+    somebody joined there by hand otherwise than Git merges it.
   - A hand-in names what its merge left out of the base, and work in it that a no took out before.
   - With the setting off, `provisional` ends what was begun and touches nothing else. (UC4, UC5, UC6)
 - aa. A design starts without the bless of the person where nobody would notice its result. All of it must hold: its
   checks are green; it serves a requirement that exists; it asks the person nothing; it says `noticed: nothing`; it
-  names no file that a person sees (`visible`); the person marked, parked or sent back neither the card nor one of its
-  group; and a second agent, not its author, looked and found nothing, with its evidence on the card.
+  names no file that a person sees (`visible`) as a document, a page or a text of rules; the person marked, parked or
+  sent back neither the card nor one of its group (the first part of its ID); and a second agent, not its author,
+  looked and found nothing, with its evidence on the card for this text.
   - The second look asks four things apart: would the person notice it (in doubt, yes), does it still fit, does it
     leave a gap, and would the build be right? What would be seen goes to the person. What is wrong or weak goes to a
-    worker with the remark, and the second time to the integrator.
+    worker with the remark, and the second time to the integrator. The person hears of neither.
   - Every other new design gets the second look for fit and gaps (`design_look`). A gap goes back once; then the
     remark stands on the issue, and the person decides. They may answer before the look. A design that says `noticed:
-    nothing` and still waits is named with the reason. (UC4, UC5, UC7)
+    nothing` and still waits is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed
   afterwards (sent back, reopened, or corrected by a card that says so with `corrects`), with the kind of decision;
   and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off
@@ -374,25 +430,32 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   for a merge commit and a squash alike. Another build has none. It stands in the last paragraph with the other
   trailers, so that Git reads it (`git interpret-trailers --parse`). (UC4, UC5)
 - ad. A bless forwards a fix to a later issue: a line `forward to #12: <fix>` in its text. The fix becomes an open
-  point of that issue's Design, or an entry of its `inherited`, and says where it came from. That issue must wait for
-  the blessed one, directly or through others, and its design is not blessed yet; else the bless stops with the
-  reason, and nothing is written. A step (R2.e) may forward to every such issue, for no link says what comes after it.
-  The same line again adds nothing. (UC5)
+  point of that issue's Design, or an entry of its `inherited`, and says where it came from. That issue must be an
+  open work item, wait for the blessed one, directly or through others, and its design is not blessed yet; else the
+  bless stops with the reason, and nothing is written. A step (R2.e) may forward to every such issue, for no link says
+  what comes after it. The same line again adds nothing. A bless with only such lines is a plain bless, and nothing
+  else of the plan changes. A hand-in keeps the point (R4.d), and a design answers each inherited fix in a row that
+  names its issue. (UC5)
 - ae. A change of a requirement, a decision or a test travels to each open issue that rests on it: `changed F12 --what
-  "<what it says now>"`. The issue gets an open point, and a blessed design that nobody builds yet waits for the
-  person again (`align`). An issue in work gets a comment, which its next hand-in keeps or answers (R4.d). With
-  `--wording` only words changed: a row in Versions, and the bless stands. With no option it lists the issues. The
-  same change said again adds nothing. (UC5, UC6)
+  "<what it says now>"`. It rests on an ID that its `serves`, `in` or `refs` names, or its Overview or Design; F37
+  finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet), and a blessed
+  design that nobody builds yet waits for the person again (`align`). An issue in work or sent back gets a comment,
+  which its next hand-in keeps or answers (R4.d). With `--wording` only words changed: a row in Versions, and the
+  bless stands. With no option it lists the issues. The same change said again adds nothing. A result that goes back
+  names the open issues that wait for it; they keep their state. (UC5, UC6)
 - af. The person is answered on the issue itself, for they may read no session.
   - A comment of theirs on a waiting issue, or a note with their yes, is work: the round starts a session, which
-    answers with `reply`. The answer changes no design. A note that asks for something becomes an issue in the
-    backlog.
-  - A yes that has no effect yet says so on its issue, and names what it waits for. A yes to work that was taken out
+    answers with `reply`. The answer changes no design and says that Send back does. A note that asks for something
+    becomes an issue in the backlog. That issue quotes the note, and the answer names each line with its issue. A look
+    for work (`waiting`) counts such a comment, but no issue that a worker gave back with a question.
+  - A yes that has no effect yet says so once on its issue, and names what it waits for. A yes to work that was taken out
     of the base comes back to them.
   - A build that needs their word goes back with the question and a proposal (`release --asks`); a bless is the yes to
     the proposal.
   - A text for them names an issue by its ID first, with the number behind it: PG2.1 (#12).
-  - An output joined with the newest base by hand is handed in again (`joined`), so that one yes is enough.
+  - An output joined with the newest base by hand is handed in again (`joined`), so that one yes is enough. An output
+    that the tool sent back for its merge asks for no word about what the person saw with their yes, such as a file
+    outside `where`.
   - The last round of an integrator says on the next issue that nobody looks any more, and how the work starts again.
     (UC5, UC6)
 - ag. What an agent can do never waits for the person. A hand-in whose check or open point waits for a session of an
@@ -411,18 +474,24 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   blessed inputs, cards the person sent back and urgent cards still go. `--lift` leaves the mark out for one run, when
   the person asks for it. (UC3, UC5, UC6, UC7)
 - e. The person talks to one agent, the dispatcher. A plain session becomes it by itself when they say that they want
-  to work on the project (R8.d).
+  to work on the project (R8.d). For a small direct question it stays what it is. They may name several projects:
+  `waiting` looks into each, and one that the session may not read gets its integrator all the same.
   - Their sentence is the go: it looks at once, and starts an integrator where there is work, unless they said to
     start nothing. No agent asks for a go-ahead for a step of its `how`.
   - It stays free: it works no card but a step done with the person (R3.b), and waits for no other agent. It says what
     it started, and what waits for them.
-  - A look (`waiting`) asks GitHub anew and names each repository where an agent has work now. Only there does the
-    dispatcher wake the integrator, start a missing one, or replace a dead one. Only the list of sessions says that
-    one is dead, never a time. There is never a second one.
+  - A look (`waiting`) asks GitHub anew and names each repository where an agent has work now. Work is an issue that a
+    worker may take, a claim that nobody seems to work any more, a comment to answer, or an output for the merge; what
+    a look of the merge left to the person is none until it changes. For each repository it says how many ready issues
+    wait, and which have a broken form. Only there does the dispatcher wake the integrator, start a missing one, or
+    replace a dead one. Only the list of sessions says that one is dead, never a time (archived, failed, or running
+    with its worker lost; one that sleeps lives). There is never a second one. Where a page of that list fails, the
+    dispatcher starts none. No scheduled task starts one.
   - An integrator is a session of its own, `integrator <owner>/<name>`, so the person sees it. It ends each turn with
     one timer (`idle_look_min`), and closes itself after `idle_looks` looks with no work and no worker. The person may
     say it another way.
-  - An integrator whose tool is older than se-flow's starts no worker, and has the dispatcher replace it. (UC6)
+  - An integrator whose tool is older than se-flow's starts no worker, and has the dispatcher replace it once its
+    sessions hold their cards. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three
   agents the calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes
   on with the rest. (UC6)
@@ -432,12 +501,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     else a run or a session, whichever has fewer. It starts the runs, at most `max_workers` at once and within
     `day_budget_usd`. Where the API takes no work, sessions take the cards.
   - It answers with what only a session can do: the workers to start, the sessions to look at or archive, and what to
-    tell the person, each once. A workflow that is red on main is one of these.
+    tell the person, each once. A workflow that is red on main is one of these (told again when it was green in between).
   - Each answer says in `then` what comes next, and each call answers before a cloud session cuts it. A call that
-    comes twice starts nothing twice and loses no word.
+    comes twice starts nothing twice and loses no word. The cut comes after 60 s. A call with `wait` waits half a
+    minute at most. A merge that runs for more than three minutes gets a timer of 20 minutes, and such a look does not
+    count as one without work.
   - A card that a worker gave back, or on which two sessions ended with no claim, starts again only when the
-    integrator says that the cause is gone. A card sent back `sent_back_limit` times goes to a stronger model.
-  - The integrator uses no shell. (UC6)
+    integrator says that the cause is gone. That word holds until a worker claims the card. A card sent back
+    `sent_back_limit` times goes to a stronger model. The round says why the last look of the merge left a card
+    waiting, and where the jobs run another tool than the sessions. A new integrator names the workers of the one it
+    replaces, so that theirs are archived too.
+  - The integrator uses no shell and works no card; the dispatcher uses no shell in its steps either. (UC6)
 - h. Two builds that change the same file are named before both run. `round` looks at the open cards whose design is
   blessed or whose build runs. For each file that two of them name in `where`, while neither waits for the other,
   directly or through others, it says one sentence, once. A folder does not count, nor does a file of the setting
@@ -451,19 +525,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   taken (claim-lost). (UC7)
 - c. Within `start_check_min` of a start, the integrator knows that the run works the card, or why not: each part
   (the claim, the sign-in, the agent's acknowledgement) shows its state as it ends (`watch`). (UC7)
-- d. Where the API takes no work (no credits, the spend limit, a refused sign-in), the card is released with the kind
-  api-closed, which is no failure of the card. Sessions take every card meanwhile, and after `api_retry_min` one card
-  tries the API alone. A project with no sign-in starts no run; where nobody knows, one dry run finds out.
-  A sweep pushes each card as soon as its answer passes. One that ends early loses no answer: the next round starts a
-  sweep that fetches them, without paying again. Two faults in a row, or a cancel of a person, end the batch and free
-  its cards. (UC7)
+- d. Where the API takes no work (no credits, the spend limit, a refused sign-in) or the project's setup of the agent
+  fails, the card is released with the kind api-closed, which is no failure of the card. Sessions take every card
+  meanwhile, and after `api_retry_min` one card tries the API alone. A project with no sign-in starts no run; where
+  nobody knows, one dry run finds out. A sweep pushes each card as soon as its answer passes. One that ends early
+  loses no answer: the next round starts a sweep that fetches them, without paying again. Two faults in a row, or a
+  cancel of a person, end the batch and free its cards. (UC7)
 - e. A run has three outcomes: good, the card's fault, the platform's fault. A lost connection, a refused sign-in, a
   rate limit, a service that does not answer, and an agent program that ends with no result are the platform's. That
-  never raises the card's model and never marks it for the person. Only a second run in a row that ends with no
-  hand-in marks the card for the person.
-  Every call to GitHub and to the Claude API goes through one door with one time limit and one retry; a call that
-  makes something goes again only where the first one surely made nothing. The tool ends a run before GitHub does
-  (`work_minutes`): the commits stay, and after two such runs a session takes the card. (UC7)
+  never raises the card's model and never marks it for the person. Only a second run in a row that ends on the same
+  card with no hand-in marks the card for the person. Every call to GitHub and to the Claude API goes through one door
+  with one time limit and one retry; a call that makes something goes again only where the first one surely made
+  nothing. No step has a time limit: the log of the job says each minute which step still runs. The tool ends a run
+  before GitHub does (`work_minutes`): the commits stay, and after two such runs a session takes the card. (UC7)
 - f. What the tool assumes about its platforms (Claude Code, the Claude API, GitHub) stands in one table
   (`src/node/platform.js`): the assumption, who leans on it, the page that says it, a probe, and what to do when it is
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is
@@ -478,10 +552,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - h. An agent that was steered by a text it read cannot write on GitHub with the runner's rights.
   - The claim and the hand-in write and run no agent. The agent runs on a machine of its own, with no right to write
     and no way to the job's identity.
-  - The hand-in takes what the agent left as data, with bounds. It writes only while the claim of its own run holds
-    the card, keeps the ID and the template of the card, and says so where it replaces a text that somebody changed.
-  - It pushes no commit that changes a workflow or leaves the checkout, and none whose message closes another card.
-  - No word of the agent closes the API for other cards.
+  - The hand-in takes what the agent left as data, with bounds. It takes the claim from GitHub, never from the agent.
+    It writes only while the claim of its own run holds the card, keeps the ID and the template of the card, and says
+    so where it replaces a text that somebody changed.
+  - It pushes no commit that changes a workflow or leaves the checkout, and none whose message closes another card. In
+    the last case the work goes up as one commit without that message. What came with the base branch is no change of
+    the agent.
+  - No word of the agent closes the API for other cards. Only a sign-in or a setup does. A job of the agent that
+    leaves nothing hands nothing in, and the next look ends the claim; what the hand-in cannot get is the platform's
+    fault. A workflow file that is newer than the tool ends its run before the claim.
   - The check runs the agent's code, so `setup` asks that its workflow only reads. (UC7)
 - i. The runs of any 24 hours cost at most about `day_budget_usd`: the tool sums the costs that the runs report on the
   cards. Above it a round starts no run: sessions take the cards, and the person hears it once. A run or a sweep that
