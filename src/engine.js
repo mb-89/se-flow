@@ -6,6 +6,7 @@ const card = require('./card.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
 const merge = require('./merge.js');
+const answers = require('./answers.js');
 const trivial = require('./template/trivial.js');
 
 // The transitions, one per source state ("from" may be a list).
@@ -139,9 +140,20 @@ function cutMoves(c) {
   const both = def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).map((s) => s.id);
   return transitions.filter((t) => t.from !== t.to && both.includes(t.from) && both.includes(t.to) && !t.by.every((r) => r === 'tool'));
 }
+// The cut move of a card that the person's own answer proves, or null (SPEC R5.l): they wrote it, no session and no tool; it
+// is of the text as it stands; and nobody whose word counts has written since, but for a find. `events`: the label events of the card. The old
+// label is older than the answer, and the new one came with it: else somebody set a label by hand, and that speaks against it.
+function provenMove(c, events) {
+  const a = c.open && c.kind === 'card' && !c.state ? answers.newest(c.comments) : null;
+  if (!a || a.by || a.integrator || a.c.performed_via_github_app || (a.c.user || {}).type === 'Bot' || !bless.fits(c.body, a)) return null;
+  if (c.comments.slice(c.comments.indexOf(a.c) + 1).some((x) => answers.trusted(x) && !answers.isFind(x))) return null;
+  if (def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).length !== 2) return null;
+  const t = cutMoves(c).find((x) => x.by.includes('person') && bless.TAB[x.from] === a.tab && x.act === { bless: 'bless', 'bless-with-changes': 'bless', 'send-back': 'send back' }[a.act]);
+  return t && card.setAt(events, t.from) <= a.c.created_at && card.setAt(events, t.to) >= a.c.created_at ? { ...t, answer: a } : null;
+}
 const cutText = (c) => {
   const acts = [...new Set(cutMoves(c).map((t) => t.act))];
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, reworkPhase, claimedStates, claimedLabels };
+module.exports = { transitions, guards, moves, act, cutMoves, provenMove, cutText, held, silent, reworkPhase, claimedStates, claimedLabels };

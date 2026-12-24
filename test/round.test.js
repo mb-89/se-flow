@@ -19,13 +19,15 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
   const asked = [];
+  const it = {};                   // `events`: the label events of its cards
   const request = async (method, p, b) => {
     const m = /^issues\/(\d+)(?:\/(\w+))?/.exec(p);
     const s = sweeps.find((x) => p === `actions/runs/${x.id}`);
     if (s) return { ...s, path: '.github/workflows/flow-sweep.yml' };
     if (/workflows\/flow-sweep/.test(p)) return { workflow_runs: sweeps };
     if (/^actions\/runs\//.test(p)) throw Object.assign(new Error('gone'), { status: 404 });
-    if (method !== 'GET') { writes.push(`${method} ${p}`); if (m && m[2] === 'labels' && method === 'DELETE') issues.get(Number(m[1])).labels = []; return {}; }
+    if (method !== 'GET') { writes.push(`${method} ${p}`); if (m && m[2] === 'labels' && method === 'DELETE') { const i = issues.get(Number(m[1])), off = decodeURIComponent(p.split('/').pop()); i.labels = it.events ? i.labels.filter((l) => l.name !== off) : []; } return {}; }
+    if (m && m[2] === 'events') return it.events || [];
     return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
   };
   const read = async () => { const all = [...issues.values()].map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [] }; };
@@ -42,7 +44,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
   const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', ...settings }, now: () => NOW, ...o });
-  return { go, gh, asked, writes, issues, notes };
+  return Object.assign(it, { go, gh, asked, writes, issues, notes });
 }
 const HARD = ['se:with-person'];
 
@@ -113,6 +115,70 @@ test('R6.e, R6.g: what the person answered on the phone is work for the first ro
   const r = await h.go();
   assert.deepStrictEqual(r.start.map((x) => x.card).sort(), [1, 2, 3, 4]);
   assert.deepStrictEqual(h.asked.map(([w]) => w), ['flow-merge.yml'], 'the blessed output goes to its merge');
+});
+
+// A card with the answer of the person and its new label, whose old label is still there.
+function halfAnswered({ act = 'bless', labels = ['se:wait-input', 'se:input-blessed'], tab = 'input', by, over = {}, later = [], events } = {}) {
+  const { body } = issue(0, []);
+  const word = { id: 9, user: { login: 'person', type: 'User' }, author_association: 'OWNER', created_at: ago(20), body: bless.record({ tab, act, body, text: act === 'bless' ? '' : 'Shorter.', by }), ...over };
+  const h = hub([[46, labels, { comments: [word, ...later] }]]);
+  h.events = labelled(events || [[labels[0], 60], [labels[1], 20]]);
+  return h;
+}
+const labelled = (list) => list.map(([name, min]) => ({ event: 'labeled', label: { name }, created_at: ago(min) }));
+const writesOn = (h, n) => h.writes.filter((w) => w.includes(`issues/${n}/`));
+
+test('R5.l, R6.g: the round ends an answer of the person that their phone lost half-way: only the old label goes, and the round says so', async () => {
+  for (const [o, off, to] of [
+    [{}, 'se:wait-input', 'input-blessed'],
+    [{ act: 'bless-with-changes' }, 'se:wait-input', 'input-blessed'],
+    [{ later: [{ id: 10, user: { login: 'person' }, author_association: 'OWNER', created_at: ago(10), body: `${require('../src/answers.js').FIND}agent:\n\nA typo.` }] }, 'se:wait-input', 'input-blessed'],
+    [{ act: 'send-back', labels: ['se:wait-input', 'se:sent-back'] }, 'se:wait-input', 'sent-back'],
+    [{ tab: 'output', labels: ['se:wait-output', 'se:output-blessed'] }, 'se:wait-output', 'done'],
+    [{ tab: 'output', act: 'send-back', labels: ['se:wait-output', 'se:sent-back'] }, 'se:wait-output', 'sent-back'],
+  ]) {
+    const h = halfAnswered(o);
+    const r = await h.go();
+    assert.deepStrictEqual(writesOn(h, 46), [`DELETE issues/46/labels/${encodeURIComponent(off)}`], to);
+    assert.ok(r.did.includes(`#46: the answer of the person of 2026-12-22 11:40 UTC was cut short on its way. Its old label ${off} is off now, and the card is ${to}.`), r.did.join('\n'));
+    assert.ok(!(await h.go()).did.some((l) => /cut short/.test(l)), 'once');
+  }
+  assert.deepStrictEqual((await halfAnswered().go()).start.map((x) => x.card), [46], 'its build starts in the same round');
+});
+
+test('R5.l, R6.g: with no such proof the round leaves a card in two states as it is', async () => {
+  const { body } = issue(0, []);
+  const says = (text) => ({ id: 10, user: { login: 'person', type: 'User' }, author_association: 'OWNER', created_at: ago(10), body: text });
+  for (const [why, o] of Object.entries({
+    'the tool wrote it': { by: 'tool' },
+    'a session wrote it': { by: 'session' },
+    'it came through an app': { over: { performed_via_github_app: { slug: 'claude' } } },
+    'a stranger wrote it': { over: { author_association: 'NONE', user: { login: 'mallory' } } },
+    'it is of another text': { over: { body: bless.record({ tab: 'input', act: 'bless', body: body.replace(/^## Design$/m, '## Design\n\nMore.') }) } },
+    'it names no text': { over: { body: '<!-- se:answer {"v":1,"tab":"input","act":"bless"} --' + '>' } },
+    'it says something else': { act: 'send-back' },
+    'it is of the other half': { tab: 'output' },
+    'a newer answer': { later: [says(bless.record({ tab: 'input', act: 'send-back', body, text: 'No.' }))] },
+    'a newer word of the person': { later: [says('Wait with this one.')] },
+    'a claim since': { later: [claimed('session:session_a')] },
+    'the old label was set again since': { events: [['se:wait-input', 60], ['se:input-blessed', 20], ['se:wait-input', 5]] },
+    'the new label is older than the answer': { events: [['se:wait-input', 60], ['se:input-blessed', 50]] },
+    'a third state': { labels: ['se:wait-input', 'se:input-blessed', 'se:sent-back'] },
+  })) {
+    const h = halfAnswered(o);
+    const r = await h.go();
+    assert.deepStrictEqual(writesOn(h, 46), [], why);
+    assert.ok(!r.did.some((l) => /cut short/.test(l)), why);
+  }
+  assert.notStrictEqual(body.replace(/^## Design$/m, 'x'), body, 'the other text is another one');
+});
+
+test('R5.l, R6.g: a card whose move cannot be ended now holds up no round', async () => {
+  const h = halfAnswered();
+  Object.defineProperty(h, 'events', { get() { throw new Error('GitHub gave no answer'); } });
+  const r = await h.go();
+  assert.ok(r.did.includes('#46: a move was cut short, and it could not be ended now (GitHub gave no answer).'), r.did.join('\n'));
+  assert.ok(r.then);
 });
 
 test('R5.o, R6.g: a round says why the last look of the merge left a card, and that two tools run, once, and reads it once', async () => {

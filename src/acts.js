@@ -359,6 +359,14 @@ const ACTS = {
     if (!TAKES_FINDS.includes(card.state)) throw refuse(`#${card.number} is ${card.state || 'in no one state'} and takes no find: nobody reads it again from the start`, `a card in one of ${TAKES_FINDS.join(', ')}`, 'write a card of its own: node flow.html new work-item <file>');
     return { from: card.state, to: null, steps: [comment(card.number, `${answers.FIND}${o.role}:\n\n${require('./card.js').unmarked(String(o.text).trim())}`)] };
   },
+  // The end of a move that was cut short, where the person's answer proves it (src/engine.js provenMove): only what the answer
+  // takes off goes.
+  'end cut move'(card, o) {
+    const t = require('./engine.js').provenMove({ ...card, comments: o.comments }, o.events);
+    if (!t) throw refuse(`no answer of the person proves where #${card.number} goes`, 'their own answer to its text as it stands, and nothing newer', 'a person takes one of its two state labels off on GitHub');
+    const old = def.states.find((s) => s.id === t.from).labels.filter((l) => card.labels.includes(l));
+    return { from: t.from, to: t.to, steps: relabel(card.number, [], [card.marks.parked ? labelOf('parked') : null, ...old]), answer: t.answer };
+  },
   // The claim ends: the card goes back where it was claimed from, with the caller's note and the labels it adds.
   'lease ends'(card, o) {
     const { claimedLabels } = require('./engine.js');
@@ -391,7 +399,8 @@ function answer(card, act, move, o) {
   const t = transition(card.state, move, o.role);
   const n = card.number;
   const steps = [comment(n, bless.record({ tab, act, body: card.body, text: o.text, lines: o.lines, notes: o.notes }))];
-  steps.push(...relabel(n, [labelOf(t.to)], [labelOf(card.state), card.marks && card.marks.parked ? labelOf('parked') : null]));
+  // The label by which the card waits goes last: while it stands, something is left to do.
+  steps.push(...relabel(n, [labelOf(t.to)], [card.marks && card.marks.parked ? labelOf('parked') : null, labelOf(card.state)]));
   return { from: card.state, to: t.to, steps, act };
 }
 

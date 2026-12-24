@@ -21,7 +21,7 @@ const OUTBOX = require('./outbox.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
-const { forHuman } = require('../card.js');
+const { forHuman, setAt } = require('../card.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -246,16 +246,19 @@ function startCockpit() {
     last.noToken = !!repo;
     throw last;
   }
+  // Each call ends: in a train one may never get an answer, nor an error. The calls of an answer are short; a list may take longer.
+  const GIVE_UP_MS = pollFloorMs < 2000 && hash.has('giveup') ? Number(hash.get('giveup')) : 20000;
   async function ghWith(path, o, token) {
     const headers = { 'Accept': o.raw ? 'application/vnd.github.raw+json' : o.media || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
     // No token: a read of a public repository, for one no token reaches.
     if (token) headers['Authorization'] = 'Bearer ' + token;
     if (o.etag) headers['If-None-Match'] = o.etag;
     if (o.body !== undefined) headers['Content-Type'] = 'application/json';
+    const lost = (e) => new HttpError(-1, 'network: ' + e.message);
     let r;
     try {
-      r = await fetch(api + path, { method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
-    } catch (e) { throw new HttpError(-1, 'network: ' + e.message); }
+      r = await fetch(api + path, { signal: AbortSignal.timeout(o.short ? GIVE_UP_MS : 3 * GIVE_UP_MS), method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch (e) { throw lost(e); }
     // The page's own count (src/calls.js), on this device: { minutes, rate }. It stands nowhere on the page.
     const was = loadJson(KEY.calls, {});
     store(KEY.calls, JSON.stringify({ minutes: CALLS.add(was.minutes || [], { conditional: !!o.etag, unchanged: r.status === 304 }), rate: CALLS.rateOf((h) => r.headers.get(h)) || was.rate }));
@@ -265,7 +268,9 @@ function startCockpit() {
       try { msg = (await r.json()).message || msg; } catch (e) { /* no body */ }
       throw new HttpError(r.status, msg, r.headers);
     }
-    const data = r.status === 204 ? null : o.raw ? await r.text() : await r.json();
+    // An answer that ends in the middle is a lost one, and no refusal.
+    let data = null;
+    try { if (r.status !== 204) data = o.raw ? await r.text() : await r.json(); } catch (e) { throw lost(e); }
     return { status: r.status, etag: r.headers.get('ETag'), data, link: r.headers.get('Link') };
   }
   function nextLink(link) { const m = /<([^>]+)>;\s*rel="next"/.exec(link || ''); if (!m) return null; const u = new URL(m[1]); return u.pathname + u.search; }
@@ -578,6 +583,8 @@ function startCockpit() {
   //    then "Being worked on", then the buffer. Each item is drawn as it comes.
   async function fullRead() {
     issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear();
+    // The answers that are on their way stay in sight.
+    for (const k of overrides.keys()) proof.set(k, ownProof());
     computeFlow();
     loading = true;
     document.body.dataset.loading = '1';
@@ -605,7 +612,7 @@ function startCockpit() {
   }
   async function poll() {
     timer = null;
-    if (running) return schedule();
+    if (running) { outbox.pump(); return schedule(); }
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
     running = true;
     try {
@@ -637,9 +644,10 @@ function startCockpit() {
       if (changed || partial || linksMissed || missed) { await fillDetails(false); partial = false; render(); saveSoon(); }
       setLive();
       lookAround();
-      outbox.pump();
     } catch (e) { partial = true; handleError(e); }
     finally { running = false; }
+    // The answers wait for no list: each one reads its card itself.
+    outbox.pump();
     schedule();
   }
   let rr = 0;
@@ -659,10 +667,18 @@ function startCockpit() {
   // While GitHub cannot be asked: what becomes of the answers that the person gives. Where the browser cannot keep them, always.
   function sayKept() {
     const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
-    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' Your answer is kept, and goes out by itself.' : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' ' + KEPT : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
     if (was && was.textContent === text) return;
     if (was) was.remove();
     if (text) banner.append(el('span', { class: 'kept', text }));
+  }
+  const KEPT = 'Your answer is kept, and goes out by itself.';
+  // The row of a card whose answer did not go out at the first try says the same, until it is out.
+  function signKept(d, kept) {
+    const m = $('.msg', d);
+    if (kept === (m.textContent === KEPT)) return;
+    m.textContent = kept ? KEPT : '';
+    m.className = kept ? 'msg ok' : 'msg';
   }
   // Without a token nothing is asked: the page shows the copy it saved, if there is one (SPEC R5.k).
   function noToken() {
@@ -804,7 +820,7 @@ function startCockpit() {
     placed.clear();
     ranked.forEach(([i, c], n) => placed.set(i._key, { rank: n + 1, c }));
     nextKey = (ranked.find(([i, c]) => c.q === 'buffer' && turn.has(i._key)) || [{}])[0]._key;
-    const shown = new Set();
+    const shown = new Set(), kept = new Set(outbox.list().filter((e) => e.held).map((e) => e.k));
     // A number that is not whole yet says so: 25+.
     const lacking = !allRead() || unjudged > 0;
     for (const g of table.groups(ranked.map(([i]) => i), lacking || pending > 0)) {
@@ -830,6 +846,7 @@ function startCockpit() {
         d.hidden = !table.lets(i);
         // The answer buttons: only under "Waiting for you". A row that is parked or taken back gets them drawn again.
         drawActs(d, c.q === 'waiting');
+        signKept(d, kept.has(i._key));
         shown.add(i._key);
         if (d.open) drawAttrs(d);
         if (d.open && c.q !== 'waiting') fillInfo(i, d);
@@ -2432,7 +2449,7 @@ function startCockpit() {
     if (a) { e.preventDefault(); swAct(a); }
   });
   // ---------- The answers on their way: the outbox (src/page/outbox.js, SPEC R5.l) ----------
-  const waitLabel = (tab) => (tab === 'output' ? LABEL['wait-output'] : LABEL['wait-input']);
+  const waitState = (tab) => (tab === 'output' ? 'wait-output' : 'wait-input'), waitLabel = (tab) => LABEL[waitState(tab)];
   // What an entry writes, and the labels it moves the card by.
   function planOf(e) {
     const opts = { text: e.text, lines: e.lines, notes: e.notes }, wait = waitLabel(e.tab);
@@ -2537,18 +2554,23 @@ function startCockpit() {
   // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left.
   async function sendAnswer(e) {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
-    if (Date.now() < pausedUntil) return { wait: true };
+    // It stays, and its card says so.
+    const stays = (r) => { if (!e.held) { outbox.note(e, { held: true }); renderSoon(); } return r; };
+    if (Date.now() < pausedUntil) return stays({ wait: true });
     const back = (note, more) => Object.assign({ ok: false, note }, more);
     let unsure = !!e.words && !e.sent; // the reply to its record got lost
     try {
-      const read = await gh(path, { media: 'application/vnd.github.full+json' });
+      const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
       // GitHub may have taken the record, and then the card has one comment more.
-      if (unsure && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
+      const written = e.words && now.comments > e.had && await writtenAt(path, e.seen, e.words);
+      if (unsure && written) outbox.note(e, { sent: true });
       unsure = false;
+      // Where the card was put back to the person since, with the same text, that is another question.
+      const over = !!written && await askedSince(path, e.tab, written);
       const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
-      if (!here || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
+      if (!here || over || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
         overrides.delete(k);
         merge(e.repo, [now]);
         if (e.sent) return done();
@@ -2559,20 +2581,20 @@ function startCockpit() {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
         outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
-        await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
+        await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body, short: true })).data);
       }
       mayWrite(e.repo, true);
       return done();
     } catch (x) {
       if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
-      if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return { wait: true }; }
+      if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return stays({ wait: true }); }
       if (e.sent && !NO_RECORD.includes(e.act)) {
         setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
-        return { later: true };
+        return stays({ later: true });
       }
       handleError(x);
-      if (unsure && x.status >= 500) return { later: true };
+      if (unsure && x.status >= 500) return stays({ later: true });
       return back('Not written: ' + x.message + '.');
     }
     function done() {
@@ -2582,15 +2604,21 @@ function startCockpit() {
       return { ok: true };
     }
   }
-  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
-  // try: an earlier yes with the same words is another one.
-  async function isWritten(path, seen, words) {
+  // When a comment with these words was written on the card, or null. `seen`: GitHub's own time of the last change before the
+  // first try: an earlier yes with the same words is another one.
+  async function writtenAt(path, seen, words) {
     for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
-      const r = await gh(p);
-      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
+      const r = await gh(p, { short: true }), c = r.data.find((x) => x.created_at > seen && String(x.body).trim() === words.trim());
+      if (c) return c.created_at;
       p = nextLink(r.link);
     }
-    return false;
+    return null;
+  }
+  // Whether the label by which the card waits was set once more since then.
+  async function askedSince(path, tab, at) {
+    let events = [];
+    for (let p = path + '/events?per_page=100'; p;) { const r = await gh(p, { short: true }); events = events.concat(r.data); p = nextLink(r.link); }
+    return setAt(events, waitState(tab)) > at;
   }
   function enqueue(x, title) {
     const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
@@ -2600,9 +2628,10 @@ function startCockpit() {
   }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
-  window.addEventListener('online', () => { if (document.body.dataset.ready) schedule(0); });
+  window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (document.body.dataset.ready) schedule(0); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { keepTyped(); outbox.pump(); } else { drawDone(); if (timer) schedule(0); }
+    if (tokens().length) outbox.pump();
+    if (document.visibilityState === 'hidden') keepTyped(); else { drawDone(); if (timer) schedule(0); }
   });
   window.addEventListener('pagehide', () => keepTyped());
   // What the person typed and has not sent: the comments of MVP and of the rows, and the answers to the lines with the text they are for.
@@ -2944,20 +2973,20 @@ function startCockpit() {
         restore(snap);
         // Drawn at once. Until GitHub confirms it, the lights stay grey: that is the only sign of an old state.
         render();
+        outbox.pump();
         await revalidate();
         setLive();
         lookAround();
-        outbox.pump();
         schedule();
         return;
       }
       partial = false;
+      outbox.pump();
       await fullRead();
       render();
       saveSoon();
       setLive();
       lookAround();
-      outbox.pump();
     } catch (e) {
       // What has loaded stays on the page, with the error; never an empty page that looks like "nothing to do".
       partial = true;

@@ -56,14 +56,17 @@ function withoutEscalations(body) {
   return body.split('\n').filter((l, i) => at[i].inert || !/^\| v\d+ \| [^|]* \| Escalated \|/.test(l)).join('\n');
 }
 
-// Whether a bless is of the body as it stands: the body has the hash of the text the person read, or the part the
-// bless covers has the hash it names. A bless that names no hash (the integrator's) stands.
-function standsFor(body, rec) {
-  if (!rec || (rec.act !== 'bless' && rec.act !== 'bless-with-changes')) return false;
+// Whether an answer is of the body as it stands: the body has the hash of the text the person read, or the part the
+// answer covers has the hash it names.
+function fits(body, rec) {
   const b = String(body || '');
-  if (!rec.part_sha256 && !rec.body_sha256) return true;
   if (rec.body_sha256 && [b, withoutEscalations(b)].some((x) => sha256(x) === rec.body_sha256)) return true;
   return !!rec.part_sha256 && rec.part_sha256 === sha256(blessedPart(b, rec.tab || 'input'));
 }
+// Whether a bless stands: it fits the body. One that names no hash (the integrator's) stands too.
+function standsFor(body, rec) {
+  if (!rec || (rec.act !== 'bless' && rec.act !== 'bless-with-changes')) return false;
+  return (!rec.part_sha256 && !rec.body_sha256) || fits(body, rec);
+}
 
-module.exports = { TAB, blessedPart, record, standsFor };
+module.exports = { TAB, blessedPart, record, fits, standsFor };

@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const cache = require('./cache.js');
+const def = require('../definition.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
 const { trusted } = require('../card.js');
@@ -187,6 +188,16 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   did.push(...(await deps.watchdog(repo)).filter((l) => !l.includes(': held by ')));
 
   let src = await deps.read(repo);
+  // The page of the person writes their answer in several calls, and a phone may lose the last one. Their answer says where the
+  // card goes, so nobody asks them again. One card that GitHub does not give holds up no round.
+  let whole = 0;
+  for (const c of src.cards.filter((x) => x.kind === 'card' && x.open && !x.state && (!x.repo || x.repo === repo.toLowerCase()) && engine.cutMoves(x).some((t) => t.by.includes('person')))) {
+    const got = await deps.endCutMove(repo, c.number).catch((e) => { did.push(`#${c.number}: a move was cut short, and it could not be ended now (${e.message}).`); return null; });
+    if (!got) continue;
+    whole += 1;
+    did.push(`#${c.number}: the answer of the person of ${got.answer.c.created_at.slice(0, 16).replace('T', ' ')} UTC was cut short on its way. Its old label ${def.states.find((s) => s.id === got.from).labels[0]} is off now, and the card is ${got.to}.`);
+  }
+  if (whole) src = await deps.read(repo);
   // The designs that start by the rule, before anything else, so their builds are work of this same round.
   const designs = await byTheRule({ repo, src, deps, settings, rule, did, again: st.named });
   if (designs.changed) src = await deps.read(repo);

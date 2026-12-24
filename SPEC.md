@@ -187,7 +187,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   opens later. An answer that GitHub refuses brings its card back with the reason. A card stays away only while its answer waits or
   is written. Where the browser cannot keep an answer, the page sends it from its memory, and one sentence says to leave it open.
   It never puts a label back on a card that has moved on. Where a label could not be written, the page tries it again
-  under the same rule. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
+  under the same rule. A call with no reply ends after 20 seconds, for an answer, and counts as no network. The page goes on with
+  what is left at its next start, when the network is back, when it comes into sight, and with each poll. Until then the row
+  of the card says that the answer is kept. An old answer never answers a card that was put back to the person since, also with the same text.
+  Where the page never comes back, the round (R6.g) ends the move: it takes the old label off, and nothing else, where the
+  person's own answer proves the new state. It is theirs, not a session's or the tool's; it is of the text as it stands; the new
+  label came with it; and nobody has set a label or written a word since, but for a find. Else the card stays as it is. A reply of GitHub that gets lost may leave the same record twice: the newest one counts. A card the
   person has answered is not listed; it comes back into the queue by itself when it needs them again. (UC5)
 - m. The waiting cards stand in the order of R3.e. This is an order only: no text of the page speaks of it. A card that MVP
   has shown stays until the person answers or parks it, whatever changes meanwhile. Its Bless, and the one of an opened row
@@ -331,7 +336,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three agents the
   calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes on with the
   rest. (UC6)
-- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs, picks up a batch
+- g. Everything the integrator needs is one short tool, `round`. It ends the claims of ended runs and an answer of the person that was cut short (R5.l), picks up a batch
   that is out, starts `flow-merge` where an output has its yes or may need none, and decides for each ready card: a session where it may need a person
   (`box_may_take`), the batch for a design that is not urgent, else a run or a session, whichever has fewer. It starts the runs and the
   sweep itself, at most `max_workers` at once and within `day_budget_usd`. While the API takes no work, has no sign-in or has
