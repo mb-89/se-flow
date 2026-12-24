@@ -332,6 +332,13 @@ const ACTS = {
     unchanged(card, o);
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
+  // The yes of `stands`, the id of its comment, holds on: the tool took its own send-back back, or the words of that yes are settled.
+  'yes stands'(card, o) {
+    const t = transition(card.state, 'yes stands', 'tool');
+    const got = merge.lastYes({ ...card, comments: o.comments });
+    if (!got || got.yes.c.id !== o.stands || require('./engine.js').held(card)) throw refuse(`#${card.number} has changed since it was judged`, 'the yes that was asked about, with only the tool\'s answer since, and no worker at it', `node flow.html moves ${card.number} says where it stands`);
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...(t.to === card.state ? [] : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
+  },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
@@ -391,7 +398,7 @@ const ACTS = {
 const stateLabels = (card) => def.states.find((s) => s.id === card.state).labels.filter((l) => card.labels.includes(l));
 // What a move of the tool takes off: the state, and its own mark with-person (`unmark`), which has had its answer.
 const gone = (card, o) => stateLabels(card).concat(o.unmark ? [labelOf('with-person')] : []);
-const byTool = (card, act, text) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text }));
+const byTool = (card, act, text, more = {}) => comment(card.number, bless.record({ tab: bless.TAB[card.state] || 'output', act, by: 'tool', body: card.body, text, ...more }));
 
 // A person's answer: the comment is the record; the labels follow it.
 function answer(card, act, move, o) {

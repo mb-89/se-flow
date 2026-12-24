@@ -490,19 +490,94 @@ test('R5.o: runner_check_jobs names the jobs that decide; another red one holds 
   } finally { await w.close(); }
 });
 
-test('R5.o: a yes with changes goes back for the changes first; a text that changed after the yes is not merged', async () => {
-  const w = await built({}, [cardOf(1), cardOf(2)]);
+// A command of the tool in the project, with the rights of the job that merges.
+const says = async (w, command) => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', `node "$FLOW" ${command}`), { world: w, runId: 'says', beside: true })).jobs.merge.log;
+const merges = (w) => says(w, 'run --job merge');
+
+test('R5.o: a yes with changes waits for the integrator, who says what became of the words: then it is merged, or a worker gets it; a text that changed after the yes is not merged', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2), cardOf(3)]);
   try {
-    await w.answer(1, 'bless', { text: 'Name the file after the part.' });
+    await w.answer(1, 'bless', { text: 'I do not understand this one. Let us talk about it.' });
+    await w.answer(3, 'bless', { text: 'Name the file after the part.' });
     await w.settle();
-    assert.deepStrictEqual([w.at(1), w.main()], [OUTPUT, ['shared.txt']]);
-    assert.match(w.words(1), /\*\*Sent back by the tool\*\*[\s\S]*with changes[\s\S]*> Name the file after the part\./);
-    await w.answer(1, 'bless');
+    assert.deepStrictEqual([w.at(1), w.at(3), w.main()], ['se:output-blessed', 'se:output-blessed', ['shared.txt']]);
+    assert.doesNotMatch(w.words(1) + w.words(3), /Sent back/);
+    assert.match(w.lines.join('\n'), /#1: blessed with changes: it goes on when the integrator says what became of the words/);
+    assert.match(await says(w, 'words 1 --json'), /nothing says what became of the words/);
+    await says(w, 'words 1 --became "They ask for a talk: it stands on the list of the next retro."');
+    await says(w, 'words 3 --became "The file gets the name of its part." --work');
+    assert.strictEqual(w.at(3), 'se:sent-back');
+    assert.match(w.words(3), /\*\*Sent back by the tool\*\*[\s\S]*with the words: "Name the file after the part\."[\s\S]*What is to do: The file gets the name of its part\./);
+    await w.settle();
+    assert.deepStrictEqual([w.at(1), w.at(3)], ['closed', OUTPUT]);
+    assert.match(w.words(1), /Your yes stands\. It came with the words: "I do not understand this one\. Let us talk about it\."\n\nWhat became of them: They ask for a talk/);
     await w.answer(2, 'bless');
     w.issues[2].body = w.issues[2].body.replace('done: 14 errors carry IDs', 'done: 13 errors carry IDs');
     await w.settle();
-    assert.deepStrictEqual([w.at(1), w.at(2)], ['closed', OUTPUT]);
+    assert.strictEqual(w.at(2), OUTPUT);
     assert.match(w.words(2), /Waits for you: Read its output again and bless it: its text has changed since your yes\./);
+  } finally { await w.close(); }
+});
+
+test('R5.o: the words of a yes that an older tool sent back for are settled the same way, unless the text, the branch or a person has moved on', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2), cardOf(3), cardOf(4)]);
+  try {
+    for (const n of [1, 2, 3, 4]) {
+      await w.answer(n, 'bless', { text: 'Let us talk.' });
+      const i = w.issues[n];
+      i.notes.push({ id: 5000 + n, body: require('../src/template/bless.js').record({ tab: 'output', act: 'send-back', by: 'tool', body: i.body, text: 'The person blessed this output with changes. Make them, and hand it in again:\n\n> Let us talk.' }), author_association: 'NONE', user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
+      i.labels = [{ name: 'se:package' }, { name: 'se:sent-back' }];
+    }
+    w.issues[2].body = w.issues[2].body.replace('done: 14 errors', 'done: 13 errors');
+    add(w, 'work/ER1.3', 'late.txt');
+    w.issues[4].notes.push({ id: 6000, body: require('../src/template/bless.js').record({ tab: 'output', act: 'send-back', body: w.issues[4].body, text: 'No.' }), author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    const said = [];
+    for (const n of [1, 2, 3, 4]) said.push(await says(w, `words ${n} --became "A talk."`));
+    assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), ['se:output-blessed', 'se:sent-back', 'se:sent-back', 'se:sent-back'], said.join('\n'));
+    assert.match(said[2], /the branch of #3 has changed since the yes/);
+    // Its words wait until they are settled, and a worker gets it with what they ask for.
+    const start = async () => { const t = await says(w, 'round --json'); return JSON.parse(t.slice(t.indexOf('\n{\n') + 1)); };
+    assert.deepStrictEqual((await start()).words.map((x) => [x.card, x.words]), [[3, 'Let us talk.']]);
+    await says(w, 'words 3 --became "Take the late file out." --work');
+    assert.match(w.words(3), /What the words of the person ask for: Take the late file out\.\n\nThey wrote: "Let us talk\."/);
+    assert.deepStrictEqual((await start()).words, []);
+    const log = await merges(w);
+    assert.strictEqual(w.at(1), 'closed', log + w.words(1));
+  } finally { await w.close(); }
+});
+
+test('R5.o: a red check runs its failed jobs once more before anybody hears of it; green then, it is merged, and the comment names what was red', async () => {
+  const w = await built();
+  try {
+    w.check = (ref, sha, attempt) => (attempt > 1 ? 'success' : 'failure');
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', w.words(1));
+    assert.doesNotMatch(w.words(1), /Sent back/);
+    assert.match(w.words(1), /Red once, and green when the tool started it again: check: Tests\./);
+  } finally { await w.close(); }
+});
+
+test('R5.o: the tool takes its send-back for a red check back where the same run is green later, on the same text and commit; else a worker keeps it', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2), cardOf(3), cardOf(4)]);
+  try {
+    w.check = () => 'failure';
+    for (const n of [1, 2, 3, 4]) await w.answer(n, 'bless');
+    await merges(w);
+    assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), Array(4).fill('se:sent-back'), w.words(1));
+    assert.match(w.words(1), /is red: \S+, also after its failed jobs ran once more/);
+    // Somebody started the failed jobs again. 1: all is as it was. 2: its text has changed. 3: its branch has. 4: the person keeps it.
+    const runOf = (n) => w.runs.find((r) => w.words(n).includes(r.html_url));
+    w.issues[4].labels.push({ name: 'se:with-person' });
+    for (const n of [1, 2, 3, 4]) Object.assign(runOf(n), { run_attempt: 3, conclusion: 'success' });
+    w.issues[2].body = w.issues[2].body.replace('done: 14 errors', 'done: 13 errors');
+    add(w, 'work/ER1.3', 'late.txt');
+    const said = await says(w, 'round --json');
+    assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n).includes('se:output-blessed')), [true, false, false, false], said);
+    assert.match(w.words(1), /Your yes stands\. The check of the merge was red once, and is green now on the same commit/);
+    w.check = () => 'success';
+    await merges(w);
+    assert.strictEqual(w.at(1), 'closed', w.words(1));
   } finally { await w.close(); }
 });
 

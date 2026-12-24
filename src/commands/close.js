@@ -5,6 +5,7 @@
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const answers = require('../answers.js');
+const merge = require('../merge.js');
 const bless = require('../template/bless.js');
 const checks = require('../template/checks.js');
 const project = require('../node/project.js');
@@ -48,7 +49,7 @@ module.exports = {
     const card = acts.cardOf(await request('GET', `issues/${n}`));
     const yes = answers.newest(await act.comments(request, n));
     if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
-    const words = yes.act === 'bless-with-changes' ? yes.text.replace(/\s+/g, ' ').slice(0, 300) : '';
+    const words = yes.act === 'bless-with-changes' ? merge.wordsOf(yes).slice(0, 300) : '';
     const became = String(a.changes || '').trim();
     if (words && !became) throw refuse(`the person blessed #${n} with these words: "${words}"`, 'what became of them', `node flow.html close ${n} --commit ${a.commit} --files "${files.join(' ')}" --changes "<what was done, or that they ask for no change>"; something is left to do? then leave it open: the merge gives it to a worker`);
     const commit = await request('GET', `commits/${a.commit}`);

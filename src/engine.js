@@ -57,6 +57,7 @@ const guards = {
   'needs no person': (c) => (c.comments ? merge.judge(c).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'nobody would notice it, and it serves something': (c, ctx) => (c.comments ? require('./design-rule.js').judge(c, ctx || {}).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'a second agent found it weak': (c, ctx) => (c.comments && require('./design-rule.js').judge(c, ctx || {}).to === 'fix' ? null : 'no second agent found it wrong or weak'),
+  'only the tool answered since the yes': (c) => (merge.lastYes(c) ? null : 'no yes to the output covers its text, or a person or a hand-in came since'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, card A1's checks of the card in its state.

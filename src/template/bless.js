@@ -46,6 +46,7 @@ function record(a) {
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
+  if (a.stands) rec.stands = a.stands;
   const text = String(a.text || '').trim();
   return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[a.tab]})${text ? '\n\n' + text : ''}\n`;
 }
