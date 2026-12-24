@@ -1,9 +1,9 @@
-// What a card is for (SPEC R5.u), read from the project's trace file (the setting `trace`): `levels` names the steps,
-// bottom to top, and `items` maps an id to { kind, title, text, why, path, up, way, every, quality, implied }. `up`
-// names the items it serves. The project states the `way` of each requirement and part: the item on each step above it,
-// null where nobody names one; `every` marks what holds for every card, and `quality` is the ISO quality of a quality
-// requirement, and `implied` marks a value that a story serves without naming it. `chain` picks from that file; `draw`
-// makes the diagram of it.
+// The reason for a card (SPEC R5.u). It comes from the file that the setting `trace` names. That file has two parts:
+//   levels  the steps, the lowest first
+//   items   by id: { kind, title, text, why, path, up, way, every, quality, implied }
+//           up: the items it serves. way: the one item on each higher step, as the project says it, null where there is none.
+//           every: it holds for all cards. quality: the ISO name of its quality. implied: a story serves it and does not say so.
+// `chain` takes what one card needs, and `draw` makes the picture.
 'use strict';
 
 // A value of another form in the file counts as none.
