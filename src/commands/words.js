@@ -3,6 +3,7 @@
 // the person's stands, for the same text and the same commit. It also takes back a send-back that an older version of the tool wrote for such words.
 const act = require('../node/act.js');
 const acts = require('../acts.js');
+const answers = require('../answers.js');
 const merge = require('../merge.js');
 const { unmarked } = require('../card.js');
 const { client } = require('../node/github-write.js');
@@ -32,10 +33,13 @@ module.exports = {
     const words = merge.openWords(card);
     if (!words) throw refuse(`no words of the person wait on #${n}`, 'a yes with changes to its result, with the same text and nothing of a person since', `node flow.html moves ${n} says where it stands`);
     const { yes } = merge.lastYes(card);
+    if (card.state !== 'done' && a.work) {
+      if (!a['dry-run']) await request('POST', `issues/${n}/comments`, { body: answers.marked(`${merge.ASKS}${became}\n\nThey wrote: "${words}"`) });
+      return act.report({ number: n, to: null, dry: !!a['dry-run'], steps: [`POST issues/${n}/comments`] }, a.json, 'Said to the next worker');
+    }
     if (card.state !== 'done') {
-      if (a.work) throw refuse(`#${n} is sent back already`, 'words that ask for no work', 'leave it: a worker gets it');
       const at = await request('GET', `git/ref/heads/${acts.branchOf(card)}`);
-      if (!at.object.sha.startsWith(merge.blessedHead(card.comments) || '-')) throw refuse(`the branch of #${n} has changed since the yes`, 'the commit that they blessed', 'leave it: a worker hands it in again');
+      if (!at.object.sha.startsWith(merge.blessedHead(card.comments) || '-')) throw refuse(`the branch of #${n} has changed since the yes`, 'the commit that they blessed', `a worker gets it: node flow.html words ${n} --became "<what is to do>" --work`);
     }
     const quoted = `The person blessed it with the words: "${words}"`;
     const out = a.work

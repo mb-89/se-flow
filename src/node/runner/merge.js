@@ -38,6 +38,8 @@ const MOVES = 5;
 const MOST_FILES = 300;
 const POLL_S = 20;
 const CHECK_MIN = 120;
+// How long GitHub has to start the failed jobs of a run once more; after that the first word of the run counts.
+const AGAIN_MIN = 10;
 // A look takes no new card after this long: GitHub ends a job after six hours.
 const LOOK_MIN = 200;
 
@@ -137,7 +139,7 @@ async function check(ctx, branch, commit) {
   const { gh, settings } = ctx;
   const answer = await gh.dispatch(settings.runner_check, branch, {});
   let id = answer && answer.workflow_run_id;
-  let until = ctx.now() + CHECK_MIN * 60000, once = null;
+  let until = ctx.now() + CHECK_MIN * 60000, once = null, red = null;
   for (;;) {
     let r = null;
     try {
@@ -150,9 +152,11 @@ async function check(ctx, branch, commit) {
       if (v.green !== false || once || r.run_attempt > 1) return { ...v, once };
       try { await gh.rerun(r.id); } catch (e) { return e.passing ? { ...v, green: null, said: 'its failed jobs did not start again' } : v; }
       once = v.failed;
+      red = { v, by: ctx.now() + AGAIN_MIN * 60000 };
       until = ctx.now() + CHECK_MIN * 60000;
       continue;
     }
+    if (red && ctx.now() >= red.by && !(r && r.run_attempt > 1)) return red.v;
     if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], spare: [], said: `no end after ${CHECK_MIN} min` };
     await ctx.sleep(POLL_S * 1000);
   }
@@ -399,16 +403,20 @@ async function one(ctx, n) {
 async function takeBack({ gh, repo, settings, cards, stand, say }) {
   const out = [];
   const none = (e) => { if (e.passing || [403, 404].includes(e.status)) return null; throw e; };
-  for (const c of cards) {
-    const got = merge.lastYes(c);
-    const id = got && got.back && (new RegExp(`${merge.RED}\\S*/${repo}/actions/runs/(\\d+)`, 'i').exec(got.back.text) || [])[1];
-    const run = id && await gh.run(id).catch(none);
-    if (!run || run.status !== 'completed' || !(run.run_attempt > 1) || !(await judged({ gh, settings }, run, run.head_sha)).green) continue;
-    const at = await gh.api('GET', `repos/${repo}/git/ref/heads/${acts.branchOf(c)}`).catch(none);
-    if (!at || at.object.sha !== run.head_sha) continue;
-    await stand(c.number, { stands: got.yes.c.id, text: `Your yes stands. The check of the merge was red once, and is green now on the same commit: ${run.html_url}. Neither the text of this issue nor its branch has changed since your yes, so the merge goes on.` });
-    say(`#${c.number}: the yes stands, for the check that sent it back is green now on the same commit.`);
-    out.push(c.number);
+  // The person's own marks keep an issue where it is.
+  for (const c of cards.filter((x) => !x.marks.withPerson && !x.marks.parked)) {
+    // One that somebody moves in the same moment, or that GitHub does not answer for, holds up no other.
+    try {
+      const got = merge.lastYes(c);
+      const id = got && got.back && (new RegExp(`${merge.RED}\\S*/${repo}/actions/runs/(\\d+)`, 'i').exec(got.back.text) || [])[1];
+      const run = id && await gh.run(id).catch(none);
+      if (!run || run.status !== 'completed' || !(run.run_attempt > 1) || !(await judged({ gh, settings }, run, run.head_sha)).green) continue;
+      const at = await gh.api('GET', `repos/${repo}/git/ref/heads/${acts.branchOf(c)}`).catch(none);
+      if (!at || at.object.sha !== run.head_sha) continue;
+      await stand(c.number, { stands: got.yes.c.id, text: `Your yes stands. The check of the merge was red once, and is green now on the same commit: ${run.html_url}. Neither the text of this issue nor its branch has changed since your yes, so the merge goes on.` });
+      say(`#${c.number}: the yes stands, for the check that sent it back is green now on the same commit.`);
+      out.push(c.number);
+    } catch (e) { say(`#${c.number}: whether its yes stands is not known (${e.message}); the next round asks again.`); }
   }
   return out;
 }
