@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const HTML = require('./built.js');
 const { tmp } = require('./tmp.js');
+const curl = require('./curl.js');
 const pull = require('../src/node/pulled.js');
 const toolfile = require('../src/node/toolfile.js');
 const workflows = require('../src/node/runner/workflows.js');
@@ -16,8 +17,7 @@ const unix = { skip: process.platform === 'win32' && 'the curl of these tests is
 const ERROR = '<html>No such page</html>console.log("an unknown file ran")';
 // A project that setup has written, and a machine beside it: `net.gives` is the file at the address, or null.
 function project() {
-  const root = tmp(), home = tmp(), bin = tmp(), net = { gives: HTML };
-  fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\necho "$*" >> "$HOME/asked"\n[ -n "$GIVES" ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$GIVES" "$2"; shift; done\nexit 0\n', { mode: 0o755 });
+  const root = tmp(), home = tmp(), bin = curl(), net = { gives: HTML };
   spawnSync('git', ['init', '-q', root]);
   spawnSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
   fs.writeFileSync(path.join(root, 'flow.yaml'), 'max_workers: 7\n');
@@ -56,7 +56,7 @@ test('R9.e: with no network, or another page at the address, the session runs th
   fs.utimesSync(p.at, new Date('2026-12-20T10:00:00Z'), new Date('2026-12-20T10:00:00Z'));
   const page = path.join(tmp(), 'page');
   fs.writeFileSync(page, ERROR);
-  for (const [gives, why] of [[null, 'curl: (6) Could not resolve host'], [page, 'it gave no flow.html']]) {
+  for (const [gives, why] of [[null, 'curl: (6) Could not resolve host'], [page, 'it gave no flow.html'], ['dies', 'curl ended with SIGKILL'], ['silent', 'curl ended with 28']]) {
     p.net.gives = gives;
     const r = p.start([['how', { role: 'agent' }]]);
     const says = `The tool could not be pulled from ${DEV_URL} (${why}), so this session runs the copy of 2026-12-20 10:00 UTC.`;
@@ -65,19 +65,25 @@ test('R9.e: with no network, or another page at the address, the session runs th
     assert.strictEqual(r.answers[1].result.isError, false);
   }
   assert.deepStrictEqual(fs.readdirSync(path.dirname(p.at)), ['flow.html'], 'no part stays');
+  assert.ok(fs.readFileSync(p.at).equals(fs.readFileSync(HTML)), 'and the copy is whole');
 });
 
 test('R9.e: without a copy the session refuses, and a page that is no tool never runs', unix, () => {
   const p = project();
   const page = path.join(tmp(), 'page');
   fs.writeFileSync(page, ERROR);
-  for (const gives of [null, page]) {
+  for (const gives of [null, page, 'dies', 'silent']) {
     p.net.gives = gives;
     const r = p.start();
     assert.deepStrictEqual([r.status, r.stdout], [1, '']);
-    assert.match(r.stderr, /^flow: .* could not be read \(.*\), and this machine has no copy of the tool; expected .*; remedy: let this machine reach that address/);
+    assert.match(r.stderr, /^flow: .* could not be read into .*flow\.html \(.*\), and this machine has no copy of the tool; expected .*; remedy: let this machine reach that address/);
     assert.ok(!fs.existsSync(p.at));
   }
+  // A machine on which it can write nothing.
+  p.net.gives = HTML;
+  fs.rmSync(path.join(p.home, '.cache'), { recursive: true });
+  fs.writeFileSync(path.join(p.home, '.cache'), '');
+  assert.match(p.start().stderr, /^flow: .*(ENOTDIR|EEXIST).*remedy: [^\n]*\n$/);
 });
 
 test('R9.e: each job takes the tool from se-flow, and stops where it gets none', unix, () => {

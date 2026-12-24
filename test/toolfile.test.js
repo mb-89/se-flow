@@ -34,7 +34,7 @@ test('R9.e: setup puts no tool into a project; a copy of before goes on to work,
   assert.ok(!fs.existsSync(path.join(root, FILE)));
   // A project as SE is today: its server runs the file, and so do its sessions until setup has written here.
   fs.copyFileSync(HTML, path.join(root, FILE));
-  const mcp = path.join(root, '.mcp.json'), before = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'], timeout: 5 };
+  const mcp = path.join(root, '.mcp.json'), before = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'] };
   fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { flow: before } }));
   assert.match(spawnSync(process.execPath, [FILE, 'how', 'agent'], { cwd: root, encoding: 'utf8' }).stdout, /mcp__flow__claim: node \.flow\/flow\.html claim <n>/);
   const { tool, sessions } = run();
@@ -43,8 +43,9 @@ test('R9.e: setup puts no tool into a project; a copy of before goes on to work,
   assert.match(sessions.says[0], /setup --write has the server flow pull the tool from se-flow/);
   run('--write');
   const now = JSON.parse(fs.readFileSync(mcp, 'utf8')).mcpServers.flow;
-  assert.deepStrictEqual([now.args[0], now.args[2], now.timeout], ['-e', 'mcp', 5]);
+  assert.deepStrictEqual([now.args[0], now.args[2], now.timeout], ['-e', 'mcp', 600000]);
   assert.ok(fs.existsSync(path.join(root, FILE)), 'setup removes nothing');
+  assert.strictEqual(run().sessions.status, 'ok', 'one run settles it');
 });
 
 test('R6.e: the tool that runs is old where the base holds another one; any other file, and no answer, say nothing', async () => {

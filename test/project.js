@@ -8,6 +8,7 @@ const { issue, body } = require('./fixtures/acts/github.js');
 const { FILE } = require('../src/manifest.js');
 const os = require('node:os');
 const { tmp } = require('./tmp.js');
+const curl = require('./curl.js');
 
 const HTML = require('./built.js');
 const SHIM = path.join(__dirname, 'fixtures', 'fake-hub.js');
@@ -34,7 +35,7 @@ function project({ remote = 'https://github.com/o/r.git', hub = HUB, files = {},
     fs.writeFileSync(path.join(root, rel), text);
   }
   if (tool) { fs.mkdirSync(path.join(root, '.flow'), { recursive: true }); fs.copyFileSync(HTML, path.join(root, FILE)); }
-  const env = { PATH: process.env.PATH, HOME: beside, TMPDIR: os.tmpdir(), GH_TOKEN: 't', FLOW_CACHE: 'off', FAKE_HUB: at, NODE_OPTIONS: `--require ${SHIM}`, CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_me' };
+  const env = { PATH: `${curl()}${path.delimiter}${process.env.PATH}`, GIVES: HTML, HOME: beside, TMPDIR: os.tmpdir(), GH_TOKEN: 't', FLOW_CACHE: 'off', FAKE_HUB: at, NODE_OPTIONS: `--require ${SHIM}`, CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_me' };
   return {
     root, env, beside,
     read: (rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
