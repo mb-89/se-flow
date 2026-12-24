@@ -204,8 +204,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sees; a text in the code that changed is seen too, and in doubt a file is seen. A test is never seen, whatever
   a path of the setting says: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
   `**/test_*.py`. The record says "Accepted by the rule:
-  nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. An
-  output waits for the person where they see the change, where an open point asks them for a decision, where they set the
+  nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. A hand-in that
+  changes no file is no question to them either. Where a commit of the base changed the files that the issue names, after the
+  issue was made and before the hand-in, the tool closes it by the rule and names that commit. A revert ends that proof.
+  Without a proof a worker gets it back once. An output waits for the person where they see the change, where an open point asks them for a decision, where they set the
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
   A check that is not green, or a branch that is not there, goes back to a worker once, before the person sees it; the
   second time it waits for them, with the reason. Where each row that is not green ends with `In the way: <why>`, it waits for

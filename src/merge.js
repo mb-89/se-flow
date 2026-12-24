@@ -77,6 +77,7 @@ const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed
+//   same    it changes no file, and the base got its work since it was made (`stood`: the commit, in words): it is closed, and nobody is asked
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
 //   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
@@ -84,7 +85,7 @@ const UNSEEN = 'only the merge looks at what it changes';
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
 // `byRule`: why the setting by_rule leaves it to the person, or ''.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '' } = {}) {
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', stood = '' } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
   if (card.marks.withPerson && marked !== 'tool') return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
@@ -107,13 +108,17 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (!bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
+  const whose = byTool(design) ? 'rule' : 'person';
   if (byRule) return wait(byRule);
+  // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
+  if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
+  if (files && !files.length && !tries(card.comments)) return { to: 'back', why: 'it changes nothing, and the base has no newer commit in the files that it names, so nothing shows that its work is there', notes: [] };
   if (!String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
   if (!files.length) return wait('it changes nothing, so the person says whether that is right');
   const seen = visible(files, setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word), design: byTool(design) ? 'rule' : 'person' };
+  return { to: 'accept', why: '', notes: lines.map(word), design: whose };
 }
 
 // The open cards that the merge looks at: those with the yes, and those that wait and may need none.

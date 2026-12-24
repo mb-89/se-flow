@@ -4,6 +4,9 @@
 //   landed(run, base, sha, number)   by the commit that brought it into the base, as a merged pull request names it
 //   named(run, base, card)           by the words of commits: the weakest one, so only a commit that changes files of the card's `where` counts,
 //                                    and what the card's own commits added is in the base still, or a commit took it out on purpose
+//   since(run, base, card)           for a hand-in that changes nothing: the newest commit of the base's own line that changed a file of the card's `where`
+//                                    after the card was made and before its hand-in, in words, or ''. What came later its worker has not seen. A revert
+//                                    in these files proves nothing any more
 // Each answers null, or { held: why } or { look: why }: something speaks for it, and nothing proves it.
 'use strict';
 const checks = require('../../template/checks.js');
@@ -147,4 +150,19 @@ function lost(run, base, { work, proof, names }) {
   return `the base lacks what the card added: ${some(missing.map((x) => x.f))}${sha ? ` (${plain ? 'taken out by' : 'left out by the merge'} ${short(sha)}: "${says.slice(0, 60)}")` : ''}`;
 }
 
-module.exports = { branch, landed, named };
+// `card`: { where, made: when the card was made, handed: when its work was handed in }.
+function since(run, base, { where, made, handed }) {
+  if (!where.length || !made || !handed) return '';
+  const all = run(['-c', 'core.quotePath=false', 'log', '--first-parent', '-m', '--no-renames', `--since-as-filter=${made}`, '--name-only', '--format=%x1e%h%x1f%ct%x1f%s', base]).split('\x1e').filter(Boolean);
+  for (const x of all) {
+    const [head, ...files] = lines(x), [sha, at, says = ''] = head.split('\x1f');
+    const its = files.filter((f) => checks.inWhere(f, where));
+    if (!its.length) continue;
+    if (/^(Revert|Reapply)\b/i.test(says)) return '';
+    // Its words go into a comment: no name is called there, and no issue is linked.
+    if (Number(at) * 1000 <= Date.parse(handed)) return `commit ${sha} ("${says.replace(/[@#!\[\]()]+/g, ' ').slice(0, 70).trim()}") changed ${some(its)}`;
+  }
+  return '';
+}
+
+module.exports = { branch, landed, named, since };
