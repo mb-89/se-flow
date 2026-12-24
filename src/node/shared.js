@@ -55,8 +55,8 @@ function shared(repo, { base, branch }) {
   const once = (key, ask) => { if (!said.has(key)) said.set(key, ask()); return said.get(key); };
   // The base as the last look found it.
   const main = () => top;
-  // The work that went into the base alone, by the commits on the base's own line.
-  const moved = () => once(`moved ${main()}`, () => new Set(run(['log', '--first-parent', `--format=%(trailers:key=${WORK},valueonly)`, main()]).split('\n').map((x) => x.trim()).filter(Boolean)));
+  // The work that went into the base alone, by the commits on the base's own line up to `to`.
+  const moved = (to = main()) => once(`moved ${to}`, () => new Set(run(['log', '--first-parent', `--format=%(trailers:key=${WORK},valueonly)`, to]).split('\n').map((x) => x.trim()).filter(Boolean)));
   // The commits on the shared branch's own line.
   const line = () => once(`line ${main()}..${tip}`, () => new Set(run(['log', '--first-parent', '--format=%H', tip, `^${main()}`]).split('\n').filter(Boolean)));
   // Whether a merge commit is what git makes of its two sides. Else somebody solved it, or changed more in it, and only the commit itself shows that.
@@ -242,14 +242,14 @@ function shared(repo, { base, branch }) {
       tip = was;
       return S.anew(n, why) || got;
     },
-    // The branch without the work of `n`, put together once more from the base that it has and all else that came in: also what is in the newest base by now,
-    // for that is not here yet. What no longer fits goes out with it, by its issue; null where that is the work of nobody, or in the base.
+    // The branch without the work of `n`, put together once more from the base that it has and all that this one lacks: also what is in the newest base by
+    // now. What no longer fits goes out with it, by its issue; null where that is the work of nobody, or in the base.
     anew(n, why) {
-      const all = came(tip).filter((j) => !j.out && keyOf(j) !== n);
+      const start = run(['merge-base', main(), tip]);
+      const all = came(tip).filter((j) => !j.out && keyOf(j) !== n && !(j.there && (repo.holds(start, j.work) || moved(start).has(j.work))));
       const ids = new Map(came(tip).map((j) => [j.number, j.id]));
-      const also = [];
-      for (;;) {
-        const t = S.on(run(['merge-base', main(), tip]), all.filter((j) => !also.includes(keyOf(j))));
+      for (const also = []; ;) {
+        const t = S.on(start, all.filter((j) => !also.includes(keyOf(j))));
         if (!t.conflicts) {
           for (const x of also) tip = repo.commit(repo.tree(tip), [tip], `Take out ${ids.get(x)} #${x}: #${n} goes out, and it changed the same lines`);
           tip = repo.commit(t.tree, [tip], `Take out ${ids.get(n)} #${n}: ${why}`);

@@ -308,3 +308,24 @@ test('R5.z: of two blessed issues where one takes a line of the other away and t
   assert.deepStrictEqual(ask('x\nline\nmore\ntwo\n'), []);
   assert.deepStrictEqual(ask('x\nmore\ntwo\n'), ['lacks + line']);
 }));
+
+test('R5.z: a dropped issue goes out also where main has changed the lines of work that is in it', within(issues(3), async (w) => {
+  await w.build(3, { 'c.txt': 'c\n' });
+  await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
+  await w.claim(2);
+  w.write(2, { 'g.txt': 'of 2\n' }); await w.push(2, bodyOf(2));
+  await w.answer(2, 'bless');
+  // Its own work alone is in main, and main changed it since.
+  await w.look();
+  w.main({ 'g.txt': 'of main\n' });
+  await w.sync();
+  await w.answer(3, 'send back', { text: 'And B.' });
+  await w.sync();
+  await w.build(3, { 'c.txt': 'c\n', 'shared.txt': 'one\ntwo A B\nthree\n' });
+  await w.answer(1, 'send back', { text: 'And C.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
+  Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
+  assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\. With it went #3/);
+  assert.deepStrictEqual([w.show(DEV, 'shared.txt'), w.show(DEV, 'g.txt')], ['one\ntwo\nthree', 'of main']);
+}));
