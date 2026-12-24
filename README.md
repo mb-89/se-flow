@@ -65,14 +65,14 @@ On an event only one thing runs: when a card changes, the workflow `flow-gate` j
 template. It starts nothing. Switch it off in the Actions tab. A merge comes with a round: it takes the outputs that have
 your yes, those that need none (only where the project sets `visible`), and gives one with a check that is not green back
 once; `merge: "off"` in the project's section stops all three. The runs cost at most about `day_budget_usd` in any 24 hours.
-What waits for you or for a session stands in the page's list "Stands still without you".
+What waits for you stands in the page; what waits for a session, the integrator tells the dispatcher.
 
 **When a platform changes.** The tool leans on Claude Code, the Claude API and GitHub in ways nobody promised.
 `node flow.html platform` looks at each such assumption in a few seconds: holds, broken or not probed, with the page that
 says it and what to do. It starts no session and calls no model. A workflow of this repository runs it by hand and when its files change, with the version
 of Claude Code the runner installs and with the newest one.
 
-**Backlog.** Work that does not fit now goes to the backlog, and only a person puts it there. On the issue on GitHub, write the
+**Backlog.** Work that does not fit now goes to the backlog, and only a person puts it there, but for a new card with no plan link, which starts there. On the issue on GitHub, write the
 reason as a comment, set the label `se:backlog`, and take `se:wait-input` away where it stands. No worker starts it then. It
 comes back when you link it as a dependency of a milestone and take the label away. An agent that thinks an issue does not fit
 says so to the person, and sets no label.
@@ -112,7 +112,7 @@ nothing until you add `--write`.
 6. **Pull requests by Actions:** in the repository's Settings, Actions, General, allow GitHub Actions to create pull
    requests.
 7. **Open the page:** <https://mb-89.github.io/se-flow/dev/#repos=owner/name>. On first use it asks for a fine-grained
-   GitHub token with "Issues: Read and write" on the repository, and nothing more. It keeps the token in the browser.
+   GitHub token with "Issues: Read and write" on the repository, and for a private one also "Contents" and "Actions: Read-only". It keeps the token in the browser.
 
 Then run `node flow.html setup` again: every step should say done or check by hand.
 
