@@ -3978,6 +3978,26 @@ const asksAgain = (fake, n) => fake.change(n, (i) => {
   i.comments.push(fake.mkComment({ user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE', body: 'Waits for you: Look at its branch and bless it once more.\n\n<!-- flow:head {"sha":"5d13d96"} -->' }));
   i.labels = WAITS.concat('se:with-person');
 });
+for (const how of ['the page stays open', 'the page is closed meanwhile', 'a second tab is open']) {
+  test('R5.m: an issue that the person answered and that the flow puts back to them is there again, with the same text: ' + how, async (b, fake) => {
+    const { page, ctx } = await inList(b, fake, { poll: 200, init: cutter }, [1]);
+    const two = how.startsWith('a second') && await ctx.newPage();
+    if (two) { await two.goto(page.url()); await ready(two); }
+    await page.click(act(1, 'bless'));
+    await until(async () => fake.issues.get(1).labels.join() === IS_BLESSED && !(await stored(page, 'se-flow.outbox')).length, 5000, 'answered');
+    await until(async () => ((await savedState(page)).moved || []).length || (await savedState(page)).issues.some((i) => i.number === 1 && i.labels.some((l) => l.name === 'se:input-blessed')), 5000, 'saved');
+    const url = page.url();
+    if (how.includes('closed')) await page.goto('about:blank');
+    asksAgain(fake, 1);
+    if (how.includes('closed')) { await page.goto(url); await ready(page); }
+    for (const p of [page, two].filter(Boolean)) {
+      await until(async () => (await items(p, 'waiting')).includes(1), 5000, 'the list has it');
+      await p.click('[data-tab="mvp"]');
+      await until(async () => (await swDeck(p)).split(',').includes('1'), 3000, 'and MVP: ' + await swDeck(p));
+    }
+  });
+}
+
 test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked again since: the old yes answers nothing new, and the issue waits', async (b, fake) => {
   for (const half of [false, true]) {
     fake.issues.clear();
@@ -3998,6 +4018,34 @@ test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked a
     await until(async () => (await items(page, 'waiting')).includes(1), 5000, 'and it is seen');
     await ctx.close();
   }
+});
+
+test('R5.i, R5.m: a tab that the phone stopped saves an old copy late: the issue that waits again is there at the next start', async (b, fake) => {
+  const { page: one, ctx } = await inList(b, fake, { poll: 60000 });
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  const look = async (p) => { const n = Number(await polls(p)); await p.evaluate(() => window.dispatchEvent(new Event('online'))); await until(async () => (await polls(p)) > n, 5000, 'it has asked'); };
+  const savedAs = (n, l) => until(async () => (await savedState(two)).issues.find((i) => i.number === n).labels.some((x) => x.name === l), 5000, '#' + n + ' is saved as ' + l);
+  await two.waitForTimeout(500);
+  // The second tab reads the answer, and stops before it has saved.
+  await two.evaluate(() => { const { setTimeout } = window; window.late = []; window.setTimeout = (f, ms, ...x) => (ms === 200 ? (window.late.push(f), 0) : setTimeout(f, ms, ...x)); });
+  fake.change(1, (i) => { i.labels = IS_BLESSED.split(','); i.comments.push(fake.mkComment({ body: answer('input', 'bless', i.body) })); });
+  await look(two);
+  asksAgain(fake, 1);
+  await look(one);
+  await savedAs(1, 'se:with-person');
+  await one.waitForTimeout(500);
+  await two.evaluate(() => window.late.forEach((f) => f()));
+  await savedAs(1, 'se:input-blessed');
+  fake.change(2, (i) => { i.title = 'TPL1.2 New'; });
+  await look(one);
+  await until(async () => (await savedState(one)).issues.some((i) => i.title === 'TPL1.2 New'), 5000, 'the first tab saves again');
+  await two.close();
+  await one.reload();
+  await ready(one);
+  await one.waitForSelector('body[data-conn="live"]');
+  await until(async () => (await items(one, 'waiting')).includes(1), 5000, 'it waits');
 });
 
 // ---------- GitHub asks the page to wait (SPEC R5.l, R5.s) ----------

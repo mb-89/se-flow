@@ -1505,6 +1505,7 @@ function startCockpit() {
   const { stateDo } = STORE.open(STATE_DB);
   const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
   const savedCards = new Map();    // key -> the parts of its record as saved, compared by identity
+  let savedMark;                   // the mark of the save that this page read or wrote last
   // A card the page has not read in full (a cut body of an older shape) is not judged: not read yet, never a problem.
   const readInFull = (i) => !i._cut && typeof i.body === 'string';
   const judged = new Map();        // key -> what its checks read, and what they said
@@ -1544,12 +1545,14 @@ function startCockpit() {
       const parts = new Map([...issues].map(([k, i]) => [k, [i, ccache.get(k), deps.get(k), outs.get(k)]]));
       let fresh = [...parts].filter(([k, x]) => !savedCards.has(k) || x.some((v, n) => v !== savedCards.get(k)[n]));
       const gone = [...savedCards.keys()].filter((k) => !parts.has(k));
+      snap.mark = tag + Date.now() + Math.random();
       try {
         await stateDo('readwrite', (st) => {
-          const had = st.getKey('snap');
+          const had = st.get('snap');
           had.onsuccess = () => {
-            // Another tab, or the browser, emptied the store: a record of the page with no cards would hide them all.
-            if (!had.result) fresh = [...parts];
+            // Another tab wrote the store since, or the browser emptied it: its cards may be older than this record of the page,
+            // and the next start would never ask for what changed on them. So each card is written.
+            if (!had.result || had.result.mark !== savedMark) { fresh = [...parts]; st.delete(IDBKeyRange.bound(CARD_KEY, 'card!')); }
             for (const [k, [i, cc, dep, out]] of fresh) st.put({ issue: wholeIssue(i), cc, dep, out }, CARD_KEY + k);
             for (const k of gone) st.delete(CARD_KEY + k);
             st.put(snap, 'snap');
@@ -1557,6 +1560,7 @@ function startCockpit() {
         });
         for (const [k, x] of fresh) savedCards.set(k, x);
         for (const k of gone) savedCards.delete(k);
+        savedMark = snap.mark;
         store(OLD_KEY, null);
         document.body.dataset.cache = 'saved';
       } catch (e) { /* full or blocked: no saved state */ }
@@ -1589,6 +1593,7 @@ function startCockpit() {
   function restore(snap) {
     issues.clear(); repoState.clear(); ccache.clear(); deps.clear(); outs.clear(); settled.clear(); far.clear(); miles.clear(); savedCards.clear(); proof.clear(); notes.clear(); calFiles.clear(); traces.clear();
     me = snap.me;
+    savedMark = snap.mark;
     for (const { issue, cc, dep, out } of snap.cards) {
       // An older page wrote the keys as the repository was typed: such a record is written again under its new key.
       const was = issue._key, k = issue._key = keyOf(issue._repo, issue.number);

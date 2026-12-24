@@ -167,7 +167,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   sentence, so the person knows of it before they answer. Nothing else is shown so: no message of the tool, no message of a bot, no footer of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
-  blocked. MVP reads the comments only of its card and the next one. (UC5, UC2)
+  blocked. MVP reads the comments only of its card and the next one. The tabs of a browser share the saved copy: where another
+  one has saved since, the page writes each card, so an old one never hides an issue that waits. (UC5, UC2)
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it blocks the
   bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its impact and
   likelihood, stands by that, the highest first; then what the person decides; then the order of the card. A point
