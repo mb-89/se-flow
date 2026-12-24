@@ -7498,6 +7498,8 @@ test('R5.x: until the links and the done issues are read each number says that t
   await press('.rd-sheet [aria-label="Close"]');
   stop = false;
   await wholePlan(page);
+  // It is written down once in each frame, so the last state stands there one frame later.
+  await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
   const said = await page.evaluate(() => window.said), last = said[said.length - 1];
   eq(last.blocked, '9', 'the blocked');
   eq(await page.$$eval('.rd-goal-col', (l) => l.map((x) => [...x.querySelectorAll('.rd-goal-name')].map((g) => g.textContent).join(' ')).join(' | ')), 'GO13 to go GO28 to go | GO37 to go', 'the goals: one that leads into another above it');
