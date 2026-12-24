@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal: the new style</title>
+<style>
+/*TOKENS*/
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ground); color: var(--fg); font: var(--plain) var(--text-base)/var(--leading) var(--font-ui); }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: var(--hair) solid var(--line); }
+header b { font-weight: var(--strong); }
+main { max-width: 1180px; margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-6); }
+h1 { margin: 0 0 var(--space-2); font-size: var(--text-2xl); line-height: var(--leading-tight); letter-spacing: var(--track-tight); font-weight: var(--heavy); }
+h2 { margin: calc(var(--space-6) + var(--space-2)) 0 var(--space-3); padding-top: var(--space-3); border-top: var(--hair) solid var(--edge); font-size: var(--text-lg); line-height: var(--leading-tight); letter-spacing: var(--track-tight); font-weight: var(--heavy); }
+h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--strong); color: var(--muted); }
+p { margin: 0 0 var(--space-3); max-width: 68ch; }
+.lead { font-size: var(--text-md); }
+.muted { color: var(--muted); font-size: var(--text-sm); }
+ul, ol { margin: 0; padding-left: var(--space-5); }
+li { margin-bottom: var(--space-1); max-width: 72ch; }
+li::marker { color: var(--muted); }
+:is(button, a, summary):focus-visible, .key[data-s="focus"] { outline: var(--ring) solid var(--accent); outline-offset: var(--ring); }
+
+/* Keys */
+.key { min-height: var(--space-6); padding: 0 var(--space-3); font: var(--strong) var(--text-sm)/var(--leading-tight) var(--font-ui); background: var(--surface); color: var(--muted); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot); cursor: pointer; }
+.key:is(:hover, [data-s="hover"]) { background: var(--hover); border-color: var(--field); color: var(--fg); }
+.key:is(:active, [data-s="down"]) { box-shadow: none; translate: 0 var(--hair); }
+.key[aria-pressed="true"], .key[aria-pressed="true"]:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); box-shadow: none; }
+.bless { background: var(--ok); border-color: var(--ok); color: var(--on-ok); box-shadow: 0 var(--hair) 0 var(--ok-foot); }
+.bless:is(:hover, [data-s="hover"]), .bless[data-s="down"] { background: var(--ok-hover); border-color: var(--ok-hover); color: var(--on-ok); }
+.back { background: var(--bad-soft); border-color: var(--bad-edge); color: var(--bad); box-shadow: 0 var(--hair) 0 var(--bad-edge); }
+.back:is(:hover, [data-s="hover"]), .back[data-s="down"] { background: var(--bad-tint); border-color: var(--bad); color: var(--bad-hover); }
+.answer { background: var(--signal-fill); border-color: var(--signal-fill); color: var(--on-signal); box-shadow: 0 var(--hair) 0 var(--signal-foot); }
+.answer:is(:hover, [data-s="hover"]), .answer[data-s="down"] { background: var(--signal-hover); border-color: var(--signal-hover); color: var(--on-signal); }
+.key[data-s="off"], .key[data-s="off"]:hover { background: transparent; border: var(--hair) dashed var(--edge); color: var(--field); box-shadow: none; translate: none; cursor: not-allowed; }
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--space-3) var(--space-2); padding: var(--space-3) 0; border-bottom: var(--hair) solid var(--line); }
+.states span { display: block; margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-xs); }
+
+.key:hover { transition: background var(--quick), border-color var(--quick), color var(--quick); }
+
+/* Before and after */
+.set { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-2); }
+.set .key { min-width: var(--touch); min-height: var(--touch); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-top: var(--space-4); align-items: start; }
+.pair[data-device="phone"] { max-width: 760px; margin-inline: auto; }
+figure { margin: 0; min-width: 0; }
+figcaption { margin-bottom: var(--space-1); font-size: var(--text-sm); font-weight: var(--strong); }
+.pair img, .rest img { display: block; width: 100%; height: auto; border: var(--hair) solid var(--edge); border-radius: var(--round-control); }
+.flip { display: none; }
+@media (max-width: 760px) {
+  .flip { display: flex; }
+  .pair { grid-template-columns: 1fr; }
+  .pair[data-show="old"] [data-side="new"], .pair[data-show="new"] [data-side="old"] { display: none; }
+  .pair figcaption { display: none; }
+  header, main { padding-inline: var(--space-3); }
+  h1 { font-size: var(--text-xl); }
+}
+
+/* Colours */
+.colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 0 var(--space-5); }
+.c { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: var(--hair) solid var(--line); }
+.sw { display: flex; height: var(--space-6); border: var(--hair) solid var(--edge); border-radius: var(--round-chip); overflow: hidden; }
+.sw i { flex: 1; }
+.sw i:first-child { color-scheme: light; } .sw i:last-child { color-scheme: dark; }
+.c code, .t code { font: var(--text-sm) var(--font-mono); }
+.c small { display: block; color: var(--muted); font-size: var(--text-sm); }
+
+/* Type */
+.t { display: grid; grid-template-columns: 8.5em 1fr; gap: var(--space-3); align-items: baseline; padding: var(--space-2) 0; border-bottom: var(--hair) solid var(--line); }
+.t b { min-width: 0; overflow-wrap: anywhere; line-height: var(--leading-tight); }
+
+/* Marks */
+.marks { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
+.marks span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.dot { width: var(--mark); height: var(--mark); border-radius: 50%; background: var(--ok); flex: none; }
+.dot.y { background: var(--warn); border-radius: 0; clip-path: var(--triangle); }
+.dot.r { background: var(--bad); border-radius: 0; }
+.dot.w { background: none; border: var(--bar) solid var(--signal-fill); width: 14px; height: 14px; }
+
+/* Table */
+.box { background: var(--surface); border-radius: var(--round-control); outline: var(--hair) solid var(--edge); overflow: hidden; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: var(--hair) solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-size: var(--text-sm); font-weight: var(--strong); border-bottom-color: var(--edge); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--raised); }
+.group th { background: var(--raised); font-size: var(--text-sm); font-weight: var(--strong); }
+.group.you th { background: var(--signal-soft); color: var(--signal); }
+.you > :first-child { box-shadow: inset var(--bar) 0 0 var(--signal-fill); }
+.p { white-space: nowrap; font: var(--strong) var(--text-sm)/var(--leading) var(--font-mono); font-variant-numeric: tabular-nums; }
+.p span { padding: 0 var(--space-1); border-radius: var(--round-chip); }
+.p .g { background: var(--ok-soft); color: var(--ok); }
+.p .y { background: var(--warn-soft); color: var(--warn); text-decoration: underline dotted var(--ring); text-underline-offset: var(--ring); }
+.p .r { background: var(--bad-soft); color: var(--bad); text-decoration: underline var(--ring); text-underline-offset: var(--ring); }
+
+/* Chart */
+.plot { max-width: 480px; margin: 0 auto; }
+.plot svg { display: block; width: 100%; height: auto; }
+.plot text { fill: var(--muted); font: var(--text-xs) var(--font-ui); font-variant-numeric: tabular-nums; }
+.plot .grid { stroke: var(--line); }
+.plot path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot circle { fill: var(--accent); stroke: var(--ground); stroke-width: 2; }
+.plot rect.new { fill: var(--muted); } .plot rect.finished { fill: var(--ok); } .plot rect.dropped { fill: none; stroke: var(--muted); }
+.plot .cross { display: none; }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1) var(--space-4); margin: 0 auto var(--space-2); color: var(--muted); font-size: var(--text-sm); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.legend i { width: var(--mark); height: var(--mark); border-radius: var(--ring); background: var(--muted); }
+.legend i.l { height: var(--bar); width: 16px; background: var(--accent); } .legend i.f { background: var(--ok); }
+
+.asks { margin: 0; padding: 0; list-style: none; border-left: var(--bar) solid var(--signal-fill); background: var(--surface); }
+.asks li { max-width: none; margin: 0; padding: var(--space-3) var(--space-4); border-bottom: var(--hair) solid var(--line); }
+.asks li:last-child { border: 0; }
+.rest { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-5); max-width: 760px; }
+.rest p { margin-top: var(--space-2); font-size: var(--text-sm); }
+</style>
+</head>
+<body>
+<header><b>Signal</b><div class="set" id="mode" role="group" aria-label="Light or dark" style="margin:0"><button class="key" data-v="light">Light</button><button class="key" data-v="dark">Dark</button></div></header>
+<main>
+<h1>One orange: this waits for you</h1>
+<p class="lead">The new style for the cockpit and the documents. Only the look changes: the order, the words and the tabs stay.</p>
+
+<h2>Before and after</h2>
+<div class="set" id="page" role="group" aria-label="Page"></div>
+<div class="set" id="device" role="group" aria-label="Device"><button class="key" data-v="phone">Phone</button><button class="key" data-v="desktop">Desktop</button></div>
+<div class="set flip" id="side" role="group" aria-label="Before or after"><button class="key" data-v="old">Before</button><button class="key" data-v="new">After</button></div>
+<div class="pair" id="pair"><figure data-side="old"><figcaption>Before</figcaption><img alt=""></figure><figure data-side="new"><figcaption>After</figcaption><img alt=""></figure></div>
+
+<h2>The rules</h2>
+<ol>
+<li>Orange means: this waits for you. Nothing else is orange.</li>
+<li>Bless is the only filled green. Send back is red. Park and Comment step back.</li>
+<li>Blue means: a link, the focus, or what you picked.</li>
+<li>Each state has a colour and a form.</li>
+<li>Tables: a quiet head, thin lines between the rows, no lines between the columns.</li>
+<li>A border says: press me or fill me in. Text and chapters have no box.</li>
+<li>One font for reading and working. The code font only for code and the percentages of the list.</li>
+</ol>
+
+<h2>Buttons</h2>
+<div id="keys"></div>
+
+<h2>States</h2>
+<p class="marks"><span><i class="dot"></i>green</span><span><i class="dot y"></i>yellow</span><span><i class="dot r"></i>red</span><span><i class="dot w"></i>waits for you</span></p>
+
+<h2>A table</h2>
+<div class="box"><table>
+<thead><tr><th>Issue</th><th>%</th><th>Group</th></tr></thead>
+<tbody>
+<tr class="group you"><th colspan="3">Waiting for you (2)</th></tr>
+<tr class="you"><td>FIG2 Full screen on a phone</td><td class="p"><span class="g">67%</span> <span class="r">33%</span></td><td>FIG2</td></tr>
+<tr class="you"><td>TAB1 Sort by two columns</td><td class="p"><span class="g">64%</span> <span class="y">9%</span> <span class="r">27%</span></td><td>TAB1</td></tr>
+<tr class="group"><th colspan="3">Buffer (2)</th></tr>
+<tr><td>REL3 Check the size</td><td></td><td>REL3</td></tr>
+<tr><td>FIG4 Charts in dark mode</td><td></td><td>FIG4</td></tr>
+</tbody></table></div>
+
+<h2>A chart</h2>
+<div class="plot"><p class="legend"><span><i class="l"></i>Open</span><span><i></i>New</span><span><i class="f"></i>Finished</span></p><!--CHART--></div>
+
+<h2>Text sizes</h2>
+<!--TYPE-->
+
+<h2>Colours</h2>
+<p class="muted">Left half: light. Right half: dark.</p>
+<!--COLOURS-->
+
+<h2>Spaces and corners</h2>
+<p>Spaces: 4, 8, 12, 16, 24, 40. Corners: 4 for chips, 6 for keys and tables, 10 for what floats.</p>
+
+<h2>You decide</h2>
+<ul class="asks">
+<li>Take this style for the cockpit and the documents?</li>
+<li>Orange in place of purple for "waits for you"?</li>
+<li>Documents in a sans font, not in Georgia?</li>
+<li>Diagrams in grey, until the build draws them in these colours?</li>
+</ul>
+
+<h2>Not chosen</h2>
+<div class="rest"><figure><img alt="Instrument: the List on a desktop" src="IMG:instrument"><p><b>Instrument.</b> The sharpest tables. But small buttons on the phone, and nothing marks what waits for you.</p></figure><figure><img alt="Paper: the List on a desktop" src="IMG:paper"><p><b>Paper.</b> The nicest to read. But Bless and Send back look the same.</p></figure></div>
+</main>
+<script>
+const SHOTS = /*SHOTS*/;
+const PAGES = [['cockpit-list', 'List'], ['cockpit-mvp', 'MVP'], ['cockpit-plan', 'Plan'], ['cockpit-statistics', 'Statistics'], ['document-review', 'Review'], ['document-table', 'Table']];
+const root = document.documentElement, $ = (s) => document.querySelector(s);
+const now = { page: 'cockpit-list', device: 'phone', side: 'new', mode: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' };
+for (const [v, t] of PAGES) { const b = document.createElement('button'); b.className = 'key'; b.dataset.v = v; b.textContent = t; $('#page').append(b); }
+function draw() {
+  for (const k of ['page', 'device', 'side', 'mode']) for (const b of document.querySelectorAll('#' + k + ' .key')) b.setAttribute('aria-pressed', String(b.dataset.v === now[k]));
+  root.dataset.theme = now.mode;
+  $('#pair').dataset.device = now.device; $('#pair').dataset.show = now.side;
+  for (const f of document.querySelectorAll('#pair figure')) { const i = f.querySelector('img'), side = f.dataset.side; [i.width, i.height] = now.device === 'phone' ? [390, 844] : [1280, 900]; i.src = 'data:image/webp;base64,' + SHOTS[[now.page, now.device, now.mode, side].join('.')]; i.alt = PAGES.find(([v]) => v === now.page)[1] + (side === 'old' ? ', before' : ', after'); }
+}
+for (const k of ['page', 'device', 'side', 'mode']) $('#' + k).addEventListener('click', (e) => { const b = e.target.closest('.key'); if (b) { now[k] = b.dataset.v; draw(); } });
+const STATES = [['', 'rest'], ['hover', 'under the mouse'], ['down', 'pressed'], ['focus', 'focus'], ['off', 'off']];
+for (const [c, t] of [['bless', 'Bless'], ['back', 'Send back'], ['', 'Park'], ['answer', 'Answer']]) {
+  const row = document.createElement('div'); row.className = 'states';
+  for (const [s, name] of STATES) { const cell = document.createElement('div'), n = document.createElement('span'), b = document.createElement('button'); n.textContent = name; b.className = 'key ' + c; b.textContent = t; if (s) b.dataset.s = s; if (s === 'off') b.setAttribute('aria-disabled', 'true'); cell.append(n, b); row.append(cell); }
+  $('#keys').append(row);
+}
+draw();
+</script>
+</body>
+</html>

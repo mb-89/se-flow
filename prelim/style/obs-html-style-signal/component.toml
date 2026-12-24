@@ -1,0 +1,2 @@
+name = "obs-html-style-signal"
+help = "The style of the cockpit and the documents: one orange for what waits, one sans, thin lines"

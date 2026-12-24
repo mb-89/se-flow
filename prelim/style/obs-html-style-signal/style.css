@@ -1,0 +1,380 @@
+/* tokens.css: SIGNAL. The only place with values. cockpit.css and documents.css read them by name.
+   Each colour is light-dark(light, dark). The second selector is there because the cockpit's own dark rule is that strong. */
+:root, :root:not([data-theme="light"]) {
+  /* Four layers. A higher layer is lighter in the dark. */
+  --ground: light-dark(#f3f5f8, #0b0d10);
+  --surface: light-dark(#ffffff, #12151a);
+  --raised: light-dark(#e8ecf2, #1b2027);
+  --hover: light-dark(#dde3eb, #252b35);
+  --well: light-dark(var(--surface), var(--ground));       /* the inside of a field */
+
+  /* Lines: a hairline between things, the edge of a control, the edge of a field (3 to 1). */
+  --line: light-dark(#d9dfe7, #272d37);
+  --edge: light-dark(#b6c0cc, #3d4654);
+  --field: light-dark(#77828f, #6c7888);
+
+  /* Ink. */
+  --fg: light-dark(#12161c, #eef1f5);
+  --muted: light-dark(#525d6c, #9ea9b8);
+  --black: #000000;
+
+  /* Signal: it waits for you. */
+  --signal: light-dark(#a04b00, #ff9c40);
+  --signal-soft: light-dark(#ffeedb, #301d0c);
+  --signal-fill: light-dark(#d96300, #ff9c40);            /* a bar, a mark, a key: brighter than text can be */
+  --on-signal: #1c0d02;
+  /* Done, blessed. */
+  --ok: light-dark(#0c7137, #3fd07f);
+  --ok-soft: light-dark(#e0f4e8, #0f2a1a);
+  --on-ok: light-dark(#ffffff, #04150b);
+  /* Check it. */
+  --warn: light-dark(#7a5900, #f0c63c);
+  --warn-soft: light-dark(#faefc8, #2b240b);
+  /* Refused, late, wrong. */
+  --bad: light-dark(#b8113f, #ff6a87);
+  --bad-soft: light-dark(#fce9ee, #34121c);
+  --on-bad: light-dark(#ffffff, #22040d);
+  /* A link, the focus, what you picked or opened. */
+  --accent: light-dark(#0a5bd0, #6fadff);
+  --accent-soft: light-dark(#e4eeff, #12243c);
+
+  /* The states of a coloured control, made from its colour and the ink. */
+  --signal-hover: color-mix(in srgb, var(--signal-fill) 88%, #ffffff);
+  --signal-foot: color-mix(in srgb, var(--signal) 65%, var(--black));
+  --ok-hover: color-mix(in srgb, var(--ok) 86%, var(--fg));
+  --ok-edge: color-mix(in srgb, var(--ok) 55%, var(--surface));
+  --ok-foot: color-mix(in srgb, var(--ok) 65%, var(--black));
+  --ok-tint: color-mix(in srgb, var(--ok) 12%, var(--ok-soft));
+  --bad-hover: color-mix(in srgb, var(--bad) 86%, var(--fg));
+  --bad-edge: color-mix(in srgb, var(--bad) 55%, var(--surface));
+  --bad-tint: color-mix(in srgb, var(--bad) 12%, var(--bad-soft));
+
+  /* Options and chart lines: hues that no state uses. */
+  --hue-1: light-dark(#1763c4, #74b0ff);
+  --hue-2: light-dark(#a3268f, #f08bdc);
+  --hue-3: light-dark(#00707a, #4fcbd4);
+  --hue-4: light-dark(#5d46c4, #ab9cff);
+  --hue-5: light-dark(#5a6472, #aeb8c6);
+  --hue-6: light-dark(#80503a, #d6a68e);
+  --hue-7: light-dark(#4d6b00, #b5d056);
+  --hue-8: light-dark(#8f2f5c, #f29bbd);
+
+  /* Type. */
+  --font-ui: "Segoe UI Variable Text", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Cascadia Mono", Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 21px;
+  --text-xl: 28px;
+  --text-2xl: 34px;
+  --text-field: 16px;                 /* a phone zooms into a field with smaller text */
+  --leading: 1.5;
+  --leading-tight: 1.25;
+  --track-tight: -.015em;
+  --text-code: .92em;                 /* code inside a line of text */
+  --track-chip: -.04em;               /* three percent chips in the column of a phone */
+  --underline: .18em;
+  --plain: 400;
+  --strong: 600;
+  --heavy: 700;
+
+  /* Space, corners, lines, sizes. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 40px;
+  --round-chip: 4px;
+  --round-control: 6px;
+  --round-float: 10px;
+  --hair: 1px;
+  --bar: 3px;
+  --ring: 2px;
+  --touch: 44px;
+
+  /* A state has a form of its own: disc, triangle, square; a ring still waits. */
+  --mark: 10px;
+  --mark-large: 18px;
+  --triangle: polygon(50% 0, 100% 100%, 0 100%);
+
+  /* A foot under what you can press; a shadow under what floats. */
+  --foot: 0 1px 0 var(--edge);
+  --float: 0 1px 2px light-dark(rgb(18 22 28 / .08), rgb(0 0 0 / .5)), 0 12px 32px light-dark(rgb(18 22 28 / .16), rgb(0 0 0 / .6));
+  --quick: 100ms ease-out;
+  --diagram: grayscale(1);            /* a diagram is a picture: printed in ink */
+  --diagram-in-the-dark: grayscale(1) invert(.9);
+
+  /* The cockpit's names. */
+  --bg: var(--ground);
+  --panel: var(--surface);
+  --wait: var(--signal);
+
+  /* The documents' names. */
+  --color-canvas: var(--ground);
+  --color-canvas-secondary: var(--raised);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface);
+  --color-text: var(--fg);
+  --color-text-muted: var(--muted);
+  --color-border: var(--line);
+  --color-border-strong: var(--edge);
+  --color-accent: var(--fg);
+  --color-accent-soft: var(--raised);
+  --color-link: var(--accent);
+  --color-focus: var(--accent);
+  --color-code: var(--raised);
+  --color-success: var(--ok);
+  --color-success-soft: var(--ok-soft);
+  --color-failure: var(--bad);
+  --color-failure-soft: var(--bad-soft);
+  --color-error: var(--bad);
+  --color-error-soft: var(--bad-soft);
+  --color-warning: var(--warn);
+  --color-warning-soft: var(--warn-soft);
+  --color-information: var(--accent);
+  --color-information-soft: var(--accent-soft);
+  --color-waiting: var(--signal);
+  --color-attention: var(--signal);
+  --color-annotation: var(--warn-soft);
+  --color-annotation-hover: var(--warn);
+  --color-action: var(--accent);
+  --color-neutral: var(--fg);
+  --color-positive: var(--ok);
+  --color-negative: var(--bad);
+  --color-option-1: var(--hue-1);
+  --color-option-2: var(--hue-2);
+  --color-option-3: var(--hue-3);
+  --color-option-4: var(--hue-4);
+  --color-option-5: var(--hue-5);
+  --color-option-6: var(--hue-6);
+  --color-option-7: var(--hue-7);
+  --color-option-8: var(--hue-8);
+  --font-content: var(--font-ui);
+  --font-interface: var(--font-ui);
+  --font-code: var(--font-mono);
+  --radius-small: var(--round-control);
+  --radius-medium: var(--round-control);
+}
+/* The switch in the page wins over the device: light-dark() follows color-scheme. */
+@media (prefers-reduced-motion: reduce) { :root, :root:not([data-theme="light"]) { --quick: 0ms; } }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* documents.css: SIGNAL for obs-html. No values here: they stand in tokens.css. */
+body { background: var(--ground); font-family: var(--font-ui); }
+::selection { background: var(--signal-soft); color: var(--fg); }
+
+/* Frame */
+.top-band { background: var(--surface); border-bottom: var(--hair) solid var(--line); }
+.chapter-breadcrumbs { font-size: var(--text-sm); }
+.chapter-breadcrumbs > a:not(.chapter-home-link):hover { text-decoration: underline; }
+:root .screens-title { color: var(--muted); font-size: var(--text-sm); font-weight: var(--plain); }
+.paper-sheet { border-radius: var(--round-control); box-shadow: 0 0 0 var(--hair) var(--line); font-size: var(--text-base); }
+.paper-header, .paper-footer { font-size: var(--text-xs); }
+.paper-page-number { font-weight: var(--strong); }
+.chapter-nav.chapter-nav:not(:disabled) { opacity: 1; }
+.chapter-nav.chapter-nav { background: transparent; border: 0; box-shadow: none; }
+.chapter-nav-icon { background: var(--surface); border-color: var(--edge); color: var(--muted); font-size: var(--text-base); }
+.chapter-nav:hover .chapter-nav-icon { background: var(--hover); border-color: var(--field); color: var(--fg); transform: none; }
+
+/* What you can press */
+button { font-weight: var(--strong); }
+:is(.icon-button, .chapter-home-link, .figure-expand, .figure-overlay-close, .bless-send, .pugh-step) { background: var(--surface); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot); color: var(--fg); }
+:is(.icon-button, .chapter-home-link, .figure-expand, .figure-overlay-close, .pugh-step):hover:not(:disabled) { background: var(--hover); border-color: var(--field); }
+:is(.icon-button, .chapter-home-link, .figure-expand, .figure-overlay-close, .bless-send, .pugh-step, .filter-pill):active:not(:disabled) { box-shadow: none; translate: 0 var(--hair); }
+.options-menu-toggle { border-radius: var(--round-chip); }
+:is(button, input, textarea, select, a, summary, [tabindex]):focus-visible, .chapter-nav:focus-visible .chapter-nav-icon,
+.disclosure-toggle:focus-visible, .chapter-breadcrumb-toggle:focus-visible { outline: var(--ring) solid var(--accent); outline-offset: var(--ring); }
+.chapter-nav:focus-visible { outline: 0; }
+.pipe-table-box :focus-visible { outline-offset: calc(-1 * var(--ring)); }
+
+/* The decision */
+.bless-key { color: var(--muted); }
+.bless-key[data-bless-key="bless"] { background: var(--ok-soft); border-color: var(--ok-edge); color: var(--ok); box-shadow: 0 var(--hair) 0 var(--ok-edge); font-weight: var(--heavy); }
+.bless-key[data-bless-key="bless"]:hover:not(:disabled) { background: var(--ok-tint); border-color: var(--ok); color: var(--ok-hover); }
+.bless-key[data-bless-key="decline"] { background: var(--bad-soft); border-color: var(--bad-edge); color: var(--bad); box-shadow: 0 var(--hair) 0 var(--bad-edge); font-weight: var(--heavy); }
+.bless-key[data-bless-key="decline"]:hover:not(:disabled) { background: var(--bad-tint); border-color: var(--bad); color: var(--bad-hover); }
+.bless-key[data-bless-key="bless"][aria-pressed="true"], .bless-key[data-bless-key="bless"][aria-pressed="true"]:hover:not(:disabled) { background: var(--ok); border-color: var(--ok); color: var(--on-ok); box-shadow: none; }
+.bless-key[data-bless-key="decline"][aria-pressed="true"], .bless-key[data-bless-key="decline"][aria-pressed="true"]:hover:not(:disabled) { background: var(--bad); border-color: var(--bad); color: var(--on-bad); box-shadow: none; }
+.bless-key:is([data-bless-key="ask"], [data-bless-key="pick"])[aria-pressed="true"], .bless-comment-key:is([aria-expanded="true"], [data-bless-commented]) { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); box-shadow: none; }
+.bless-comment-key:is([aria-expanded="true"], [data-bless-commented]):hover:not(:disabled), .bless-key:is([data-bless-key="ask"], [data-bless-key="pick"])[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--fg); color: var(--fg); }
+/* The state: a mark and its word on a soft ground. Where there is no room for the word, the mark stands alone, without the frame of a key.
+   --bless-pill-step comes from the page: far above 0 with room, far below 0 without. */
+.bless-pill, .bless-pill[data-bless-state] { --mark-size: max(var(--mark), clamp(0px, -1 * var(--bless-pill-step), var(--mark-large))); background: linear-gradient(var(--state-soft), var(--state-soft)) no-repeat 0 0 / 100% clamp(0px, var(--bless-pill-step), 100%); border: 0; border-radius: var(--round-chip); color: var(--state); font-weight: var(--strong); justify-content: center; row-gap: var(--space-4); }
+.bless-pill { --state: var(--signal); --state-soft: var(--signal-soft); }
+.bless-pill:not([data-bless-state="bless"], [data-bless-state="recorded"], [data-bless-state="decline"]) { --state-mark: var(--signal-fill); }
+.bless-pill:is([data-bless-state="bless"], [data-bless-state="recorded"]) { --state: var(--ok); --state-soft: var(--ok-soft); }
+.bless-pill[data-bless-state="decline"] { --state: var(--bad); --state-soft: var(--bad-soft); }
+.bless-pill::before { content: ''; flex: none; box-sizing: border-box; width: var(--mark-size); height: var(--mark-size); margin-block-start: clamp(0px, -1 * var(--bless-pill-step), calc((var(--top-control-size) - var(--mark-size)) / 2)); margin-inline-end: clamp(0px, var(--bless-pill-step), var(--space-1)); border: var(--bar) solid var(--state-mark, var(--state)); border-radius: 50%; }
+.bless-pill:is([data-bless-state="bless"], [data-bless-state="recorded"], [data-bless-state="decline"])::before { background: var(--state); }
+.bless-pill[data-bless-state="decline"]::before { border-radius: 0; }
+.bless-send:not(:disabled) { background: var(--signal-fill); border-color: var(--signal-fill); color: var(--on-signal); box-shadow: 0 var(--hair) 0 var(--signal-foot); }
+.bless-send:hover:not(:disabled) { background: var(--signal-hover); border-color: var(--signal-hover); }
+.bless-send:disabled { opacity: 1; background: transparent; border: var(--hair) dashed var(--edge); color: var(--field); box-shadow: none; cursor: not-allowed; }
+.bless-controls { position: static !important; }
+.bless-entry { background: var(--surface); border-color: var(--edge); border-radius: var(--round-float); box-shadow: var(--float); padding: var(--space-2); }
+.bless-comment { background: var(--well); border: var(--hair) solid var(--field); border-radius: var(--round-control); font: var(--text-field) var(--font-ui); padding: var(--space-2); }
+
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* What floats */
+.hover-card, .notice-list, .bars-menu, .options-menu, .filter-values, .guided-card, .chapter-breadcrumb-menu, .pugh-chooser { background: var(--surface); border-color: var(--edge); border-radius: var(--round-float); box-shadow: var(--float); }
+.notice-icon, .menu-button { box-shadow: var(--foot); }
+.dock-region { background: var(--surface); }
+:is(.bar--toc a, .chapter-breadcrumb-menu a):hover { background: var(--hover); }
+
+/* Text */
+.chapter-body :is(h1, h2, h3, h4, h5, h6) { font-weight: var(--heavy); letter-spacing: var(--track-tight); line-height: var(--leading-tight); }
+.chapter-body h1, .paper-content h1 { font-size: var(--text-2xl); }
+.chapter-body h2, .paper-content h2 { font-size: var(--text-lg); }
+.chapter-body h2:not(.paper-content h2) { margin-top: var(--space-4); }
+.chapter-body h3 { font-size: var(--text-md); }
+.chapter-body :is(p, li) { font-size: var(--text-md); line-height: var(--leading); }
+.paper-content :is(p, li) { font-size: inherit; }
+.chapter-body :is(p, li, dd) a, .chapter-body a.internal-link { color: var(--accent); text-underline-offset: var(--underline); text-decoration-thickness: var(--hair); }
+.chapter-body a:hover { text-decoration-thickness: var(--ring); }
+.chapter-body code { background: var(--raised); border-radius: var(--round-chip); font-size: var(--text-code); }
+.chapter-body pre { background: var(--raised); border-radius: var(--round-control); font-size: var(--text-sm); line-height: var(--leading); padding: var(--space-3) var(--space-4); }
+.chapter-body pre code { background: none; font-size: inherit; }
+.chapter-body li::marker { color: var(--muted); }
+.disclosure-toggle { opacity: 1; border-radius: var(--round-chip); }
+.disclosure-toggle:hover:not(:disabled) { background: var(--hover); border-radius: var(--round-chip); }
+
+/* Bottom line, callouts, cards: one flat layer, the title at the start, no hard black edge. */
+.content-card { background: var(--surface); border-color: var(--line); border-radius: var(--round-control); margin-inline: 0; padding: var(--space-3) var(--space-4); }
+.content-card-title { color: var(--muted); font-size: var(--text-sm); font-weight: var(--strong); margin-bottom: var(--space-1); padding-inline: 0; text-align: start; }
+.content-card > p { margin-block: 0; }
+.content-emphasis { background: var(--raised); border: 0; }
+.content-emphasis > p { font-size: var(--text-md); font-weight: var(--strong); }
+.content-callout { background: var(--callout-fill); border: 0; }
+.content-callout > .content-card-title { color: var(--callout-tone); display: flex; align-items: center; gap: var(--space-2); }
+.content-callout > .content-card-title::before { content: ''; flex: none; width: var(--mark); height: var(--mark); background: currentColor; }
+.content-callout:is(.content-callout--success, .content-callout--information) > .content-card-title::before { border-radius: 50%; }
+.content-callout--warning > .content-card-title::before { clip-path: var(--triangle); }
+.record-cards { gap: 0; margin-bottom: var(--space-4); }
+.record-cards > .content-card { background: none; border: 0; border-top: var(--hair) solid var(--line); border-radius: 0; margin-block: 0; padding: var(--space-3) 0; }
+.record-cards > .content-card:last-child { border-bottom: var(--hair) solid var(--line); }
+.record-metric-value[href] { text-decoration-color: currentColor; }
+/* The number comes after the pages are cut: its line is kept free. */
+.record-metrics { min-height: calc(var(--text-xl) * var(--leading-tight)); }
+.record-metric strong { font-size: var(--text-xl); font-weight: var(--heavy); letter-spacing: var(--track-tight); font-variant-numeric: tabular-nums; }
+
+/* Tables, the same in the cockpit: a quiet head on a strong line, hairlines between rows, no lines between columns. */
+.data-table-scroll table { font-size: var(--text-sm); }
+.data-table-scroll { outline: var(--hair) solid var(--edge); }
+:root .pugh-scroll { border: var(--hair) solid var(--edge); }
+.data-table-scroll, .pugh-scroll { border-radius: var(--round-control); background: var(--surface); }
+.chapter-body :is(th, td), .data-table-scroll :is(th, td), .chapter-body .pugh-matrix :is(th, td) { border: 0; border-bottom: var(--hair) solid var(--line); }
+.chapter-body :is(th, td) { padding: var(--space-2) var(--space-3); }
+.data-table-scroll :is(th, td) { padding: var(--space-1) var(--space-2); }
+.chapter-body thead th, .data-table-scroll thead th { background: var(--surface); border-bottom-color: var(--edge); color: var(--muted); font-size: var(--text-sm); font-weight: var(--strong); }
+.chapter-body tbody tr:last-child > :is(th, td) { border-bottom: 0; }
+.chapter-body table:not(.data-table-scroll table, .pugh-matrix) { background: var(--surface); border: 0; border-radius: var(--round-control); outline: var(--hair) solid var(--edge); }
+.chapter-body table:not(.data-table-scroll table, .pugh-matrix) tbody { font-size: var(--text-sm); }
+.data-table-group-row th { background: var(--raised); color: var(--fg); font-size: var(--text-sm); font-weight: var(--strong); }
+.data-table-group-count { color: var(--muted); display: inline-block; vertical-align: bottom; }
+.data-table-scroll tbody tr:hover > td, .chapter-body tbody tr:hover > td { background: var(--hover); }
+.data-table-scroll :is(td, th) { line-height: var(--space-5); }
+.data-table-tree-content { align-items: flex-start; }
+.data-table-views { margin-bottom: var(--space-2); }
+.filter-pill, .filter-value { background: var(--surface); border-color: var(--edge); font-size: var(--text-sm); font-weight: var(--strong); color: var(--muted); }
+.filter-pill:hover:not(:disabled) { background: var(--hover); border-color: var(--field); color: var(--fg); }
+:is(.filter-pill, .filter-value):is([aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+.data-table-footer { font-size: var(--text-sm); }
+
+/* Tabs, as in the cockpit */
+.data-table-detail-tabs { gap: var(--space-1); padding-bottom: var(--space-2); }
+.data-table-detail-tabs [role="tab"], .data-table-detail-tabs [role="tab"] + [role="tab"] { margin: 0; background: transparent; border: var(--hair) solid transparent; border-radius: var(--round-control); color: var(--muted); font: var(--strong) var(--text-sm)/var(--leading) var(--font-ui); padding: var(--space-1) var(--space-3); }
+.data-table-detail-tabs [role="tab"][aria-selected="false"]:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.data-table-detail-tabs [role="tab"][aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+.data-table-detail-tabs [role="tab"]:disabled { opacity: 1; color: var(--field); border: var(--hair) dashed var(--edge); }
+
+/* Figures */
+.obs-figure > figcaption { color: var(--muted); font-size: var(--text-sm); }
+.obs-figure[data-figure-kind="pugh"] .figure-live { font-size: var(--text-md); }
+:root .pugh-letter { border-radius: var(--round-chip); color: var(--surface); font-family: var(--font-ui); }
+:root .pugh-star { color: var(--fg); }
+:root .pugh-option .pugh-pick { accent-color: var(--accent); }
+:root .pugh-option-list summary { border-radius: var(--round-chip); }
+:root .pugh-option-list summary:hover { background: var(--hover); }
+:root .pugh-question { font-size: var(--text-base); }
+:root .pugh-matrix, :root .chapter-body .pugh-matrix { font-size: var(--text-sm); }
+:root .chapter-body .pugh-matrix .pugh-criterion { background: var(--surface); padding-inline-start: var(--space-3); }
+:root .pugh-matrix tbody .pugh-criterion { font-weight: var(--plain); }
+:root .chapter-body .pugh-matrix .pugh-winner { background: var(--raised); }
+:root .chapter-body .pugh-matrix tr:is(.pugh-total) > * { background: var(--raised); border-top: var(--hair) solid var(--edge); font-weight: var(--heavy); }
+:root .pugh-mark-button, :root .pugh-weight-input { background: var(--well); border: var(--hair) solid var(--field); border-radius: var(--round-chip); }
+:root .pugh-mark-button, :root .pugh-weight-input, :root .pugh-count { font-family: var(--font-ui); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+:root .pugh-count { border: 0; border-radius: var(--round-chip); text-decoration: underline dotted var(--field) var(--ring); text-underline-offset: var(--underline); }
+:root :is(.pugh-mark-button, .pugh-count):hover:not(:disabled) { background: var(--hover); border-color: var(--fg); }
+:root .pugh-weight-input { padding-inline: var(--space-2); }
+:root .pugh-pareto :is(.pl-grid, .pl-reference) { stroke: var(--field); }
+:root .pugh-row-cells { font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+:root .pugh-cell.pugh-winner { background: var(--raised); }
+:root .pugh-cell.pugh-winner .pugh-cell-head { color: var(--fg); }
+
+@media screen { .chapter-body pre, .chapter-body pre code { white-space: pre-wrap; overflow-wrap: anywhere; } }
+
+/* Form */
+.property-editor textarea, textarea[data-property-editor] { background: var(--well); border: var(--hair) solid var(--field); border-radius: var(--round-control); font-size: var(--text-field); padding: var(--space-2) var(--space-3); }
+.property-editor { font-weight: var(--strong); }
+.property-editor textarea { font-weight: var(--plain); }
+
+/* A diagram is a picture: it is printed in ink, and in the dark its light and dark change places. */
+.obs-figure.figure-mermaid > img { background: transparent; filter: var(--diagram); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .figure-mermaid > img { filter: var(--diagram-in-the-dark); } }
+:root[data-theme="dark"] .figure-mermaid > img { filter: var(--diagram-in-the-dark); }
+@media print { body { background: var(--surface); } .paper-sheet { box-shadow: none; } .figure-mermaid > img { filter: none !important; } }
+
+/* The plot writes its colours into its elements: only !important reaches them. */
+.figure-chart { background: transparent; }
+.figure-chart .main-svg { background: transparent !important; }
+.figure-chart .main-svg text { fill: var(--muted) !important; font-family: var(--font-ui) !important; }
+.figure-chart :is(.xgrid, .ygrid) { stroke: var(--line) !important; }
+.figure-chart :is(.xlines-above, .ylines-above, .zl) { stroke: var(--edge) !important; }
+.figure-chart .legend .bg { fill: none !important; stroke: none !important; }
+.figure-chart .legend .legendtext { fill: var(--fg) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+1), .legend .traces:nth-child(8n+1)) :is(.js-line, .legendlines path) { stroke: var(--hue-1) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+1), .legend .traces:nth-child(8n+1)) :is(.point, .scatterpts) { fill: var(--hue-1) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+2), .legend .traces:nth-child(8n+2)) :is(.js-line, .legendlines path) { stroke: var(--hue-2) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+2), .legend .traces:nth-child(8n+2)) :is(.point, .scatterpts) { fill: var(--hue-2) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+3), .legend .traces:nth-child(8n+3)) :is(.js-line, .legendlines path) { stroke: var(--hue-3) !important; }
+.figure-chart :is(.scatterlayer .trace:nth-child(8n+3), .legend .traces:nth-child(8n+3)) :is(.point, .scatterpts) { fill: var(--hue-3) !important; }
+
+@media (max-width: 44rem) {
+  .chapter-body h1, .paper-content h1 { font-size: var(--text-xl); }
+  .chapter-breadcrumbs { font-size: var(--text-xs); }
+  .chapter-body :is(th, td) { padding-inline: var(--space-2); }
+  .obs-figure.figure-mermaid { padding-top: var(--space-6); }
+}
+/* A key fades under the mouse only: a change to dark is at once, so no word is unreadable on the way. */
+:is(button, summary, a):hover { transition: background var(--quick), border-color var(--quick), color var(--quick); }
+/* The cover page, as in obs-html-style-generic. */
+.cover-product,
+.cover-band,
+.cover-template,
+.cover-organization,
+.cover-frame,
+.cover-facts-frame {
+    margin-block: 1rem;
+}
+
+.cover-template,
+.cover-frame,
+.cover-facts-frame {
+    border: 0;
+    min-height: 0;
+    padding: 0;
+}
+
+.cover-band,
+.cover-facts {
+    display: block;
+}
+
+.cover-facts dt,
+.cover-facts dd {
+    text-align: center;
+}

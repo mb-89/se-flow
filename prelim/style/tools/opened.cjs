@@ -1,0 +1,8 @@
+// opened.cjs: a second rig with the states that the first rig cannot show (menus, panels, dialog, tabs), for shoot.cjs and contrast.cjs.
+const fs=require('fs'),path=require('path'),L=require('./live.cjs');const R=path.join(__dirname,'rig-open');fs.mkdirSync(R+'/pages',{recursive:true});
+for(const f of ['lib.cjs','shoot.cjs','contrast.cjs'])fs.copyFileSync(path.join(__dirname,'../rig',f),path.join(R,f));
+const look=fs.readFileSync(path.join(__dirname,'look.cjs'),'utf8');const T=eval('({'+look.slice(look.indexOf('const T={')+9,look.indexOf('\n};\n(async'))+'})');
+const snap=fs.readFileSync(path.join(__dirname,'../snap.cjs'),'utf8');const serialise=eval(snap.slice(snap.indexOf('const serialise = ')+18,snap.indexOf(';\n(async')));
+(async()=>{await L.start();const pages=[];for(const[n,ts]of Object.entries(T))for(const[t,f]of Object.entries(ts)){if(t==='plain')continue;pages.push({name:n+'-'+t,sheet:n.startsWith('cockpit')?'cockpit':'documents',fold:true});
+for(const d of ['phone','desktop']){const{page,close}=await L.openLive('empty',n,d,'light');try{await f(page)}catch(e){console.log(n,t,d,'FAILED')}await page.waitForTimeout(400);await page.evaluate(()=>{for(const e of document.querySelectorAll(':popover-open, dialog[open]')){const r=e.getBoundingClientRect();if(e.tagName!=='DIALOG'){e.removeAttribute('popover')}e.style.cssText+=`;position:fixed;inset:auto;margin:0;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:99;overflow:auto`;document.body.append(e)}});fs.writeFileSync(`${R}/pages/${n}-${t}.${d}.html`,await page.evaluate(serialise));await close()}}
+fs.writeFileSync(R+'/pages.json',JSON.stringify(pages));await L.stop();console.log(pages.length)})();

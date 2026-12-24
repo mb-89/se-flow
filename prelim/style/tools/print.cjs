@@ -1,0 +1,1 @@
+const L=require('./live.cjs');(async()=>{await L.start();for(const f of ['empty','final'])for(const n of ['document-review','document-table']){const{page,close}=await L.openLive(f,n,'desktop','light');await page.pdf({path:`look/${f}-${n}.pdf`,printBackground:true,preferCSSPageSize:true});await close()}await L.stop()})()
