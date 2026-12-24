@@ -202,7 +202,8 @@ function startCockpit() {
   let polls = 0;
   let timer = null;
   let pausedUntil = 0;
-  let running = false;
+  let running = 0;                 // the reads under way: a start, a poll
+  let wanted = false;              // somebody asked for a look meanwhile: the next poll comes right after them
   let loading = false;             // a full read runs: the queues fill item by item
   let partial = false;             // the last read stopped on an error: what it had read is still to be drawn in full
 
@@ -633,9 +634,10 @@ function startCockpit() {
   }
   async function poll() {
     timer = null;
-    if (running) { outbox.pump(); return schedule(); }
+    if (running) { outbox.pump(); return schedule(tickMs()); }
+    wanted = false;
     if (Date.now() < pausedUntil) return schedule(pausedUntil - Date.now());
-    running = true;
+    running += 1;
     try {
       await hearOthers();
       let changed = false;
@@ -666,14 +668,16 @@ function startCockpit() {
       setLive();
       lookAround();
     } catch (e) { partial = true; handleError(e); }
-    finally { running = false; }
+    finally { running -= 1; }
     // The answers wait for no list: each one reads its card itself.
     outbox.pump();
     schedule();
   }
   let rr = 0;
   function tickMs() { return pollMs() / Math.max(1, repos().length); }
-  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused && tokens().length) timer = setTimeout(poll, ms != null ? ms : tickMs()); }
+  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused && tokens().length) timer = setTimeout(poll, ms != null ? ms : wanted ? 0 : tickMs()); }
+  // What a read under way brings may be older than now, and its end sets the time of the next poll.
+  function lookNow() { if (running) wanted = true; else schedule(0); }
   function setLive() {
     if (banner.dataset.kind === 'paused' || banner.dataset.kind === 'offline') setBanner('');
     setConn('live');
@@ -2912,10 +2916,10 @@ function startCockpit() {
   }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
-  window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (document.body.dataset.ready) schedule(0); });
+  window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || document.body.dataset.ready) lookNow(); });
   document.addEventListener('visibilitychange', () => {
     if (tokens().length) outbox.pump();
-    if (document.visibilityState === 'hidden') keepTyped(); else { drawDone(); if (timer) schedule(0); }
+    if (document.visibilityState === 'hidden') keepTyped(); else { drawDone(); if (running || timer) lookNow(); }
   });
   window.addEventListener('pagehide', () => keepTyped());
   // What the person typed and has not sent: the comments of MVP and of the rows, and the answers to the lines with the text they are for.
@@ -3043,7 +3047,7 @@ function startCockpit() {
     rs(repo).error = null;
     render();
     rr = repos().indexOf(repo);    // the next one the poll asks
-    schedule(0);
+    lookNow();
   }
   async function showSteps(repo) {
     adding = repo;
@@ -3107,7 +3111,7 @@ function startCockpit() {
     try { me = (await gh('/user')).data.login; } catch (e) { handleError(e); return; }
     saveSoon();
     render();
-    schedule(0);
+    lookNow();
   });
   $('#r-help').addEventListener('click', () => { $('#renew').close(); showHelp('', 'token'); });
   function showSettings() {
@@ -3252,6 +3256,7 @@ function startCockpit() {
     setBanner('');
     if (linkNote()) setBanner(linkNote(), 'error');
     checkSource();
+    running += 1;
     try {
       // From the cache first, if it fits this page version, these repositories and this token.
       const tag = (await sha256Hex(tokens().join('\n'))).slice(0, 12);
@@ -3281,7 +3286,7 @@ function startCockpit() {
       render();
       handleError(e);
       if (e.status === 401) return;
-    }
+    } finally { running -= 1; }
     schedule();
   }
   // Answers of an earlier visit that are not out yet: their cards stand where the answers put them.
