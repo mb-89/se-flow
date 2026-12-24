@@ -226,6 +226,14 @@ function yesBefore(card, settings) {
   return { yes: yes.c, rows: back.rows, head: blessedHead(card.comments) };
 }
 
+// An output that the tool sent back for its merge, with the yes of the person on it: { head: the commit that had the yes }, or null.
+function sentForMerge(comments) {
+  const [had, back] = answers.records(comments).filter((r) => !r.bad).slice(-2);
+  if (!back || !byTool(back) || back.act !== 'send-back' || !back.rows || had.tab !== 'output' || had.act !== 'bless') return null;
+  const head = blessedHead(comments);
+  return head ? { head } : null;
+}
+
 // Whether that yes stands, by what the worker did since: { text: one sentence, asks: whether the person must say it again }.
 // `byHand`: the files that differ from git's own merge of the blessed commit with the `base` that was joined, as `visible` reads
 // them, each with `same`: whether the card changes the same lines of it as before; null where git cannot say it.
@@ -271,4 +279,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor };

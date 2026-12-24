@@ -116,7 +116,7 @@ const timed = (text) => (TIME.exec(String(text || '')) || [''])[0];
 // The rows of the Field report that say where the time went.
 const ABOUT_TIME = ['F1', 'F5'];
 const isTimed = (l) => l.row && !l.inert && ABOUT_TIME.includes(B.cells(l.text)[0]) && !!timed(l.text);
-const timedRows = (body) => B.lines((B.chapter(body, REPORT.name) || {}).inner).filter(isTimed).map((l) => ({ id: B.cells(l.text)[0], time: timed(l.text) }));
+const timedRows = (body) => B.lines((B.chapter(body, REPORT.name) || {}).inner).filter(isTimed).map((l) => ({ id: B.cells(l.text)[0], time: timed(l.text), text: l.text }));
 const untimed = (body) => (timedRows(body).length ? B.lines(body).map((l) => (isTimed(l) ? l.text.replace(new RegExp(TIME, 'gi'), '…') : l.text)).join('\n') : body);
 
 const cut = (s, most) => ([...s].length > most ? `${[...s].slice(0, most - 1).join('').trimEnd()}…` : s);

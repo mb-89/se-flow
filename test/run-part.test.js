@@ -185,7 +185,7 @@ test('R4.h: the hand-in of a build takes the measured text; a design gets none; 
 
 test('R4.h, R7.e: a run is not refused for a minute in F1 or F5: its hand-in takes the time out (F57.h)', () => {
   const said = BODY.replace('Lost: a merge', 'Lost 9 min: a merge').replace('| F4 | What went badly', '| F4 | At 14 min, what went badly');
-  assert.deepStrictEqual(R.timedRows(said), [{ id: 'F1', time: '9 min' }]);
+  assert.deepStrictEqual(R.timedRows(said), [{ id: 'F1', time: '9 min', text: '| F1 | Where did your time go? | | Lost 9 min: a merge conflict. |' }]);
   assert.strictEqual(R.untimed(said), said.replace('9 min', '…'));
   assert.strictEqual(R.untimed(BODY), BODY);
   assert.strictEqual(R.untimed(''), '');

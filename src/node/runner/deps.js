@@ -123,6 +123,9 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // gets its branch).
     claim: (repo, n, { by = 'the runner', base = 'main', owner = act().ownerHere(env) } = {}) => act().run(n, 'pull', { role: 'runner', by, base, owner }, door(repo)),
 
+    // One comment of the tool that moves nothing.
+    say: (repo, n, text) => comment(repo, n, text),
+
     // The tool's own yes to a design, by the rule (src/design-rule.js).
     pass: (repo, n, { text, bodySha }) => act().run(n, 'pass', { role: 'tool', text, bodySha }, door(repo)),
 

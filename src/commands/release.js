@@ -10,12 +10,12 @@ module.exports = {
   name: 'release',
   tool: {
     writes: 'a comment that ends the claim, and the card\'s labels',
-    input: { card: CARD, owner: { type: 'string', description: 'The owner of the claim you looked at, as end_dead_claims names it; without it your own session.' }, why: { type: 'string', description: 'Why the claim ends, in one sentence.' } },
+    input: { card: CARD, owner: { type: 'string', description: 'The owner of the claim you looked at, as end_dead_claims names it; without it your own session.' }, why: { type: 'string', description: 'Why the claim ends, in one sentence.' }, asks: { type: 'string', description: 'Only for your own build that a word of the person must decide: the question in one sentence, then what you propose. The issue goes back to them with it. A fault of a tool or a platform is no question: say it in why.' } },
     needs: ['card'],
-    args: (i) => [i.card, ...['owner', 'why'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`)],
+    args: (i) => [i.card, ...['owner', 'why', 'asks'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`)],
   },
   async run(args, deps = real()) {
-    const a = act.parse(args, { owner: 'owner', why: 'text', repo: 'owner/name', 'dry-run': true, json: true });
+    const a = act.parse(args, { owner: 'owner', why: 'text', asks: 'text', repo: 'owner/name', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);
     const repo = repoOf(a.repo).full;
     const own = act.ownerHere();
@@ -26,6 +26,12 @@ module.exports = {
     if (named !== owner) throw new Error(`#${n} is held by ${owner}, not by ${named}; expected the owner that has ended; remedy: look whether ${owner} has ended, then release ${n} --owner ${owner}`);
     const e = owner === own ? { ended: true } : await deps.ended(repo, owner, { card: n });
     if (e.ended === false) throw new Error(`#${n} is held by ${owner}, and ${e.why}; expected an owner that has ended; remedy: wait for it, or cancel the run`);
+    if (a.asks !== undefined) {
+      if (owner !== own) throw new Error(`#${n} is held by ${owner}, and only its worker asks; expected your own build; remedy: release it with --why`);
+      act.mayGoOut(a.asks);
+      const got = await act.run(n, 'ask', { role: act.roleOf(a), text: a.asks, dry: a['dry-run'] }, { repoName: a.repo });
+      return act.report(got, a.json, 'Asked the person');
+    }
     const why = a.why || (owner === own ? 'its owner gave it up' : 'its owner has ended');
     const out = { number: n, owner, why, dry: !!a['dry-run'] };
     if (!out.dry) Object.assign(out, await deps.release(repo, n, { owner: c.owner, note: `Released: ${why} (${owner}). The card is back in its queue.` }));

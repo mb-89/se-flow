@@ -80,6 +80,15 @@ function repository(ctx) {
     changes: (base, head) => filesOf(run(['merge-base', base, head]), head),
     // What `head` changes since it left the base: the files as src/merge.js `visible` reads them.
     difference: (base, head) => between(run(['merge-base', base, head]), head),
+    // The commits of a branch since `had` that are no join of the base; `had` itself where the branch does not hold it.
+    beside: (tip, had, base) => {
+      const from = at(had);
+      if (!from || run(['merge-base', from, tip]) !== from) return [had];
+      return run(['rev-list', '--first-parent', '--parents', `${from}..${tip}`]).split('\n').filter(Boolean).map((l) => l.split(' ')).filter(([, , side, more]) => {
+        if (!side || more) return true;
+        try { run(['merge-base', '--is-ancestor', side, base]); return false; } catch (e) { if (e.fault) throw e; return true; }
+      }).map(([c]) => c);
+    },
     // What somebody did by hand in the join of `base` into `had`, whose result is `tip`: the files where git's own merge of the two
     // gives another text, as src/merge.js `standing` reads them. The base that was joined is the newest commit of it that the tip
     // holds. null where the tip does not hold `had`.

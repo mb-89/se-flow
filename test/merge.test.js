@@ -250,6 +250,13 @@ test('R6.e: `work` names only what an agent can do now, and stays empty where ev
   assert.deepStrictEqual(await work([mk(5, 'se:build', { updated_at: '2026-12-23T07:00:00Z' })]), { 'o/r': 1 }, 'nobody seems to work it any more');
   assert.deepStrictEqual(await work([mk(5, '', { text: BODY })]), { 'o/r': 1 }, 'ready');
   assert.deepStrictEqual(await work([output(), mk(6, '', { repo: 'o/other', text: BODY })], [look]), { 'o/other': 1 }, 'only the repository that has some');
+  const word = (text, n) => ({ ...OWNER, ...at(n), body: text });
+  const asks = (o) => mk(8, 'se:wait-input', { comments: [word('Can it also show the owner?', 2)], updated_at: '2026-12-23T09:00:00Z', ...o });
+  assert.deepStrictEqual(await work([asks()], [look]), { 'o/r': 1 }, 'the person wrote, and nobody has answered (R5.af)');
+  assert.deepStrictEqual(await work([asks({ updated_at: '2026-12-20T09:00:00Z' })], [look]), {}, 'an old one was read long ago');
+  const gave = [yes('input', BODY, 1), word('Released: the person must say it (session:session_a). The card is back in its queue.', 2)];
+  assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave })], [look]), {}, 'a worker gave it back, and no round starts it before a word');
+  assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave.slice(0, 1) })], [look]), { 'o/r': 1 });
 });
 
 test('R5.p: an output that went back after its yes asks for a second one, with why, and what is different since', () => {

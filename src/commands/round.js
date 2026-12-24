@@ -20,12 +20,12 @@ const pairs = (what) => ({ type: 'string', description: `${what}, each as <card>
 module.exports = {
   name: 'round',
   tool: {
-    writes: 'on a card whose claim it ends, a comment and its labels; on a design that nobody would notice, by the rule of the setting by_rule, the tool\'s own yes or its send-back, signed as the tool\'s and never as the person\'s; and starts of the project\'s workflows: runs of flow-runner and flow-sweep, which spend API credits, at most max_workers at once and within day_budget_usd in 24 hours, and flow-merge, which merges the outputs that have the yes of the person or of that rule',
-    input: { started: pairs('The sessions you started since the last round'), ended: pairs('The sessions of the last answer\'s look that you looked at and that have ended: their claims end'), again: { type: 'string', description: 'Cards of the last answer\'s released whose cause is gone, by their numbers, separated by spaces: they may start again. Say it once: it counts until a worker claims the card.' }, lift: args.LIFT, wait: { type: 'boolean', description: 'First wait for the merge that the last round started or found on its way, at most 10 minutes; then do the round. The answer\'s "then" says when.' } },
-    args: (i) => [...['started', 'ended', 'again'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`), ...['lift', 'wait'].filter((k) => i[k]).map((k) => `--${k}`)],
+    writes: 'on a card whose claim it ends, a comment and its labels; on a blessed card that waits for others, one comment that says so; with last, one comment on the card that the person reads next; on a design that nobody would notice, by the rule of the setting by_rule, the tool\'s own yes or its send-back, signed as the tool\'s and never as the person\'s; and starts of the project\'s workflows: runs of flow-runner and flow-sweep, which spend API credits, at most max_workers at once and within day_budget_usd in 24 hours, and flow-merge, which merges the outputs that have the yes of the person or of that rule',
+    input: { started: pairs('The sessions you started since the last round'), ended: pairs('The sessions of the last answer\'s look that you looked at and that have ended: their claims end'), again: { type: 'string', description: 'Cards of the last answer\'s released whose cause is gone, by their numbers, separated by spaces: they may start again. Say it once: it counts until a worker claims the card.' }, lift: args.LIFT, wait: { type: 'boolean', description: 'First wait for the merge that the last round started or found on its way, at most 10 minutes; then do the round. The answer\'s "then" says when.' }, last: { type: 'boolean', description: 'Your last round before you close down: where it finds no work, it says on the issue that the person reads next that nobody looks any more, and how they start the work again.' } },
+    args: (i) => [...['started', 'ended', 'again'].filter((k) => i[k]).map((k) => `--${k}=${i[k]}`), ...['lift', 'wait', 'last'].filter((k) => i[k]).map((k) => `--${k}`)],
   },
   async run(argv) {
-    const o = args.parse(argv, ['repo', 'dir', 'json', 'lift', 'wait', 'started', 'ended', 'again'], ['json', 'lift', 'wait']);
+    const o = args.parse(argv, ['repo', 'dir', 'json', 'lift', 'wait', 'started', 'ended', 'again', 'last'], ['json', 'lift', 'wait', 'last']);
     const repo = repoOf(o.repo, process.env, o.dir).full;
     // What a round asks besides the cards, it asks again in the next one: each question is conditional, and what has not changed costs nothing.
     const copy = cache.open(repo, process.env, 'asked.json');
@@ -34,7 +34,7 @@ module.exports = {
     // A call of a tool that answers too late is heard by nobody. A person at a terminal has time.
     const timed = process.env.CLAUDECODE ? (work) => within(CALL_S, work) : (work) => work();
     const r = await timed(async () => round({
-      repo, gh, deps: real({ cache: copy }), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, wait: !!o.wait, started: o.started, ended: o.ended, again: o.again,
+      repo, gh, deps: real({ cache: copy }), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, wait: !!o.wait, last: !!o.last, started: o.started, ended: o.ended, again: o.again,
       ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), redRuns: () => redRuns(repo, need), rule: { unserved: unserved(o.dir), hasCode: hasCode(o.dir) }, toolIsOld: (src, base) => isOld(src, repo, base, root),
     })).catch((e) => { throw e.passing ? Object.assign(new Error(`${e.message}. The round has not ended; call round again with the same words: what it did stands, and nothing starts twice`), { passing: true }) : e; }).finally(() => copy.save(Date.now()));
     if (o.json) { console.log(JSON.stringify(r, null, 2)); return 0; }

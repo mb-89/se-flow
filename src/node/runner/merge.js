@@ -279,7 +279,8 @@ async function one(ctx, n, blocked = false) {
   const same = start && head && repo.onlyBase(start, head, repo.tip(base));
   const known = start ? (same ? start : '') : head;
   const there = head && S.moved(head) ? { sure: true, held: true, why: `a commit there names \`${short(head)}\`` } : known || !start ? await inBase(ctx, card, branch, known) : null;
-  if (there && there.out) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
+  // Their yes to work that somebody took out of the base would wait for good, and nothing would say so.
+  if (there && there.out) return waits(`Your yes changes nothing here: its work was in \`${base}\` once and was taken out again. Send it back if it is to be built again; else close the issue.`, { detail: plainer(there.why), head: start || head });
   if (there && there.sure && yes.act !== 'bless-with-changes') return close(`Its work is in \`${base}\` already: ${there.why}.`);
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
   // round's list of what stands still (src/stands.js).
