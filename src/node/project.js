@@ -56,6 +56,9 @@ function quietly(dir, env) {
 
 // The settings, as src/settings.js resolves them, and `root`, the folder that the setting `trace` starts from.
 function load(dir) {
+  // A worktree or a branch may be older than the settings of its project (here.js).
+  const at = require('./local/here.js').here(dir);
+  if (at) return at.settings;
   const { from, top, root } = find(dir);
   const s = settingsAt(root);
   if (!s.from) {

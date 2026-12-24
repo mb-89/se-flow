@@ -1,7 +1,7 @@
 // Whether the project of this folder has a connection to GitHub (SPEC R10.f): the one place that reads the setting `connection`. Each way to the issues
 // asks here once, at its start, and what comes after it never knows.
 //
-//   here(dir, env) -> null with GitHub, else { root, folder, base, repo, client(from), values }
+//   here(dir, env) -> null with GitHub, else { root, folder, base, repo, client(from), settings, values }
 //     root: the project's main checkout, also where a worker stands in another worktree of it     folder: where the issues are, beside it
 //     client(from) -> { repo, request, from, base, send, then }: what src/node/github-write.js gives, over the store
 'use strict';
@@ -38,7 +38,7 @@ function said(given, env) {
   const none = [dir, ...(tree ? [tree.top, tree.main] : [])].map((d) => project.quietly(d, env)).find((s) => s && s.values.connection === 'none');
   if (none) {
     if (!tree) throw new Error(`${dir} is no Git repository, and its settings say connection: none; expected one, for the work of an issue is a branch; remedy: git init there, with a first commit`);
-    return { root: tree.main, values: none.values };
+    return { root: tree.main, settings: none };
   }
   if (tree && holds(`${tree.main}.issues`)) throw new Error(`the issues of this project are in ${tree.main}.issues, and the settings here do not say so; expected the line "connection: none"; remedy: take the newest base branch into this one, or write the line into flow.yaml; where the project is on GitHub, give that folder another name`);
   return null;
@@ -47,13 +47,13 @@ function said(given, env) {
 function here(dir, env = process.env) {
   const s = said(dir, env);
   if (!s) return null;
-  const { root } = s, folder = `${root}.issues`, base = s.values.runner_base;
+  const { root, settings } = s, folder = `${root}.issues`, base = settings.values.runner_base;
   const { none } = require('./none.js');
   const connection = () => none({ dir: root, base });
   let own = null;
   const mine = () => { own = own || connection(); return own; };
   return {
-    root, folder, base, values: s.values, connection: none,
+    root, folder, base, settings, values: settings.values, connection: none,
     get repo() { return mine().repo; },
     client(from = 'command') {
       const store = require('../../store/store.js').open(require('./folder.js').folder(folder), { from });
