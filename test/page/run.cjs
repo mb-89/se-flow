@@ -4248,6 +4248,42 @@ test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked a
   }
 });
 
+for (const during of ['the start', 'the start with no saved copy', 'a poll', 'the last call of the start']) {
+  test('R5.l, R5.m: the network is back while ' + during + ' still reads, and what it reads is old: the page asks again at once, and the issue that waits is seen', async (b, fake) => {
+    // Holds what GitHub has said to the question for changes, on its way to the page, once.
+    const slow = () => {
+      const { fetch } = window;
+      if (sessionStorage.getItem('hold')) window.hold = true;
+      window.fetch = async (url, o) => {
+        const r = await fetch(url, o);
+        const q = new URL(url).searchParams;
+        if (window.hold && /\/issues$/.test(new URL(url).pathname) && (sessionStorage.getItem('hold') === 'last' ? q.get('labels') === 'se:milestone' : q.has('since'))) { window.hold = false; sessionStorage.removeItem('hold'); await new Promise((ok) => { window.letGo = ok; }); }
+        return r;
+      };
+    };
+    fake.add({ ...card(1), labels: IS_BLESSED.split(',').concat('se:wait-input') });
+    const { page } = await open(b, fake, { init: slow, poll: 60000 });
+    await ready(page);
+    await until(async () => (await page.getAttribute('body', 'data-cache')) === 'saved', 5000, 'saved');
+    if (during === 'a poll') await page.evaluate(() => { window.hold = true; window.dispatchEvent(new Event('online')); });
+    else {
+      await page.evaluate((x) => sessionStorage.setItem('hold', x), during.includes('last') ? 'last' : 'first');
+      if (during.includes('no saved')) await page.goto(await inStore(page, () => new Promise((ok) => { indexedDB.deleteDatabase('se-flow-state').onsuccess = ok; })));
+      else await page.reload();
+    }
+    await page.waitForFunction(() => window.letGo);
+    fake.change(1, (i) => { i.labels = WAITS.slice(); });
+    // At the last call: in the very moment in which the start ends.
+    if (during.includes('last')) await page.evaluate(() => { window.dispatchEvent(new Event('online')); window.letGo(); });
+    else {
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => window.letGo());
+    }
+    await until(async () => (await items(page, 'waiting')).includes(1), 3000, 'it is seen');
+  });
+}
+
 test('R5.i, R5.m: a tab that the phone stopped saves an old copy late: the issue that waits again is there at the next start', async (b, fake) => {
   const { page: one, ctx } = await inList(b, fake, { poll: 60000 });
   const two = await ctx.newPage();
