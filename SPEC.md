@@ -213,7 +213,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   template. Only an answer of the person starts the count of the reworks again, or ends a question of the tool; a plain comment does neither. At most `max_workers` cards wait for a rework at once, the one that most
   others wait for first.
   A round starts `flow-merge` again only where such a card has changed since the last look, or the settings, the workflows
-  or the tool on the base, or a repository variable `FLOW_<NAME>`; and each
+  or a tool that the project holds, or a repository variable `FLOW_<NAME>`; and each
   hour while an output with its yes waits.
   The tool merges only the commit that the hand-in before the yes names, by its pull request. One merge at a time: it
   merges the newest base into the branch, runs `runner_check` on exactly that commit, reports each green job as a status of
@@ -430,10 +430,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them from the current folder up to the top of the Git tree. (UC9)
 - d. `setup` walks the person through GitHub (labels, the workflow) and the Claude sign-in for the runner, and
   checks each step. (UC9)
-- e. A session downloads no tool. `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
-  integrator and the workers run it there. The jobs of the workflows run the same file, from the default branch: a pull request that
-  changes it changes no job before it is merged, and such a change always waits for the person. `setup` says when the project's file is older than the one that runs: by its
-  version, then by the commit it was built from. It never puts an older file over a newer one. (UC6, UC9)
+- e. No project holds the tool (24 Dec: "Why put flows tool file everywhere? Only put the config and tell the agent to use the file from flow itself or pull it once. No need to
+  have it in multiple vcs"). A project holds its settings, the workflows and the files of its sessions. A job takes the tool from se-flow's dev address when it starts, and stops where
+  that gives no `flow.html`. A session pulls it once, when its server starts, into a place of its machine outside every project; where it cannot, it runs the copy of before and says
+  how old that is, and without a copy it refuses. A copy that a project of before holds goes on to work, and `setup` says that it can go. (UC6, UC9)
 - f. `setup --write` writes what the three agents of a project need: the server in `.mcp.json`, one agent file for each, and in
   `.claude/settings.json` an allow rule for each tool of the flow and each session tool their steps name (none for the end of a session), and a deny rule for
   each command that is the person's act. It allows no program with a wildcard. It merges: what it did not write stays, but for

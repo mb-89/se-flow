@@ -6,7 +6,7 @@ const def = require('./definition.js');
 // The version of the loader contract this file meets (contract/flow.cue #Manifest.loader).
 const LOADER = 1;
 
-// Where a project keeps the file for its sessions (src/node/toolfile.js writes and checks it).
+// Where a project of before keeps the file for its sessions (src/node/toolfile.js). Setup puts it nowhere any more (src/node/pulled.js).
 const FILE = '.flow/flow.html';
 
 // The tool as an MCP server (SPEC R8.d): its name in .mcp.json, and the full name of a command's tool there.

@@ -119,7 +119,7 @@ test('R7.h, R4.b: a build crosses as commits: the hand-in pushes them and opens 
       const run = await start(text, world, { agent: `git branch --show-current > "$OUT/report.md"\n${COMMIT}cp .flow-runner/in/card.md "$OUT/card.md"` });
       assert.deepStrictEqual(world.refused, [], JSON.stringify(run.jobs));
       const files = sh(['ls-tree', '-r', '--name-only', BRANCH], world.git).split('\n');
-      assert.deepStrictEqual(files, ['.flow/flow.html', 'README.md', 'design.txt', 'src/count.txt']);
+      assert.deepStrictEqual(files, ['README.md', 'design.txt', 'src/count.txt']);
       assert.strictEqual(sh(['log', '-1', '--format=%s', BRANCH], world.git), 'Count');
       assert.ok(world.calls.some((c) => c.startsWith('POST pulls')), last(world));
       assert.ok(world.calls.some((c) => c === 'POST actions/workflows/check.yml/dispatches'));

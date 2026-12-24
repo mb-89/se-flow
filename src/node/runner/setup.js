@@ -11,7 +11,6 @@ const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
 const { ways } = require('./ways.js');
-const { FILE } = require('../../manifest.js');
 const sessions = require('../sessions.js');
 const yaml = require('../../yaml.js');
 
@@ -86,13 +85,12 @@ async function baseStep(s, { root, gh, write }) {
 }
 
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
-// `tool`: the flow.html that runs, or null from the sources.
-async function walk({ root, repo, gh, write = false, tool = null, signedIn = null }) {
+async function walk({ root, repo, gh, write = false, signedIn = null }) {
   const steps = [];
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes ${FILE} of the default branch when it starts, the same file that the sessions run: a new version comes in as one commit, and the workflows need no update. A pull request that changes it changes no job before it is merged.`);
+  file.says.push(`Each job of the workflows takes the newest tool from ${workflows.DEV_URL} when it starts, as the sessions do: a new version comes in by itself, and the project commits nothing for it. Where the address cannot be read, the job stops.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const id of ['trace', 'agent_setup']) {
@@ -101,7 +99,7 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   const loaded = project.load(root);
   if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }
 
-  Object.assign(step('tool', 'The file of the sessions'), toolfile.look({ root, running: tool, write, dev: workflows.DEV_URL }));
+  Object.assign(step('tool', 'Where the tool is'), toolfile.look({ root, dev: workflows.DEV_URL }));
 
   const wf = step('workflows', 'The workflows');
   for (const [rel, text] of Object.entries(files(values))) {

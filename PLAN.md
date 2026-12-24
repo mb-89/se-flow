@@ -40,19 +40,18 @@ Then:
 | Card | What | Waits for |
 |---|---|---|
 | B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, the Pages workflow for `dev/` and `release/` (see "Hosting"), `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
-| B2 SE switches over | SE's link uses se-flow's dev file; its runner and its sessions run the copy `setup` puts there; SE's own rules come in as settings (below) | B1 |
+| B2 SE switches over | SE's link uses se-flow's dev file; its runner and its sessions run that file too; SE's own rules come in as settings (below) | B1 |
 | C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
 
 ## How SE switches over (B2)
 
-1. SE's link uses se-flow's dev file (see "Hosting"). SE's sessions and the jobs of its workflows run the file in SE,
-   `.flow/flow.html` of its default branch, so nothing is downloaded when they start and no two tools work in one project (22 Dec);
-   `setup` says when it is older, and `setup --write` renews it. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
+1. SE's link uses se-flow's dev file (see "Hosting"). SE's sessions and the jobs of its workflows take that file too when they start,
+   and SE holds no copy (24 Dec). The copy that SE has goes on to work until `setup --write` has run there; `setup` says that it can go. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
 2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
    that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
    refuses a card the query refuses.
-3. The runner workflow and the gate in SE are the ones `node flow.html setup` writes. The workflow takes the file
-   of the default branch when it starts.
+3. The runner workflow and the gate in SE are the ones `node flow.html setup` writes. The workflow takes the tool
+   from se-flow when it starts.
 4. SE's link to the cockpit is `https://mb-89.github.io/se-flow/dev/#repos=mb-89/SE`. The old address in SE's Pages
    forwards there. The token and the saved cards stay: all of `mb-89.github.io` is one origin.
 5. For one day both run: the old runner is off, the new one is on, and the old page stays at its address for

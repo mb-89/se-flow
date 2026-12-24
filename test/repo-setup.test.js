@@ -11,7 +11,6 @@ const github = (over = {}) => {
   const all = Object.assign({
     '': { private: false, has_issues: true, default_branch: 'main' },
     '/contents/.github/workflows': files.concat('check.yml').map((name) => ({ name })),
-    '/contents/.flow': [{ name: 'flow.html' }],
     '/labels?per_page=100': parts.labelsOf().map((l) => ({ name: l.name })),
     '/rules/branches/main': [{ type: 'pull_request' }, { type: 'required_status_checks' }],
   }, over);
@@ -28,10 +27,10 @@ test('R5.r: a repository that has everything: each step the page can see is done
   assert.strictEqual(s.actions.links[0].href, 'https://github.com/acme/new/settings/actions');
 });
 
-test('R5.r: what is missing is named: workflows, the tool, labels; a rule is no part of it, for it may be left out', async () => {
-  const { f, s } = await of({ '/contents/.github/workflows': files.slice(0, 2).map((name) => ({ name })), '/contents/.flow': 404, '/labels?per_page=100': [{ name: 'SE:Package' }], '/rules/branches/main': [] });
+test('R5.r: what is missing is named: workflows, labels; a rule is no part of it, for it may be left out', async () => {
+  const { f, s } = await of({ '/contents/.github/workflows': files.slice(0, 2).map((name) => ({ name })), '/labels?per_page=100': [{ name: 'SE:Package' }], '/rules/branches/main': [] });
   const n = parts.labelsOf().length - 1;
-  assert.deepStrictEqual(missing(f), ['2 of 4 workflows', 'the file .flow/flow.html', n + ' labels']);
+  assert.deepStrictEqual(missing(f), ['2 of 4 workflows', n + ' labels']);
   assert.deepStrictEqual([s.files.done, s.labels.done, s.rule.done], [false, false, false]);
   assert.strictEqual(f.labels.length, n, 'GitHub sees no difference between capital and small letters in a label');
   assert.match(s.files.copy, /setup --write --repo acme\/new/);
@@ -45,7 +44,7 @@ test('R5.r: a project with more than a hundred labels is read to the end', async
 });
 
 test('R5.r: a token that may not read the files: not seen is not missing, and it is said', async () => {
-  const { f, s } = await of({ '': { private: true, has_issues: true, default_branch: 'main' }, '/contents/.github/workflows': 403, '/contents/.flow': 403, '/rules/branches/main': 403 }, { token: '…abcd' });
+  const { f, s } = await of({ '': { private: true, has_issues: true, default_branch: 'main' }, '/contents/.github/workflows': 403, '/rules/branches/main': 403 }, { token: '…abcd' });
   assert.deepStrictEqual(missing(f), ['a right of the token to read its files']);
   assert.deepStrictEqual([s.token.done, s.files.done, s.rule.done], [true, null, null]);
   assert.match(s.token.says.join(' '), /…abcd/);

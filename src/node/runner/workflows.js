@@ -1,6 +1,6 @@
 // The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues
 // (card A3's gate), and the merge. They are thin and stable (the person, 21 Dec: an
-// update of se-flow needs no change in the repositories): each takes flow.html from the project and hands its
+// update of se-flow needs no change in the repositories): each takes flow.html from se-flow and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the
 // permissions and the secrets. The repository variables come in whole, as VARS. No setting changes a file, so these
@@ -13,14 +13,14 @@ const { IDENTITY } = require('./event.js');
 // se-flow's dev file (PLAN.md "Hosting"), and where a job keeps its copy of the tool: outside the project's checkout.
 const { DEV_URL, WORKFLOWS } = require('../../parts.js');
 const FLOW = '.flow-tool/flow.html';
-const { FILE: FILE_OF_PROJECT } = require('../../manifest.js');
+const { MARK } = require('../pulled.js');
 
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
 const RETIRED = ['flow-doorbell.yml', 'flow-next.yml'];
 
 const HEAD = (what) => `# ${what}
 # Written by \`node flow.html setup\`, the same for every project. It stays as it is: every rule, step and setting lives
-# in .flow/flow.html of the default branch, which the job takes when it starts (node flow.html help; node flow.html settings).`;
+# in the tool of se-flow, which the job takes when it starts (node flow.html help; node flow.html settings).`;
 
 // The person's wish for one run: the high mark of their queue holds no design back (SPEC R6.d).
 const LIFT = `      lift:
@@ -30,16 +30,15 @@ const LIFT = `      lift:
         type: boolean
 `;
 
-// The tool of the job is the one of the project's default branch, which its sessions run too (src/manifest.js FILE), so no two tools work in
-// one project. Its checkout names that branch, so a pull request that changes the file changes no job before it is merged. The copy is
-// made before anything else runs, and stands outside the checkout.
+// The tool of the job is se-flow's own, the same that the sessions pull (SPEC R9.e): no project holds a copy. Where it cannot be had the job stops, and
+// nothing else runs. It stands outside the checkout, which names the default branch, so a pull request changes no job before it is merged.
 const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Take the project's flow.html
+      - name: Take flow.html from se-flow
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          cp "$FLOW_PROJECT/${FILE_OF_PROJECT}" "$FLOW" || { echo "::error::${FILE_OF_PROJECT} is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }
+          curl -fsSL --proto '=https' --retry 3 --max-time 120 -o "$FLOW" ${DEV_URL} && grep -q '${MARK}' "$FLOW" || { echo "::error::${DEV_URL} gave no flow.html; expected the tool of se-flow; remedy: run the job again, and open that address where it stays so"; exit 1; }
           node "$FLOW" help > /dev/null
 `;
 const REF = '          ref: ${{ github.event.repository.default_branch }}\n';

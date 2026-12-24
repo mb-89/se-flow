@@ -1,4 +1,4 @@
-// The file of the sessions (SPEC R9.e): setup puts the tool into the project, and says when it is older.
+// The tool file (SPEC R9.d, R9.e): what it says of itself, and the copy that a project of before still holds.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -18,58 +18,33 @@ function project(running, there) {
   const file = path.join(tmp(), 'flow.html');
   fs.writeFileSync(file, running);
   if (there != null) { fs.mkdirSync(path.join(root, '.flow')); fs.writeFileSync(path.join(root, FILE), there); }
-  const look = (write) => toolfile.look({ root, running: file, write, dev: 'https://dev/' });
-  return { root, file, look, now: () => fs.readFileSync(path.join(root, FILE), 'utf8') };
+  return { root, file, now: () => fs.readFileSync(path.join(root, FILE), 'utf8') };
 }
 const D1 = '2026-12-20T10:00:00Z', D2 = '2026-12-21T10:00:00Z';
 
-test('R9.e: setup --write puts the file that runs into the project, with its version; the check then says it is the same', () => {
+test('R9.e: setup puts no tool into a project; a copy of before goes on to work, and setup says that it can go', () => {
   const root = tmp();
   spawnSync('git', ['init', '-q', root]);
   const run = (...a) => {
     const r = spawnSync(process.execPath, [HTML, 'setup', '--root', root, '--repo', 'o/r', '--json', ...a], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
     assert.strictEqual(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout).steps.find((s) => s.id === 'tool');
+    return Object.fromEntries(JSON.parse(r.stdout).steps.map((s) => [s.id, s]));
   };
-  const first = run();
-  assert.deepStrictEqual([first.status, fs.existsSync(path.join(root, FILE))], ['todo', false]);
-  assert.match(first.says[0], /\.flow\/flow\.html is missing; setup --write puts this one there/);
-  const wrote = run('--write');
-  assert.strictEqual(wrote.status, 'wrote');
-  assert.match(wrote.says[0], /written, version \d+\.\d+\.\d+.*Commit it/);
-  assert.ok(fs.readFileSync(path.join(root, FILE)).equals(fs.readFileSync(HTML)), 'byte for byte');
-  assert.strictEqual(run().status, 'ok');
-  // The project's file is the whole tool.
-  const how = spawnSync(process.execPath, [FILE, 'how', 'agent'], { cwd: root, encoding: 'utf8' });
-  assert.match(how.stdout, /mcp__flow__claim: node \.flow\/flow\.html claim <n>/);
-  const own = spawnSync(process.execPath, [FILE, 'setup', '--repo', 'o/r', '--json'], { cwd: root, encoding: 'utf8', env: { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '' } });
-  assert.match(JSON.parse(own.stdout).steps.find((s) => s.id === 'tool').says.join(' '), /It is the one that runs, so setup cannot say whether there is a newer one/);
-});
-
-test('R9.e: setup says when the project\'s file is older: by its version, then by the commit it was built from', () => {
-  for (const [there, running] of [[page('0.1.0', D2), page('0.2.0', D1)], [page('0.9.0', D1), page('0.10.0', D1)], [page('0.1.0', D1), page('0.1.0', D2)], [page('0.1.0', null), page('0.1.0', D1)]]) {
-    const p = project(running, there);
-    const s = p.look(false);
-    assert.strictEqual(s.status, 'todo');
-    assert.match(s.says[0], /is version .*: older than the one that runs/);
-    assert.strictEqual(p.now(), there, 'the check writes nothing');
-    assert.strictEqual(p.look(true).status, 'wrote');
-    assert.strictEqual(p.now(), running);
-  }
-});
-
-test('R9.e: setup --write never puts an older file over a newer one, and replaces what it cannot order or read', () => {
-  const p = project(page('0.1.0', D1), page('0.1.0', D2));
-  const s = p.look(true);
-  assert.strictEqual(s.status, 'todo');
-  assert.match(s.says[0], /newer than the one that runs .* so setup leaves it. Remedy: run setup with node \.flow\/flow\.html setup/);
-  assert.strictEqual(p.now(), page('0.1.0', D2));
-  const other = project(page('0.1.0', D1), page('0.1.0', D1, 'x'));
-  assert.match(other.look(false).says[0], /is another build of version 0\.1\.0/);
-  assert.strictEqual(other.look(true).status, 'wrote');
-  const no = project(page('0.1.0', D1), 'not it');
-  assert.match(no.look(false).says[0], /is no flow\.html/);
-  assert.strictEqual(toolfile.look({ root: p.root, running: null, dev: '' }).status, 'unknown', 'from the sources there is no file to copy');
+  assert.strictEqual(run('--write').tool.status, 'ok');
+  assert.ok(!fs.existsSync(path.join(root, FILE)));
+  // A project as SE is today: its server runs the file, and so do its sessions until setup has written here.
+  fs.copyFileSync(HTML, path.join(root, FILE));
+  const mcp = path.join(root, '.mcp.json'), before = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'], timeout: 5 };
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { flow: before } }));
+  assert.match(spawnSync(process.execPath, [FILE, 'how', 'agent'], { cwd: root, encoding: 'utf8' }).stdout, /mcp__flow__claim: node \.flow\/flow\.html claim <n>/);
+  const { tool, sessions } = run();
+  assert.strictEqual(tool.status, 'todo');
+  assert.match(tool.says.join(' '), /\.flow\/flow\.html can go: once .*Remedy: git rm \.flow\/flow\.html.*Until then all goes on with it/);
+  assert.match(sessions.says[0], /setup --write has the server flow pull the tool from se-flow/);
+  run('--write');
+  const now = JSON.parse(fs.readFileSync(mcp, 'utf8')).mcpServers.flow;
+  assert.deepStrictEqual([now.args[0], now.args[2], now.timeout], ['-e', 'mcp', 5]);
+  assert.ok(fs.existsSync(path.join(root, FILE)), 'setup removes nothing');
 });
 
 test('R6.e: the tool that runs is old where the base holds another one; any other file, and no answer, say nothing', async () => {
@@ -110,25 +85,13 @@ test('R9.d: a build names itself, so two builds of one version are told apart, i
 test('R9.d: a job says that it runs another tool than the sessions of the project', () => {
   const says = (jobs, sessions) => { const p = project(jobs, sessions); return toolfile.differ(p.root, p.file); };
   assert.strictEqual(says(page('0.1.0', D1), page('0.1.0', D1)), '');
-  assert.strictEqual(says(page('0.1.0', D1), null), '', 'setup names a project without the file');
-  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*setup --write, and commit the workflows/);
+  assert.strictEqual(says(page('0.1.0', D1), null), '', 'a project without the file');
+  assert.match(says(page('0.1.0', D2), page('0.1.0', D1)), /run a newer flow\.html \(version 0\.1\.0, with no build named\) than the sessions.*remedy: .*setup --write, commit what it writes, and git rm \.flow\/flow\.html/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D2)), /run an older/);
   assert.match(says(page('0.1.0', D1), page('0.1.0', D1, 'x')), /run another/);
 });
 
-test('R9.e: a .gitignore that leaves the file out is named, for then no session gets it', () => {
-  const p = project(page('0.1.0', D1), page('0.1.0', D1));
-  spawnSync('git', ['init', '-q', p.root]);
-  assert.strictEqual(p.look(false).status, 'ok');
-  fs.writeFileSync(path.join(p.root, '.gitignore'), 'flow.html\n');
-  const s = p.look(false);
-  assert.strictEqual(s.status, 'todo');
-  assert.match(s.says.join(' '), /remedy: add the line !\.flow\/flow\.html to \.gitignore/i);
-  fs.appendFileSync(path.join(p.root, '.gitignore'), `!${FILE}\n`);
-  assert.strictEqual(p.look(false).status, 'ok', 'the remedy works');
-});
-
-test('R9.e: the worker and the integrator run the project\'s file and download none', () => {
+test('R9.e: the worker and the integrator call the server and download nothing', () => {
   for (const role of ['agent', 'integrator']) {
     const text = roles.text(roles.how(role, settings, 'o/r'));
     assert.match(text, /The flow is the MCP server flow of the project's \.mcp\.json: call its tools .* and download no file/, role);

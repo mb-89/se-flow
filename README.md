@@ -3,7 +3,7 @@
 se-flow runs the work of a project that keeps its work as GitHub issues. People and agents put work in, pull it,
 push it back and review it, all through one tool. The tool is one HTML file, `flow.html`: a page in the browser, and
 commands with `node flow.html <command>`. The workflows of a project take the newest file from
-<https://mb-89.github.io/se-flow/dev/> each time they run; its sessions run the project's own copy, `.flow/flow.html`.
+<https://mb-89.github.io/se-flow/dev/> each time they run, and its sessions when they start. No project holds a copy.
 
 Ask the tool, not this page, for any rule: `node flow.html help` lists the commands, `node flow.html how <role>` gives
 a role's steps (`person`, `dispatcher`, `integrator`, `agent`, `runner`), and `node flow.html settings` gives
@@ -80,13 +80,13 @@ nothing until you add `--write`.
 1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` in a folder outside the project, and run its
    `setup` in the project.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-merge.yml`, puts the tool at `.flow/flow.html`,
-   and makes the labels. Commit these files. The integrator and the workers run the tool from there, so no session
-   downloads it. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-merge.yml` and the files of the sessions,
+   and makes the labels. Commit these files. The tool itself stays out of the project: each session pulls it into `~/.cache/se-flow/flow.html` when it starts, and each job takes
+   it when it begins, so a new version comes in by itself. Does the project hold `.flow/flow.html` from before? `setup` says that it can go. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
    `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,
    such as URLs and identifiers, are repository variables (`FLOW_<NAME>` for a setting), so a fork or a clone does not
-   carry them; secrets are repository secrets. The jobs of the workflows run `.flow/flow.html` of the default branch, as the sessions do. `node flow.html settings` lists every setting and where its value
+   carry them; secrets are repository secrets. `node flow.html settings` lists every setting and where its value
    comes from.
 4. **The sign-in for the API box:** either a key (the repository secret `ANTHROPIC_API_KEY`) or GitHub's identity
    token (the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`). `setup` says where
@@ -134,7 +134,7 @@ What no file of the project can take away, and what you do about it:
 - **The mode.** A session you start yourself is in the mode you pick. Pick Auto: Claude Code ignores `defaultMode: auto` in a project's settings. The sessions that agents start are in
   Auto mode already.
 - **One repository.** A session with several repositories, or one to which you add a second, loads no `.mcp.json`, so it has no flow tool. So does a thread of a project on claude.ai. The dispatcher works there
-  from the shell: `node <checkout>/.flow/flow.html how dispatcher` finds its project by the file. Nothing tells a plain session so, unless SE is installed: say "Run that command and follow it".
+  from the shell: `curl -fsSL --create-dirs -o ~/.cache/se-flow/flow.html https://mb-89.github.io/se-flow/dev/`, then `FLOW_PROJECT=<checkout> node ~/.cache/se-flow/flow.html how dispatcher`. Nothing tells a plain session so, unless SE is installed: say "Run these commands and follow them".
 - **The first merge.** Until a merge has worked once, look at what `setup` says of its rules: a rule of the branch that the job cannot meet makes each output wait for you.
 
 ## For the people who build se-flow

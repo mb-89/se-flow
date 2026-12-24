@@ -143,7 +143,7 @@ test('R6.e, R6.g: a session whose tool is older than the one on the base starts 
   h.notes.get(1).push(claimed('session:session_a'));
   const r = await go();
   assert.deepStrictEqual([r.start, r.waits], [[], '1 more card(s) wait for the new integrator.']);
-  assert.strictEqual(r.then, 'The tool on trunk is newer than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.');
+  assert.strictEqual(r.then, 'There is a newer tool than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.');
   assert.deepStrictEqual(asked, ['trunk', 'trunk', 'trunk']);
 });
 

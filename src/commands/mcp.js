@@ -8,6 +8,7 @@ const readline = require('readline');
 const cache = require('../node/cache.js');
 const { ownerHere } = require('../node/act.js');
 const { asRun, running } = require('../node/toolfile.js');
+const { old } = require('../node/pulled.js');
 
 // The protocol's revisions this server speaks, newest first; the handshake is the same in all of them.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -59,7 +60,7 @@ async function answer(m, at = {}) {
   if (m.method === 'ping') return ok({});
   if (m.method === 'initialize') {
     const { name, version, build } = require('../version.js');
-    return ok({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: { listChanged: true } }, serverInfo: { name, version: `${version}+${build}` }, instructions: HOW });
+    return ok({ protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: { listChanged: true } }, serverInfo: { name, version: `${version}+${build}` }, instructions: [HOW, old()].filter(Boolean).join(' ') });
   }
   if (m.method === 'tools/list') return ok({ tools: tools.list({ role: at.role, repo: repoHere() }).map(({ command, ...t }) => t) });
   if (m.method === 'tools/call') {
@@ -86,6 +87,7 @@ module.exports = {
     running(require('../node/project.js').find().root || process.cwd());
     process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
     require('../node/calls.js').self.door = 'mcp';
+    if (old()) console.error(`flow: ${old()}`);
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
     const at = { role: role || kept.get(), changed: () => { kept.set(at.role); say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); } };

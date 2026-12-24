@@ -40,7 +40,7 @@ test('R6.e: how dispatcher: free for the person, one visible integrator for each
     /5\. Only for each repository that has work: wake its integrator/,
     /Did the person say something else about its timer\? Add it to the message or to the prompt, in their words/,
     /send_message "There is work: do a round\. Report to me from now on\." None on any page\? mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source, .*permission_mode auto/,
-    /One that says that the tool on the base is newer than its own is done too: start a new one, which it replaces/,
+    /One that says that there is a newer tool than its own is done too: start a new one, which it replaces/,
     /mcp__flow__new with attach puts a find on an open card that it fits/,
     /which issues wait for them in the cockpit, with its link\. End your turn, so you are free \(your last message is this report itself, never a word that it comes; /,
     /https:\/\/mb-89\.github\.io\/se-flow\/dev\/#repos=mb-89\/SE/,
@@ -92,7 +92,7 @@ test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the ro
     /its workers are yours, the sessions titled worker mb-89\/SE#<n> that are not archived\. Name each to the first round in started, as <n>=<session id>/,
     /A fault you find yourself is no work of yours: tell it too, and the dispatcher attaches it to an open card or writes one/,
     /archiving a worker \(archive_session\), or the tool is missing: say once/,
-    /Where "then" says that the tool on the base is newer, .*send_message to the dispatcher, and do no more rounds/,
+    /Where "then" says that there is a newer tool, .*send_message to the dispatcher, and do no more rounds/,
     /mcp__flow__round with what "then" names: started and ended, each as <card>=<session id>, and wait/);
 });
 
