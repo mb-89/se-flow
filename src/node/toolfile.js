@@ -61,8 +61,9 @@ async function isOld({ api, save }, repo, ref, root) {
   try {
     const there = (await api('GET', `repos/${repo}/contents/${folder}?ref=${encodeURIComponent(ref)}`)).find((f) => f.name === name);
     if (save) save();
-    return !!there && there.sha !== mine;
-  } catch (e) { return false; }
+    // The project holds none any more: its next session takes the newest from se-flow.
+    return !there || there.sha !== mine;
+  } catch (e) { return e.status === 404; }
 }
 
 // What a job says, which takes the tool from se-flow, where the project still holds another one for its sessions, or ''. It names both builds.
