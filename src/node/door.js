@@ -62,8 +62,12 @@ function refused(who, r, text) {
 // Until when the calls of this process have their answer, in ms; the caller of a tool hears nothing later (round.js). A wait that goes
 // past it is not begun, and a call gets no more time than is left.
 let until = Infinity;
+// When the call of a tool that runs now came in, in ms: it may have waited for another one, and who called counts from there (mcp.js).
+let called = 0;
+const cameAt = (ms) => { called = ms; };
+const came = () => called || Date.now();
 async function within(s, work) {
-  until = Date.now() + s * 1000;
+  until = came() + s * 1000;
   try { return await work(); } finally { until = Infinity; }
 }
 const leftS = () => Math.max(1, Math.ceil((until - Date.now()) / 1000));
@@ -203,4 +207,4 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   return api;
 }
 
-module.exports = { within, send, again, github, GITHUB_VERSION };
+module.exports = { within, cameAt, came, send, again, github, GITHUB_VERSION };

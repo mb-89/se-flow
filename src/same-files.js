@@ -2,7 +2,8 @@
 // `where`, and neither waits for the other. Only whole files count: a folder stands in most issues and says nothing.
 // Shared: runs in node and in the browser.
 //
-//   filesOf(plan)  the files that the builds of the plan's own repository name: [{ path, since: when the card was made }]
+//   filesOf(plan)  the files that the builds of the plan's own repository name: [{ path, since: when the card was made }], but for the
+//                  files that a build will make: nothing was moved there
 //   sameFiles(plan, shared, names)  [{ file, repo, pair: [ref, ref] }], by file. shared: the files in which parts only register themselves; names: a Map of a file
 //                  of the plan's own repository that is not there any more -> its names today (src/moved.js)
 'use strict';
@@ -12,7 +13,7 @@ const { reworkPhase } = require('./engine.js');
 const isFile = (path) => /\.[^/.]+$/.test(path);
 const builds = (c) => c.kind === 'card' && c.open && (['input-blessed', 'build'].includes(c.state) || (c.state === 'sent-back' && reworkPhase(c) === 'build'));
 
-const filesOf = (plan) => [...plan.cards.values()].filter(builds).flatMap((c) => placesOf(c).filter((p) => isFile(p.path) && (p.repo || plan.home) === plan.home).map((p) => ({ path: p.path, since: c.createdAt })));
+const filesOf = (plan) => [...plan.cards.values()].filter(builds).flatMap((c) => placesOf(c).filter((p) => !p.made && isFile(p.path) && (p.repo || plan.home) === plan.home).map((p) => ({ path: p.path, since: c.createdAt })));
 
 function sameFiles(plan, shared = [], names = new Map()) {
   const by = new Map();

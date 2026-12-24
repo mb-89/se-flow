@@ -48,16 +48,18 @@ function open(opts) {
   const u = !opts.now && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? lastHour().rates.core : null;
   copy.spared = !inTime && u && u.used >= SHARE ? u : null;
   copy.fresh = (inTime && by.who === who) || !!copy.spared;
-  if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh });
   const api = github.restApi(() => { token = token || tokens.need(); return token; }, { cache: copy, who, now: opts.now });
-  return { repo, api, stats: api.stats, copy, save: () => copy.save() };
+  // Whose read it is stands in the copy once that read has come to its end. `mine`: no answer in it is of another token.
+  const signed = () => { if (by.who !== who || (gh && gh !== by.gh)) copy.set(BY, null, { who, gh }); };
+  return { repo, api, stats: api.stats, copy, signed, mine: !by.who || by.who === who, save: () => copy.save() };
 }
 
 async function cardsFor(opts, src = open(opts)) {
   const { copy } = src;
   const at = copy && copy.fresh ? copy.at : Date.now();
-  const out = await github.read(src.repo, src.api);
-  if (copy) copy.save(at);
+  // A read that is cut keeps the answers it has, under the old time: the next one asks for the rest alone.
+  const out = await github.read(src.repo, src.api).catch((e) => { if (copy && src.mine) copy.save(); throw e; });
+  if (copy) { src.signed(); copy.save(at); }
   if (copy && !copy.fresh) cache.waiting(src.repo, at, waitingIn(out.plan).map((c) => ({ card: c.ref, state: c.state })));
   return Object.assign(out, { stats: src.stats, save: src.save, age: Math.round((Date.now() - at) / 1000), copied: !!copy && copy.fresh, spared: copy && copy.spared ? spare(copy.spared) : '' });
 }

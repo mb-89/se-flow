@@ -320,3 +320,30 @@ test('R6.e, R6.g, R5.o: a closed issue that keeps its label is open work for no 
   const { candidates } = require('../src/node/runner/merge.js');
   assert.deepStrictEqual(await candidates({ api: async () => closed }, 'o/r'), []);
 });
+
+test('R8.d, R6.g: a call that waits behind a long one gets an answer that names it, and does nothing; its time counts from when it came', async () => {
+  const { inTurn } = require('../src/commands/mcp.js');
+  const door = require('../src/node/door.js');
+  const [out, ran, timers] = [[], [], []];
+  let t = 1000, end;
+  const run = async (m) => { ran.push([m.id, door.came()]); if (m.id === 1) await new Promise((r) => { end = r; }); return { id: m.id, ok: true }; };
+  const turn = inTurn({ run, say: (x) => out.push(x), now: () => t, after: (ms, f) => { const x = { at: t + ms, f }; timers.push(x); return () => { x.f = null; }; } });
+  const pass = async (ms) => { t += ms; for (const x of timers) if (x.f && x.at <= t) { const f = x.f; x.f = null; await f(); } await new Promise((r) => { setImmediate(r); }); };
+  const first = turn(call(1, 'push', {}));
+  await pass(0);
+  await pass(20000);
+  turn(call(2, 'round', {}));
+  turn({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+  await pass(30000);
+  assert.deepStrictEqual(out, [], 'it may still come to its turn');
+  const late = turn(call(4, 'look', {}));
+  await pass(10000);
+  assert.match(said(out[0]), /^push has been running for 60 s, .*this call of round did nothing; expected push to end first; remedy: call round again/);
+  assert.deepStrictEqual([out[0].id, out[0].result.isError, out[1]], [2, true, { id: 3, ok: true }]);
+  end();
+  await first; await late;
+  assert.deepStrictEqual(out.slice(2).map((x) => x.id), [1, 4]);
+  assert.deepStrictEqual(ran.map(([id]) => id), [1, 3, 4], 'what was told that it did nothing did nothing');
+  assert.strictEqual(ran[2][1], 51000, 'the time of a call is that at which it came');
+  assert.ok(door.came() >= Date.now() - 1000);
+});

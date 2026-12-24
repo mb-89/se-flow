@@ -15,6 +15,7 @@ const { byId } = require('../named.js');
 const fs = require('fs');
 const path = require('path');
 const cache = require('./cache.js');
+const { came } = require('./door.js');
 const def = require('../definition.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
@@ -164,27 +165,39 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
   return out;
 }
 
-// The names today of the files that the builds name and that were moved since: a Map. One list of all files says which are not there.
-async function newNames({ gh, repo, ref, plan }) {
+// The names today of the files that the builds name and that were moved since: a Map. One list of all files says which are not there. `kept`: what
+// an earlier round found, { tree, names: { path: [names] } }: with the same files nothing was moved since.
+async function newNames({ gh, repo, ref, plan, kept }) {
   const out = new Map(), files = filesOf(plan);
   if (files.length < 2) return out;
-  const { tree, truncated } = (await gh.api('GET', `repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`)) || {};
+  const { sha, tree, truncated } = (await gh.api('GET', `repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`)) || {};
   if (!tree || truncated) return out;
   const there = new Set(tree.map((f) => f.path));
   const request = (m, p) => gh.api(m, `repos/${repo}/${p}`);
-  for (const { path, since } of files) if (!there.has(path) && !out.has(path)) out.set(path, await moved(request, [path], { base: ref, since, there: (f) => there.has(f) }));
+  if (!sha || kept.tree !== sha) Object.assign(kept, { tree: sha, names: {} });
+  const gone = new Map(files.filter((f) => !there.has(f.path)).reverse().map((f) => [f.path, f.since]));
+  // Each answer is kept as it comes, so a round that is cut asks for the rest alone.
+  await github.pool([...gone].filter(([path]) => !kept.names[path]), github.POOL, async ([path, since]) => { kept.names[path] = await moved(request, [path], { base: ref, since, there: (f) => there.has(f) }); });
+  for (const path of gone.keys()) out.set(path, kept.names[path]);
   for (const [path, names] of out) { const now = names.filter((f) => there.has(f)); if (now.length) out.set(path, now); else out.delete(path); }
   return out;
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
+// One round. A round that is cut keeps what GitHub has told it, so the next one asks for the rest alone.
+async function round(o) {
+  let src = null;
+  const deps = Object.assign(Object.create(o.deps), { read: async (...a) => { src = await o.deps.read(...a); return src; } });
+  try { return await oneRound({ ...o, deps }); } finally { if (src && src.save) src.save(); }
+}
+
+async function oneRound({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
   // `named`: what `again` named, until a round has read the cards. `lost`: the sessions that ended with no claim, by card.
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
-  const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, joiner: null, unjoined: {}, heard: null, red: [], ...store.get() };
+  const t0 = clock.now ? clock.now() : came();
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, joiner: null, unjoined: {}, heard: null, red: [], moved: {}, ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
@@ -445,7 +458,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is
   // named before both run (src/same-files.js). Nothing holds it longer: the merge takes the newest base.
   const refs = new Set(cards.map((c) => c.ref));
-  const meet = sameFiles(src.plan, listOf(settings.shared_files), await newNames({ gh, repo, ref: settings.runner_base || ref, plan: src.plan })).filter((m) => m.pair.some((r) => refs.has(r)));
+  const meet = sameFiles(src.plan, listOf(settings.shared_files), await newNames({ gh, repo, ref: settings.runner_base || ref, plan: src.plan, kept: st.moved }).finally(() => keep({ moved: st.moved }))).filter((m) => m.pair.some((r) => refs.has(r)));
   const [begins, second] = [new Set(), []];
   for (const x of want) {
     const { ref: own } = by.get(x.number);
@@ -574,8 +587,6 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: `its ${HELP[s.look]} is over: it holds no card, and has no work to keep, whatever its list says` }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
-  // The comments that this round read are the next one's too.
-  if (src.save) src.save();
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, red: cut || !seen.red ? st.red : seen.red.map((x) => x.id), ...(cut ? { began: [...st.began, ...done] } : {}) });
   // An agent tells the person what stands here, so each issue has its id.
   const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));

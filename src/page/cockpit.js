@@ -445,15 +445,29 @@ function startCockpit() {
   // answers, so open items come in small pages: the first rows show sooner. Closed items only count; they come last,
   // 100 to a page. A page costs one point of the rate.
   const PAGE_SIZE = { open: 25, closed: 100 };
+  // A list that breaks off goes on at the page that did not come: `st.first` holds its next page, '' at its end, and the items that came.
   async function readList(repo, state, label) {
-    let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE + (label ? ',' + label : '')) + '&state=' + state + '&per_page=' + (label ? 100 : PAGE_SIZE[state]);
+    const at = rs(repo).first = rs(repo).first || { next: {}, seen: new Set(), again: false };
+    const name = state + ' ' + (label || '');
+    let p = at.next[name];
+    if (p) at.again = true;
+    if (p === undefined) p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE + (label ? ',' + label : '')) + '&state=' + state + '&per_page=' + (label ? 100 : PAGE_SIZE[state]);
     while (p) {
       const r = await gh(p);
       merge(repo, r.data);
+      for (const i of r.data) at.seen.add(keyOf(repo, i.number));
       rs(repo).conn = 'ok';
       renderSoon();
-      p = nextLink(r.link);
+      p = at.next[name] = nextLink(r.link) || '';
     }
+  }
+  // The first read has every page. What the page had from before, and no list named, is gone. Between two tries a card may have moved to a page
+  // that was read already: then the whole list is asked once more, by the next poll.
+  function firstDone(repo) {
+    const st = rs(repo), { seen, again } = st.first;
+    for (const [k, i] of [...issues]) if (i._repo === repo && !seen.has(k)) issues.delete(k);
+    st.listAt = again ? 0 : Date.now();
+    st.first = null;
   }
   // The connection: one head probe. Its ETag is the base of the polls; a change after it shows in the next poll.
   async function probe(repo) {
@@ -472,13 +486,11 @@ function startCockpit() {
   }
   async function readRepo(repo) {
     const st = rs(repo);
-    for (const k of [...issues.keys()]) if (issues.get(k)._repo === repo) issues.delete(k);
-    st.pages = null;
     if (!st.headEtag) { await probe(repo); if (st.error) return; }
     // Open packages only: done work is out of sight (CP1.3).
     await Promise.all([LABEL['wait-input'], LABEL['wait-output']].map((l) => readList(repo, 'open', l)));
     await readList(repo, 'open');
-    st.listAt = Date.now();
+    firstDone(repo);
     await readChanges(repo);
     await readCalibration(repo);
     st.read = true;
@@ -624,7 +636,7 @@ function startCockpit() {
       await each('open', [LABEL['wait-input'], LABEL['wait-output']]);
       await each('open');
       // What changed while the lists were read (its ETag is the base of the polls), and the calibration file.
-      for (const repo of ok) rs(repo).listAt = Date.now();
+      for (const repo of ok) if (!rs(repo).error) firstDone(repo);
       await Promise.all(ok.filter((repo) => !rs(repo).error).map((repo) => Promise.all([readChanges(repo), readCalibration(repo)])));
       for (const repo of ok) if (!rs(repo).error) rs(repo).read = true;
       await fillDetails(true);

@@ -39,14 +39,19 @@ const { ways, refusesWay } = require('./ways.js');
 const state = (id) => def.states.find((s) => s.id === id);
 const DONE = state('done').labels;
 const WAITS = state('wait-output').labels;
+const HOUR = 3600000;
+const at = (x) => Date.parse(x.created_at || '') || 0;
+// GitHub ends a job after six hours: a run that has waited longer is lost, and holds up nothing.
+const LOST_H = 7;
 // How often one card starts again because the base moved, before the next round takes it.
 const MOVES = 5;
 const POLL_S = 20;
 const CHECK_MIN = 120;
 // How long GitHub has to start the failed jobs of a run once more; after that the first word of the run counts.
 const AGAIN_MIN = 10;
-// A look takes no new card after this long: GitHub ends a job after six hours.
-const LOOK_MIN = 200;
+// A look takes no new card after LOOK_MIN, and waits for no check after END_MIN: GitHub ends a job after six hours. The check goes on alone, and
+// the next look takes it up.
+const [LOOK_MIN, END_MIN] = [200, 345];
 
 const plain = (x) => String(x).replace(/[^\w./:'() -]+/g, '?').slice(0, 300);
 const short = (sha) => sha.slice(0, 7);
@@ -65,6 +70,15 @@ async function candidates(gh, repo) {
 // ---------- the check ----------
 
 const NO_VERDICT = 'Your yes stands. The check of the merge gave no answer';
+const MOVED = 'Your yes stands. The merge has to wait';
+// Said once for each yes, so that a check that never answers starts no circle. The word changes the issue, so the next round looks at once. Answers
+// whether it stood there already: this look is not the first that ends so.
+async function onceForYes(ctx, card, yes, starts, rest) {
+  const mine = card.comments.findLastIndex((x) => x.id === yes.c.id);
+  if (card.comments.slice(mine + 1).some((x) => String(x.body).startsWith(starts))) return true;
+  await ctx.request('POST', `issues/${card.number}/comments`, { body: answers.marked(`${starts}${rest}`) });
+  return false;
+}
 
 // Runs the check on a branch, and waits for it: { green, url, passed, failed }: the jobs that were green, and those that were
 // not. `green` null: GitHub gave no verdict on this commit. Where the setting runner_check_jobs names jobs, they alone decide,
@@ -95,11 +109,22 @@ async function judged({ gh, settings }, r, commit) {
   const cause = green === false ? await causeOf({ gh }, bad.filter((j) => !must.length || must.includes(j.name))) : '';
   return { green, cause, url: r.html_url || '', failed, spare, passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : missing.length ? `it has no job ${missing.map((x) => `"${plain(x)}"`).join(', ')}, which the setting runner_check_jobs names; remedy: correct the setting` : r.conclusion };
 }
-async function check(ctx, branch, commit) {
+// The run of the check on exactly this commit that the tool started before, or null: one that is still on its way, however old the look that
+// started it, or one that began after the yes and has said green or red. Another person may have started one with other inputs, so theirs counts for nothing.
+async function begunOn(ctx, commit, since) {
+  const mine = (await ctx.gh.runs(ctx.settings.runner_check, 50)).filter((r) => r.head_sha === commit && r.event === 'workflow_dispatch' && (r.actor || {}).type === 'Bot').sort((a, b) => at(b) - at(a))[0];
+  if (!mine) return null;
+  if (mine.status !== 'completed') return at(mine) > ctx.now() - LOST_H * HOUR ? mine : null;
+  return at(mine) > since && ['success', 'failure'].includes(mine.conclusion) && (await judged(ctx, mine, commit)).green !== null ? mine : null;
+}
+// `since`: the time of the yes. The wait ends with the look (`ctx.end`): what goes on is found again.
+async function check(ctx, branch, commit, since) {
   const { gh, settings } = ctx;
-  const answer = await gh.dispatch(settings.runner_check, branch, {});
-  let id = answer && answer.workflow_run_id;
-  let until = ctx.now() + CHECK_MIN * 60000, once = null, red = null;
+  let id = ((await begunOn(ctx, commit, since)) || {}).id;
+  if (id) ctx.say(`The check of ${short(commit)} began in an earlier look (run ${id}): this one takes it up.`);
+  else id = ((await gh.dispatch(settings.runner_check, branch, {})) || {}).workflow_run_id;
+  const wait = () => Math.min(ctx.now() + CHECK_MIN * 60000, ctx.end);
+  let until = wait(), once = null, red = null;
   for (;;) {
     let r = null;
     try {
@@ -114,11 +139,11 @@ async function check(ctx, branch, commit) {
       // The jobs, and the tests that their logs name.
       once = [...v.failed, ...[...v.cause.matchAll(/^- `([^`\n]+)`$/gm)].map((m) => m[1])].slice(0, 8);
       red = { v, by: ctx.now() + AGAIN_MIN * 60000 };
-      until = ctx.now() + CHECK_MIN * 60000;
+      until = wait();
       continue;
     }
     if (red && ctx.now() >= red.by && !(r && r.run_attempt > 1)) return red.v;
-    if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], spare: [], said: `no end after ${CHECK_MIN} min` };
+    if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], spare: [], said: until === ctx.end ? 'it goes on, and this look ends' : `no end after ${CHECK_MIN} min, and it goes on` };
     await ctx.sleep(POLL_S * 1000);
   }
 }
@@ -473,15 +498,13 @@ async function one(ctx, n, blocked = false) {
     }
     if (ctx.dryRun) { say(`#${n}: a real look would check it with ${base} merged in, and merge it.`); return false; }
     let c;
-    try { c = await check(ctx, branch, tip); } catch (e) {
+    try { c = await check(ctx, branch, tip, Date.parse(yes.c.created_at) || 0); } catch (e) {
       if (![403, 404, 422].includes(e.status)) throw e;
       return byHand(e, `The check is \`${settings.runner_check}\`. `);
     }
     if (c.green === null) {
-      say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`);
-      // The yes would stand there with nothing after it. The word changes the issue, so the next round looks at once; said once for each yes, a check that never answers starts no circle.
-      const mine = card.comments.findLastIndex((x) => x.id === yes.c.id);
-      if (!card.comments.slice(mine + 1).some((x) => String(x.body).startsWith(NO_VERDICT))) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${NO_VERDICT} (${plain(c.said)}): ${c.url}\n\nThe tool tries again by itself. You need to do nothing.`) });
+      const more = await onceForYes(ctx, card, yes, NO_VERDICT, ` (${plain(c.said)}): ${c.url}\n\nThe tool looks again by itself. You need to do nothing.`);
+      say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; ${more ? 'nor did it in an earlier look. Look at that run: does it wait for a machine, or hang' : 'a later look takes it up'}.`);
       return false;
     }
     if (!c.green && alone) {
@@ -547,7 +570,8 @@ async function one(ctx, n, blocked = false) {
     }
     return true;
   }
-  say(`#${n}: ${base} moved ${MOVES} times while the check ran; the next round tries again.`);
+  const more = await onceForYes(ctx, card, yes, MOVED, `: \`${base}\` moved ${MOVES} times while its check ran, and only a check of the newest one counts.\n\nThe tool tries again by itself. You need to do nothing.`);
+  say(`#${n}: ${base} moved ${MOVES} times while the check ran; ${more ? `so it did in an earlier look. Hold back what goes into ${base} until this one is in: the check takes longer than ${base} stands still` : 'the next round tries again'}.`);
   return false;
 }
 
@@ -610,6 +634,7 @@ async function look(o) {
   const leave = (n) => { if (word[n]) { ctx.left.add(n); out.left = [...ctx.left].map((x) => ({ card: x, why: word[x] })); } };
   if (ctx.settings.merge !== 'on') { ctx.say('The setting merge is off: the tool merges nothing.'); return out; }
   const began = ctx.now();
+  ctx.end = began + END_MIN * 60000;
   const seen = new Set();
   for (;;) {
     const open = await candidates(ctx.gh, ctx.repo);
@@ -673,8 +698,6 @@ async function told(gh, run) {
   return out;
 }
 
-const HOUR = 3600000;
-const at = (x) => Date.parse(x.created_at || '') || 0;
 // Whether the settings or the tool of the base have changed since the look of `run`: then the same card may be judged in another
 // way. The run names the commit it ran on; a repository variable FLOW_<NAME> sets a setting too, or names the tool. A commit that is gone, or more
 // files than GitHub lists, says nothing, so it counts as a change; variables that the token may not read count as none.
@@ -688,8 +711,7 @@ async function changedSince(gh, repo, ref, run) {
   const vars = gh.variables ? await gh.variables().catch((e) => { if (e.passing) throw e; return []; }) : [];
   return vars.some((v) => v.name.startsWith('FLOW_') && Date.parse(v.updated_at) > at(run));
 }
-// GitHub ends a job after six hours: one that has waited longer is lost, and holds up nothing.
-const underWay = (runs, now) => runs.find((r) => r.status !== 'completed' && at(r) > now - 7 * HOUR);
+const underWay = (runs, now) => runs.find((r) => r.status !== 'completed' && at(r) > now - LOST_H * HOUR);
 const newestOf = (runs) => runs.reduce((a, b) => (at(b) > at(a) ? b : a), {});
 // The outputs that a look has something to do with now: those that changed since the newest look began, for what a look leaves
 // to the person it leaves again. After an hour also each one with the yes, for its check may answer now, and each that a look
@@ -732,4 +754,4 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   }
 }
 
-module.exports = { takeBack, notes, told, look, due, start, candidates, isDone };
+module.exports = { check, takeBack, notes, told, look, due, start, candidates, isDone };

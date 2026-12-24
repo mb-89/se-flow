@@ -89,7 +89,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
   // A run starts to wait; a check ends at once.
   world.dispatch = (file, ref, inputs = {}) => {
     const card = inputs.card ? ` #${inputs.card} ${inputs.ask || ''}` : '';
-    const run = { id: 7000 + world.runs.length, name: file.replace('.yml', ''), display_title: file.replace('.yml', '') + card, path: `.github/workflows/${file}`, status: 'queued', conclusion: null, run_attempt: 1, created_at: now(), html_url: `https://github.com/o/r/actions/runs/${7000 + world.runs.length}` };
+    const run = { id: 7000 + world.runs.length, name: file.replace('.yml', ''), display_title: file.replace('.yml', '') + card, path: `.github/workflows/${file}`, event: 'workflow_dispatch', actor: { type: 'Bot' }, status: 'queued', conclusion: null, run_attempt: 1, created_at: now(), html_url: `https://github.com/o/r/actions/runs/${7000 + world.runs.length}` };
     world.runs.unshift(run);
     if (file === 'check.yml') {
       Object.assign(run, { head_sha: world.tip(ref), status: 'completed', conclusion: world.check(ref, world.tip(ref), 1) });

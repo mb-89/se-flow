@@ -754,6 +754,22 @@ test('R5.o, R5.af: a check that gives no verdict leaves the yes, says so once on
   } finally { await w.close(); }
 });
 
+test('R5.o: a base that moves in each look ends in a word: once on the issue, and the second time to the integrator with what to do', async () => {
+  const w = await built();
+  try {
+    let moved = 0;
+    w.check = () => { if (w.merging()) { moved += 1; w.checks.push({ sha: add(w, 'main', `other${moved}.txt`), conclusion: 'success' }); } return 'success'; };
+    await w.answer(1, 'bless');
+    const logs = [];
+    for (let i = 0; i < 2; i += 1) { const from = w.lines.length; w.dispatch('flow-merge.yml', 'main'); await w.work(); logs.push(w.lines.slice(from).join('\n')); }
+    assert.strictEqual(w.at(1), 'se:output-blessed');
+    assert.strictEqual(w.words(1).match(/Your yes stands\. The merge has to wait: `main` moved 5 times/g).length, 1, w.words(1));
+    assert.match(logs[0], /main moved 5 times while the check ran; the next round tries again/);
+    assert.match(logs[1], /so it did in an earlier look\. Hold back what goes into main until this one is in/);
+    assert.strictEqual(new Set(w.checks.map((c) => c.sha)).size >= 10, true, 'each check is of a commit of its own');
+  } finally { await w.close(); }
+});
+
 test('R5.o: runner_check_jobs names the jobs that decide; another red one holds up nothing, and the comment names it; a check that GitHub shows late is no refusal', async () => {
   const w = await built({ settings: 'runner_check_jobs: ["real (ubuntu-latest, 22)", check]\n' });
   try {

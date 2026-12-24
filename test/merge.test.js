@@ -362,3 +362,49 @@ test('R5.o, R5.a: the words of a yes that a session wrote without the words of t
   const stood = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: PLAIN, stands: 6 }) });
   assert.strictEqual(merge.tries([yes('output', PLAIN, 3), failed(PLAIN, 4), head('b'.repeat(40), 5), { ...yes('output', PLAIN, 6), body: bless.record({ tab: 'output', act: 'bless-with-changes', body: PLAIN, text: 'x' }) }, stood(7)]), 0);
 });
+
+// ---------- a check that is on its way is no reason for a second one ----------
+const job = require('../src/node/runner/merge.js');
+const MIN = 60000;
+// One look at one commit: `runs` are GitHub's, `ends(run, now)` gives the conclusion once it has one.
+function checking(runs, { ends = () => '', now = 0, end = 1e9, since = 0 } = {}) {
+  let t = now;
+  const said = [], started = [];
+  const seen = (r) => { const c = r.conclusion || ends(r, t); return { ...r, status: c ? 'completed' : 'queued', conclusion: c || null, html_url: `https://x/${r.id}` }; };
+  const gh = {
+    runs: async () => runs.map(seen), run: async (id) => seen(runs.find((r) => r.id === id)), jobs: async () => [], log: async () => '', rerun: async (id) => { runs.find((r) => r.id === id).run_attempt = 2; },
+    dispatch: async () => { const r = made(runs.length + 1, t); runs.push(r); started.push(r.id); return { workflow_run_id: r.id }; },
+  };
+  const ctx = { gh, settings: { runner_check: 'check.yml' }, say: (x) => said.push(x), now: () => t, end, sleep: async (ms) => { t += ms; } };
+  return job.check(ctx, 'work/a', 'abc', since).then((v) => ({ ...v, said: v.said, started, words: said.join('\n'), at: t }));
+}
+const made = (id, t, o = {}) => ({ id, head_sha: 'abc', event: 'workflow_dispatch', actor: { type: 'Bot' }, created_at: new Date(t).toISOString(), ...o });
+
+test('R5.o: a check that goes on longer than a look is taken up by the next look, and none is started beside it', async () => {
+  const runs = [], ends = (r, t) => (t >= 200 * MIN ? 'success' : '');
+  const first = await checking(runs, { ends, now: MIN });
+  assert.deepStrictEqual([first.green, first.started], [null, [1]]);
+  assert.match(first.said, /^no end after 120 min, and it goes on$/);
+  const second = await checking(runs, { ends, now: 180 * MIN });
+  assert.deepStrictEqual([second.green, second.started], [true, []]);
+  assert.match(second.words, /began in an earlier look \(run 1\)/);
+  // It ended between two looks.
+  assert.deepStrictEqual((({ green, started }) => [green, started])(await checking(runs, { ends, now: 300 * MIN })), [true, []]);
+});
+
+test('R5.o: only a check of exactly this commit, that the tool started since the yes, counts for the merge', async () => {
+  const of = async (o, more = {}) => (await checking([made(1, 100 * MIN, { conclusion: 'success', ...o })], { now: 200 * MIN, since: 50 * MIN, ends: () => 'success', ...more })).started.length;
+  assert.strictEqual(await of({}), 0);
+  assert.strictEqual(await of({ head_sha: 'def' }), 1, 'another commit');
+  assert.strictEqual(await of({}, { since: 150 * MIN }), 1, 'before the yes');
+  assert.strictEqual(await of({ event: 'pull_request' }), 1, 'that one runs on a commit of GitHub');
+  assert.strictEqual(await of({ actor: { type: 'User' } }), 1, 'a person may have started it with other inputs');
+  assert.strictEqual(await of({ conclusion: 'cancelled' }), 1);
+  assert.strictEqual(await of({ conclusion: null }, { ends: (r, t) => (r.id === 2 ? 'success' : ''), now: 600 * MIN }), 1, 'one that waits for over seven hours is lost');
+});
+
+test('R5.o: a look waits for a check only as long as its own job lives', async () => {
+  const got = await checking([], { now: 0, end: 30 * MIN });
+  assert.deepStrictEqual([got.green, got.said], [null, 'it goes on, and this look ends']);
+  assert.ok(got.at <= 31 * MIN);
+});

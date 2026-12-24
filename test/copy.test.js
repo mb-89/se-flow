@@ -107,6 +107,22 @@ test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at
   assert.ok(again.counted < 5, `the comments that have not changed are asked for free: ${w.h.counted}`);
 });
 
+test('R3.g, R6.g: a first read that is cut keeps the answers it has, so the next one goes on and comes to an end', async () => {
+  const w = begin();
+  let left = 40;
+  https.fetch = (...a) => { left -= 1; return left < 0 ? Promise.reject(new Error('cut')) : w.h.fetch(...a); };
+  let tries = 1, src = null;
+  for (; tries < 20 && !src; tries += 1) { left = 40; src = await source.cardsFor({ repo: w.h.repo, now: true }).catch(() => null); }
+  assert.ok(src, 'it never ends');
+  assert.ok(tries < 8, `${tries} tries`);
+  // A read that was cut is no read of all cards.
+  const v = begin();
+  left = 40;
+  https.fetch = (...a) => { left -= 1; return left < 0 ? Promise.reject(new Error('cut')) : v.h.fetch(...a); };
+  await assert.rejects(source.cardsFor({ repo: v.h.repo }));
+  assert.strictEqual(cache.open(v.h.repo).at, 0);
+});
+
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
   const w = begin();
   await w.each();

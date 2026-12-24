@@ -673,7 +673,50 @@ test('R6.h: two builds of one file meet also where one names it as it was called
   })(h.gh.api);
   const r = await h.go();
   assert.deepStrictEqual(r.tell.filter((t) => /both change/.test(t)), ['ER1.4 (#12) and ER1.4 (#15) both change src/new.js, and neither waits for the other. A link between the two issues ends this message.']);
-  assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 2, 'the old name, and the new file that is not there yet: ' + asked);
+  assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 1, 'the old name, and not the file that a build will make: ' + asked);
+});
+
+test('R6.h: with the same files on the base no round asks again what was moved, and one that is cut asks for the rest alone', async () => {
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const files = [1, 2, 3, 4, 5, 6].map((n) => `src/old${n}.js`);
+  const bodies = { 12: inFiles(JSON.stringify(files)), 15: inFiles('[src/new.js]') };
+  const yes = (n) => ({ comments: [{ id: 9, ...me, body: bless.record({ tab: 'input', act: 'bless', body: bodies[n] }), created_at: ago(1) }] });
+  const h = hub([[12, [...HARD, 'se:input-blessed'], yes(12)], [15, [...HARD, 'se:input-blessed'], yes(15)]], { settings: { max_workers: 1, bless_frees: 'off' } });
+  for (const n of [12, 15]) h.issues.get(n).body = bodies[n];
+  let tree = 'one', down = true, at = 0, most = 0;
+  const asked = [];
+  h.gh.api = ((api) => async (m, p) => {
+    if (/git\/trees/.test(p)) return { sha: tree, tree: [{ path: 'src/new.js' }] };
+    if (/commits\?/.test(p)) {
+      at += 1; most = Math.max(most, at);
+      await new Promise((r) => { setTimeout(r, /old6/.test(p) ? 40 : 5); });
+      at -= 1;
+      if (down && /old6/.test(p)) throw Object.assign(new Error('cut'), { passing: true });
+      asked.push(/old\d/.exec(p)[0]);
+      return [];
+    }
+    return api(m, p);
+  })(h.gh.api);
+  await assert.rejects(h.go(), /cut/);
+  assert.ok(most > 1, 'not one after the other');
+  await new Promise((r) => { setTimeout(r, 30); });
+  down = false;
+  await h.go();
+  assert.deepStrictEqual([...asked].sort(), ['old1', 'old2', 'old3', 'old4', 'old5', 'old6'], 'each once');
+  await h.go();
+  assert.strictEqual(asked.length, 6);
+  tree = 'two';
+  await h.go();
+  assert.strictEqual(asked.length, 12, 'other files on the base');
+});
+
+test('R6.g: a round that is cut keeps what it has read of GitHub', async () => {
+  const h = hub([[1, []]]);
+  let saved = 0;
+  const { round } = require('../src/node/round.js');
+  const deps = { read: async () => ({ cards: [], save: () => { saved += 1; } }), watchdog: async () => [] };
+  await assert.rejects(round({ repo: 'o/r', deps, gh: h.gh, store: { get: () => ({}), set: () => {} }, me: 'x', settings: {}, toolIsOld: async () => { throw new Error('cut'); } }));
+  assert.strictEqual(saved, 1);
 });
 
 // ---------- what the person hears on the issue ----------

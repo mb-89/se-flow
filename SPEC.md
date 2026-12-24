@@ -228,8 +228,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   of a session. (UC5)
 - i. The page asks GitHub only for what changed since its last read, and keeps one record per card. A new dependency
   link changes no card: the page finds it with the whole list, at most every five minutes, while a view shows what is
-  blocked. MVP reads the comments only of its card and the next one. The tabs of a browser share the saved copy, and
-  an old one never hides an issue that waits. (UC5, UC2)
+  blocked. A first read that breaks off goes on at the page that did not come. MVP reads the comments only of its card
+  and the next one. The tabs of a browser share the saved copy, and an old one never hides an issue that waits. (UC5,
+  UC2)
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it
   blocks the bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its
   impact and likelihood, stands by that, the highest first; then what the person decides; then the order of the card.
@@ -297,13 +298,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     that has no yes. What the tool accepted by the rule has no yes of the person, so a later change of it asks them.
     Where GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks for every
     merge (no check, no way of merging, no right to open a pull request) is said once by `round`, never on each issue,
-    and each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not merged frees no
-    build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The comment of a
-    merge names each other output that changes a file of this one too, but for the files of `shared_files`. At its end
-    each look tries the results that wait for the person against the new base. Where one collides, `round` starts one
-    session, once for the same collision, that joins the base into it and says so on the issue (`joined`). Text and
-    state stay, so an answer that the person is writing counts. What that session cannot join, a worker joins after
-    the yes.
+    and each yes stays. Where the base moves meanwhile, it starts again. A check that goes on when a look ends is
+    taken up by the next look, and none starts beside it. It counts only for exactly this commit, and only where the
+    tool started it and it still ran, or began, after the yes. A second look that ends with no verdict, or because the
+    base moved, says what to do. A blessed output that is not merged frees no build. A blessed output with no branch
+    keeps its yes, and `round` names it for the integrator. The comment of a merge names each other output that
+    changes a file of this one too, but for the files of `shared_files`. At its end each look tries the results that
+    wait for the person against the new base. Where one collides, `round` starts one session, once for the same
+    collision, that joins the base into it and says so on the issue (`joined`). Text and state stay, so an answer that
+    the person is writing counts. What that session cannot join, a worker joins after the yes.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
@@ -519,9 +522,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - It answers with what only a session can do: the workers to start, the sessions to look at or archive, and what to
     tell the person, each once. A workflow that is red on main is one of these (told again when it was green in between).
   - Each answer says in `then` what comes next, and each call answers before a cloud session cuts it. A call that
-    comes twice starts nothing twice and loses no word. The cut comes after 60 s. A call with `wait` waits half a
-    minute at most. A merge that runs for more than three minutes gets a timer of 20 minutes, and such a look does not
-    count as one without work.
+    comes twice starts nothing twice and loses no word. The cut comes after 60 s, counted from when the call came in.
+    A call that waits 40 s behind another one is told so, and does nothing. A round that is cut keeps what it has
+    read. A call with `wait` waits half a minute at most. A merge that runs for more than three minutes gets a timer
+    of 20 minutes, and such a look does not count as one without work.
   - A card that a worker gave back, or on which two sessions ended with no claim, starts again only when the
     integrator says that the cause is gone. That word holds until a worker claims the card. A card sent back
     `sent_back_limit` times goes to a stronger model. The round says why the last look of the merge left a card
@@ -553,7 +557,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   card with no hand-in marks the card for the person. Every call to GitHub and to the Claude API goes through one door
   with one time limit and one retry; a call that makes something goes again only where the first one surely made
   nothing. No step has a time limit: the log of the job says each minute which step still runs. The tool ends a run
-  before GitHub does (`work_minutes`): the commits stay, and after two such runs a session takes the card. (UC7)
+  before GitHub does (`work_minutes`), and after two such runs a session takes the card. A run that ends early
+  leaves what it has: its commits stay on the branch, and its text stands folded in the comment that gives the
+  card back, from which the next worker goes on. A budget that is used up raises no model, for a dearer one has the
+  same: the card waits for a session, and one line says what the run had done. (UC7)
 - f. What the tool assumes about its platforms (Claude Code, the Claude API, GitHub) stands in one table
   (`src/node/platform.js`): the assumption, who leans on it, the page that says it, a probe, and what to do when it is
   broken. `platform` runs the probes in seconds, with no session and no model call, and ends with an error when one is

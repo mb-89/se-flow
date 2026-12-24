@@ -1026,6 +1026,22 @@ test('T31d a card that waits is hidden by no iteration that the person did not s
   eq(JSON.stringify(await items(p2, 'waiting')), '[1]', 'the iteration the person set');
 });
 
+test('R5.i: a first read that breaks off goes on where it stopped, and keeps the cards it had; a card that moved meanwhile is found', async (b, fake) => {
+  for (let n = 1; n <= 130; n++) fake.add({ number: n, title: 'Card ' + n, labels: ['se:package', 'se:iter-2'], body: '---\nestimate_min: 10\n---\n' });
+  const pageOf = (r) => (r.method === 'GET' && r.path.endsWith('/issues') && r.query.state === 'open' && r.query.per_page === '25' ? Number(r.query.page || 1) : 0);
+  const asked = [];
+  // Each try brings one page, and then the connection goes.
+  let one = 0;
+  fake.failFn = (r) => { const p = pageOf(r); if (!p) return null; if (one++ % 2) return { status: 502, body: { message: 'Bad gateway' } }; asked.push(p); if (p === 3) fake.change(130, (i) => { i.state = 'closed'; }); return null; };
+  const { page } = await open(b, fake, { poll: 100, list: 600000 });
+  const rows = () => page.evaluate(() => document.querySelectorAll('[data-item]').length);
+  let least = 0;
+  await until(async () => { const n = await rows(); assert(n >= least - 1, 'the cards it had stay: ' + n + ' after ' + least); least = Math.max(least, n); return asked.length >= 6 && n >= 128; }, 15000, 'the first read never ends');
+  eq(asked.slice(0, 6).join(), '1,2,3,4,5,6', 'no page is read twice');
+  fake.failFn = null;
+  await until(async () => (await rows()) === 129, 8000, 'each open card is there, also the one that moved to a page already read');
+});
+
 test('T31b a change read just before the connection goes is drawn when it is back', async (b, fake) => {
   fake.add({ number: 1, title: 'AA1 Design', labels: ['se:package', 'se:iter-2', 'se:design'], body: INPUT_BODY });
   const { page } = await open(b, fake);

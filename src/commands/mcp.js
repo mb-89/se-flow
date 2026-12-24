@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const cache = require('../node/cache.js');
+const { cameAt } = require('../node/door.js');
 const { ownerHere } = require('../node/act.js');
 const { asRun, running } = require('../node/toolfile.js');
 const { old } = require('../node/pulled.js');
@@ -77,9 +78,37 @@ async function answer(m, at = {}) {
   return no(-32601, `this server has no method "${m.method}"; expected initialize, ping, tools/list or tools/call; remedy: use one of them`);
 }
 
+// A session cuts a call after about a minute (round.js), and one that waits for a long one would be cut with no word: so a call that has not begun
+// after WAIT_S gets an answer that names the one before it, and does nothing. The list of the tools needs no turn, so it comes then.
+const WAIT_S = 40;
+function inTurn({ run, say, now = () => Date.now(), after = (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t); } }) {
+  let last = Promise.resolve();
+  let on = null;
+  const nameOf = (m) => (m.method === 'tools/call' ? String((m.params || {}).name) : m.method);
+  return (m) => {
+    const at = now();
+    let state = 'waits';
+    const stop = after(WAIT_S * 1000, async () => {
+      if (state !== 'waits') return;
+      state = 'told';
+      say(m.method === 'tools/list' ? await run(m) : { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${on.name} has been running for ${Math.round((now() - on.at) / 1000)} s, and the calls run one after the other, so this call of ${nameOf(m)} did nothing; expected ${on.name} to end first; remedy: call ${nameOf(m)} again in a minute, with the same words` }], isError: true } });
+    });
+    last = last.then(async () => {
+      stop();
+      if (state !== 'waits') return;
+      state = 'runs';
+      on = { name: nameOf(m), at: now() };
+      cameAt(at);
+      try { say(await run(m)); } finally { cameAt(0); }
+    });
+    return last;
+  };
+}
+
 module.exports = {
   name: 'mcp',
   answer,
+  inTurn,
   async run(args) {
     const role = args[0] === '--role' ? args[1] : undefined;
     if (args.length && (args.length !== 2 || !roles().includes(role))) throw new Error(`mcp takes --role with one of ${roles().join(', ')}, or nothing, got ${args.join(' ')}; expected an MCP client on standard input; remedy: name it in .mcp.json (node flow.html setup)`);
@@ -94,6 +123,7 @@ module.exports = {
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };
     const at = { role: role || kept.get(), changed: () => { kept.set(at.role); say({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); } };
     let last = Promise.resolve();
+    const turn = inTurn({ run: (m) => answer(m, at), say });
     for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) {
       if (!line.trim()) continue;
       let m;
@@ -101,7 +131,7 @@ module.exports = {
         say({ jsonrpc: '2.0', id: null, error: { code: -32700, message: `the line is no JSON (${e.message}); expected one message per line; remedy: send one JSON object per line` } });
         continue;
       }
-      if (m && /^tools\//.test(m.method)) last = last.then(async () => say(await answer(m, at)));
+      if (m && /^tools\//.test(m.method)) last = turn(m);
       else say(await answer(m, at));
     }
     await last;

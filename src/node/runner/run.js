@@ -34,6 +34,7 @@ const { red, startOf, brief } = require('../red.js');
 const tests = require('../../template/tests.js');
 const built = require('../../template/built.js');
 const { clean } = require('../../private.js');
+const drafts = require('../../draft.js');
 
 const PROC = def.procedures.runner;
 
@@ -44,9 +45,10 @@ const { WORDS, mark, API_CLOSED } = require('../../api.js');
 const { trusted, unmarked } = require('../../card.js');
 
 // The comments the agent reads: only what the repository's owner, members and the runner wrote.
-function commentsText(comments) {
+// `apart`: a draft in them is a file of its own.
+function commentsText(comments, apart = false) {
   const kept = comments.filter(trusted);
-  const parts = kept.map((c) => `## ${(c.user || {}).login || '?'}, ${c.created_at || ''}\n\n${(c.body || '').trim()}\n`);
+  const parts = kept.map((c) => `## ${(c.user || {}).login || '?'}, ${c.created_at || ''}\n\n${(apart ? drafts.cut(c.body) : c.body || '').trim()}\n`);
   const left = comments.length - kept.length;
   if (left) parts.push(`(${left} comment(s) by accounts outside the repository are left out.)\n`);
   return parts.join('\n') || 'No comments.\n';
@@ -68,14 +70,14 @@ Your repository: ${repo}.
 Your steps: run \`node ${flow} how agent\` and follow them, with the changes below.
 Your card: ${repo}#${claim.number}, "${claim.title}", phase ${claim.phase}. Deliver: ${chapters}.
 
-Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.
+Read first: \`${inputs}/card.md\`, the card as it stands, and \`${inputs}/comments.md\`, its comments, oldest first.${claim.draft ? ` Then \`${inputs}/draft.md\`: an earlier run ended before it was done, and this is what it had written. Go on from it, and do not begin anew. Look first whether it still fits the card, which counts where the two differ.` : ''}
 
 Changes for this run:
 - Write cards only through the tool: \`node ${flow} new\` for a new card, \`node ${flow} push\` for this one; never by hand, with \`gh\` or with the API. In this run you have no GitHub access, so you run neither: the runner claimed the card and pushes it after you end. Check what you write with \`node ${flow} check ${outputs}/card.md --state ${pushTarget(claim.phase)} --was ${inputs}/card.md --comments ${inputs}/comments.json\`.${asksRed ? ` Run the tests of the Design first with \`node ${flow} red ${claim.phase === 'build' ? inputs : outputs}/card.md\`: the hand-in asks the same.` : ''} A new card you need goes into your report.
 - ${git}
 - Name no other issue after "close", "fix" or "resolve" in a commit message: GitHub would close it at the merge.
 - Change no file in \`.github/workflows\`: the runner cannot push one. Where the work needs it, say so in your report.
-- Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters.
+- Write the whole new card body into \`${outputs}/card.md\`. The runner pushes it; the tool checks its chapters. Write it early, and again after each part of your work: where this run is ended, the next one goes on from what stands there.
 - Write your report into \`${outputs}/report.md\`: Markdown, bottom line first, at most 300 words. It is posted on the card as it is.
 - The folder \`${outputs}\` is the runner's own; git leaves it out.
 - Where you cannot finish: write what stands, start the report with "Not done:" and say why.
@@ -203,8 +205,10 @@ async function claim(ctx, entry) {
     }
     fs.writeFileSync(path.join(inputs, 'card.md'), card.body || '');
     const comments = ctx.gh ? await ctx.gh.comments(c.number) : [];
-    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(comments));
+    const draft = drafts.of(comments, phase);
+    fs.writeFileSync(path.join(inputs, 'comments.md'), commentsText(comments, !!draft));
     fs.writeFileSync(path.join(inputs, 'comments.json'), JSON.stringify(comments.filter(trusted)));
+    if (draft) { fs.writeFileSync(path.join(inputs, 'draft.md'), draft); c.draft = true; }
     open(ctx, c);
   } catch (e) {
     // The work could not start: the card goes back at once, not at the next look at the claims.
@@ -382,6 +386,10 @@ async function handInCard(ctx) {
   const nothing = c.phase === 'build' && !work.committed && checkedAndFound(body);
   const where = pushed ? `Branch \`${c.branch}\` at \`${pushed.slice(0, 7)}\`. ` : nothing ? `Nothing needed changing: no commit; the Implementation chapter says what was checked and found. Branch \`${c.branch}\`. ` : c.phase === 'design' ? '' : 'No commit was pushed. ';
   const tail = `${where}${costLine(result)} Run: ${ctx.runUrl}`;
+  // What the agent wrote of the text, where that is not the text it was given.
+  const own = body && ![wrote, `${wrote}\n`].some((x) => sha256(x) === c.bodySha) ? clean(body) : '';
+  const left = own && drafts.put(own, c.phase);
+  const kept = left ? `\n\n${left}` : own ? `\n\nIts draft is too long for a comment: it is in the files of the run.` : '';
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
@@ -406,22 +414,29 @@ async function handInCard(ctx) {
   }
   // A refusal may quote the agent's text or a file's name.
   why = unmarked(why);
-  const up = how === 'stopped' && !refusedPush ? higher(c.model) : null;
+  // A stronger model has the same budget and costs more, so it would come less far.
+  const up = how === 'stopped' && kind !== 'budget' && !refusedPush ? higher(c.model) : null;
   if (up) {
-    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}\n\n${tail}` });
+    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}${kept}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `escalated to ${up}`, why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
   }
   if (how === 'released') {
     // Nothing the card caused: no step up, no mark with-person. An API that takes no work is said in its own words.
     const words = kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released}${kind ? ` (${kind})` : ''}`;
-    await giveBack({ note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
+    await giveBack({ note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.${said ? `\n\n${report}` : ''}${kept}\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
     ctx.say(`#${c.number} released: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `released${kind ? ` (${kind})` : ''}`, why, kind, state: STATE_OF_KIND[kind] || 'released' }, 0);
   }
-  await giveBack({ withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.\n\n${report}\n\n${tail}` });
+  await giveBack({ withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.${kind === 'budget' ? ` What the run had done: ${didBy({ work, pushed, own })}.` : ''}\n\n${report}${kept}\n\n${tail}` });
   ctx.say(`#${c.number} stopped: ${why}. ${tail}`);
   return outcome(ctx, { number: c.number, outcome: 'stopped, with-person', why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
+}
+
+// What a run had done when it was ended, in one line.
+function didBy({ work, pushed, own }) {
+  const chapters = own ? B.chapters(own).filter((c) => /\S/.test(c.inner.replace(/<[^>\n]*>/g, ''))).map((c) => c.name) : [];
+  return [pushed && `its commits are on the branch, up to \`${pushed.slice(0, 7)}\``, !pushed && work.committed && 'it had commits, and they did not go out', chapters.length && `its text has the chapters ${chapters.join(', ')}`].filter(Boolean).join('; ') || 'nothing that can be kept';
 }
 
 // The outcome of the hand-in: its sign, which `watch` reads; the card's comment is the lasting record.

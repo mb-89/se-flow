@@ -280,6 +280,46 @@ test('R7: a stop below the top tier raises the card one tier', async () => {
   assert.strictEqual(ctx.outcome.outcome, 'escalated to opus');
 });
 
+test('R7.e: a design that is ended before its end leaves its draft on the issue, and the next run goes on from it', async () => {
+  const text = `${front('')}\n<!-- ask -->\n\n## Design\n\nHalf of it.\n\n~~~~js\nx\n~~~~\n`;
+  for (const [result, words] of [[{ ended: false, out_of_time: true }, /^Released by the runner \(platform\)/], [{ ended: true, is_error: true, subtype: 'error_max_budget_usd' }, /^Stopped by the runner/], [{ ended: false, exit: 1 }, /^Released/]]) {
+    const { deps, writes } = stubs();
+    const { ctx } = handInCtx({ bodySha: 'other' }, result, { 'card.md': text, 'report.md': 'Not done: two parts are open.' });
+    await runner.handIn(Object.assign(ctx, { deps }));
+    const { note } = writes[0][2];
+    assert.match(note, words);
+    assert.match(note, /Not done: two parts are open\./, 'the report too');
+    assert.match(note, /Run: \S+(\n\n<!-- flow:release .*)?$/, 'the comment still ends with its run');
+    const next = runCtx([entry(1, 'design')]);
+    const says = [{ author_association: 'OWNER', user: { login: 'me' }, body: note, created_at: '2026-12-24T10:00:00Z' }];
+    next.ctx.gh.comments = async () => says;
+    await runner.walk(next.ctx, 'started', ['claim']);
+    const file = (f) => fs.readFileSync(path.join(next.ctx.work, 'in', f), 'utf8');
+    assert.strictEqual(file('draft.md').trim(), text.trim());
+    assert.match(file('prompt.md'), /draft\.md`: an earlier run ended before it was done/);
+    assert.ok(!file('comments.md').includes('Half of it.'), 'the agent reads it once');
+    // After a hand-in, and for another phase, it is over; a stranger leaves none.
+    const drafts = require('../src/draft.js');
+    assert.strictEqual(drafts.of([...says, { ...says[0], body: 'Handed in (design).\n\n<!-- flow:tool --' + '>' }], 'design'), '');
+    assert.strictEqual(drafts.of(says, 'build'), '');
+    assert.strictEqual(drafts.of([{ ...says[0], author_association: 'NONE' }], 'design'), '');
+  }
+  // What it was given is no draft, and one that no comment can hold is named.
+  const sent = async (claim, body) => { const { deps, writes } = stubs(); const { ctx } = handInCtx(claim, { ended: false, out_of_time: true }, { 'card.md': body }); await runner.handIn(Object.assign(ctx, { deps })); return writes[0][2].note; };
+  assert.doesNotMatch(await sent({ bodySha: require('../src/sha256.js')(text) }, text), /flow:draft/);
+  const long = await sent({}, text + 'x'.repeat(60000));
+  assert.ok(long.length < 2000 && /too long for a comment/.test(long));
+});
+
+test('R7.e: a run that used up its budget goes to no dearer model: it stops, and one line says what it had done', async () => {
+  const { deps, writes } = stubs();
+  const { ctx } = handInCtx({ model: tiers.TIERS.haiku }, { ended: true, is_error: true, subtype: 'error_max_budget_usd', cost_usd: 50, turns: 90 }, { 'card.md': `${front('')}\nText.\n\n## Design\n\nHalf.\n` });
+  assert.strictEqual(await runner.handIn(Object.assign(ctx, { deps })), 1);
+  assert.deepStrictEqual([writes[0][2].withPerson, writes[0][2].addLabels], [true, undefined]);
+  assert.match(writes[0][2].note, /budget of \$50\.00 was used up .* What the run had done: its text has the chapters Overview, Design\.\n/);
+  assert.strictEqual(ctx.state.state, 'budget-out');
+});
+
 test('R7: a stop on the top tier goes to the person; a refused push is a stop', async () => {
   const { deps, writes } = stubs({}, {});
   const { ctx } = handInCtx({}, { ended: true, is_error: false }, { 'card.md': 'body' });
