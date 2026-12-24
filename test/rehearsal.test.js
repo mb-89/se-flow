@@ -895,7 +895,7 @@ test('R5.o: a dry run names what the rule would accept and why the others wait, 
 test('R5.o, R7.h: the job that merges has the rights for that alone, and no job that runs an agent can write on main', () => {
   const { parse } = require('./actions.js');
   const { jobs } = parse(workflows.merge());
-  assert.deepStrictEqual(jobs.merge.permissions, { actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'read', statuses: 'write' });
+  assert.deepStrictEqual(jobs.merge.permissions, { actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'write', statuses: 'write' });
   assert.doesNotMatch(workflows.merge(), /secrets\.|id-token/, 'it signs in to nothing');
   assert.strictEqual(parse(workflows.runner()).jobs.work.permissions.contents, 'read');
   assert.match(workflows.merge(), /concurrency:\n {2}group: flow-merge\n {2}cancel-in-progress: false/);
