@@ -42,6 +42,18 @@ test('R8.b: a setting that is unknown or of the wrong kind is refused with the r
   assert.throws(() => settings.fromFiles({ 'flow.yaml': 'order:\n  play: {}\n' }), /names the queue "play"/);
 });
 
+test('R8.b: a word that a setting does not know is refused with the words that it takes', () => {
+  const read = (id, v) => settings.fromFiles({ 'flow.yaml': `${id}: "${v}"\n` }).values[id];
+  for (const id of ['merge', 'red_tests', 'batch', 'bless_frees']) {
+    assert.throws(() => read(id, 'maybe'), new RegExp(`the setting ${id} is "maybe"; expected on or off; remedy:`));
+    assert.strictEqual(read(id, 'off'), 'off');
+  }
+  for (const id of ['by_rule', 'provisional']) {
+    for (const v of ['maybe', 'src/ maybe', 'yes']) assert.throws(() => read(id, v), new RegExp(`the setting ${id} names "(maybe|yes)"; expected on, off, or paths and groups .*group:ER1.*; remedy:`));
+    for (const v of ['on', 'off', '', '!src/api/ !group:ER1', 'docs/** README.md', 'group:ER1', '*.md']) assert.strictEqual(read(id, v), v);
+  }
+});
+
 test('R9.c: the YAML reader reads maps, lists and scalars', () => {
   const doc = yaml.parse([
     'a: 1', 'b: "two # not a comment"', "c: 'it''s'", 'd: true', 'e: ~', 'f: [1, x, "y"]', 'g: {h: 1, i: [2]}',

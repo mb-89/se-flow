@@ -54,6 +54,11 @@ function parse(comment) {
 
 const both = (r) => (r.design ? [{ ...r, tab: 'input', part_sha256: r.design, lines: undefined, notes: undefined, text: '' }, r] : [r]);
 const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).flatMap((x) => both(Object.assign(x.r, { c: x.c })));
+// A session writes with the token of the person, and says so in its record: by "session". Its yes to a design lets a worker start. Its yes to
+// an output counts only with what the person said, in quotation marks, and with the number of the issue: else it is the session's own.
+const wordsOf = (r) => (/"[^"\n]*\S\s+\S[^"\n]*"/.exec(String(r.text || '')) || [''])[0].slice(0, 300);
+const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bless/.test(r.act) || (!!wordsOf(r) && new RegExp(`#${number}\\b`).test(r.text));
+
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, ahead, isFind, marked, parse, records, newest, heard, wordsOf };

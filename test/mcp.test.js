@@ -201,7 +201,7 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
     https.fetch = async (url, init) => {
       const p = url.replace(/^.*\/repos\/o\/r\//, '');
       if (init.method !== 'GET') { wrote.push([init.method, p, JSON.parse(init.body)]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' }; }
-      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
+      const a = /comments/.test(p) ? (o.yes === null ? [] : [o.yes || yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
       return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(a) };
     };
     process.env.GH_TOKEN = 't';
@@ -216,6 +216,7 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
   assert.deepStrictEqual(wrote.map((w) => w.slice(0, 2)), [['POST', 'issues/7/comments'], ['PATCH', 'issues/7']]);
   assert.match(wrote[0][2].body, /The proof: commit abc1234 changes `se\/internal\/log\/a\.go`\. The person's yes to the output stands\./);
   await assert.rejects(run({ yes: null }), /#7 has no yes that stands.*remedy: /);
+  await assert.rejects(run({ yes: { ...yes, body: bless.record({ tab: 'output', act: 'bless', by: 'session', body }) } }), /#7 has no yes that stands/);
   await assert.rejects(run({ state: 'se:wait-output' }), /has no yes that stands/);
   await assert.rejects(run({ way: 'diverged' }), /abc1234 is no commit of main.*remedy: /);
   await assert.rejects(run({}, 'b.go'), /does not change b\.go.*remedy: /);

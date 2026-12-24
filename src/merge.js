@@ -79,7 +79,7 @@ const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
-//   accept  its design has the yes of the person or of the rule (`design` says whose), each check of it is green, and nothing a person sees has changed;
+//   accept  its design has the yes of the person or of the rule (`design` says whose: a session writes a yes to a design on a word of the person), each check of it is green, and nothing a person sees has changed;
 //           or it is a step of the process that says `bless: no`, and each check of it is green (`design`: 'step')
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
 //   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
@@ -123,7 +123,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   // The project said that the step decides nothing, so what it changes asks nobody, but for what runs with the rights of the tool.
   const seen = visible(files, step ? '!**' : setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : 'person' };
+  return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person' };
 }
 
 // A card with the label of the yes and that of another state: a move was cut short.
@@ -222,7 +222,7 @@ function yesBefore(card, settings) {
   if (!back || !byTool(back) || back.act !== 'send-back' || !back.rows || had.tab !== 'output' || had.act !== 'bless') return null;
   // After a join before this one the newest yes is the tool's, and it names that of the person.
   const yes = byTool(had) ? said.find((r) => had.stands && r.c.id === had.stands) : had;
-  if (!yes || !ofPerson(yes) || yes.act !== 'bless') return null;
+  if (!yes || !ofPerson(yes) || !answers.heard(yes, card.number) || yes.act !== 'bless') return null;
   return { yes: yes.c, rows: back.rows, head: blessedHead(card.comments) };
 }
 

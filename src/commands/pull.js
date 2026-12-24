@@ -11,7 +11,8 @@ const AT_ONCE = 5;
 const merge = require('../merge.js');
 const lookOf = require('../node/runner/merge.js');
 const { WORKFLOWS } = require('../parts.js');
-const { reviewOf } = require('../card.js');
+const answers = require('../answers.js');
+const { reviewOf, unmarked } = require('../card.js');
 
 const looks = async (api, repo) => ((await api('GET', `repos/${repo}/actions/workflows/${WORKFLOWS.merge.file}/runs?per_page=5`)) || {}).workflow_runs || [];
 const red = require('../red-runs.js');
@@ -65,13 +66,25 @@ async function merges(cards, { repo, api }, settings, now) {
   return due.filter((c, i) => got[i]);
 }
 
+// What came to a card since its hand-in and is no answer and no comment of the tool itself: a find of another card, or a word that somebody wrote. Its first line each.
+function since(c) {
+  const all = (c.comments || []).filter(answers.trusted), at = all.findLastIndex(answers.handedIn);
+  return (at < 0 ? [] : all.slice(at + 1)).filter((x) => answers.isFind(x) || (!answers.ofTool(x) && !answers.parse(x))).map((x) => {
+    const lines = unmarked(String(x.body || '')).split('\n').map((l) => l.trim()).filter(Boolean);
+    return (answers.isFind(x) ? `a find: ${lines[1] || lines[0]}` : lines[0] || '').slice(0, 200);
+  }).filter(Boolean);
+}
+
 // What a review tells the person first: where the result differs from what they blessed, then the open questions with their options, then the choices the worker made in place
 // of one, then what else the person should know (SPEC R5.j). Nothing for another move, or a card of another template.
 function asks(x) {
   const C = require('../template/checks.js');
-  if (x.move.act !== 'review' || !C.isWorkItem(x.card.body)) return {};
+  if (x.move.act !== 'review') return {};
+  const news = since(x.card);
+  if (!C.isWorkItem(x.card.body)) return { news };
   const b = C.bottomLine(C.workItem(x.card.body), reviewOf(x.card.labels));
   return {
+    news,
     deviations: b.deviations.map((d) => ({ id: d.id, deviation: d.text, why: d.why })),
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
     choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
@@ -147,13 +160,25 @@ module.exports = {
   async run(argv) {
     const o = args.parse(argv, KNOWN, ['json', 'all', 'deeper', 'lift', 'now']);
     if (!o.as) throw new Error('no role named; expected --as <role>; remedy: pull --as agent');
+    if (o._.length) throw new Error(`pull gives the next issue of the queue, and takes no number: ${o._.join(' ')}; expected --card for one issue; remedy: node flow.html pull --as ${o.as} --card ${o._[0]}`);
     if (o.card) return one(o);
     const started = Date.now();
     const { values } = project.load(o.dir);
     const src = await source.cardsFor(o);
     const { plan, repo, api } = src;
     const deeper = o.deeper === true ? 1 : Number(o.deeper || 0);
-    const r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper, lift: !!o.lift }, (c) => github.comments(repo, api, c));
+    let r = await settle({ role: o.as, queue: o.queue, plan, settings: values, deeper, lift: !!o.lift }, (c) => github.comments(repo, api, c));
+    // An output that the merge has yet to look at may need no word of the person, so it stands apart until the look has left it to them.
+    // Both cost a read of comments, so only a look that asks GitHub anew has them (`--now`); one that has not changed is free then.
+    let first = [];
+    if (o.as === 'person' && src.save && o.now) {
+      const all = project.effective(o.dir).values;
+      const its = new Map(r.order.map((x) => [x.card.ref, x.card]));
+      for (const name of new Set([...its.values()].map(plan.nameOf))) first.push(...await merges([...its.values()].filter((c) => plan.nameOf(c) === name), { repo: name, api }, all, started));
+      const order = r.order.filter((x) => !first.includes(x.card));
+      r = { ...r, order, next: order[0] || null };
+      await pool((o.all ? order : order.slice(0, 1)).map((x) => x.card), AT_ONCE, (c) => github.comments(repo, api, c).catch((e) => { if (e.passing) throw e; }));
+    }
     if (src.save) src.save();
     const held = {};
     for (const h of r.held) held[h.held.id] = (held[h.held.id] || 0) + 1;
@@ -169,6 +194,7 @@ module.exports = {
     };
     // The dispatcher's look.
     if (o.as === 'person') {
+      if (first.length) answer.merge_first = first.map((c) => ({ ref: c.ref, title: c.title }));
       answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title }));
       // The steps to do with the person: no agent starts one by itself.
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
@@ -207,6 +233,7 @@ module.exports = {
     const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state + (x.card.marks.provisional ? ', provisional: design, decisions and result together' : '') : `${x.move.from} -> ${x.move.to}`}`
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     for (const l of answer.red || []) console.log(l);
+    if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map((c) => `#${c.number}`).join(', ')}.`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html help <card> names what holds one back.`);
@@ -216,11 +243,12 @@ module.exports = {
     }
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
-      const { deviations = [], questions = [], choices = [], also = [] } = asks(x);
-      return [...deviations.map((d) => `     ${d.id} differs from ${x.card.marks.provisional ? 'the design' : 'what you blessed'}: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+      const { news = [], deviations = [], questions = [], choices = [], also = [] } = asks(x);
+      return [...news.map((t) => `     New since its hand-in: ${t}`), ...deviations.map((d) => `     ${d.id} differs from ${x.card.marks.provisional ? 'the design' : 'what you blessed'}: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
         ...choices.map((c) => `     ${c.id} was chosen${x.card.marks.provisional ? ', provisional' : ''}: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));
+    if (o.as === 'person' && list.length < r.order.length) console.log(`${r.order.length - list.length} more wait for you: node flow.html waiting --all`);
     const ch = chapters(r.next.card, r.next.move.to);
     if (ch) console.log(`Deliver: ${ch.join(', ')}`);
     for (const l of [pull.apart(r.broken, plan), ...source.incomplete(src)].filter(Boolean)) console.log(l);

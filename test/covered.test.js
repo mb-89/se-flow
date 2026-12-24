@@ -109,6 +109,22 @@ test('R5.z: what no look before the check could tell stops the merge right befor
   assert.deepStrictEqual([w.files('main'), w.at(2)], [['shared.txt'], 'se:output-blessed']);
 }));
 
+test('R5.y, R5.o: the yes of a session to an output counts only with the words of the person: also for the other issue of a group', within([{ n: 1 }, { n: 2 }], async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo 1\nthree\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo 1 2\nthree\n' });
+  await w.answer(1, 'send back', { text: 'And 3.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo 1 2 3\nthree\n' });
+  for (const n of [1, 2]) await w.answer(n, 'bless');
+  const said = w.issues[2].notes.findLast((c) => /se:answer/.test(c.body)), was = said.body;
+  said.body = was.replace('"act":"bless"', '"act":"bless","by":"session"');
+  assert.match(yesOf(card(w, 2)).why, /a session wrote the yes, without the words of the person/);
+  assert.match(await w.look(), /#1: .*it goes into main after #2: bless it too/);
+  assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1)], ['one\ntwo\nthree', 'se:output-blessed']);
+  said.body = `${was.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #2 is good".`;
+  assert.strictEqual(yesOf(card(w, 2)).why, undefined);
+}));
+
 test('R5.y: the last look takes no yes that the text, the design or a newer answer left behind', within([{ n: 1, asks: true }], async (w) => {
   await w.build(1, { 'a.txt': 'a\n' }, deciding(bodyOf(1, true)));
   const why = () => yesOf(card(w, 1)).why || '';

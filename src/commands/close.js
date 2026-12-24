@@ -45,7 +45,7 @@ module.exports = {
     const base = project.load().values.runner_base;
     const card = acts.cardOf(await request('GET', `issues/${n}`));
     const yes = answers.newest(await act.comments(request, n));
-    if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || yes.act !== 'bless' || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
+    if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || yes.act !== 'bless' || !answers.heard(yes, n) || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
     const commit = await request('GET', `commits/${a.commit}`);
     const way = await request('GET', `compare/${commit.sha}...${encodeURIComponent(base)}`);
     if (!['ahead', 'identical'].includes(way.status)) throw refuse(`${a.commit} is no commit of ${base}`, `one that ${base} holds`, 'name the commit that brought the work in');

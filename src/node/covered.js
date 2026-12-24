@@ -22,6 +22,7 @@ const { commitsOf, joinsOf, outOf } = require('./shared.js');
 function yesOf(card) {
   const yes = answers.newest(card.comments);
   if (!card.open || !yes || yes.act !== 'bless' || yes.tab !== 'output' || yes.integrator) return { why: 'its newest answer is no yes to its output' };
+  if (!answers.heard(yes, card.number)) return { why: 'a session wrote the yes, without the words of the person about it' };
   if (!bless.standsFor(card.body, yes)) return { why: 'its text has changed since the yes' };
   if (provisional.unblessed(card, yes)) return { why: 'the yes leaves its design out' };
   if (yes.design && !bless.standsFor(card.body, answers.records(card.comments).filter((r) => r.tab === 'input' && !r.bad).pop())) return { why: 'its design has changed since the yes' };

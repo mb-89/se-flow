@@ -82,6 +82,30 @@ test('R3.g, R5.o: the look for the person asks for no comment of an output whose
   assert.deepStrictEqual(w.h.counted.filter((p) => free.some((n) => p.endsWith(`/${n}/comments`))), []);
 });
 
+test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at, and says what came to a card since its hand-in', async () => {
+  const w = begin('depth: 2\nmerge: "on"\nvisible: "README.md"\n');
+  const bless = require('../src/template/bless.js');
+  const by = (n, login, body) => ({ id: n, body, author_association: 'OWNER', user: { login }, created_at: `2026-12-2${n}T10:00:00Z` });
+  const put = (n, list) => { w.h.edit(n, { comments: list.length }); w.h.comments.set(n, list); };
+  const { cards } = await source.cardsFor({ repo: w.h.repo });
+  const said1 = (c) => [by(1, 'person', bless.record({ tab: 'input', act: 'bless', body: c.body }))];
+  const out = cards.find((c) => c.state === 'wait-output' && require('../src/merge.js').moves({ ...c, comments: said1(c) }, { merge: 'on', visible: 'README.md' }));
+  const design = cards.find((c) => c.state === 'wait-input').number;
+  put(out.number, said1(out));
+  put(design, [by(1, 'person', 'An old word.'), by(2, 'person', 'Handed in (wait-input).\n\n<!-- flow:tool -->'), by(3, 'person', 'A find for this card, by the agent:\n\nThe sensor needs 24 V.'), by(4, 'person', 'Which sensor?')]);
+  const seen = await w.run(['waiting', '--all', '--now']);
+  assert.match(seen, new RegExp(`^The merge looks at these first, and they go in without you where nothing that you see has changed: #${out.number}\\.$`, 'm'));
+  assert.doesNotMatch(seen, new RegExp(`\\d\\. #${out.number} `), 'and it stands in no order');
+  assert.match(seen, new RegExp(`\\d\\. #${design} [^\\n]*\\n     New since its hand-in: a find: The sensor needs 24 V\\.\\n     New since its hand-in: Which sensor\\?`));
+  assert.doesNotMatch(seen, /An old word/);
+  const said = await w.run([...COMMANDS.waiting, '--now']);
+  assert.deepStrictEqual(said.merge_first.map((x) => x.ref), [out.ref]);
+  assert.deepStrictEqual(said.order.find((x) => x.card.number === design).news, ['a find: The sensor needs 24 V.', 'Which sensor?']);
+
+  const again = await w.h.cost(() => w.run([...COMMANDS.waiting, '--now']));
+  assert.ok(again.counted < 5, `the comments that have not changed are asked for free: ${w.h.counted}`);
+});
+
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
   const w = begin();
   await w.each();
@@ -164,6 +188,13 @@ test('R3.g: the runner reads the cards of now, and a claim reads its card, howev
   w.h.label(card, 'none', 'se:wait-input');
   await assert.rejects(w.run(['claim', String(card), '--as', 'agent']), /wait-input/);
   assert.ok(w.h.counted.includes(String(card)), 'the claim asked GitHub');
+});
+
+test('R3.a: pull with a number names the way to that issue, and a claim names where its text stands', async () => {
+  const w = begin();
+  await assert.rejects(w.run(['pull', '15', '--as', 'agent']), /takes no number: 15; .*remedy: node flow\.html pull --as agent --card 15$/);
+  const card = ready(w.h)[5].number;
+  assert.match(await w.run(['claim', String(card), '--as', 'agent']), new RegExp(`the chapters to deliver: node flow\\.html pull --as agent --card ${card}`));
 });
 
 test('R3.g: after a write from this machine the next command asks GitHub', async () => {
