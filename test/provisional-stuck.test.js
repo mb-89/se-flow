@@ -3,6 +3,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const { sh } = require('./actions.js');
 const { DEV, DESIGN, bodyOf, within } = require('./provisional-world.js');
 const { uncovered } = require('../src/node/covered.js');
@@ -484,4 +486,18 @@ test('R5.z: a squash holds the work of another issue whole also where that one t
   await w.answer(1, 'send back', { text: 'No.' });
   await w.sync();
   await assert.rejects(w.push(2, bodyOf(2)), /changes what no commit of it says: .*shared\.txt "\+ much" of #1/);
+}));
+
+test('R5.z: the work of an issue that was reworked is still its own: a squash that holds the first version brings nothing in', within(issues(2), async (w) => {
+  await w.build(1, { 'shared.txt': 'one\ntwo\nthree\nof 1\n' });
+  // One more commit after the hand-in: the person reads it once more, and its work goes out and comes in anew.
+  w.write(1, { 'a.txt': 'a\n' });
+  await w.answer(1, 'bless');
+  await w.look();
+  await w.sync();
+  const m = w.clone('main');
+  fs.writeFileSync(path.join(m, 'shared.txt'), 'one\ntwo\nthree\nof 1\n');
+  sh(['add', '-A'], m); sh(['commit', '-q', '--date', new Date(Date.now() + 60000).toISOString(), '-m', 'All of 2'], m);
+  const head = sh(['rev-parse', 'HEAD'], m).trim(), at = (ref) => sh(['rev-parse', ref], m).trim();
+  assert.deepStrictEqual(uncovered(repository({ tree: m, repo: 'o/r' }), { from: at('origin/main'), tip: head, shared: at(`origin/${DEV}`), issues: [{ number: 2, head }] }).map((x) => [x.line, x.of]), [['+ of 1', 1]]);
 }));

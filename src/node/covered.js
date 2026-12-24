@@ -136,7 +136,9 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     for (const x of patches(within(copied, files))) {
       // Who wrote it first made it: a later copy by the other issue takes nothing away.
       const may = each.filter((y) => y.written >= x.written && (!all.has(x.commit) || (alone.includes(y.commit) && !c.inside(y.commit).has(x.commit))));
-      const went = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).out || Infinity;
+      const whose = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).number;
+      // A rework that stands on it brought it back in.
+      const went = Math.max(...foreign.filter((y) => y.number === whose && c.inside(y.work).has(x.commit)).map((y) => y.out || Infinity));
       const before = new Map();
       for (const y of may) if (y.written <= went) add(before, y.map);
       const same = may.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map, head));

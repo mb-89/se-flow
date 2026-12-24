@@ -26,6 +26,7 @@ const PLOTS = [
   ['claim A', 'hand A', 'claim B near', 'hand B', 'park B', 'drop A', 'sync', 'look', 'unpark B'],
   ['claim A', 'hand A', 'claim B near', 'hand B', 'no A', 'sync', 'claim A near', 'hand A', 'yes B', 'late B', 'look', 'yes A', 'look', 'look'],
   ['claim A', 'hand A', 'yes A', 'race A', 'look'],
+  ['claim A', 'hand A', 'claim B near', 'hand B', 'drop A', 'cut-sync', 'sync', 'look'],
 ];
 async function play(seed) {
   const d = dice(seed), planned = process.env.FLOW_MODE ? process.env.FLOW_MODE === '1' : seed % 2 === 1;
@@ -81,6 +82,8 @@ async function play(seed) {
     takes[n].again.push(...b.filter((x) => x[2] === '-').map((x) => x[3]));
     w.write(n, Object.fromEntries(FILES.filter((f) => b.some((x) => x[1] === f)).map((f) => [f, `${text(`work/ER1.${n}`, f).filter((l) => !b.some((x) => x[1] === f && x[2] === '+' && x[3] === l)).concat(b.filter((x) => x[1] === f && x[2] === '-').map((x) => x[3])).join('\n')}\n`])));
   };
+  // What the commit that first wrote this line on the shared branch added: only a squash that holds all of it is known for the work of that issue.
+  const wrote = (l) => { const c = sh(['log', '--format=%H', `-S${l}`, DEV], w.git).trim().split('\n').pop(); return c ? sh(['show', '-U0', '--format=', c], w.git).split('\n').filter((x) => /^\+(?!\+\+)/.test(x)).map((x) => x.slice(1)) : []; };
   const sync = async (o) => { w.shift += 2000; const r = await watched('sync', () => w.sync(o)); log.push('  sync: ' + (r.did.join('\n        ') || '-')); return r; };
   // What they read is the commit that the newest word of the tool names, and no later one of the branch.
   const headOf = (n) => { const all = w.issues[n].notes.map((c) => /flow:head \{"sha":"([0-9a-f]{40})"/.exec(c.body)).filter(Boolean); return all.length ? all[all.length - 1][1] : `work/ER1.${n}`; };
@@ -186,7 +189,7 @@ async function play(seed) {
       else if (kind === 'session') { await w.answer(n, 'bless'); const c = w.issues[n].notes.filter((x) => /se:answer/.test(x.body)).pop(); c.body = c.body.replace('"act":"bless"', '"act":"bless","by":"session"'); }
       else if (kind === 'old yes') { await w.answer(n, 'bless'); const c = w.issues[n].notes.filter((x) => /se:answer/.test(x.body)).pop(); if (/"design":/.test(c.body)) c.body = c.body.replace(/,"design":"\w+"/, ''); else allow(n); }
       else if (kind === 'link') { const x = numbers.filter((y) => y < n && !dropped.has(y) && w.at(y) !== 'closed' && !deps[n].includes(y)); if (x.length) { deps[n] = [...deps[n], d.of(x)]; w.issues[n].blockedBy = deps[n]; log.push(`  now it waits for #${deps[n].slice(-1)}`); } }
-      else if (kind === 'squash') { if (d.under(0.7) && lines(DEV).length) merge(n, DEV); for (const l of lines(`work/ER1.${n}`)) if (/^#\d/.test(l) && !lines(DEV).includes(l)) takes[n].again.push(l); const m = w.clone(`work/ER1.${n}`), to = sh(['merge-base', 'origin/main', 'HEAD'], m).trim(); sh(['reset', '-q', '--soft', to], m); sh(['commit', '-q', '--allow-empty', '-m', `All of ${n}`], m); sh(['push', '-q', '-f', 'origin', `HEAD:work/ER1.${n}`], m); }
+      else if (kind === 'squash') { if (d.under(0.7) && lines(DEV).length) merge(n, DEV); const all = lines(`work/ER1.${n}`); for (const l of all) if (/^#\d/.test(l) && (!lines(DEV).includes(l) || !wrote(l).every((x) => all.includes(x)))) takes[n].again.push(l); const m = w.clone(`work/ER1.${n}`), to = sh(['merge-base', 'origin/main', 'HEAD'], m).trim(); sh(['reset', '-q', '--soft', to], m); sh(['commit', '-q', '--allow-empty', '-m', `All of ${n}`], m); sh(['push', '-q', '-f', 'origin', `HEAD:work/ER1.${n}`], m); }
       // Somebody acts while the check of the merge runs.
       else if (kind === 'race') {
         const what = d.of(['main', 'late', 'late', 'text', 'text']);
@@ -196,6 +199,7 @@ async function play(seed) {
         await look(); w.check = () => 'success';
       }
       else if (kind === 'cut look') await dying('look', 0, (m) => m === 'DELETE');
+      else if (kind === 'cut-sync') await dying('sync', 0, (m) => m === 'DELETE');
       else if (kind === 'main') { const f = d.of(FILES), all = text('main', f); all.splice(d.int(all.length + 1), 0, `main ${i}`); w.main({ [f]: `${all.join('\n')}\n` }); }
       else if (kind === 'branch gone') { for (const x of numbers) for (const l of lines(`work/ER1.${x}`)) if (/^#\d/.test(l) && !l.startsWith(`#${x} `)) takes[x].again.push(l); try { sh(['branch', '-D', DEV], w.git); } catch (e) { /* none */ } }
       else if (kind === 'red') { w.check = () => 'failure'; await look('red'); w.check = () => 'success'; }
