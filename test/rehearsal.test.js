@@ -320,28 +320,28 @@ test('R5.o: an output whose work the base holds already is never built again: by
   } finally { await w.close(); }
 });
 
-// Outputs of builds that changed nothing: the branch of each has the files of main. `before`: what main gets before the hand-in, `after`: later. `now`: the time of a commit.
-async function none(n, before, after = () => {}, more = {}) {
+// Outputs of builds that changed nothing: the branch of each has the files of main. `before` gives what main gets first: the commit that the
+// Implementation of each names, by number.
+async function none(n, before, more = {}) {
   const cards = Array.from({ length: n }, (_, i) => cardOf(i + 1, { plain: true }));
   // The first has notes of its worker, and no question.
   cards[0].body = cardOf(1).body.replace(/\| OP3 [^\n]*\n/, '');
   const w = await built({ settings: 'merge: "off"\n', ...more }, cards);
   const git = (...a) => sh(a, w.git);
   const [early, late] = [['bless-with-changes', 'Why was it not set right?'], ['bless', '']];
-  before(w, git);
+  const named = before(w, git);
   for (let k = 1; k <= n; k += 1) {
     const [was, c] = [w.tip(`work/ER1.${k}`), git('commit-tree', git('rev-parse', 'main^{tree}'), '-p', w.tip(`work/ER1.${k}`), '-p', w.tip('main'), '-m', 'Take main in: its files stand')];
     git('update-ref', `refs/heads/work/ER1.${k}`, c);
     where(w, k, `came-${k}.txt`);
+    if (named[k]) w.issues[k].body = w.issues[k].body.replace('## Implementation\n', `## Implementation\n\nIt is in main already (${named[k].slice(0, 9)}).\n`);
     const [act, text] = k === 1 ? early : late;
     for (const x of w.issues[k].notes) {
       x.body = x.body.split(was).join(c);
-      // The hand-in is newer than all that main has by now; and the text has another `where`, so the yes to the design is given anew.
-      if (x.body.startsWith('Handed in')) x.created_at = new Date(Date.now() + 1000).toISOString();
+      // The text has another `where`, so the yes to the design is given anew.
       if (/se:answer .*"tab":"input"/.test(x.body)) x.body = require('../src/template/bless.js').record({ tab: 'input', act, body: w.issues[k].body, text });
     }
   }
-  after(w, git);
   w.judged = async () => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', 'FLOW_MERGE=on node "$FLOW" run --job merge'), { world: w, runId: 'none', beside: true })).jobs.merge.log;
   return w;
 }
@@ -349,30 +349,41 @@ async function none(n, before, after = () => {}, more = {}) {
 const brings = (w, git, file, words, env = {}) => { add(w, 'main', file); const c = require('node:child_process').spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit-tree', 'main^{tree}', '-p', 'main^1', '-m', words], { cwd: w.git, encoding: 'utf8', env: { ...process.env, ...env } }).stdout.trim(); git('update-ref', 'refs/heads/main', c); return c; };
 
 test('R5.o: a hand-in that changes nothing, whose work main got since, is closed by the rule and asks the person nothing; with nothing in main a worker gets it back; their yes to one closes it, and asks for no pull request', async () => {
-  const w = await none(4, (x, git) => { brings(x, git, 'came-1.txt', 'Another package, for @somebody (#12) ![x](y)'); brings(x, git, 'came-3.txt', 'Three'); brings(x, git, 'came-4.txt', 'ER1.4: the work (#4)'); });
+  const w = await none(4, (x, git) => {
+    const c = { 1: brings(x, git, 'came-1.txt', 'Another package, for @somebody (#12) ![x](y)'), 3: brings(x, git, 'came-3.txt', 'Three') };
+    // Work in the files of #2 that its worker does not name.
+    brings(x, git, 'came-2.txt', 'Something else');
+    return c;
+  });
   try {
     await w.answer(3, 'bless');
     await w.answer(4, 'bless');
     const log = await w.judged();
     assert.match(log, /#1: closed by the rule: it changes nothing, and commit [0-9a-f]{7,} \("Another package, for {1,2}somebody[^@#!]*"\) changed came-1\.txt/);
-    assert.match(log, /#2: goes back to a worker: it changes nothing, and the base has no newer commit/);
-    for (const n of [3, 4]) assert.match(log, new RegExp(`#${n}: It changes no file, and its work is in \`main\` already`), log);
+    assert.match(log, /#2: goes back to a worker: it changes nothing, and its Implementation names no commit of the base/);
+    for (const n of [3, 4]) assert.match(log, new RegExp(`#${n}: It changes no file, ${n === 3 ? 'and its work is in `main` already: commit' : 'so there is nothing to merge'}`), log);
     assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), ['closed', 'se:sent-back', 'closed', 'closed'], log);
-    assert.match(w.words(1), /Accepted by the rule: it changes nothing, so there is nothing to read\. The person blessed its design[^]*What the worker did on its own, to read later:[^]*\n- DV1: [^]*Its work is in `main` already: since this issue was made/);
+    assert.match(w.words(1), /Accepted by the rule: it changes nothing, so there is nothing to read\. The person blessed its design[^]*What the worker did on its own, to read later:[^]*\n- DV1: [^]*Its work is in `main` already: commit [0-9a-f]{7} /);
     assert.doesNotMatch(w.words(1) + w.words(3) + w.words(4), /Waits for you/);
   } finally { await w.close(); }
 });
 
-test('R5.o: no hand-in without a change is closed by a commit that came after it, by a revert, or by work that went out of main again', async () => {
-  const w = await none(3, (x, git) => {
-    brings(x, git, 'came-2.txt', 'Revert "Two"');
-    const c = brings(x, git, 'came-3.txt', 'ER1.3: the work (#3)');
-    git('update-ref', 'refs/heads/main', git('commit-tree', `${c}^1^{tree}`, '-p', 'main', '-m', `Out again\n\nThis reverts commit ${c}.`));
-  }, (x, git) => brings(x, git, 'came-1.txt', 'The work of another issue', { GIT_COMMITTER_DATE: new Date(Date.now() + 3600000).toISOString() }));
+test('R5.o: no hand-in without a change is closed by a commit that was taken out again, is older than the issue, is elsewhere, or is not in main; and by_rule keeps its files for the person', async () => {
+  const old = { GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' };
+  const w = await none(6, (x, git) => {
+    const out = brings(x, git, 'came-1.txt', 'One');
+    // Taken out through a merge: its words say nothing of a revert. Then somebody else touches another file.
+    git('update-ref', 'refs/heads/main', git('commit-tree', `${out}^1^{tree}`, '-p', 'main', '-m', 'Merge pull request #51 from o/tidy'));
+    const c = { 1: out, 2: brings(x, git, 'came-2.txt', 'Two', old), 3: brings(x, git, 'elsewhere.txt', 'Three') };
+    c[4] = git('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Nobody merged it');
+    c[5] = brings(x, git, 'came-5.txt', 'Five');
+    c[6] = brings(x, git, 'came-6.txt', 'Six');
+    return c;
+  }, { settings: 'merge: "off"\nby_rule: "** !came-5.txt"\nmax_workers: 9\n' });
   try {
     const log = await w.judged();
-    for (const n of [1, 2, 3]) assert.match(log, new RegExp(`#${n}: goes back to a worker(?: later[^:]*)?: it changes nothing`), log);
-    assert.ok([1, 2, 3].every((n) => w.at(n) !== 'closed'), log);
+    for (const n of [1, 2, 3, 4]) assert.match(log, new RegExp(`#${n}: goes back to a worker: it changes nothing`), log);
+    assert.deepStrictEqual([5, 6].map((n) => w.at(n)), ['se:wait-output', 'closed'], log);
   } finally { await w.close(); }
 });
 
