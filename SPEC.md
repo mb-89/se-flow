@@ -612,8 +612,30 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of
   its own, never into `CLAUDE.md`: it counts once the person has read it, corrected it and put it there. (UC9)
 
+**R10 The local mode (on trial).** The tool shall run the same flow for a project without GitHub issues. Only two adapters differ: what keeps the
+issues, and the connection outward. No rule, act or order asks which one it is.
+- a. One store keeps the issues, with four functions: list, read, write, watch. A write of one or several issues goes in whole, and only where
+  each is as it was read; else nothing is written. The comments are part of their issue, so an answer and what it moves are one write. One set
+  of cases tests every adapter in the same way. (UC5, UC6)
+- b. An adapter is the memory of the browser, or a folder with one text file for each issue. Both hold the same text, and a body comes back byte
+  for byte. Several programs may use the folder at once; one that dies in the middle of a write leaves no half. A person may edit a file by hand:
+  a broken one is named, and hides no other. (UC5, UC6)
+- c. Only the page gives an answer of the person. The store looks at the door that a write comes through, never at the environment: no command of
+  any agent or shell counts as their yes. Each comment says which door it came from. That is a record and no proof, for who can write the files
+  can write that too. (UC5)
+- d. `local` runs the small program between the page and the folder. It answers this machine alone, and only who has the key in its address. The
+  key is new at each start, and stands where a browser sends it nowhere. (UC5, UC9)
+- e. The acts say their writes in the words of GitHub's REST API. One module translates them for the store, and passes each other question to the
+  connection. (UC8)
+- f. The connection is GitHub or none. With none nothing leaves the machine, and nothing asks for GitHub, a token or a remote. The check is the
+  project's own command, in a fresh copy of the commit with the newest base in it. The tool merges by itself, only when that is green, and only
+  moves the base branch forward. A change of the person that is not committed is never lost: the merge waits. One agent works, and the program
+  tests and merges. (UC4, UC5)
+- g. An issue that goes the whole way has the same result over each store. (UC5, UC6)
+- h. The folder lies beside the project, not in it: no commit takes the issues along, and no branch has other ones. (UC9)
+
 ## 4. Out of scope for the first version
 
-- Other issue trackers than GitHub.
+- Other issue trackers than GitHub and the store of R10.
 - Other agents than Claude.
 - Taking the tool into SE as a module: that is SE's side (SE's F66).

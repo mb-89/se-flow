@@ -46,6 +46,9 @@ jobs:
         env:
           # Without Playwright the page tests fail here instead of skipping.
           FLOW_PAGE_TESTS: required
+      - run: node run-tests.js test/page/store.cjs
+        env:
+          FLOW_PAGE_TESTS: required
   # Every other test: without Playwright, npm test skips those of the page.
   tests:
     runs-on: ubuntu-latest
