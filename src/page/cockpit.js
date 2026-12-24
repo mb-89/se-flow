@@ -2617,7 +2617,11 @@ function startCockpit() {
       const group = blessWith(i);
       put('#sw-meta', i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? (isProvisional(i) ? 'Provisional: bless design, decisions and result' : 'Implementation: bless the result') : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '') + (group.length ? ' · bless with ' + group.join(', ') : '') + (built.length ? ' · built on it: ' + built.join(', ') : ''));
     }
-    put('#sw-title', i.title);
+    // Where the issue tells its story, its effect is the headline, and its title stands small above it.
+    const story = STORY.of(i.body || '');
+    $('#sw-name').hidden = !(story && story.effect);
+    put('#sw-name', i.title);
+    put('#sw-title', story && story.effect ? story.effect.replace(/`/g, '').replace(/\.$/, '') : i.title);
     // GitHub's drawing takes the place of the text as written, but not of a chapter that the person has open.
     const drawnNow = sig === swDrawn && swRaw && !!o.etag && !$('details[open]:not(.bottom-line)', swEl.body) && !swEl.body.contains(document.activeElement);
     if (!stays && (sig !== swDrawn || drawnNow)) {

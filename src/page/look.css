@@ -102,6 +102,9 @@ button.dictate { border-radius: 50%; color: var(--muted); }
 .story dl { margin: 0; }
 .story dt { color: var(--muted); }
 .story dd { margin: 0 0 var(--space-2); }
+/* On MVP the headline is the effect. */
+#sw-name:not([hidden]) ~ h2 { margin-top: var(--space-1); }
+.sw-head:has(#sw-name:not([hidden])) + .sw-body .story-effect { display: none; }
 /* What needs no answer looks like it: its buttons come when its line is open. */
 .story ~ .bottom-line details.ln:not([open]):not(:has([aria-pressed="true"])) .row-acts { display: none; }
 

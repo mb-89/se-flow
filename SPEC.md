@@ -480,7 +480,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   decide, Since your answer. The tool writes "Your yes" from the state, and "You decide" from the points that Bless
   waits for. Each such point stands below it, a question open, with what follows from Bless and from Send back. "You
   decide" also counts the checks that are met only in part. All else is closed, one tap away: the shares, the choices
-  of the agent, what an issue took, the rows, the versions. An issue without a story shows as before. (UC5)
+  of the agent, what an issue took, the rows, the versions. An issue without a story shows as before. On MVP
+  the effect is the headline, and the title of the issue stands small above it. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker

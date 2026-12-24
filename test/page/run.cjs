@@ -8095,6 +8095,18 @@ test('R5.ah: what became of their last answer stands there with their own words;
   eq(lines[5], 'since|Since your answer:\u201cWhat is \'trc 001\'?\u201dit is done.', 'the remark and what became of it');
 });
 
+test('R5.ah: on MVP the effect is the headline, with the title small above it; without a story the title is', async (b, fake) => {
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: STORY_BODY });
+  const { page } = await open(b, fake, { poll: 150, view: 'mvp', viewport: { width: 360, height: 740 } });
+  await page.waitForSelector('#sw-body .story');
+  eq(await page.textContent('#sw-title') + '|' + await page.innerText('#sw-name'), 'You find the cause of an error by its number|ER1.4 Error IDs', 'the headline and the title');
+  eq(await page.isVisible('#sw-body .story-effect'), false, 'the effect stands once');
+  eq((await sideways(page)).join('; '), '', 'nothing scrolls to the side');
+  fake.change(1, (i) => { i.body = WI_BODY; });
+  await until(async () => (await page.textContent('#sw-title')) === 'ER1.4 Error IDs', 5000, 'the title of one without a story');
+  eq(await page.isVisible('#sw-name'), false, 'and it stands once');
+});
+
 test('R5.ah: an issue without a story shows as before: the versions, then the Bottom line, open', async (b, fake) => {
   fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY });
   const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
