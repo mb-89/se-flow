@@ -84,7 +84,8 @@ module.exports = {
     // Claude Code names the project's folder; a server it starts elsewhere works there all the same.
     if (process.env.CLAUDE_PROJECT_DIR) process.chdir(process.env.CLAUDE_PROJECT_DIR);
     running(require('../node/project.js').find().root || process.cwd());
-    process.env.CLAUDECODE = process.env.CLAUDECODE || '1';
+    // It speaks for an agent, whoever started it.
+    process.env.CLAUDE_CODE_CHILD_SESSION = '1';
     require('../node/calls.js').self.door = 'mcp';
     const write = process.stdout.write.bind(process.stdout);
     const say = (x) => { if (x) write(JSON.stringify(x) + '\n'); };

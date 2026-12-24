@@ -13,7 +13,7 @@ const root = path.join(__dirname, '..');
 const hasChecks = fs.existsSync(path.join(root, 'src', 'template', 'checks.js'));
 const needsChecks = hasChecks ? {} : { skip: 'src/template/checks.js (card A1) is not in yet' };
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'acts', 'card.md'), 'utf8');
-const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDECODE', 'GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'].includes(k)));
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'].includes(k)));
 const flow = (args, env = {}) => spawnSync(process.execPath, [BUILT, ...args], { encoding: 'utf8', env: Object.assign({}, clean, env) });
 function file(text) {
   const f = path.join(tmp(), 'card.md');
@@ -61,7 +61,7 @@ test('R8.b: template refuses an unknown kind and names the kinds', () => {
 });
 
 test('R5.a: bless from an agent session is refused before anything is read or written', () => {
-  const r = flow(['bless', '7', '--as', 'person', '--repo', 'o/r'], { CLAUDECODE: '1' });
+  const r = flow(['bless', '7', '--as', 'person', '--repo', 'o/r'], { CLAUDE_CODE_SESSION_ID: 'a' });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /a person's acts are the person's.*remedy: /);
 });

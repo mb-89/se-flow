@@ -389,11 +389,27 @@ test('R5.a: only a person blesses, sends back, parks and marks urgent', () => {
   }
 });
 
-test('R5.a: an agent session or a workflow cannot pass as a person', () => {
-  assert.throws(() => act.roleOf({ as: 'person' }, { CLAUDECODE: '1' }), /Claude Code session.*remedy: ask the person/);
-  assert.throws(() => act.roleOf({ as: 'person' }, { GITHUB_ACTIONS: 'true' }), /GitHub Actions/);
-  assert.strictEqual(act.roleOf({}, { CLAUDECODE: '1' }), 'agent');
-  assert.strictEqual(act.roleOf({}, {}), 'person');
+// What Claude Code sets, by its documentation (code.claude.com/docs/en/env-vars) and the variables of a real cloud session.
+const TOOL_CALL = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'a', CLAUDE_CODE_CHILD_SESSION: '1' };
+for (const [who, env] of Object.entries({
+  'an interactive session': { ...TOOL_CALL, CLAUDE_CODE_ENTRYPOINT: 'cli' },
+  'a session in the terminal of an IDE': { ...TOOL_CALL, TERM_PROGRAM: 'vscode' },
+  'a cloud session': { ...TOOL_CALL, CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_a' },
+  'a subagent, which has the session of its parent': { ...TOOL_CALL, CLAUDE_PID: '7' },
+  'claude -p': { ...TOOL_CALL, CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' },
+  'an MCP server, which is marked as no child': { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'a' },
+  'a command that knows no session': { CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' },
+  'a workflow of GitHub': { GITHUB_ACTIONS: 'true' },
+  'an agent in a workflow of GitHub': { ...TOOL_CALL, GITHUB_ACTIONS: 'true' },
+})) {
+  test(`R5.a: ${who} cannot pass as a person`, () => {
+    assert.throws(() => act.roleOf({ as: 'person' }, env), /this runs in a (Claude Code session|GitHub Actions run).*remedy: ask the person/);
+    assert.strictEqual(act.roleOf({}, env), 'agent');
+  });
+}
+
+test('R5.a: the person acts in their own terminal, and in that of an IDE, where an extension sets CLAUDECODE', () => {
+  for (const env of [{}, { CLAUDECODE: '1', TERM_PROGRAM: 'vscode' }]) for (const a of [{}, { as: 'person' }]) assert.strictEqual(act.roleOf(a, env), 'person');
   assert.throws(() => act.roleOf({ as: 'boss' }, {}), /no role "boss".*remedy: --as/);
 });
 

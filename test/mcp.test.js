@@ -59,7 +59,7 @@ test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as th
   assert.throws(() => tools.list({ commands: [{ name: 'bless', tool: { input: {}, args: () => [] } }] }), /bless.*the person's.*remedy: /);
   // Outside a Claude session too: the server speaks for an agent, whatever its environment says.
   const p = project();
-  const { by } = talk(p, [as('agent'), call(1, 'bless', { card: '8' }), call(2, 'claim', { card: '1', as: 'person' }), call(3, 'claim', { card: '1' })], { CLAUDECODE: '' });
+  const { by } = talk(p, [as('agent'), call(1, 'bless', { card: '8' }), call(2, 'claim', { card: '1', as: 'person' }), call(3, 'claim', { card: '1' })], { CLAUDE_CODE_SESSION_ID: '', CLAUDE_CODE_CHILD_SESSION: '' });
   assert.match(by[1].error.message, /no tool "bless".*remedy: /);
   assert.match(said(by[2]), /"as".*remedy: /);
   assert.strictEqual(by[2].result.isError, true);

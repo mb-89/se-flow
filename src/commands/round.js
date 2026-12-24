@@ -5,7 +5,7 @@ const project = require('../node/project.js');
 const rest = require('../node/runner/rest.js');
 const settingsOf = require('../node/runner/settings.js');
 const cache = require('../node/cache.js');
-const { ownerHere } = require('../node/act.js');
+const { inSession, ownerHere } = require('../node/act.js');
 const { repoOf } = require('../node/github-write.js');
 const { isOld } = require('../node/toolfile.js');
 const { unserved, hasCode } = require('../node/serves.js');
@@ -32,7 +32,7 @@ module.exports = {
     const gh = rest.door(repo, need(), { cache: copy });
     const { root, values } = project.load(o.dir);
     // A call of a tool that answers too late is heard by nobody. A person at a terminal has time.
-    const timed = process.env.CLAUDECODE ? (work) => within(CALL_S, work) : (work) => work();
+    const timed = inSession(process.env) ? (work) => within(CALL_S, work) : (work) => work();
     const r = await timed(async () => round({
       repo, gh, deps: real({ cache: copy }), store: storeOf(repo), me: ownerHere().replace(/^session:/, '') || '<your session id>', lift: !!o.lift, wait: !!o.wait, last: !!o.last, started: o.started, ended: o.ended, again: o.again,
       ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), redRuns: () => redRuns(repo, need), rule: { unserved: unserved(o.dir), hasCode: hasCode(o.dir) }, toolIsOld: (src, base) => isOld(src, repo, base, root),

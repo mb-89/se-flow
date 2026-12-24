@@ -48,9 +48,10 @@ function parse(args, flags) {
   return out;
 }
 
-// An agent session or a workflow is no person (SPEC R5.a): CLAUDECODE is set in a Claude Code session,
-// GITHUB_ACTIONS in a workflow.
-const notAPerson = (env) => (env.CLAUDECODE ? 'a Claude Code session' : env.GITHUB_ACTIONS === 'true' ? 'a GitHub Actions run' : null);
+// An agent session or a workflow is no person (SPEC R5.a). Claude Code gives its session to each command, hook and MCP server that it starts, and marks the
+// first two as its children. CLAUDECODE says nothing: an extension of an IDE sets it in the terminals of the person too (code.claude.com/docs/en/env-vars).
+const inSession = (env) => !!(env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_CODE_CHILD_SESSION);
+const notAPerson = (env) => (inSession(env) ? 'a Claude Code session' : env.GITHUB_ACTIONS === 'true' ? 'a GitHub Actions run' : null);
 
 function roleOf(a, env = process.env) {
   const who = notAPerson(env);
@@ -261,4 +262,4 @@ async function outside(request, card, before, said) {
   }
 }
 
-module.exports = { read, mayGoOut, parse, roleOf, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };
+module.exports = { read, mayGoOut, parse, roleOf, inSession, notAPerson, ownerHere, comments, readFile, numberOf, run, report, gate, gateText };
