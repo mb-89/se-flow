@@ -123,15 +123,13 @@ test('R5.o, R7.g: from the first look to the last merge the person only answers:
     assert.deepStrictEqual([w.at(1), w.at(4)], ['closed', 'closed'], w.log.join('\n'));
     assert.deepStrictEqual(w.main(), ['ER1.1.txt', 'ER1.4.txt', 'shared.txt']);
     assert.match(w.words(4), /\*\*Passed by the tool\*\*[\s\S]*Accepted by the rule: nothing visible changed\.[\s\S]*- `ER1\.4\.txt`[\s\S]*Merged into `main`/);
-    // Two that changed the same file: the first goes in, the second is reworked and comes back to the person.
+    // Two that changed the same file: the first goes in, the second is reworked and goes in too: the yes counts for the join.
     await Promise.all([2, 3].map((n) => w.answer(n, 'bless')));
     await w.settle();
-    assert.deepStrictEqual([w.at(2), w.at(3)].sort(), ['closed', OUTPUT].sort(), w.log.join('\n'));
-    const late = w.at(2) === 'closed' ? 3 : 2;
+    assert.deepStrictEqual([w.at(2), w.at(3)], ['closed', 'closed'], w.log.join('\n'));
+    const late = /Sent back by the tool/.test(w.words(3)) ? 3 : 2;
     assert.match(w.words(late), /\*\*Sent back by the tool\*\*[\s\S]*conflicts with main[\s\S]*`shared\.txt`/);
-    await w.answer(late, 'bless');
-    await w.settle();
-    assert.strictEqual(w.at(late), 'closed', w.words(late));
+    assert.match(w.words(late), /Your yes stands\. What came after it: the join with main changed `shared\.txt` by hand\./);
     assert.deepStrictEqual(sh(['show', 'main:shared.txt'], w.git).split('\n').sort(), ['ER1.2', 'ER1.3']);
     w.checked();
     assert.deepStrictEqual(w.refused, [], 'each job has the rights it needs');
@@ -222,7 +220,7 @@ test('R5.o: a yes survives each join that changes nothing the person sees: four 
     assert.ok([1, 2, 3, 4].filter((n) => count(n, /\*\*Sent back by the tool\*\*/g)).length === 3, 'each but the first conflicts, and goes to a worker');
     for (const n of [1, 2, 3, 4]) {
       assert.strictEqual(count(n, /\*\*Blessed\*\* \(design output\)/g), 1, 'one yes');
-      assert.strictEqual(count(n, /Your yes stands: the join with main changed only `shared\.txt` by hand, and (nobody sees that|the issue changes the same lines there as before)\./g), count(n, /conflicts with main/g));
+      assert.strictEqual(count(n, /Your yes stands: the join with main changed nothing that you see\./g), count(n, /conflicts with main/g));
       assert.doesNotMatch(w.words(n), /Waits for you|The yes of the person ends/);
     }
     assert.match([1, 2, 3, 4].map(w.words).join('\n'), /Merged into `main`[^\n]*ER1\.\d Part \d \(#\d\) changes `shared\.txt` too[^\n]*: its merge takes the new `main` first\./);
@@ -244,29 +242,27 @@ test('R5.o: before a merge the tool names each other output that changes the sam
   } finally { await w.close(); }
 });
 
-test('R5.o: a yes ends where the join changes what the person sees, and the sentence names the file; the next yes is for the new commit', async () => {
+test('R5.o: a yes counts for a join too that changes what the person sees, and one line names the file', async () => {
   const w = await built({ shared: shares(2) }, all(2));
   try {
     await Promise.all([1, 2].map((n) => w.answer(n, 'bless')));
     await w.settle();
-    const late = w.at(1) === 'closed' ? 2 : 1;
-    assert.strictEqual(w.at(late), OUTPUT, w.log.join('\n'));
-    assert.match(w.words(late), /Waits for you: Bless it again: the join with main changed `shared\.txt` by hand, and you may see that\./);
-    await w.answer(late, 'bless');
-    await w.settle();
+    const late = /Sent back by the tool/.test(w.words(1)) ? 1 : 2;
     assert.strictEqual(w.at(late), 'closed', w.words(late));
+    assert.match(w.words(late), /Your yes stands\. What came after it: the join with main changed `shared\.txt` by hand\./);
+    assert.doesNotMatch(w.words(late), /Waits for you/);
   } finally { await w.close(); }
 });
 
-test('R5.o: a yes ends where the worker decided something new, and the sentence names the row', async () => {
+test('R5.o: a yes counts also where the worker decided something new, and one line names the row', async () => {
   const row = "sed -i '0,/^### Deviations/s//### Choices\\n\\n| ID | Choice | Instead of | Why |\\n|---|---|---|---|\\n| CH7 | Both lines stay. | One of them. | Both are asked for. |\\n\\n### Deviations/' \"$OUT/card.md\"";
   const w = await built({ ...UNSEEN, shared: shares(2), joins: row }, all(2));
   try {
     await Promise.all([1, 2].map((n) => w.answer(n, 'bless')));
     await w.settle();
-    const late = w.at(1) === 'closed' ? 2 : 1;
-    assert.strictEqual(w.at(late), OUTPUT, w.log.join('\n'));
-    assert.match(w.words(late), /Waits for you: Bless it again: the worker decided something new, CH7: Both lines stay\./);
+    const late = /Sent back by the tool/.test(w.words(1)) ? 1 : 2;
+    assert.strictEqual(w.at(late), 'closed', w.log.join('\n'));
+    assert.match(w.words(late), /Your yes stands\. What came after it: the worker decided something new, CH7: Both lines stay\./);
   } finally { await w.close(); }
 });
 
@@ -287,17 +283,21 @@ test('R5.o, R2.e: a step that says bless: no goes in when its check is green, wi
   } finally { await w.close(); }
 });
 
-test('R5.o: a branch that got commits after the hand-in is not what the person blessed: it waits, says so, and the next yes is for the new commit', async () => {
-  const w = await built();
+test('R5.o: a yes counts for commits that came after the hand-in, and one line says which; but not for the work of another issue among them', async () => {
+  const w = await built({}, [cardOf(1), cardOf(2)]);
   try {
     add(w, 'work/ER1.1', 'late.txt');
+    // The branch of 2 takes that of 1 in, which has no yes.
+    const m = sh(['commit-tree', 'work/ER1.2^{tree}', '-p', 'work/ER1.2', '-p', 'work/ER1.1', '-m', 'Take 1 in'], w.git);
+    sh(['update-ref', 'refs/heads/work/ER1.2', m], w.git);
+    await w.answer(2, 'bless');
+    await merges(w);
+    assert.strictEqual(w.at(2), OUTPUT);
+    assert.match(w.words(2), /Waits for you: Look at its branch and bless it once more: its branch holds the work of ER1\.1 Part 1 \(#1\) now\./);
     await w.answer(1, 'bless');
-    await w.settle();
-    assert.deepStrictEqual([w.at(1), w.main()], [OUTPUT, ['shared.txt']]);
-    assert.match(w.words(1), /Waits for you: Look at its branch and bless it once more: commits came to it after the hand-in you blessed, and you may see what they change: `late\.txt`\./);
-    await w.answer(1, 'bless');
-    await w.settle();
+    await merges(w);
     assert.strictEqual(w.at(1), 'closed', w.words(1));
+    assert.match(w.words(1), /Your yes stands\. What came to the branch after the hand-in changes `late\.txt`\. https:\S+compare/);
     assert.match(sh(['ls-tree', '--name-only', 'main'], w.git), /late\.txt/);
   } finally { await w.close(); }
 });
@@ -374,10 +374,9 @@ for (const only of ['merge', 'squash']) {
   });
 }
 
-test('R5.o: commits after the hand-in that change nothing the person sees, or a hand-in that named no commit, ask for no second yes', async () => {
+test('R5.o: a hand-in that named no commit asks for no second yes, and one line says what the tool knows', async () => {
   const w = await built({}, [cardOf(1), cardOf(2), cardOf(3)]);
   try {
-    add(w, 'work/ER1.1', 'ER1.late.txt');
     // An older hand-in names no commit. 2: the branch has only what it had then. 3: more came later.
     const old = (n) => { for (const x of w.issues[n].notes) x.body = x.body.replace(/\n*<!-- flow:head [^\n]*-->/, '').replace(/ at `[0-9a-f]{7,40}`/, ''); };
     const time = (t) => ({ ...process.env, GIT_COMMITTER_DATE: new Date(t).toISOString() });
@@ -386,10 +385,10 @@ test('R5.o: commits after the hand-in that change nothing the person sees, or a 
     sh(['update-ref', 'refs/heads/work/ER1.3', late], w.git);
     for (const n of [1, 2, 3]) await w.answer(n, 'bless');
     await merges(w);
-    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', OUTPUT], w.words(1) + w.words(2) + w.lines.join('\n'));
-    assert.match(w.words(1), /Your yes stands: what came to the branch after the hand-in changes only `ER1\.late\.txt`, and nobody sees that\./);
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['closed', 'closed', 'closed'], w.words(1) + w.words(2) + w.lines.join('\n'));
+    assert.doesNotMatch(w.words(1), /Your yes stands/);
     assert.match(w.words(2), /Your yes stands: the branch is as it was at the hand-in\./);
-    assert.match(w.words(3), /Waits for you: Look at its branch and bless it once more: [^\n]*the tool cannot say what they change/);
+    assert.match(w.words(3), /Your yes stands\. More commits came to the branch after the hand-in, and the tool cannot say what they change\. https:/);
     w.checked();
   } finally { await w.close(); }
 });
@@ -651,7 +650,7 @@ test('R5.o: runner_check_jobs names the jobs that decide; another red one holds 
 const says = async (w, command) => (await runFlow(TEXT['flow-merge.yml'].replace('node "$FLOW" run --job merge', `node "$FLOW" ${command}`), { world: w, runId: 'says', beside: true })).jobs.merge.log;
 const merges = (w) => says(w, 'run --job merge');
 
-test('R5.o: a yes with changes waits for the integrator, who says what became of the words: then it is merged, or a worker gets it; a text that changed after the yes is not merged', async () => {
+test('R5.o: a yes with changes waits for the integrator, who says what became of the words: then it is merged, or a worker gets it; a yes counts for a text that changed since, and one line says so', async () => {
   const w = await built({}, [cardOf(1), cardOf(2), cardOf(3)]);
   try {
     await w.answer(1, 'bless', { text: 'I do not understand this one. Let us talk about it.' });
@@ -668,11 +667,11 @@ test('R5.o: a yes with changes waits for the integrator, who says what became of
     await w.settle();
     assert.deepStrictEqual([w.at(1), w.at(3)], ['closed', OUTPUT]);
     assert.match(w.words(1), /Your yes stands\. It came with the words: "I do not understand this one\. Let us talk about it\."\n\nWhat became of them: They ask for a talk/);
-    await w.answer(2, 'bless');
+    await w.answer(2, 'bless', { lines: { OP3: 'bless' } });
     w.issues[2].body = w.issues[2].body.replace('done: 14 errors carry IDs', 'done: 13 errors carry IDs');
     await w.settle();
-    assert.strictEqual(w.at(2), OUTPUT);
-    assert.match(w.words(2), /Waits for you: Read its output again and bless it: its text has changed since your yes\./);
+    assert.strictEqual(w.at(2), 'closed');
+    assert.match(w.words(2), /Your yes stands\. The text of this issue has changed since; its edits show how\./);
   } finally { await w.close(); }
 });
 

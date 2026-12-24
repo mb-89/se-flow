@@ -496,16 +496,6 @@
       "new": true
     },
     {
-      "from": "input-blessed",
-      "to": "wait-input",
-      "act": "align",
-      "by": [
-        "tool"
-      ],
-      "guard": "something it rests on changed",
-      "new": true
-    },
-    {
       "from": "wait-output",
       "to": "sent-back",
       "act": "send back",

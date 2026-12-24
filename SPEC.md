@@ -70,8 +70,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   no design to bless. With its result on the branch `work/<id>` it waits for the bless at once, with a pull request.
   Without it, it is ready, and its section Work says what to write; the claim makes the branch, and the hand-in brings
   the result. `after` names the steps before it, and `new` links to them. A name that no open issue has is refused.
-  All else is as for every output. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps
-  `step`, `with_person`, `after` and `bless`. (UC1, UC4, UC5)
+  All else is as for every output. A step that did not pass its checks does not come to the person: its hand-in is
+  refused. So the gate at the end of a chapter is one step, with what its reviewer found in it. A step that a claim
+  gives up is ready again and keeps its branch. A hand-in keeps `step`, `with_person`, `after` and `bless`. (UC1, UC4,
+  UC5)
 
 - f. `streams` says for each stream how much is left, when it probably ends, and how many days are left before the
   `deadline`. A stream is a line of issues that runs beside the others: the file of the setting `streams` names them,
@@ -284,22 +286,21 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The merge. One at a time: the newest base goes into the branch, `runner_check` runs on exactly that commit, and
     GitHub merges that commit alone, by a way that the rules of the base allow (a merge commit, else a squash, else a
     rebase). The job runs no agent and no code of the project. `runner_check_jobs` names the jobs that decide. So the
-    rules of the base hold for the tool too. The tool merges only the commit that the hand-in before the yes names, by
-    its pull request, and opens that where there is none. Commits that came to the branch after the hand-in ask the
-    person again only where they may see what these change, or where the tool cannot tell. Where the text changed
-    after the yes, or GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks
-    for every merge (no check, no way of merging, no right to open a pull request) is said once by `round`, never on
-    each issue, and each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not
-    merged frees no build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The
-    comment of a merge names each other output that changes a file of this one too, but for the files of
-    `shared_files`.
+    rules of the base hold for the tool too. The tool merges the branch of the hand-in by its pull request, and opens
+    that where there is none. Commits that came to the branch after the hand-in go in under the same yes, and so does
+    a text that changed: one line on the issue says what came after the yes. It asks the person again only for a red
+    row, for an open point that asks them, or where the branch holds the work of another issue that has no yes. Where
+    GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks for every merge
+    (no check, no way of merging, no right to open a pull request) is said once by `round`, never on each issue, and
+    each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not merged frees no
+    build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The comment of a
+    merge names each other output that changes a file of this one too, but for the files of `shared_files`.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
-    answer of the person starts the count again; a plain comment does not. The yes stands where the rework changed
-    nothing that the person sees, no Design, and no row of Choices, Deviations or Open points; else the tool asks
-    again and names what changed. A conflict over which the yes stood counts no rework; a red check does. Provisional
-    work always asks again. So does work that stands on the shared branch (z).
+    answer of the person starts the count again; a plain comment does not. The yes stands for what the
+    rework changed too, with the same three exceptions. A conflict over which the yes stood counts no rework; a red
+    check does. Provisional work always asks again. So does work that stands on the shared branch (z).
   - A yes ends only with a reason. Where the check that sent an output back is green in a later attempt, and neither
     the text nor the branch has changed since the yes, `round` takes that send-back back. A yes with changes stands
     too: the integrator says what became of the words (`words`), and only words that ask for work on this result send
@@ -443,11 +444,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   names its issue. (UC5)
 - ae. A change of a requirement, a decision or a test travels to each open issue that rests on it: `changed F12 --what
   "<what it says now>"`. It rests on an ID that its `serves`, `in` or `refs` names, or its Overview or Design; F37
-  finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet), and a blessed
-  design that nobody builds yet waits for the person again (`align`). An issue in work or sent back gets a comment,
-  which its next hand-in keeps or answers (R4.d). With `--wording` only words changed: a row in Versions, and the
-  bless stands. With no option it lists the issues. The same change said again adds nothing. A result that goes back
-  names the open issues that wait for it; they keep their state. (UC5, UC6)
+  finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet), and an issue in
+  work or sent back gets a comment, which its next hand-in keeps or answers (R4.d). An issue whose design has the yes
+  of the person asks them no second time: it gets a note, and who builds it decides and says so in Choices. With
+  `--wording` only words changed: a row in Versions, and the bless stands. With no option it lists the issues. The
+  same change said again adds nothing. A result that goes back names the open issues that wait for it; they keep their
+  state. (UC5, UC6)
 - af. The person is answered on the issue itself, for they may read no session.
   - A comment of theirs on a waiting issue, or a note with their yes, is work: the round starts a session, which
     answers with `reply`. The answer changes no design and says that Send back does. A note that asks for something

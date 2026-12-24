@@ -71,23 +71,20 @@ test('R5.ae: a wording change is a row in Versions: no point, and the bless stan
   assert.strictEqual(w.store[5].body, now);
 });
 
-test('R5.ae: a changed decision is one open point in each open issue that rests on it, and a blessed design waits for the person', async () => {
+test('R5.ae: a changed decision is one open point in each open issue that waits, and a note on one with a yes: nobody asks the person again', async () => {
   const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input' }, 7: { state: 'wait-output', body: LONG } });
   const had = points(DESIGN).length;
   const out = await w.tell({ what: WHAT });
-  assert.deepStrictEqual(out.map((x) => [x.number, x.did]), [[5, 'an open point, and its design waits for the person again'], [6, 'an open point of its Design'], [7, 'an open point of its Implementation']]);
-  assert.deepStrictEqual([5, 6, 7].map(w.state), ['wait-input', 'wait-input', 'wait-output']);
-  for (const [n, ch] of [[5, 'Design'], [6, 'Design'], [7, 'Implementation']]) {
+  assert.deepStrictEqual(out.map((x) => [x.number, x.did]), [[5, 'a note; it has its yes, so its worker decides'], [6, 'an open point of its Design'], [7, 'an open point of its Implementation']]);
+  assert.deepStrictEqual([5, 6, 7].map(w.state), ['input-blessed', 'wait-input', 'wait-output']);
+  for (const [n, ch] of [[6, 'Design'], [7, 'Implementation']]) {
     const all = points(w.store[n].body, ch), p = all[all.length - 1];
     assert.strictEqual(p.text, `Align with F12: ${WHAT}`);
     assert.ok(C.isQuestion(p), 'it asks the person');
     assert.deepStrictEqual(template.gaps(w.store[n].body, w.state(n)), [], `#${n} passes its check`);
   }
-  assert.strictEqual(points(w.store[5].body).length, had + 1);
-  // The label goes before the text: a text with a yes is frozen.
-  const five = w.writes().filter((c) => c.path.startsWith('issues/5')).map((c) => `${c.method} ${c.path}`);
-  assert.ok(five.indexOf('POST issues/5/labels') < five.indexOf('PATCH issues/5'), five.join(', '));
-  assert.match(w.notes[5][1].body, /waits for you again: F12 changed/);
+  assert.strictEqual(points(w.store[5].body).length, had, 'the text that they blessed stays');
+  assert.match(w.notes[5][1].body, /^F12 changed: .* The person has blessed this issue, and is not asked again\. Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names F12\./);
   // The same call once more: one point, and no comment.
   const before = JSON.stringify([w.store, w.notes]);
   assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));
@@ -104,7 +101,7 @@ test('R5.ae: an issue with no design yet takes it into `inherited`', async () =>
 test('R5.ae: an issue in work gets a comment, and its next hand-in keeps the point or answers it', async () => {
   const w = world({ 5: { state: 'design', comments: ['Handed in (wait-input).'] }, 6: { state: 'build' }, 7: { state: 'sent-back' } });
   const out = await w.tell({ what: WHAT });
-  assert.ok(out.every((x) => x.did === 'a comment, which the next hand-in keeps or answers'), JSON.stringify(out));
+  assert.deepStrictEqual(out.map((x) => x.did), ['a comment, which the next hand-in keeps or answers', 'a note; it has its yes, so its worker decides', 'a comment, which the next hand-in keeps or answers']);
   assert.ok([5, 6, 7].every((n) => w.store[n].body === DESIGN), 'the text of a claimed issue is its worker\'s');
   const note = w.notes[5][1].body;
   assert.ok(note.startsWith(`F12 changed: ${WHAT}.`), note);
@@ -120,7 +117,7 @@ test('R5.ae: an issue in work gets a comment, and its next hand-in keeps the poi
 test('R5.ae: where the point makes the text untrue, the issue goes back to its worker', async () => {
   const body = DESIGN.replace(/\n### Open points\n[^]*?(?=\nBottom line:)/, '\n').replace(/^implementation_trivial: false$/m, 'implementation_trivial: true');
   const base = template.gaps(body, 'input-blessed');
-  const w = world({ 5: { state: 'input-blessed', body } });
+  const w = world({ 5: { state: 'wait-input', body } });
   const [one] = await w.tell({ what: WHAT });
   assert.strictEqual(one.did, 'back to its worker, with a comment', base.join('; '));
   assert.strictEqual(w.state(5), 'sent-back');
@@ -131,7 +128,7 @@ test('R5.ae: where the point makes the text untrue, the issue goes back to its w
 test('R5.ae: with no option, and with a dry run, nothing is written', async () => {
   const w = world({ 5: { state: 'input-blessed' } });
   assert.deepStrictEqual(await w.tell({}), [{ number: 5, title: w.store[5].title, state: 'input-blessed', uses: ['F12'] }]);
-  assert.match((await w.tell({ what: WHAT, dry: true }))[0].did, /waits for the person again/);
+  assert.match((await w.tell({ what: WHAT, dry: true }))[0].did, /^a note; it has its yes/);
   assert.deepStrictEqual(w.writes(), []);
 });
 

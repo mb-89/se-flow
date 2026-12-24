@@ -78,6 +78,19 @@ test('R2.e: a step with no work on its branch, with no id, or with a gap writes 
   }
 });
 
+test('R2.e: a gate that did not pass its review does not come to the person, new or handed in', async () => {
+  for (const met of ['no', 'partly']) {
+    const gh = github();
+    const red = BODY.replace('its checks? | yes | | `se gate-5`: committed', `its checks? | ${met} | | ${met === 'no' ? 'F12 has no test' : 'Met: the tests pass. Missing: F12 has no test.'}`);
+    assert.notStrictEqual(red, BODY);
+    await assert.rejects(make(gh, red), /row S2 says that the step did not pass[\s\S]*F12 has no test[\s\S]*remedy: repair what the review found/);
+    assert.deepStrictEqual(gh.writes(), []);
+    const card = acts.cardOf(issue(70, [L('build')], { body: BODY, title: 'gate-5 The architecture holds' }));
+    assert.match(acts.handInGaps(card, red, 'wait-output').join('\n'), /row S2 says that the step did not pass/);
+    assert.deepStrictEqual(acts.handInGaps(card, BODY, 'wait-output'), []);
+  }
+});
+
 test('R2.e: only a person lets a step in that does not say otherwise, and a step sent back is a rework of its output', () => {
   const said = (act, text, by) => ({ id: 1, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z', body: bless.record({ tab: 'output', act, body: BODY, text, by }) });
   const at = (state, comments) => Object.assign(acts.cardOf(issue(70, [L(state)], { body: BODY })), { comments, answer: answers.newest(comments) });

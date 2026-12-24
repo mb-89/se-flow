@@ -4,13 +4,14 @@
 //   isStep(body), hasResult(body)
 //   withYou(body, settings)   whether it is done in a session with the person: with_person, or a chapter up to person_chapters
 //   needsNoBless(body)        `bless: no`: it goes in when its checks are green
+//   gaps(body)                a step that did not pass its checks is no result: it does not come to the person
 //   KEYS                      the keys that a hand-in keeps
 //   before(body, request)     the open issues of the steps that `after` names, as refs; a name with none is refused
 'use strict';
 const B = require('./body.js');
 const R = require('./ref.js');
 const def = require('./definition.js');
-const { isStep, listOf } = require('./template/checks.js');
+const { isStep, listOf, workItem } = require('./template/checks.js');
 const { chapters: [RESULT] } = require('./template/step.js');
 
 const KEYS = ['step', 'with_person', 'after', 'bless'];
@@ -22,6 +23,13 @@ const chapterOf = (body) => Number((/\d+/.exec(String(front(body).step || '')) |
 const upTo = (settings) => (settings && settings.person_chapters !== undefined ? settings.person_chapters : def.settings.find((s) => s.id === 'person_chapters').value);
 const withYou = (body, settings) => isStep(body) && (says(front(body).with_person, 'true') || chapterOf(body) <= upTo(settings));
 const needsNoBless = (body) => isStep(body) && says(front(body).bless, 'no');
+
+// The row that asks whether the step passes its checks: the last question of the result.
+const PASSES = RESULT.questions[RESULT.questions.length - 1].id;
+function gaps(body) {
+  const row = hasResult(body) && workItem(body).chapters[RESULT.name].rows.find((r) => r.id === PASSES);
+  return row && ['no', 'partly'].includes(row.met) ? [`row ${PASSES} says that the step did not pass (Met ${row.met}): ${row.evidence}; expected yes, for a step that did not pass its review does not come to the person; remedy: repair what the review found and let it look again, or give the issue back with the question that only the person can answer (\`release --asks\`)`] : [];
+}
 
 async function before(body, request) {
   const names = isStep(body) ? listOf(front(body).after || []).map(String) : [];
@@ -38,4 +46,4 @@ async function before(body, request) {
   });
 }
 
-module.exports = { KEYS, isStep, hasResult, withYou, needsNoBless, before };
+module.exports = { KEYS, isStep, hasResult, withYou, needsNoBless, gaps, before };

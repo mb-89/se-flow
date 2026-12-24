@@ -77,7 +77,6 @@ const guards = {
   'only the tool answered since the yes': (c) => (merge.lastYes(c) ? null : 'no yes to the output covers its text, or a person or a hand-in came since'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Only who makes the change knows it (src/travel.js); the card alone does not say.
-  'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, the checks of the card in its state.
   'its own checks fail': (c, ctx) => {

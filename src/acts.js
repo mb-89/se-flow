@@ -143,7 +143,7 @@ const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? 
 // What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
 // person blessed (src/template/bless.js). opts:
 // { comments, earlier, tests, red }. The sweep asks the same before it pushes. A gap may quote the text, and it stands in the log of a run.
-const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(live.gaps(body), template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
+const handInGaps = (card, body, to, opts = {}) => named(card, body).concat(live.gaps(body), to === 'wait-output' ? processSteps.gaps(body) : [], template.gaps(body, to, { kind: template.kindOf(card.body) || undefined }), kept.gaps(card, body, opts), ofRecords(card, body, to), [bless.frozenChange(card.body, body, opts.comments, card.state)].filter(Boolean),
   opts.tests && bless.TAB[to] === 'input' ? tests.gaps(body, opts.red) : [],
   to === 'wait-output' && card.state === 'build' && card.marks && card.marks.provisional ? provisional.gaps(body) : []).map(clean).concat(privateGaps(body, card.body));
 
@@ -271,7 +271,7 @@ const ACTS = {
     const step = kind === 'step';
     const done = step && processSteps.hasResult(o.body);
     const t = transition(null, 'create', o.role, done ? 'wait-output' : step || plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
-    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role), o.gaps || []), t.to);
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role), processSteps.gaps(o.body), o.gaps || []), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names
@@ -460,7 +460,7 @@ const ACTS = {
   // The yes of `stands`, the id of its comment, holds on: the tool took its own send-back back, or the words of that yes are settled.
   'yes stands'(card, o) {
     const t = transition(card.state, 'yes stands', 'tool');
-    const got = merge.lastYes({ ...card, comments: o.comments });
+    const got = merge.lastYes({ ...card, comments: o.comments }, o.over);
     if (!got || got.yes.c.id !== o.stands || require('./engine.js').held(card)) throw refuse(`#${card.number} has changed since it was judged`, 'the yes that was asked about, with only the tool\'s answer since, and no worker at it', `node flow.html moves ${card.number} says where it stands`);
     return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...(t.to === card.state ? [] : relabel(card.number, [labelOf(t.to)], gone(card, o)))] };
   },
@@ -486,12 +486,6 @@ const ACTS = {
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o)))] };
-  },
-  // Something that a blessed design rests on changed (src/travel.js): it waits for the person again, with the open point in
-  // its text. The label goes first: while it says blessed, the text is frozen.
-  align(card, o) {
-    const t = transition(card.state, 'align', 'tool');
-    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], stateLabels(card)), { method: 'PATCH', path: `issues/${card.number}`, body: { body: o.body } }, comment(card.number, o.text)] };
   },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.

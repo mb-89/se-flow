@@ -154,7 +154,7 @@ for (const [how, handIn] of [['by its hand-in', (w) => w.push(1, bodyOf(1))], ['
     await w.answer(1, 'bless');
     await w.merge();
     assert.strictEqual(w.at(1), 'se:sent-back', w.words(1));
-    assert.match(w.words(1), /The yes of the person stands where the join changes nothing that they see/);
+    assert.match(w.words(1), /The yes of the person counts for the join too/);
     // Its rework takes the shared branch in, and with it the second one, which nobody blessed.
     await w.claim(1);
     w.write(1, { 'shared.txt': 'ONE\nTWO\nthree\n' }, (at) => { sh(['merge', '-q', '--no-edit', `origin/${DEV}`], at); try { sh(['merge', '-q', 'origin/main'], at); } catch (e) { /* the files that follow solve it */ } });

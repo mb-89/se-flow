@@ -29,7 +29,7 @@ module.exports = {
       shape: 'checklist',
       questions: [
         { id: 'S1', question: 'What is the result?', evidence: 'what the person blesses, in their words, and the files where it stands' },
-        { id: 'S2', question: 'Does the step pass its checks?', evidence: 'the command that ended the step, and its output' },
+        { id: 'S2', question: 'Does the step pass its checks?', evidence: 'the command that ended the step, and its output; for the gate at the end of a chapter, what its reviewer found and where the report stands' },
       ],
       points: [
         { name: 'Choices', prefix: 'CH', shape: 'choices' },

@@ -296,31 +296,31 @@ const joined = (now = PLAIN, o = {}) => c('se:wait-output', now, [yes('input', P
 const hand = (file, text, same = false) => ({ ...diff(file, text), same });
 const look52 = (now, files, o = {}) => { const x = joined(now, o); const b = merge.yesBefore(x, S52); return b && merge.standing(x, b, files, { visible: LOOK, base: 'main', ...o }); };
 
-test('R5.o: after a join the yes stands where the worker changed nothing by hand that the person sees, and decided nothing new', () => {
-  assert.deepStrictEqual(look52(PLAIN, []), { asks: false, text: 'Your yes stands: the join with main changed nothing by hand.' });
-  assert.strictEqual(look52(PLAIN, [hand('se/count_test.go')]).text, 'Your yes stands: the join with main changed only `se/count_test.go` by hand, and nobody sees that.');
-  assert.match(look52(PLAIN, [hand('README.md', '+a', true)]).text, /^Your yes stands: .*the issue changes the same lines there as before\.$/);
-  assert.match(look52(PLAIN, [hand('se/count.go')]).text, /^Your yes stands/, 'code with no text of it changed');
+test('R5.o: after a join the yes stands, and one line says what came after it; only a red check, a question or the work of another issue asks again', () => {
+  const stands = (now, files, o) => { const x = look52(now, files, o); assert.strictEqual(x.asks, false, x.text); return x.text; };
   const says = (x) => { assert.strictEqual(x.asks, true, x.text); return x.text; };
-  assert.match(says(look52(PLAIN, [hand('se/count_test.go'), hand('README.md')])), /^Bless it again: the join with main changed `README\.md` by hand, and you may see that\.$/);
-  assert.match(says(look52(PLAIN, null)), /^Bless it again: the tool cannot say what changed/);
-  assert.match(says(look52(PLAIN, [hand('se/a_test.go')], { narrow: () => 'the setting by_rule is off' })), /`se\/a_test\.go` by hand, and the setting by_rule is off/);
-  // The text: the words around the rows may change, the rows of the person's concern may not.
+  const NONE = 'Your yes stands: the join with main changed nothing that you see.';
+  for (const files of [[], [hand('se/count_test.go')], [hand('README.md', '+a', true)], [hand('se/count.go')]]) assert.strictEqual(stands(PLAIN, files), NONE);
+  assert.strictEqual(stands(PLAIN, [hand('se/count_test.go'), hand('README.md')]), 'Your yes stands. What came after it: the join with main changed `README.md` by hand.');
+  assert.match(stands(PLAIN, null), /What came after it: the tool cannot compare its branch with the commit that you blessed\.$/);
+  // The text: the words around the rows may change, and a new row is named.
   const list = (p, text) => PLAIN.replace(/(## Implementation[\s\S]*?)(### Deviations)/, `$1### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| ${p} | ${text} | b | c |\n\n$2`);
-  assert.match(says(look52(list('CH9', 'Take <!-- a -->.'), [])), /the worker decided something new, CH9: Take\s+!-- a --\s+\.$/, 'no mark of a worker comes into the sentence');
-  assert.match(says(look52(PLAIN.replace('| yes | | Met:', '| partly | | Met:'), [])), /M1 is not green any more/);
-  assert.match(says(look52(PLAIN.replace(/^serves: .*$/m, 'serves: [R9.a]'), [])), /its Design is not the one that you blessed/);
-  assert.strictEqual(look52(PLAIN.replace(/(\| M1 \|.*?)Met:/, '$1Ran after the join. Met:'), []).asks, false);
+  assert.match(stands(list('CH9', 'Take <!-- a -->.'), []), /the worker decided something new, CH9: Take\s+!-- a --\s*\.$/, 'no mark of a worker comes into the sentence');
+  assert.match(stands(PLAIN.replace(/^serves: .*$/m, 'serves: [R9.a]'), []), /What came after it: its Design is another one now\.$/);
+  assert.strictEqual(stands(PLAIN.replace(/(\| M1 \|.*?)Met:/, '$1Ran after the join. Met:'), []), NONE);
+  assert.match(says(look52(PLAIN.replace('| yes | | Met:', '| partly | | Met:'), [])), /^Bless it again: M1 is not green any more\.$/);
+  assert.match(says(look52(OP('decision'), [])), /^Bless it again: OP3: Which name\? asks you\.$/);
+  assert.match(says(look52(PLAIN, [], { others: 'its branch holds the work of ER1.2 (#2) now' })), /^Bless it again: its branch holds the work of ER1\.2/);
 });
 
-test('R5.o: a yes with changes, a mark with-person, a send back that holds no rows and a project with no word on what is seen ask as before', () => {
+test('R5.o: a yes with changes, a mark with-person, and a send back that holds no rows ask as before', () => {
   assert.ok(merge.yesBefore(joined(), S52));
   assert.strictEqual(merge.yesBefore(joined(PLAIN, { yes: { by: 'session', text: 'Looks good.' } }), S52), null, 'the word of a session alone stands for nothing');
   assert.ok(merge.yesBefore(joined(PLAIN, { yes: { by: 'session', text: 'They said "yes, #7 is good".' } }), S52));
   assert.strictEqual(merge.yesBefore(joined(PLAIN, { yes: { act: 'bless-with-changes', text: 'Shorter.' } }), S52), null);
   assert.strictEqual(merge.yesBefore(joined(PLAIN, { labels: ['se:with-person'] }), S52), null);
   assert.strictEqual(merge.yesBefore(joined(PLAIN, { back: { ...BOT, ...at(4), body: bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: PLAIN, text: 'x' }) } }), S52), null);
-  assert.strictEqual(merge.yesBefore(joined(), { ...S52, visible: '' }), null);
+  assert.ok(merge.yesBefore(joined(), { ...S52, visible: '' }));
   assert.strictEqual(merge.yesBefore(joined(PLAIN, { more: [{ ...BOT, ...at(6), body: `${merge.WAITS}x` }] }), S52), null, 'asked once');
   // The rule's own yes is none of the person.
   const rule = { ...BOT, ...at(3), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: PLAIN }) };
