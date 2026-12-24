@@ -2422,7 +2422,7 @@ test('T72m on a phone no table of a card scrolls to the side or is cut: the rows
   const word = 'se/internal/a/very/long/path/WithATestNameThatHasNoSpace';
   const rows = (cell, all) => all.map((r) => '<tr>' + r.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>').join('');
   const tableOf = (head, ...body) => '<table><thead>' + rows('th', [head]) + '</thead><tbody>' + rows('td', body) + '</tbody></table>';
-  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file.', '']);
+  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file and no new test.', '']);
   const run = tableOf(['#', 'At', 'Share', 'Step', 'For'], ['1', '3 %', '&lt;1 %', '<code>Bash: go test ' + word + '</code>', 'Run the tests of the hub, for the change of its door'], ['2', '40 %', '18 %', '<code>Read: ' + word + '</code>', '']), two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
   const rowsOf = tableOf(['ID', 'Question', 'Met', '!', 'Evidence'], ['O1', 'Is it one thing?', 'yes', '', 'It is.'], ['O2', 'Which checks show it is done?', 'partly', '', 'the check <code>' + word + '</code> passes, and ' + word]);
   fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + run + two + small });
@@ -7768,6 +7768,57 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
     await tap('.rd-sheet [aria-label="Close"]');
     await tap('#plan-all > summary');
     await look('All issues');
+    await ctx.close();
+  }
+});
+
+// The look (SPEC R5.d): every word of the page can be read, in light and dark. A button that is off keeps 3 to 1.
+const faint = (page) => page.evaluate(() => {
+  const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = (c) => { const [r, gr, bl] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * gr + 0.0722 * bl; };
+  const up = (e) => { const l = []; for (let x = e; x; x = x.parentElement) l.push(getComputedStyle(x)); return l; };
+  const out = [];
+  let seen = 0;
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.closest('script, style, .stop') || !e.checkVisibility({ visibilityProperty: true }) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) continue;
+    seen += 1;
+    const way = up(e), ground = way.map((c) => rgba(c.backgroundColor)).reverse().reduce((b, a) => over(a, b), rgba('Canvas'));
+    const ink = rgba(e.closest('svg') ? way[0].fill : way[0].color);
+    ink[3] *= way.reduce((n, c) => n * c.opacity, 1);
+    const [x, y] = [light(over(ink, ground)), light(ground)].sort((a, b) => b - a), ratio = (x + 0.05) / (y + 0.05);
+    if (ratio < (e.closest(':disabled, [aria-disabled="true"]') ? 3 : 4.5)) out.push(e.tagName + ' "' + e.textContent.trim().slice(0, 30) + '" ' + ratio.toFixed(2));
+  }
+  return seen ? [...new Set(out)] : ['no word was measured'];
+});
+test('R5.d: each tab can be read in light and dark: the contrast of each word is 4.5 to 1 or more; the page asks no other host', async (b, fake) => {
+  seedTable(fake);
+  inGit(fake, growing(6));
+  for (const scheme of ['light', 'dark']) {
+    const { page, ctx, outside } = await inTable(b, { ...fake, add: () => {} }, { viewport: { width: 360, height: 780 } });
+    await page.emulateMedia({ colorScheme: scheme });
+    const look = async (what) => { await drawn(page); eq((await faint(page)).join('; '), '', what + ', ' + scheme); };
+    await look('List');
+    await page.click('[data-item="2"] [data-act="comment"]');
+    await look('a comment');
+    await pickIn(page, 'group', 'ER1');
+    await menuShut(page);
+    await look('the filtered list');
+    await openItem(page, 2);
+    await look('an open issue');
+    for (const tab of ['mvp', 'plan', 'statistics']) {
+      await page.click('#tabs [data-tab="' + tab + '"]');
+      if (tab === 'mvp') await page.waitForSelector('#sw-body .ticket');
+      if (tab === 'plan') await page.click('#plan-all > summary');
+      if (tab === 'statistics') await updated(page);
+      await look(tab);
+    }
+    await page.click('#menu > summary');
+    await look('the menu');
+    await page.click('#menu [data-action="settings"]');
+    await look('the settings');
+    eq(outside.join(), '', 'no other host');
     await ctx.close();
   }
 });

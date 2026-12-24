@@ -48,7 +48,7 @@ const CSS = `
 #docs table{border-collapse:collapse;width:100%;font-size:14px}
 #docs th,#docs td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--ink) 15%,transparent)}
 #docs th{font-weight:600;color:var(--mute)}
-#docs code{overflow-wrap:anywhere}#docs td code{white-space:nowrap}
+#docs code{font-size:14px;padding:0 4px;border-radius:4px;background:light-dark(#f6f8fa,#151b23);overflow-wrap:anywhere}#docs td code{white-space:nowrap}
 @media (max-width:700px){
 #docs #t-sample :is(th,td){padding:8px 3px}
 #docs #t-sample td:nth-child(2){overflow-wrap:anywhere}

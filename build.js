@@ -4,7 +4,7 @@
 // The file is an HTML page and a CommonJS script at once:
 //   <!--            node: an HTML-like comment line; browser: a comment
 //   /*-->           node: a block comment starts; browser: the comment ends
-//   <!doctype html> ...the page (src/page/index.html)... </html>
+//   <!doctype html> ...the page (src/page/index.html, with its look: tokens.css and look.css)... </html>
 //   <!--*/          browser: a comment starts; node: the block comment ends
 //   ...the bundle of src/...
 //   //-->           node: a line comment; browser: the comment ends
@@ -27,6 +27,14 @@ function walk(dir) {
   });
 }
 
+// The page's file with its look in the place of the mark LOOK: the values, then the rules that read them. Without the comments,
+// for each ends in the mark that the page may not hold.
+function pageText() {
+  const read = (f) => fs.readFileSync(path.join(src, 'page', f), 'utf8');
+  const css = ['tokens.css', 'look.css'].map((f) => read(f).replace(/\/\*[\s\S]*?\*\//g, '')).join('').replace(/\n{2,}/g, '\n').trim();
+  return read('index.html').replace('<!--LOOK-->', () => '<style>\n' + css + '\n</style>');
+}
+
 // `id`: which build this is, a hash over everything the file is made of; two files with one id are the same.
 function bundle() {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -37,7 +45,7 @@ function bundle() {
     if (f.endsWith('.json')) code = 'module.exports = ' + code.trim() + ';';
     return [id.replace(/^\.\/\.\.\//, '../'), code];
   });
-  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8');
+  const page = pageText();
   const id = require('crypto').createHash('sha256').update(JSON.stringify([mods, page, pkg.version, builtFrom()])).digest('hex').slice(0, 10);
   mods.push(['./version.js', 'module.exports = ' + JSON.stringify({ name: pkg.name, version: pkg.version, build: id }) + ';']);
   const table = mods.map(([id, code]) => JSON.stringify(id) + ': function (module, exports, require) {\n' + code + '\n}').join(',\n');
@@ -93,7 +101,7 @@ function build(max = MAX_BYTES) {
   const manifest = require('./src/manifest.js').make(pkg.version, pkg.name, id);
   const block = '<script type="application/json" id="flow-manifest">' + JSON.stringify(manifest).replace(/</g, '\\u003c') + '</script>';
   const mark = `<meta name="flow-built" content="${builtFrom()}">`;
-  const page = fs.readFileSync(path.join(src, 'page', 'index.html'), 'utf8').replace('<!--LOADER-->', mark + '\n' + block + '\n' + loader);
+  const page = pageText().replace('<!--LOADER-->', mark + '\n' + block + '\n' + loader);
   checkMarks(page, code);
   const out = '<!--\n/*-->\n' + page.trim() + '\n<!--*/\n' + code + '//-->\n';
   const bytes = Buffer.byteLength(out, 'utf8');

@@ -1,0 +1,97 @@
+/* The values of the look "Signal", once. look.css and index.html read them by name. Each colour is light-dark(light, dark). */
+:root {
+  /* Four layers. A higher layer is lighter in the dark. */
+  --ground: light-dark(#f3f5f8, #0b0d10);
+  --surface: light-dark(#ffffff, #12151a);
+  --raised: light-dark(#e8ecf2, #1b2027);
+  --hover: light-dark(#dde3eb, #252b35);
+  --well: light-dark(var(--surface), var(--ground));       /* the inside of a field */
+
+  /* Lines: a hairline between things, the edge of a control, the edge of a field (3 to 1). */
+  --line: light-dark(#d9dfe7, #272d37);
+  --edge: light-dark(#b6c0cc, #3d4654);
+  --field: light-dark(#77828f, #6c7888);
+
+  /* Ink. */
+  --fg: light-dark(#12161c, #eef1f5);
+  --muted: light-dark(#525d6c, #9ea9b8);
+  --black: #000000;
+
+  /* Signal: it waits for you. */
+  --signal: light-dark(#a04b00, #ff9c40);
+  --signal-soft: light-dark(#ffeedb, #301d0c);
+  --signal-fill: light-dark(#d96300, #ff9c40);            /* a bar, a mark, a key: brighter than text can be */
+  --on-signal: #1c0d02;
+  /* Done, blessed. */
+  --ok: light-dark(#0c7137, #3fd07f);
+  --ok-soft: light-dark(#e0f4e8, #0f2a1a);
+  --on-ok: light-dark(#ffffff, #04150b);
+  /* Check it. */
+  --warn: light-dark(#7a5900, #f0c63c);
+  --warn-soft: light-dark(#faefc8, #2b240b);
+  /* Refused, late, wrong. */
+  --bad: light-dark(#b8113f, #ff6a87);
+  --bad-soft: light-dark(#fce9ee, #34121c);
+  --on-bad: light-dark(#ffffff, #22040d);
+  /* A link, the focus, what you picked or opened. */
+  --accent: light-dark(#0a5bd0, #6fadff);
+  --accent-soft: light-dark(#e4eeff, #12243c);
+
+  /* The states of a coloured control, made from its colour and the ink. */
+  --signal-hover: color-mix(in srgb, var(--signal-fill) 88%, #ffffff);
+  --signal-foot: color-mix(in srgb, var(--signal) 65%, var(--black));
+  --ok-hover: color-mix(in srgb, var(--ok) 86%, var(--fg));
+  --ok-edge: color-mix(in srgb, var(--ok) 55%, var(--surface));
+  --ok-foot: color-mix(in srgb, var(--ok) 65%, var(--black));
+  --ok-tint: color-mix(in srgb, var(--ok) 12%, var(--ok-soft));
+  --bad-hover: color-mix(in srgb, var(--bad) 86%, var(--fg));
+  --bad-edge: color-mix(in srgb, var(--bad) 55%, var(--surface));
+  --bad-tint: color-mix(in srgb, var(--bad) 12%, var(--bad-soft));
+
+  /* Type. */
+  --font-ui: "Segoe UI Variable Text", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Cascadia Mono", Menlo, Consolas, monospace;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-lg: 21px;
+  --text-xl: 28px;
+  --text-2xl: 34px;
+  --leading: 1.5;
+  --leading-tight: 1.25;
+  --track-tight: -.015em;
+  --track-chip: -.04em;               /* three percent chips in the column of a phone */
+  --underline: .18em;
+  --plain: 400;
+  --strong: 600;
+  --heavy: 700;
+
+  /* Space, corners, lines, sizes. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 40px;
+  --round-chip: 4px;
+  --round-control: 6px;
+  --round-float: 10px;
+  --hair: 1px;
+  --bar: 3px;
+  --ring: 2px;
+  --touch: 44px;
+
+  /* A state has a form of its own: disc, triangle, square; a ring still waits. */
+  --mark: 10px;
+  --triangle: polygon(50% 0, 100% 100%, 0 100%);
+
+  /* A foot under what you can press; a shadow under what floats. */
+  --foot: 0 1px 0 var(--edge);
+  --float: 0 1px 2px light-dark(rgb(18 22 28 / .08), rgb(0 0 0 / .5)), 0 12px 32px light-dark(rgb(18 22 28 / .16), rgb(0 0 0 / .6));
+  --quick: 100ms ease-out;
+
+  /* The cockpit's names. */
+  --bg: var(--ground);
+  --panel: var(--surface);
+  --wait: var(--signal);
+}
+@media (prefers-reduced-motion: reduce) { :root { --quick: 0ms; } }

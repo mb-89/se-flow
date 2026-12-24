@@ -16,7 +16,7 @@
     '.dictate-wrap.one .dictate{top:50%;bottom:auto;width:28px;height:28px;transform:translateY(-50%)}' +
     '.dictate svg{width:16px;height:16px}' +
     '.dictate:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}' +
-    '.dictate[aria-pressed="true"]{background:var(--bad,#d1242f);border-color:var(--bad,#d1242f);color:#fff;' +
+    '.dictate[aria-pressed="true"]{background:var(--bad,#d1242f);border-color:var(--bad,#d1242f);color:var(--on-bad,#fff);' +
     'box-shadow:0 0 0 4px color-mix(in srgb,var(--bad,#d1242f) 25%,transparent)}' +
     '.dictate-pop{position:absolute;right:0;bottom:calc(100% + 4px);max-width:min(300px,90vw);z-index:3;text-align:left;' +
     'font-size:14px;line-height:1.4;padding:6px 10px;border-radius:8px;border:1px solid var(--line,GrayText);' +
