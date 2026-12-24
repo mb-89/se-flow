@@ -15,7 +15,7 @@ const path = require('path');
 const cache = require('./cache.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
-const { STOPPED, unanswered, gaveUp, blocked } = require('../said.js');
+const { HEARD_DAYS, STOPPED, unanswered, gaveUp, blocked } = require('../said.js');
 const { marked, ofTool } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
@@ -54,8 +54,7 @@ const LISTED_MIN = 5;
 const LOST = 2;
 // How many designs one second look takes, and how long it may take.
 const [LOOKS, LOOK_MIN] = [10, 30];
-// How far back the first round reads the comments on the cards that wait for the person. A later one reads what has changed since the last.
-const HEARD_DAYS = 2;
+
 // The sessions that hold no card: the second look at designs, and the answers to comments of the person.
 const HELPERS = ['looker', 'replier'];
 // How many cards one line names.
@@ -261,7 +260,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     }
     for (const n of Object.keys(st[un])) if (!still(n)) delete st[un][n];
   }
-  // Read where a card changed since the last round, and where a comment waited then: a queue that stands costs nothing.
+  // Read where a card changed since the last round (the first one looks HEARD_DAYS back), and where a comment waited then: a queue that stands costs nothing.
   async function heardOn(waiting) {
     const { at, cards: had } = st.heard || { at: now() - HEARD_DAYS * 24 * 60 * MIN, cards: [] };
     st.heard = { at: now(), cards: had };

@@ -285,15 +285,7 @@
       "reserved": true
     },
     {
-      "from": "build",
-      "to": "wait-input",
-      "act": "ask",
-      "by": [
-        "agent"
-      ],
-      "new": true
-    },
-    {
+
       "from": "wait-input",
       "to": "input-blessed",
       "act": "pass",

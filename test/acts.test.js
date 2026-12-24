@@ -667,6 +667,27 @@ test('R4.f: a refused build says all that is wrong at once, and writes no text, 
   assert.strictEqual(bless.blessedPart(text, 'input'), bless.blessedPart(TESTED, 'input'), 'the bless of the design stands');
 });
 
+test('R4.f, R4.h, R5.af: an output that the tool sent back for its merge asks for no word about what the person saw with their yes: its files outside `where`, and a time in its report', async () => {
+  const TIMED = MORE.replace(/^(\| F1 \|[^\n]*?)\|[^|\n]*\|$/m, '$1| About 40 minutes, most of it tests. |').replace(/\| DV2 \|.*\n/, '');
+  assert.match(TIMED, /About 40 minutes/);
+  const sha = 'd'.repeat(40);
+  const OWNER = { author_association: 'OWNER', user: { login: 'person' } };
+  const note = (id, body, who = OWNER) => ({ ...who, id, created_at: `2026-12-22T0${id}:00:00Z`, body });
+  const yes = note(2, bless.record({ tab: 'output', act: 'bless', body: TIMED }));
+  const notes = [note(1, `Handed in (wait-output).\n\n<!-- flow:head {"sha":"${sha}"} --` + '>'), yes];
+  const back = acts.steps({ ...acts.cardOf(issue(7, ['se:output-blessed'], { body: TIMED })), comments: notes }, 'merge fails', { text: 'It conflicts.', conflict: true }).steps[0].body.body;
+  const world = (files, more = {}) => builtWorld({
+    'GET issues/7': issue(7, [L('build')], { body: TIMED, repository_url: 'https://api.github.com/repos/o/r' }),
+    'GET issues/7/comments?per_page=100&page=1': [...notes, note(3, back, { author_association: 'NONE', user: { login: 'github-actions[bot]' } })],
+    'GET compare/main...work%2FER1.4': { merge_base_commit: { sha: 'ba5e' }, files },
+    [`GET compare/main...${sha}`]: { files: [{ filename: 'docs/far.md' }] }, ...more,
+  });
+  const at = (filename) => ({ filename, additions: 1, deletions: 0 });
+  const go = (w) => run(w, 7, 'push', { body: TIMED + V, role: 'runner' });
+  await go(world([at('se/internal/log/id.go'), at('docs/far.md')]));
+  await assert.rejects(go(world([at('docs/far.md'), at('docs/new.md')])), (e) => /has 1 gap\(s\)/.test(e.message) && /`docs\/new\.md` changed, and `where`/.test(e.message));
+});
+
 test('R4.f: a build may change the file to which one of its `where` was moved since the card was made', async () => {
   const [old] = /^where: \[([^,\]]+)/m.exec(TESTED).slice(1), now = 'se/internal/other/moved.go';
   const since = `GET commits?sha=main&path=${encodeURIComponent(old.replace(/\/$/, ''))}&since=2026-12-20T10%3A00%3A00Z&per_page=1`;

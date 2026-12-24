@@ -430,6 +430,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   A build that needs their word goes back to them with `release --asks`: the question and the proposal stand on the issue, and a bless is the yes to the proposal.
   A yes to work that was taken out of the base again comes back to them, for nothing would ever merge it.
   The last round of an integrator (`round --last`) says on the issue they read next that nobody looks any more, and how they start the work again.
+  A look for work (`waiting`) counts such a comment, and no issue that a worker gave back with a question.
+  An output that the tool sent back for its merge asks for no word about what the person saw with their yes: its files outside `where`, and a row of its report.
   `joined` hands in an output again whose branch got the newest base before their yes, with the files joined by hand: one yes is enough then.
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:

@@ -44,5 +44,5 @@ test('R5.af: a build that needs a word of the person goes back to them with its 
   const again = c('se:input-blessed', [yes('input'), person(note), yes('input')]);
   assert.strictEqual(engine.phaseOf(again), 'build');
   assert.strictEqual(said.gaveUp(again), null);
-  assert.throws(() => acts.steps(c('se:wait-input', []), 'ask', { role: 'agent', text: 'x' }), /no move "ask"/);
+  assert.throws(() => acts.steps(c('se:wait-input', []), 'ask', { role: 'agent', text: 'x' }), /no move "lease ends"/);
 });

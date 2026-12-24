@@ -6,6 +6,8 @@
 'use strict';
 const answers = require('./answers.js');
 
+// How far back a first look reads the comments on the issues that wait for the person.
+const HEARD_DAYS = 2;
 const ANSWER = 'An agent answers your comment: ';
 const YES = 'Your yes stands, and nothing starts yet: ';
 const STOPPED = 'Nobody looks here now: ';
@@ -44,4 +46,4 @@ function blocked(card, name) {
   return `${YES}this issue waits for ${by.map((b) => b.text).join(', ')}, and starts by itself after ${by.length > 1 ? 'them' : 'it'}.${theirs.length ? ` ${theirs.join(', ')} ${theirs.length > 1 ? 'wait' : 'waits'} for you.` : ''}`;
 }
 
-module.exports = { ANSWER, STOPPED, unanswered, gaveUp, blocked };
+module.exports = { HEARD_DAYS, ANSWER, STOPPED, unanswered, gaveUp, blocked };

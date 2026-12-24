@@ -150,10 +150,11 @@ const ofRecords = (card, body, to) => { const given = bless.TAB[to] === 'input' 
 
 // Everything that push refuses in the text of a hand-in. `check --card` asks the same function, so the two never differ. The
 // runner and the sweep write the Versions row themselves, after handInGaps.
-const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body), card.state === 'build' ? minutes(body) : []));
+const refusals = (card, body, to, opts) => handInGaps(card, body, to, opts).concat(body === card.body ? [] : versions.check(card.body, body).concat(versions.long(card.body, body), card.state === 'build' ? minutes(card.body, body) : []));
 
 // The rows of the Field report that say where the time went, with a measured time in them: the part Run has the shares, and no issue holds minutes.
-const minutes = (body) => runPart.timedRows(body).map((r) => `row ${r.id} names a measured time ("${r.time}"): an issue holds none; remedy: name the step and why; the tool writes the shares into ### ${runPart.PART.name}`);
+// A row that stands on the card already was handed in before: a join of its branch is no reason to write it again.
+const minutes = (was, body) => runPart.timedRows(body).filter((r) => !runPart.timedRows(was).some((x) => x.id === r.id && x.text === r.text)).map((r) => `row ${r.id} names a measured time ("${r.time}"): an issue holds none; remedy: name the step and why; the tool writes the shares into ### ${runPart.PART.name}`);
 
 // What a hand-in may not change: the card's id, for it names the card's branch, its template, for it names the checks, and its
 // blockers, for the links on GitHub are made with the card, and a push makes none; and of a step who does it and whether it needs a bless.
@@ -195,19 +196,23 @@ function unpushed(card, branch, there, o) {
 const textIn = (x) => (x ? new TextDecoder().decode(Uint8Array.from(atob(x.content || ''), (c) => c.charCodeAt(0))) : null);
 
 // The reads that a build is judged by (SPEC R4.f), after the comparison that is saved as `work`, and what they say of it:
-// { reads, judge(results), files(results) }. A contract is read only where it changed.
+// { reads, judge(results), files(results) }. A contract is read only where it changed. Where the tool sent the output back after the yes of the person, for its merge alone,
+// they know the files that it changed then: `had`, and only another one needs a word.
 function judged(card, body, branch, to, o) {
   const files = (r) => (r.work || {}).files || [];
   const contracts = o.contracts || [];
+  const back = (merge.sentForMerge(o.comments) || {}).head;
+  const had = (r) => ((r.had || {}).files || []).map((f) => f.filename);
   const at = (path, ref, save, unless) => ({ method: 'GET', path: `contents/${path.split('/').map(enc).join('/')}?ref=${ref}`, save, ok404: true, unless });
   const same = (c) => (r) => !files(r).some((f) => f.filename === c || f.previous_filename === c);
   const reads = tests.testsOf(card.body).map((t) => at(t.path, enc(branch), `after ${t.path}`))
     .concat({ method: 'GET', path: 'commits', save: 'moved', unless: (r) => built.outside(card, files(r)).length === 0, ask: (request) => moved(request, built.ownPlaces(card), { base: o.base || 'main', since: card.createdAt }) })
+    .concat(back ? { method: 'GET', path: `compare/${enc(o.base || 'main')}...${back}`, save: 'had', ok404: true } : [])
     .concat(contracts.flatMap((c) => [at(c, '{work.merge_base_commit.sha}', `before ${c}`, same(c)), at(c, enc(branch), `after ${c}`, same(c))]));
   const judge = (r) => {
     const texts = {};
     for (const k of Object.keys(r)) { const m = /^(before|after) (.*)$/s.exec(k); if (m) texts[m[2]] = { ...texts[m[2]], [m[1]]: textIn(r[k]) }; }
-    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r), moved: r.moved, texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
+    mustHaveNoGaps(built.problemsOf(card, body, { files: files(r).filter((f) => !had(r).includes(f.filename)), moved: r.moved, texts, contracts, red: o.tests ? o.red : undefined }), to, 'build');
   };
   return { reads, judge, files };
 }
@@ -485,7 +490,7 @@ const ACTS = {
   // A build that only a word of the person lets go on: the card is theirs again, with the question. What they read has not changed, so a bless is the yes to
   // what the worker proposes, and the build starts again with it.
   ask(card, o) {
-    const t = transition(card.state, 'ask', o.role);
+    const t = transition(card.state, 'lease ends', 'tool', 'wait-input');
     if (!String(o.text || '').trim()) throw refuse('the question is empty', 'what you need to know, and what you propose', 'write both in at most three sentences');
     return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], [labelOf(card.state), ...claimLabels(card)]), comment(card.number, `${merge.WAITS}${require('./card.js').unmarked(String(o.text).trim())}\n\nBless it, and the build goes on as proposed here. Send it back with a word for another way. The design is the one that you blessed.`)] };
   },

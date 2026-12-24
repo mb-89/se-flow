@@ -1,7 +1,7 @@
 // `pull --as <role>` (SPEC R3.a): the next card for the role and the chapters to deliver, or why there is none.
 // It reads and answers; the claim is the writer's (card A3). `--all` gives the whole queue in order.
 const args = require('../node/cli-args.js');
-const { gaveUp } = require('../said.js');
+const { gaveUp, unanswered, HEARD_DAYS } = require('../said.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
@@ -110,6 +110,13 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
   // One that a worker gave back waits for a word, and no round starts it before that.
   add(forAgents(plan, values).order.map((x) => x.card).filter((c) => !gaveUp(c)));
   add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
+  // A comment of the person that nobody has answered (src/said.js) is work too. It changed its issue, so only what changed lately is read.
+  const wrote = async (cards, r) => {
+    const late = cards.filter((c) => (Date.parse(c.updatedAt) || 0) > now - HEARD_DAYS * 86400000 && ['wait-input', 'wait-output'].includes(c.state));
+    await github.pool(late.filter((c) => api && !c.comments && c.commentCount), github.POOL, (c) => github.comments(r, api, c));
+    return late.filter((c) => unanswered(c));
+  };
+  for (const r of new Set(open.map(of))) if (!out[r]) add(await wrote(open.filter((c) => of(c) === r), r));
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
