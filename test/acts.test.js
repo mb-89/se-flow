@@ -747,6 +747,6 @@ test('R4.e: a design is handed in only with its tests, where the project asks fo
 
 test('R4.b: a claim in a project whose runner_base is no branch says so, and writes nothing', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('input-blessed')]), 'GET issues/7/comments?per_page=100&page=1': [{ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } }] });
-  await assert.rejects(run(gh, 7, 'pull', { role: 'agent', base: 'main' }), /the repository has no branch main; expected the integration branch that the setting runner_base names; remedy: .*runner_base/);
+  await assert.rejects(run(gh, 7, 'pull', { role: 'agent', base: 'main' }), /the repository has no branch main; expected the base branch that the setting runner_base names; remedy: .*runner_base/);
   assert.deepStrictEqual(gh.writes(), []);
 });

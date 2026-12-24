@@ -1,4 +1,4 @@
-// Reading the cards from GitHub (SPEC R3, PLAN A2): few requests, with paging; tests use recordings, never the net.
+// Reading the cards from GitHub (SPEC R3): few requests, with paging; tests use recordings, never the net.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');

@@ -29,7 +29,7 @@ const S = settingsOf.load({});
 const card = (number, extra = {}) => ({ number, title: `Card ${number}`, body: '', labels: [], marks: { parked: false, urgent: false, withPerson: false }, ...extra });
 const front = (lines) => `---\nid: X1\ntemplate: work-item\n${lines}---\n\n## Overview\n`;
 
-// Stub doors of cards A2 and A3 and of GitHub, recording every write.
+// Stub doors of the flow and of GitHub, recording every write.
 function stubs(entries = [], extra = {}) {
   const writes = [];
   const deps = {
@@ -843,7 +843,7 @@ test('R9.a: setup, run and sweep run from flow.html', () => {
   assert.match(door.stderr, /remedy: pass one of them/);
 });
 
-// ---------- the doors to cards A2 and A3, on A3's own acts and an in-memory GitHub ----------
+// ---------- the doors to the flow, on its own acts and an in-memory GitHub ----------
 const deps = require('../src/node/runner/deps.js');
 const { fake, issue, body: CARD } = require('./fixtures/acts/github.js');
 const acts = require('../src/acts.js');
@@ -853,7 +853,7 @@ if (!def.github) require('../src/definition.js').github = { claim: 'se:runner', 
 const GH = require('../src/definition.js').github;
 const L = (id) => ((def.marks[id] || {}).label) || acts.labelOf(id);
 
-test('R3.f: the claim is A3\'s act pull: a comment that names its owner, then the state and the claim label', async () => {
+test('R3.f: the claim is the act pull: a comment that names its owner, then the state and the claim label', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('ready')].filter(Boolean)) });
   const d = deps.make({ request: gh.request });
   await d.claim('o/r', 7, { by: 'the runner (RUN)', owner: 'run:12/1' });
@@ -863,7 +863,7 @@ test('R3.f: the claim is A3\'s act pull: a comment that names its owner, then th
   assert.deepStrictEqual(w[1].body, { labels: [L('design'), GH.claim] });
 });
 
-test('R4.a: the hand-in is A3\'s act push; the claim goes and the report follows', async () => {
+test('R4.a: the hand-in is the act push; the claim goes and the report follows', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('design'), GH.claim]) });
   const d = deps.make({ request: gh.request });
   await d.push('o/r', 7, CARD, { note: 'Handed in by the runner (design).' });

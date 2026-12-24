@@ -1,5 +1,5 @@
 // The runner's own calls to GitHub's REST API: start a workflow and read its runs, their jobs and their signs
-// (`start`, `watch`). Reading cards, claims and hand-ins go through cards A2 and A3 (deps.js). The time limit, the retry and
+// (`start`, `watch`). Reading cards, claims and hand-ins go through deps.js. The time limit, the retry and
 // the errors are the one door's (src/node/door.js).
 const { github } = require('../door.js');
 

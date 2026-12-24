@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const def = require('../definition.js');
 const roles = require('../roles.js');
+const { INTEGRATOR } = require('../model.js');
 const tools = require('./tools.js');
 const { ignored } = require('./toolfile.js');
 const { START, MARK } = require('./pulled.js');
@@ -50,7 +51,7 @@ const BY = '<!-- Written by se-flow (setup --write). It only starts the role: ch
 // starts reads this file as a text, so a list of tools in it would hold nobody.
 const AGENTS = {
   dispatcher: { as: 'dispatcher', says: 'The one agent the person starts and talks to. It keeps one integrator for each repository with work, and stays free.', text: 'You are the dispatcher: the one agent the person talks to. You stay free for them, and work no card yourself, but a step of the process that is done with them.' },
-  integrator: { as: 'integrator', model: 'opus', says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until no work is left for some hours, or the person closes you.' },
+  integrator: { as: 'integrator', model: INTEGRATOR, says: 'The integrator of this repository: it keeps the loop running and starts the workers. The dispatcher starts it as a session of its own.', text: 'You are the integrator of this repository. You keep its loop running until no work is left for some hours, or the person closes you.' },
   worker: { as: 'agent', says: 'A worker on one card of this repository. The integrator starts a session with it for each card.', text: 'You are a worker. Your prompt names your card, its phase, and the integrator\'s session.' },
 };
 function agentFile(name) {
@@ -73,7 +74,7 @@ I start one agent, the dispatcher, and talk to it.
   work for some hours.
 - A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.
 - Nothing else runs by itself: once the integrator has closed itself, the work goes on when I tell the dispatcher.
-- Only I bless, send back, park, mark urgent, plan a card out of the backlog, and answer the questions on a card. No agent
+- Only I ${roles.PERSONS.join(', ')}, plan a card out of the backlog, and answer the questions on a card. No agent
   does it for me or answers in my place.
 - When a call of an agent is refused, it tells me once, in one sentence, and goes on with the rest.
 `;

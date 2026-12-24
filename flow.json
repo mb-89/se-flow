@@ -836,7 +836,7 @@
     {
       "id": "batch",
       "value": "on",
-      "does": "The API box sends issues that are not urgent to the Message Batches API at half the price; the answer comes within 24 h.",
+      "does": "Issues that are not urgent go to the Message Batches API at half the price; the answer comes within 24 h.",
       "new": true
     }
   ],
@@ -1628,7 +1628,7 @@
     {
       "cmd": "propose",
       "who": "integrator",
-      "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow.",
+      "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent), or a session or a run, whichever has fewer; and the starts that follow.",
       "json": true,
       "new": true
     },

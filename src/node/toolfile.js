@@ -79,8 +79,8 @@ function differ(root, running) {
 const ignored = (root, file = FILE) => spawnSync('git', ['-C', root, 'check-ignore', '-q', '--no-index', file]).status === 0;
 
 // setup's step: { status, says }.
-function look({ root, dev }) {
-  const says = [`No project needs the tool in Git: a session pulls it from ${dev} once, when its server starts, and a job when it begins.`];
+function look({ root }) {
+  const says = [`No project needs the tool in Git.`];
   if (!fs.existsSync(path.join(root, FILE))) return { status: 'ok', says };
   return { status: 'todo', says: [...says, `${FILE} can go: once .mcp.json and the workflows are as setup writes them, nothing runs it. Remedy: git rm ${FILE}, in the same pull request. Until then all goes on with it.`] };
 }

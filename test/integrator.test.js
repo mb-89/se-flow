@@ -33,10 +33,10 @@ const all = (t, ...res) => { for (const re of res) assert.match(t, re); };
 test('R6.e: how dispatcher: free for the person, one visible integrator for each repository, a dead one replaced, no card work', () => {
   const t = text('dispatcher');
   all(t,
-    /Started by the person: the one agent they talk to/,
+    /Started by the person: the one agent they talk to \(The flow is the MCP server flow/,
     /The person comes first\. They want to work on a project or its issues\? That sentence is the go: do the look at once, with no question\. Else answer them, .*Work no issue, claim none, merge none, but for a step of the process with the person: .* once they say yes \(.*"with_you" in the answer of mcp__flow__waiting names the steps/,
     /3\. The person wants to work on a project, .*: look first, before any integrator \(mcp__flow__waiting\./,
-    /4\. Does a repository have work that an agent can do now\? \(.*Empty means no: then start no integrator and wake none.* yes: go to 5; no: go to 6\./,
+    /4\. Does a repository have work that an agent can do now\? \(.*Empty: start and wake no integrator.* yes: go to 5; no: go to 6\./,
     /5\. Only for each repository that has work: wake its integrator/,
     /Did the person say something else about its timer\? Add it to the message or to the prompt, in their words/,
     /send_message "There is work: do a round\. Report to me from now on\." None on any page\? mcp__claude-code-remote__create_session with that title, source_url https:\/\/github\.com\/mb-89\/SE and no other source, .*permission_mode auto/,
@@ -84,7 +84,7 @@ test('R6.e: no agent asks for a go-ahead: the person\'s sentence starts the inte
 test('R6.a, R6.g: how integrator: started by the dispatcher, one tool for the round, its list done with the session tools', () => {
   const t = text('integrator');
   all(t,
-    /Started by the dispatcher, or by the person in the Claude app: .*in Auto mode\. You work no card and use no shell/,
+    /Started by the dispatcher, or by the person in the Claude app: a cloud session with the repository as its only source \(You work no card and use no shell\./,
     /More living sessions with the same title than integrators_per_repo, without the one you replace\? \(mcp__claude-code-remote__list_sessions with limit 100, .* title integrator mb-89\/SE/,
     /Ask for the round: it picks the work, decides between an API run and a session for each issue, lets in what the rule allows, and answers with a short list \(mcp__flow__round/,
     /create_session with title, model, source_url, permission_mode and prompt of each entry of "start", unchanged/,
@@ -125,7 +125,7 @@ test('R6.g: the dispatcher and the integrator need no shell in any step: each st
 
 test('R6.a: how agent gives the worker its steps, as the worker agent file starts it: claim, sign, work, hand in, report', () => {
   all(text('agent'),
-    /Started by the integrator with the worker agent: one issue, its phase, and the integrator's session \(the agent file \.claude\/agents\/worker\.md starts you, in Auto mode; start no session and make no scheduled task\. /,
+    /Started by the integrator with the worker agent: one issue, its phase, and the integrator's session \(start no session and make no scheduled task\. /,
     /Claimed the issue\? \(mcp__flow__claim; a worker that loses its claim ends; one that is asked for a second look at designs claims nothing and does what its prompt says, with mcp__flow__look\) no: go to 3; yes: go to 4\./,
     /Message the integrator at once: claimed \(/,
     /Message the integrator: the issue, its state now, what you checked, what is open; then end/);

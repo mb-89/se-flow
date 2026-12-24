@@ -89,7 +89,7 @@ function shared(repo, { base, branch }) {
     // from it still hold it: it goes on from the newest commit of it that one of them has (`S.goesOn`, or '').
     look() {
       top = repo.tip(base);
-      if (!top) throw new Error(`the repository has no branch ${base}; expected the integration branch runner_base; remedy: fix runner_base in the project's settings`);
+      if (!top) throw new Error(`the repository has no branch ${base}; expected the base branch that runner_base names; remedy: fix runner_base in the project's settings`);
       tip = repo.tip(branch);
       S.began = !tip;
       S.goesOn = '';

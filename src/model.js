@@ -1,5 +1,5 @@
-// The model follows the card, on every box (se-flow #27, point 1; SE's RUN4): the API runner runs it, and `pull --json`
-// names it for the loop runner's session workers. A card names its tier per phase in its front matter
+// The model follows the card, in a run and in a session (se-flow #27, point 1; SE's RUN4): the API runner runs it, and `pull --json`
+// names it for the integrator's workers. A card names its tier per phase in its front matter
 // (`design_model`, `implementation_model`); without one, the rule of tierOf picks it. A stop below the top tier
 // raises the card one tier by the label `<prefix>model-<tier>`, and the next run takes it again.
 // Shared: runs in node and in the browser.
@@ -7,6 +7,9 @@ const B = require('./body.js');
 
 // The model tiers, weakest first: the only place a model id is written; everything else reads it from here.
 const TIERS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
+
+// The model of the integrator, by the name that a session and an agent file take.
+const INTEGRATOR = 'opus';
 
 const ORDER = Object.keys(TIERS);
 
@@ -50,4 +53,4 @@ function higher(model) {
   return i >= 0 && i < ORDER.length - 1 ? ORDER[i + 1] : null;
 }
 
-module.exports = { TIERS, frontValue, tierOf, modelOf, modelFor, higher, modelLabel, prefixOf, ORDER };
+module.exports = { INTEGRATOR, TIERS, frontValue, tierOf, modelOf, modelFor, higher, modelLabel, prefixOf, ORDER };

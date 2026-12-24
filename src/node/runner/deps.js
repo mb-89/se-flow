@@ -1,18 +1,18 @@
-// The runner's doors to the modules of cards A2 and A3, in one place. The runner reads cards, pulls, claims, hands
+// The runner's doors to the modules of the flow, in one place. The runner reads cards, pulls, claims, hands
 // in and releases claims only through these; a test passes its own doors, or its own `request` to GitHub.
 //
 // What the runner uses of them:
-//   A2 src/node/cards-source.js  cardsFor({ repo, fixture }) -> { cards, plan }
-//      src/plan.js               build(cards) -> the plan
-//      src/pull.js               pull({ role, plan, settings }) -> { order: [{ card, move, tiers, terms }] }; why(n, ..)
-//      src/engine.js             held(card): whether somebody claimed it (SPEC R3.f)
-//      src/owner.js              ownerOf(comments): who
-//      src/node/project.js       load() -> { values }: the project's settings (R9.c)
-//      flow.json `github`        the claim and suspect labels, the trusted authors
-//   A3 src/node/act.js           run(number, act, opts, { request, repo }): the acts pull (the claim) and push
-//      src/acts.js               cardOf, steps, perform: the release of a claim (lease ends)
-//      src/node/github-write.js  client({ repo }) -> { request, repo }
-//      src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
+//   src/node/cards-source.js  cardsFor({ repo, fixture }) -> { cards, plan }
+//   src/plan.js               build(cards) -> the plan
+//   src/pull.js               pull({ role, plan, settings }) -> { order: [{ card, move, tiers, terms }] }; why(n, ..)
+//   src/engine.js             held(card): whether somebody claimed it (SPEC R3.f)
+//   src/owner.js              ownerOf(comments): who
+//   src/node/project.js       load() -> { values }: the project's settings (R9.c)
+//   flow.json `github`        the claim and suspect labels, the trusted authors
+//   src/node/act.js           run(number, act, opts, { request, repo }): the acts pull (the claim) and push
+//   src/acts.js               cardOf, steps, perform: the release of a claim (lease ends)
+//   src/node/github-write.js  client({ repo }) -> { request, repo }
+//   src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
 const fs = require('fs');
 const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
@@ -119,7 +119,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
       return { entries: r.order.map(entry), why: held.get(wanted) || '', held };
     },
 
-    // The claim (SPEC R3.f): A3's act pull (a comment that names the owner, the state and the claim label; a build
+    // The claim (SPEC R3.f): the act pull (a comment that names the owner, the state and the claim label; a build
     // gets its branch).
     claim: (repo, n, { by = 'the runner', base = 'main', owner = act().ownerHere(env) } = {}) => act().run(n, 'pull', { role: 'runner', by, base, owner }, door(repo)),
 
@@ -132,7 +132,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     stand: (repo, n, { text, stands }) => act().run(n, 'yes stands', { role: 'tool', text, stands }, door(repo)),
     fix: (repo, n, { text, bodySha }) => act().run(n, 'look fails', { role: 'tool', text, bodySha }, door(repo)),
 
-    // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
+    // The hand-in: the act push (checks the chapters, refuses with every gap; a build opens its pull request; the
     // claim goes), then the runner's report.
     // `owner` and `bodySha`: the claim and the text the work was done on (src/acts.js).
     // `red`: the rows of the run of the design's tests (src/node/red.js); without it, nobody could run them.
@@ -171,9 +171,9 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // Ends the move of a card in two states, where the person's own answer proves it: { from, to, answer }, or null (SPEC R5.l).
     // Read anew: the page may have ended it itself by now.
     async endCutMove(repo, n) {
-      const [acts, { request: rq }] = [need(mods, 'acts', 'src/acts.js', 'A3'), door(repo)];
+      const [acts, { request: rq }] = [need(mods, 'acts', 'src/acts.js'), door(repo)];
       const [card, comments] = [acts.cardOf(await rq('GET', `issues/${n}`)), await act().comments(rq, n)];
-      const { provenMove } = need(mods, 'engine', 'src/engine.js', 'A2');
+      const { provenMove } = need(mods, 'engine', 'src/engine.js');
       const events = [];
       for (let page = 1; events.length === (page - 1) * 100; page += 1) events.push(...((await rq('GET', `issues/${n}/events?per_page=100&page=${page}`)) || []));
       if (!provenMove({ ...card, comments }, events)) return null;
@@ -248,7 +248,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
       return lines;
     },
 
-    // What A3's push would refuse in the answer of a batch. opts: { comments, earlier }, see src/template/kept.js.
+    // What the push would refuse in the answer of a batch. opts: { comments, earlier }, see src/template/kept.js.
     check: async (card, body, phase, opts) => need(mods, 'acts', 'src/acts.js').handInGaps(card, body, TARGET[phase], { ...opts, ...asked() }),
   };
   return self;
