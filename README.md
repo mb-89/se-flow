@@ -87,8 +87,7 @@ nothing until you add `--write`.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
    `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-merge.yml`, puts the tool at `.flow/flow.html`,
    and makes the labels. Commit these files. The integrator and the workers run the tool from there, so no session
-   downloads it. A project that refuses a file of 2 MB takes `flow.html` from a release in step 1 and adds `--pin <its address>` in step 2: it then names the tool with its SHA-256, and
-   each session and job gets it from there. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
+   downloads it. To update it, do steps 1 and 2 again: `setup` says when the project's file is older. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
    `components.flow` or a file `flow.yaml` (for example `runner_base: main`). Values that belong to an installation,
    such as URLs and identifiers, are repository variables (`FLOW_<NAME>` for a setting), so a fork or a clone does not

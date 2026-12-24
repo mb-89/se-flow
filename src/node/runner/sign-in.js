@@ -3,10 +3,12 @@
 // sign of its claim whether it found one) and what `setup` wrote into the project. Nobody knows: the round starts one check, a
 // dry run of the runner, which takes no card and costs nothing.
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const { look, NONE } = require('./watch.js');
-const { record, note } = require('../pin.js');
-const { RECORD: FILE } = require('../../manifest.js');
 
+// What setup wrote, in the project: { sign_in: true | false, at }.
+const FILE = '.flow/setup.json';
 // The ask of the check: the run's name carries it.
 const ASK = 'sign-in';
 // How many of the newest runs are asked. One that was cancelled, or is of a version before, says nothing.
@@ -14,12 +16,16 @@ const LAST = 5;
 
 const at = (x) => Date.parse(x || '') || 0;
 
-// What setup wrote, in the project: { sign_in: true | false, at }.
 function read(root) {
-  const x = record(root);
-  return typeof x.sign_in === 'boolean' ? { sign_in: x.sign_in, at: x.at } : null;
+  try {
+    const x = JSON.parse(fs.readFileSync(path.join(root, FILE), 'utf8'));
+    return typeof x.sign_in === 'boolean' ? { sign_in: x.sign_in, at: x.at } : null;
+  } catch (e) { return null; }
 }
-const write = (root, yes, now = new Date()) => note(root, { sign_in: yes, at: now.toISOString() });
+function write(root, yes, now = new Date()) {
+  fs.mkdirSync(path.dirname(path.join(root, FILE)), { recursive: true });
+  fs.writeFileSync(path.join(root, FILE), `${JSON.stringify({ sign_in: yes, at: now.toISOString() }, null, 2)}\n`);
+}
 
 // { ok: true | false | null, why, seen }. It never throws: a question about the sign-in ends no round. With `ok` null and a
 // `why`, this token may not read what the runs say, so a dry run would tell it nothing either. `runs`: the runs GitHub lists of the runner and the sweep; `wrote`: what `read` gave;

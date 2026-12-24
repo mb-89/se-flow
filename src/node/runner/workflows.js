@@ -13,7 +13,7 @@ const { IDENTITY } = require('./event.js');
 // se-flow's dev file (PLAN.md "Hosting"), and where a job keeps its copy of the tool: outside the project's checkout.
 const { DEV_URL, WORKFLOWS } = require('../../parts.js');
 const FLOW = '.flow-tool/flow.html';
-const { FILE: FILE_OF_PROJECT, TAKE } = require('../../manifest.js');
+const { FILE: FILE_OF_PROJECT } = require('../../manifest.js');
 
 // The workflows of earlier versions that a project may still hold; setup names them for removal.
 const RETIRED = ['flow-doorbell.yml', 'flow-next.yml'];
@@ -32,14 +32,14 @@ const LIFT = `      lift:
 
 // The tool of the job is the one of the project's default branch, which its sessions run too (src/manifest.js FILE), so no two tools work in
 // one project. Its checkout names that branch, so a pull request that changes the file changes no job before it is merged. The copy is
-// made before anything else runs, and stands outside the checkout. A project may name the tool instead of holding it: then its TAKE gets it and checks it.
+// made before anything else runs, and stands outside the checkout.
 const FETCH = `      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Take the project's flow.html
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          if [ -f "$FLOW_PROJECT/${TAKE}" ]; then node "$FLOW_PROJECT/${TAKE}" --to "$FLOW"; else cp "$FLOW_PROJECT/${FILE_OF_PROJECT}" "$FLOW" || { echo "::error::${FILE_OF_PROJECT} is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }; fi
+          cp "$FLOW_PROJECT/${FILE_OF_PROJECT}" "$FLOW" || { echo "::error::${FILE_OF_PROJECT} is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }
           node "$FLOW" help > /dev/null
 `;
 const REF = '          ref: ${{ github.event.repository.default_branch }}\n';

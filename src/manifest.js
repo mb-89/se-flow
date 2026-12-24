@@ -8,9 +8,6 @@ const LOADER = 1;
 
 // Where a project keeps the file for its sessions (src/node/toolfile.js writes and checks it).
 const FILE = '.flow/flow.html';
-// What setup writes down about a project; and what gets the tool where that names an address in place of the file (src/node/pin.js).
-const RECORD = '.flow/setup.json';
-const TAKE = '.flow/take.cjs';
 
 // The tool as an MCP server (SPEC R8.d): its name in .mcp.json, and the full name of a command's tool there.
 const SERVER = 'flow';
@@ -29,4 +26,4 @@ function make(version, name, build) {
   };
 }
 
-module.exports = { make, LOADER, FILE, RECORD, TAKE, SERVER, toolName };
+module.exports = { make, LOADER, FILE, SERVER, toolName };

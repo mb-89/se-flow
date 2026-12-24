@@ -10,7 +10,6 @@ const workflows = require('./workflows.js');
 const project = require('../project.js');
 const runnerSettings = require('./settings.js');
 const toolfile = require('../toolfile.js');
-const pins = require('../pin.js');
 const { ways } = require('./ways.js');
 const { FILE } = require('../../manifest.js');
 const sessions = require('../sessions.js');
@@ -89,7 +88,7 @@ async function baseStep(s, { root, gh, write }) {
 
 // One step: { id, title, status: 'ok' | 'todo' | 'wrote' | 'unknown', says: [lines] }.
 // `tool`: the flow.html that runs, or null from the sources.
-async function walk({ root, repo, gh, write = false, tool = null, signedIn = null, pin = '' }) {
+async function walk({ root, repo, gh, write = false, tool = null, signedIn = null }) {
   const steps = [];
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
@@ -103,8 +102,7 @@ async function walk({ root, repo, gh, write = false, tool = null, signedIn = nul
   const loaded = project.load(root);
   if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }
 
-  const its = step('tool', 'The file of the sessions');
-  Object.assign(its, pins.look({ root, running: tool, write, pin, dev: workflows.DEV_URL }) || toolfile.look({ root, running: tool, write, dev: workflows.DEV_URL }));
+  Object.assign(step('tool', 'The file of the sessions'), toolfile.look({ root, running: tool, write, dev: workflows.DEV_URL }));
 
   const wf = step('workflows', 'The workflows');
   for (const [rel, text] of Object.entries(files(values))) {

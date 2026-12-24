@@ -5,8 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { FILE, RECORD } = require('../manifest.js');
-const { pinIn } = require('./pin.js');
+const { FILE } = require('../manifest.js');
 
 // What a file says of itself: { version, build, built }, or null where it is no flow.html. The manifest block holds the
 // version; `built` is the time of the commit it was built from ('' where the build knew none, or the file is from
@@ -37,13 +36,12 @@ function compare(there, running) {
 
 // The file of the project that this process runs, as Git names its content: the SHA of its blob; '' where another file runs, or
 // the sources. A server keeps what it loaded while its checkout moves on, so `mcp` asks at its start.
-let blob = null, sha256 = '';
+let blob = null;
 function running(root, file = process.argv[1]) {
   if (blob !== null) return blob;
   try {
     const at = path.join(root, FILE);
     const text = fs.realpathSync(at) === fs.realpathSync(file) ? fs.readFileSync(at) : null;
-    sha256 = text ? crypto.createHash('sha256').update(text).digest('hex') : '';
     blob = text ? crypto.createHash('sha1').update(`blob ${text.length}\0`).update(text).digest('hex') : '';
   } catch (e) { blob = ''; }
   return blob;
@@ -57,12 +55,9 @@ async function isOld({ api, save }, repo, ref, root) {
   if (!mine || !api) return false;
   const [folder, name] = [path.posix.dirname(FILE), path.posix.basename(FILE)];
   try {
-    const at = (x) => `repos/${repo}/contents/${x}?ref=${encodeURIComponent(ref)}`;
-    const all = await api('GET', at(folder)), there = all.find((f) => f.name === name);
-    // Where the project names the tool, the branch says which.
-    const pin = !there && all.some((f) => f.name === path.posix.basename(RECORD)) && pinIn(JSON.parse(Buffer.from((await api('GET', at(RECORD))).content, 'base64').toString()));
+    const there = (await api('GET', `repos/${repo}/contents/${folder}?ref=${encodeURIComponent(ref)}`)).find((f) => f.name === name);
     if (save) save();
-    return there ? there.sha !== mine : !!pin && pin.sha256 !== sha256;
+    return !!there && there.sha !== mine;
   } catch (e) { return false; }
 }
 

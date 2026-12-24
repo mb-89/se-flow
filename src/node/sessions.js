@@ -12,8 +12,7 @@ const def = require('../definition.js');
 const roles = require('../roles.js');
 const tools = require('./tools.js');
 const { ignored } = require('./toolfile.js');
-const { pinOf } = require('./pin.js');
-const { FILE, TAKE, SERVER, toolName } = require('../manifest.js');
+const { FILE, SERVER, toolName } = require('../manifest.js');
 
 const MCP = '.mcp.json';
 const SETTINGS = '.claude/settings.json';
@@ -22,7 +21,7 @@ const HEADING = '## Who works here';
 
 // Claude Code fills the variable, or takes the folder it was started in. `timeout`: how long one call may take, in ms (Claude Code's
 // page mcp, "Time limits on MCP tool calls"). A cloud session ended calls after 60 s all the same, so `round` answers before (round.js).
-const entry = (file) => ({ command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${file}`, 'mcp'], timeout: 600000 });
+const ENTRY = { command: 'node', args: [`\${CLAUDE_PROJECT_DIR:-.}/${FILE}`, 'mcp'], timeout: 600000 };
 
 // The tools a role's text names: what it needs, and nothing else.
 const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
@@ -108,7 +107,6 @@ function look({ root, write = false }) {
     return undefined;
   };
 
-  const [ENTRY, OTHER] = (pinOf(root) ? [TAKE, FILE] : [FILE, TAKE]).map(entry);
   merge(MCP, (now) => {
     const all = now.mcpServers === undefined ? (now.mcpServers = {}) : now.mcpServers;
     if (!isMap(all)) { left(`${MCP}: mcpServers is no map, so setup leaves it; remedy: correct the file.`); return ''; }
@@ -118,7 +116,6 @@ function look({ root, write = false }) {
       mine.timeout = ENTRY.timeout;
       return `gives a call of the server ${SERVER} ${ENTRY.timeout / 60000} minutes`;
     }
-    if (mine && mine.command === OTHER.command && JSON.stringify(mine.args) === JSON.stringify(OTHER.args)) { mine.args = ENTRY.args; return `starts the server ${SERVER} with ${ENTRY.args[0]}`; }
     if (mine) { left(`${MCP} has another server named ${SERVER}, so setup leaves it; remedy: give that one another name, or set its command to ${JSON.stringify(ENTRY)}.`); return ''; }
     all[SERVER] = ENTRY;
     return `names the flow tool as the MCP server ${SERVER}`;
