@@ -7803,6 +7803,28 @@ test('R5.x: while GitHub wants the page to wait the Plan asks nothing, and then 
   }
 });
 
+test('R5.x: a map without width is not drawn and is no error; it draws once it has one, with what came meanwhile', async (b, fake) => {
+  onRoad(fake, 1, 'AB1.1 One', 'built');
+  const { page, errors } = await onPlan(b, fake);
+  await wholePlan(page).catch(() => {});
+  await page.evaluate(() => { document.querySelector('main').style.display = 'none'; });
+  onRoad(fake, 2, 'CD1.1 Two', 'design');
+  const n = await polls(page);
+  await until(async () => (await polls(page)) > n + 3, 5000, 'polls while it is off the screen');
+  eq(await linesOf(page), 'AB', 'nothing is drawn');
+  await page.evaluate(() => { document.querySelector('main').style.display = ''; });
+  await until(async () => (await linesOf(page)) === 'AB CD', 5000, 'the new line');
+  eq(await page.$$eval('.rd-map .edge-word', (l) => l.map((x) => x.textContent).join()), 'built,designed', 'and the words of the borders');
+  // A start on the Plan, with the page off the screen.
+  const next = await open(b, fake, { view: 'plan', viewport: THUMB, touch: true, init: () => document.addEventListener('DOMContentLoaded', () => { document.querySelector('main').style.display = 'none'; }) });
+  await ready(next.page);
+  await until(async () => (await polls(next.page)) > 2, 5000, 'polls off the screen');
+  await next.page.evaluate(() => { document.querySelector('main').style.display = ''; });
+  await until(async () => (await next.page.$$('.rd-map .edge-word')).length === 2, 5000, 'the map after such a start');
+  errors.push(...next.errors);
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.x: a done issue stays on its line, also where the ID stands only in its text', async (b, fake) => {
   for (let n = 1; n <= 6; n += 1) onRoad(fake, n, 'Write part ' + n, 'none', { body: '---\nid: AB' + n + '\nestimate_min: 10\n---\n' });
   branch(fake, 'CD', 11, 4, 'none');
