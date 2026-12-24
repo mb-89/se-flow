@@ -478,8 +478,10 @@ test('R5.o: held means now: work that was merged and taken out again closes no c
     w.back(w.squash(3, 'Three'), 'Out');
     for (const n of [1, 2, 3]) await w.answer(n, 'bless');
     const log = await w.judged();
-    for (const n of [1, 2]) assert.match(log, new RegExp(`#${n}: not proven, look by hand: .*it was taken out again: ER1\\.${n}\\.txt is as it was before`), log);
-    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), ['se:output-blessed', 'se:output-blessed', 'se:output-blessed']);
+    // The yes would wait for good, so each comes back to the person, with the reason on the issue (R5.af).
+    for (const n of [1, 2, 3]) assert.match(log, new RegExp(`#${n}: waits for the person\\. Your yes changes nothing here`), log);
+    for (const n of [1, 2]) assert.match(w.words(n), new RegExp(`Send it back if it is to be built again[\\s\\S]*it was taken out again: ER1\\.${n}\\.txt is as it was before`));
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT]);
   } finally { await w.close(); }
 });
 
