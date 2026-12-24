@@ -1,8 +1,8 @@
 # se-flow: rules for agents
 
-Read first: `SPEC.md` (what the tool does), `flow.json` (the flow definition, part of the spec), `PLAN.md` (the
-order of the work and who owns which files). Your card is a GitHub issue of this repository: read only your own
-card.
+Your card is a GitHub issue of this repository: read only your own card. Of `SPEC.md` read the requirements that the card
+names in `serves`, and what these point to. `flow.json` is the flow definition, part of the spec. `PLAN.md` has the
+hosting, the versions and the contracts.
 
 ## Build and test
 
@@ -25,7 +25,7 @@ card.
 ## Shapes every module uses
 
 - The definition: `require('./definition.js')` (it is `flow.json`). Never copy a value of it into code.
-- A card (made by `src/card.js`, card A2): `{ number, title, body, labels: [..], open, state, marks: { parked,
+- A card (made by `src/card.js`): `{ number, title, body, labels: [..], open, state, marks: { parked,
   urgent, withPerson }, blockedBy: [refs], blocking: [refs], milestone, updatedAt, createdAt, repo, ref }`. `state` is a state id
   of `flow.json`, read from the labels by the mapping in `flow.json`. A ref is `owner/name#n` in lower case
   (`src/ref.js`): blockers and milestones may be in other repositories.
@@ -35,17 +35,16 @@ card.
 - A command: a module in `src/commands/` that exports `{ name, run(args) }` and returns the exit code; add one
   line to `src/commands/index.js`. `--json` gives the answer as JSON for agents and tools.
 
-## Names map to code (SPEC R1.c)
+## Names map to code
 
-Every guard, score term, tier and procedure step that `flow.json` names has exactly one function, in a table keyed
-by that name. A test checks both ways: no name without a function, no function without a name.
+Every name in `flow.json` has one function in the code, and back (SPEC R1.c). A test checks it.
 
 ## Lean code
 
 - Each thing exists once: a value, a rule, a template, a text, a list. Code that needs it reads it from that one
   place. Before you add something, search for it; when you find a second copy, remove one in the same pull request.
 - Move behaviour, not lines: port what SE's code does, and leave out what the spec no longer asks for.
-- `flow.html` may be up to 5 MB (the person, 21 Dec). That is room, not a reason to copy code.
+- `flow.html` may be up to 5 MB. That is room, not a reason to copy code.
 
 ## Moving code out of SE
 

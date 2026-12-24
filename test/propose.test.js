@@ -1,4 +1,4 @@
-// The tool's proposal (PLAN.md "How the work runs", step 3): the box and the batch for each card a worker may pull.
+// The tool's proposal (SPEC R6.g): the box and the batch for each card a worker may pull.
 const test = require('node:test');
 const assert = require('node:assert');
 const { TIERS } = require('../src/model.js');

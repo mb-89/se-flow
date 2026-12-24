@@ -1,6 +1,7 @@
-// `look <card>` (SPEC R5.aa, R5.ah): the second look at a design, or at a result that tells its story. Without --found it gives what to read. Where
-// the text has a story, that is the first screen alone, until --retold says what it means to somebody who has read nothing else; then the whole
-// text, and what a person of this project sees. With --found it writes the word of this agent on the card, with its evidence.
+// `look <card>` (SPEC R5.aa, R5.ah): the second look at a design, or at a result that tells its story. Without --found
+// it gives what to read. Where the text has a story, that is the first screen alone, until --retold says what it means
+// to somebody who has read nothing else; then the whole text, and what a person of this project sees. With --found it writes the word of this agent on the card, with its evidence.
+const { called } = require('../named.js');
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const rule = require('../design-rule.js');
@@ -44,14 +45,14 @@ module.exports = {
     if (told && retold.length < 20) {
       if (a.found) throw refuse('you did not say what its first screen means', 'one or two sentences, from the first screen alone', `node flow.html look ${n} gives that screen; say it with --retold, and give it again with --found`);
       const out = { number: n, first: story.firstScreen(card.body, tab === 'input' ? 'design' : card.marks.provisional ? 'both' : 'implementation'), ask: RETELL, then: `look with card ${n} and retold: it gives the rest` };
-      console.log(a.json ? JSON.stringify(out, null, 2) : `#${n}\n\n${out.ask}\n\n${out.first}\n\nThen: ${out.then}`);
+      console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}\n\n${out.ask}\n\n${out.first}\n\nThen: ${out.then}`);
       return 0;
     }
     const { visible } = project.load().values;
     if (!a.found) {
       const { comments } = act.read(card, await act.comments(request, n));
       const out = { number: n, title: card.title, design: card.body, comments, visible, ask: asks(card.body, tab), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence${told ? ', and the same retold' : ''}` };
-      console.log(a.json ? JSON.stringify(out, null, 2) : `#${n} ${card.title}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}${comments.map((c) => `\n\n--- ${c.by}, ${c.at}\n${c.text}`).join('')}`);
+      console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}${comments.map((c) => `\n\n--- ${c.by}, ${c.at}\n${c.text}`).join('')}`);
       return 0;
     }
     if (!rule.FOUND[a.found]) throw refuse(`--found is "${a.found}"`, `one of ${Object.keys(rule.FOUND).join(', ')}`, 'say one of them');

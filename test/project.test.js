@@ -138,7 +138,7 @@ test('R9.d: setup --write writes the workflows, the same for every project, and 
   }
   assert.strictEqual(fs.readFileSync(path.join(dir, '.github', 'workflows', 'flow-gate.yml'), 'utf8'), workflows.gate(), 'the same text for every project, whatever its settings');
   assert.ok(old.says.some((l) => l.includes('flow-doorbell.yml')), 'the retired doorbell workflow is named');
-  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Then start the dispatcher in the Claude app/);
+  assert.match(steps.find((s) => s.id === 'sessions').says.join(' '), /Then start a session in the Claude app/);
   // A setting that names a file the project lacks is named.
   const lacking = seProject(['agent_setup: tools/cloud-setup.sh']);
   const file = (await setup.walk({ root: lacking, repo: 'o/r', gh: null })).find((s) => s.id === 'file');
@@ -155,7 +155,7 @@ test('R9.d: setup checks the integrator\'s and the worker\'s agent files: one it
   const said = sessions.says.join(' ');
   assert.strictEqual(sessions.status, 'todo');
   for (const n of ['integrator', 'worker']) assert.match(said, new RegExp(`agents/${n}\\.md is not setup's`));
-  assert.match(said, /the agent dispatcher, in Auto mode/);
+  assert.match(said, /in Auto mode, and say: "I want to work on this project\."/);
   assert.ok(!/relay|API trigger|FLOW_INTEGRATOR_FIRE/.test(said), 'no relay and no doorbell');
 });
 

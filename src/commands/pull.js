@@ -1,5 +1,6 @@
 // `pull --as <role>` (SPEC R3.a): the next card for the role and the chapters to deliver, or why there is none.
-// It reads and answers; the claim is the writer's (card A3). `--all` gives the whole queue in order.
+// It reads and answers; the claim is the writer's. `--all` gives the whole queue in order.
+const { called } = require('../named.js');
 const args = require('../node/cli-args.js');
 const { gaveUp, unanswered, HEARD_DAYS } = require('../said.js');
 const source = require('../node/cards-source.js');
@@ -24,7 +25,7 @@ const { need } = require('../node/token.js');
 const KNOWN = ['as', 'queue', 'repo', 'fixture', 'dir', 'json', 'all', 'deeper', 'lift', 'card', 'now', 'repos'];
 
 // The chapters a card delivers: those its push from the claimed state needs (design -> wait-input, build ->
-// wait-output), by the template of its kind (card A3). A review delivers nothing.
+// wait-output), by the template of its kind. A review delivers nothing.
 function chapters(c, to) {
   const t = require('../template/index.js');
   const push = require('../engine.js').transitions.find((x) => x.act === 'push' && x.from === to);
@@ -162,7 +163,7 @@ async function one(o) {
   const phase = engine.phaseOf({ ...card, answer: require('../answers.js').newest(comments) }) || card.state;
   const out = { repo: repo.full, card: brief(card), owner, yours: !!owner && owner === act.ownerHere(), chapters: chapters(card, phase), ...act.read(card, comments) };
   if (o.json) console.log(JSON.stringify(out, null, 2));
-  else console.log([`#${number} ${card.title}: ${card.state || 'in no one state'}${owner ? `, held by ${owner}` : ''}`, ...(out.chapters ? [`Deliver: ${out.chapters.join(', ')}`] : []), '', out.text, ...out.comments.map((c) => `\n--- ${c.by}, ${c.at}\n${c.text}`)].join('\n'));
+  else console.log([`${called(card)}: ${card.state || 'in no one state'}${owner ? `, held by ${owner}` : ''}`, ...(out.chapters ? [`Deliver: ${out.chapters.join(', ')}`] : []), '', out.text, ...out.comments.map((c) => `\n--- ${c.by}, ${c.at}\n${c.text}`)].join('\n'));
   return 0;
 }
 
@@ -248,10 +249,10 @@ module.exports = {
       return 0;
     }
     const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
-    const line = (x, i) => `${String(i + 1).padStart(3)}. #${x.card.number} ${x.card.title}: ${x.move.act === 'review' ? 'review ' + x.card.state + (x.card.marks.provisional ? ', provisional: design, decisions and result together' : '') : `${x.move.from} -> ${x.move.to}`}`
+    const line = (x, i) => `${String(i + 1).padStart(3)}. ${called(x.card)}: ${x.move.act === 'review' ? 'review ' + x.card.state + (x.card.marks.provisional ? ', provisional: design, decisions and result together' : '') : `${x.move.from} -> ${x.move.to}`}`
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     for (const l of answer.red || []) console.log(l);
-    if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map((c) => `#${c.number}`).join(', ')}.`);
+    if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map(called).join(', ')}.`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. Remedy: node flow.html help <card> names what holds one back.`);

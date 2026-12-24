@@ -1,4 +1,4 @@
-// The labels the page reads and writes, from flow.json through src/card.js (card A2): each state's first label is
+// The labels the page reads and writes, from flow.json through src/card.js: each state's first label is
 // the one the page writes, the others are older names of the same state; each mark has its label; `github.card` marks
 // a card. The iteration label is of src/streams.js: flow.json has milestones, not iterations.
 'use strict';

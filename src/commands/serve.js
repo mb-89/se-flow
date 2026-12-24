@@ -1,4 +1,4 @@
-// `serve` (PLAN.md "How SE takes the file in"; card B1): answers requests as JSON lines on standard input and output,
+// `serve` (PLAN.md "How SE takes the file in"): answers requests as JSON lines on standard input and output,
 // so a loader runs the file as it is. One request per line: { "id": any, "cmd": "pull", "args": ["--as", "agent"],
 // "stdin": "text for an argument -" }. One answer per line, in the order of the requests:
 //   { "id", "ok": true,  "exit": 0, "answer": <the --json answer> }   for a command that answers JSON (the manifest's json)

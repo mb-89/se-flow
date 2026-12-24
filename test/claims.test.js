@@ -1,5 +1,5 @@
 // Who holds a card and for how long (SPEC R3.f), and that a lost connection loses nothing (R7.d, R7.e). The runner's
-// doors run on card A3's acts and a small GitHub in memory; the Claude API is a stub.
+// doors run on the acts and a small GitHub in memory; the Claude API is a stub.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

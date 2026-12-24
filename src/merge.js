@@ -193,6 +193,30 @@ function toolSays(comments) {
   return '';
 }
 
+// What a send-back for a red check says before the address of the run, and what one for the words of a yes with changes said before the integrator settled them.
+const RED = 'merged in is red: ';
+const OLD_WORDS = 'The person blessed this output with changes. Make them,';
+// The newest yes to the output that still covers its text, where only the tool answered since and no hand-in came: { yes, back, settled }, or null. `back`:
+// the tool's send-back, where that is the newest answer. `settled`: whether the tool says that this yes stands, so its words ask for nothing more.
+function lastYes(card) {
+  const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad);
+  const i = said.findLastIndex((r) => !byTool(r) || (saysYes(r) && !r.stands)), yes = said[i];
+  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
+  const last = said[said.length - 1];
+  return { yes, back: last !== yes && last.act === 'send-back' ? last : null, settled: said.slice(i + 1).some((r) => r.stands === yes.c.id) };
+}
+// What the person wrote with a yes: its text, and the note on each line.
+const wordsOf = (yes) => [yes.text, ...Object.entries(yes.notes || {}).map(([line, note]) => `${line}: ${note}`)].join(' ').replace(/\s+/g, ' ').trim();
+// How the comment starts that gives such words to the worker of an output which is sent back already.
+const ASKS = 'What the words of the person ask for: ';
+// The words of a yes with changes that nobody has settled, or ''. A version before sent the output back for them by itself.
+function openWords(card) {
+  const got = lastYes(card);
+  if (got && got.back && card.comments.slice(card.comments.indexOf(got.back.c) + 1).some((c) => answers.trusted(c) && String(c.body || '').startsWith(ASKS))) return '';
+  if (!got || got.settled || got.yes.act !== 'bless-with-changes' || !(card.state === 'done' || (card.state === 'sent-back' && got.back && got.back.text.startsWith(OLD_WORDS)))) return '';
+  return wordsOf(got.yes);
+}
+
 // How often the tool sent the output back since the person last answered with something other than a yes. Only an answer counts:
 // a plain comment asks for nothing, and a session writes with the token of the person. A conflict over which their yes stood
 // counts no more, for the next one is of another change of the base. A red check counts still: it may be red for good. Where the tool asked
@@ -201,12 +225,16 @@ function tries(comments) {
   let n = 0;
   let last = null;
   let asked = false;
+  let back = false;
   for (const c of (comments || []).filter(answers.trusted)) {
     const r = answers.parse(c);
     if (isAsked(c)) asked = c.body.includes(ONCE_MORE);
-    if (r && byTool(r) && r.stands) n -= last && last.conflict ? 1 : 0;
+    // A send-back that the tool took back counts for nothing.
+    if (r && byTool(r) && r.stands) n -= back || (last && last.conflict) ? 1 : 0;
     else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output' && !r.look) { n += 1; last = r; }
     else if (r && ofPerson(r)) { n = r.act !== 'bless' ? 0 : asked ? Math.min(n, TRIES - 1) : n; asked = false; }
+    if (r) back = byTool(r) && r.act === 'send-back' && r.tab === 'output' && !r.look;
+    else if (answers.handedIn(c)) back = false;
   }
   return n;
 }
@@ -288,4 +316,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

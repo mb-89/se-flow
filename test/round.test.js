@@ -30,8 +30,8 @@ test('R3.e, R6.g: a card whose text names an open blocker that GitHub has no lin
   h.issues.get(47).body = text('[ER9.9, ER0.0]');
   const r = await h.go();
   const [line] = r.tell.filter((t) => /no link/.test(t));
-  assert.match(line, /^2 card\(s\) name a blocker in their text .*#47 \(#46\), #48 \(#46, #47\); remedy: /);
-  assert.ok(r.tell.includes('2 card(s) hold a text in blocked_by that names no issue, and it holds up nothing: #47 ("ER0.0"), #49 ("the end of the iteration").'), r.tell.join('\n'));
+  assert.match(line, /^2 card\(s\) name a blocker in their text .*ER1\.4 \(#47\) \(ER1\.4 \(#46\)\), ER1\.4 \(#48\) \(ER1\.4 \(#46\), ER1\.4 \(#47\)\); remedy: /);
+  assert.ok(r.tell.includes('2 card(s) hold a text in blocked_by that names no issue, and it holds up nothing: ER1.4 (#47) ("ER0.0"), ER1.4 (#49) ("the end of the iteration").'), r.tell.join('\n'));
   assert.deepStrictEqual((await h.go()).tell.filter((t) => /no link|blocked_by/.test(t)), []);
 });
 
@@ -60,8 +60,8 @@ test('R6.g: the sessions whose claim has ended are named once, to be archived; o
   h.notes.get(2).push({ id: 9, body: 'Released: the design needs an answer (session:session_b). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(1) });
   const r = await h.go({ ended: '4=session_d' });
   assert.deepStrictEqual(r.archive.map((x) => [x.session, x.card]), [['session_a', 1], ['session_b', 2], ['session_d', 4]]);
-  assert.match(r.archive[0].why, /#1 is wait-input$/);
-  assert.match(r.archive[1].why, /#2 is ready, given back: the design needs an answer/);
+  assert.match(r.archive[0].why, /ER1\.4 \(#1\) is wait-input$/);
+  assert.match(r.archive[1].why, /ER1\.4 \(#2\) is ready, given back: the design needs an answer/);
   assert.match(r.then, /Archive the sessions of "archive"\./);
   assert.deepStrictEqual((await h.go()).archive, [], 'each once');
 });
@@ -90,6 +90,70 @@ test('R6.e, R6.g: what the person answered on the phone is work for the first ro
   assert.deepStrictEqual(h.asked.map(([w]) => w), ['flow-merge.yml'], 'the blessed output goes to its merge');
 });
 
+// A card with the answer of the person and its new label, whose old label is still there.
+function halfAnswered({ act = 'bless', labels = ['se:wait-input', 'se:input-blessed'], tab = 'input', by, over = {}, later = [], events } = {}) {
+  const { body } = issue(0, []);
+  const word = { id: 9, user: { login: 'person', type: 'User' }, author_association: 'OWNER', created_at: ago(20), body: bless.record({ tab, act, body, text: act === 'bless' ? '' : 'Shorter.', by }), ...over };
+  const h = hub([[46, labels, { comments: [word, ...later] }]]);
+  h.events = labelled(events || [[labels[0], 60], [labels[1], 20]]);
+  return h;
+}
+const labelled = (list) => list.map(([name, min]) => ({ event: 'labeled', label: { name }, created_at: ago(min) }));
+const writesOn = (h, n) => h.writes.filter((w) => w.includes(`issues/${n}/`));
+
+test('R5.l, R6.g: the round ends an answer of the person that their phone lost half-way: only the old label goes, and the round says so', async () => {
+  for (const [o, off, to] of [
+    [{}, 'se:wait-input', 'input-blessed'],
+    [{ act: 'bless-with-changes' }, 'se:wait-input', 'input-blessed'],
+    [{ later: [{ id: 10, user: { login: 'person' }, author_association: 'OWNER', created_at: ago(10), body: `${require('../src/answers.js').FIND}agent:\n\nA typo.` }] }, 'se:wait-input', 'input-blessed'],
+    [{ act: 'send-back', labels: ['se:wait-input', 'se:sent-back'] }, 'se:wait-input', 'sent-back'],
+    [{ tab: 'output', labels: ['se:wait-output', 'se:output-blessed'] }, 'se:wait-output', 'done'],
+    [{ tab: 'output', act: 'send-back', labels: ['se:wait-output', 'se:sent-back'] }, 'se:wait-output', 'sent-back'],
+  ]) {
+    const h = halfAnswered(o);
+    const r = await h.go();
+    assert.deepStrictEqual(writesOn(h, 46), [`DELETE issues/46/labels/${encodeURIComponent(off)}`], to);
+    assert.ok(r.did.includes(`ER1.4 (#46): the answer of the person of 2026-12-22 11:40 UTC was cut short on its way. Its old label ${off} is off now, and the card is ${to}.`), r.did.join('\n'));
+    assert.ok(!(await h.go()).did.some((l) => /cut short/.test(l)), 'once');
+  }
+  assert.deepStrictEqual((await halfAnswered().go()).start.map((x) => x.card), [46], 'its build starts in the same round');
+});
+
+test('R5.l, R6.g: with no such proof the round leaves a card in two states as it is', async () => {
+  const { body } = issue(0, []);
+  const says = (text) => ({ id: 10, user: { login: 'person', type: 'User' }, author_association: 'OWNER', created_at: ago(10), body: text });
+  for (const [why, o] of Object.entries({
+    'the tool wrote it': { by: 'tool' },
+    'a session wrote it': { by: 'session' },
+    'it came through an app': { over: { performed_via_github_app: { slug: 'claude' } } },
+    'a stranger wrote it': { over: { author_association: 'NONE', user: { login: 'mallory' } } },
+    'it is of another text': { over: { body: bless.record({ tab: 'input', act: 'bless', body: body.replace(/^## Design$/m, '## Design\n\nMore.') }) } },
+    'it names no text': { over: { body: '<!-- se:answer {"v":1,"tab":"input","act":"bless"} --' + '>' } },
+    'it says something else': { act: 'send-back' },
+    'it is of the other half': { tab: 'output' },
+    'a newer answer': { later: [says(bless.record({ tab: 'input', act: 'send-back', body, text: 'No.' }))] },
+    'a newer word of the person': { later: [says('Wait with this one.')] },
+    'a claim since': { later: [claimed('session:session_a')] },
+    'the old label was set again since': { events: [['se:wait-input', 60], ['se:input-blessed', 20], ['se:wait-input', 5]] },
+    'the new label is older than the answer': { events: [['se:wait-input', 60], ['se:input-blessed', 50]] },
+    'a third state': { labels: ['se:wait-input', 'se:input-blessed', 'se:sent-back'] },
+  })) {
+    const h = halfAnswered(o);
+    const r = await h.go();
+    assert.deepStrictEqual(writesOn(h, 46), [], why);
+    assert.ok(!r.did.some((l) => /cut short/.test(l)), why);
+  }
+  assert.notStrictEqual(body.replace(/^## Design$/m, 'x'), body, 'the other text is another one');
+});
+
+test('R5.l, R6.g: a card whose move cannot be ended now holds up no round', async () => {
+  const h = halfAnswered();
+  Object.defineProperty(h, 'events', { get() { throw new Error('GitHub gave no answer'); } });
+  const r = await h.go();
+  assert.ok(r.did.includes('ER1.4 (#46): a move was cut short, and it could not be ended now (GitHub gave no answer).'), r.did.join('\n'));
+  assert.ok(r.then);
+});
+
 test('R5.o, R6.g: a round says why the last look of the merge left a card, and that two tools run, once, and reads it once', async () => {
   const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
   const h = hub([[46, ['se:wait-output']], [47, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
@@ -98,7 +162,7 @@ test('R5.o, R6.g: a round says why the last look of the merge left a card, and t
   let reads = 0;
   h.gh.annotations = async () => { reads += 1; return lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n').replace(/%25/g, '%') }; }); };
   const r = await h.go();
-  assert.deepStrictEqual(r.tell.filter((t) => /left it|Two/.test(t)), ['Two tools.', '#46: flow-merge left it: waits for the person: a person may see what it changes: 100% a.js, b.js.']);
+  assert.deepStrictEqual(r.tell.filter((t) => /left it|Two/.test(t)), ['Two tools.', 'ER1.4 (#46): flow-merge left it: waits for the person: a person may see what it changes: 100% a.js, b.js.']);
   assert.deepStrictEqual((await h.go()).tell.filter((t) => /left it|Two/.test(t)), []);
   assert.strictEqual(reads, 1);
 });
@@ -130,7 +194,7 @@ test('R6.g: a started session holds its place until it claims; one that does not
   assert.deepStrictEqual([second.start, second.look], [[], []]);
   const third = await later(5);
   assert.deepStrictEqual(third.look.map((x) => [x.session, x.card]), [['session_a', 1], ['session_b', 2]]);
-  assert.match(third.look[0].why, /has not claimed #1/);
+  assert.match(third.look[0].why, /has not claimed ER1\.4 \(#1\)/);
   // One claims, the other has ended.
   h.issues.get(1).labels.push({ name: 'se:design' });
   h.notes.get(1).push(claimed('session:session_a'));
@@ -142,7 +206,7 @@ test('R6.g: a started session holds its place until it claims; one that does not
 test('R6.g, R3.f: it ends the claims of ended runs, names a silent session, and ends its claim only when told that it has ended', async () => {
   const h = hub([[1, ['se:design'], { comments: [claimed('run:5/1')] }], [2, ['se:design'], { min: 200, comments: [claimed('session:session_x')] }], [3, ['se:design'], { min: 10, comments: [claimed('session:session_y')] }]]);
   const r = await h.go();
-  assert.ok(r.did.some((l) => /#1: run 5 is gone/.test(l)), r.did.join('\n'));
+  assert.ok(r.did.some((l) => /ER1\.4 \(#1\): run 5 is gone/.test(l)), r.did.join('\n'));
   assert.deepStrictEqual(r.look.map((x) => [x.session, x.card]), [['session_x', 2]], 'a card that changed lately is not silent');
   assert.ok(!h.writes.some((w) => /issues\/2/.test(w)));
   const wrong = await h.go({ ended: '2=session_other' });
@@ -157,7 +221,7 @@ test('R6.g: a round starts the batch itself, and a card whose run is on its way 
   const h = hub([[1, []], [2, []]], { api: true });
   const r = await h.go();
   assert.deepStrictEqual([h.asked, r.start], [[['flow-sweep.yml', { cards: '1 2' }]], []]);
-  assert.ok(r.did.includes('Started one sweep of #1, #2 (run 7000007).'), r.did.join('\n'));
+  assert.ok(r.did.includes('Started one sweep of ER1.4 (#1), ER1.4 (#2) (run 7000007).'), r.did.join('\n'));
   const on = hub([[1, []]], { api: true, runs: [{ id: 9, status: 'in_progress', display_title: 'flow-runner #1 by-round', created_at: ago(99) }] });
   const one = await on.go();
   assert.deepStrictEqual([one.start, on.asked, one.idle], [[], [], false]);
@@ -187,7 +251,7 @@ test('R6.g: a card that a worker gave back is named with the reason, and starts 
   const r = await h.go();
   assert.deepStrictEqual(r.released, [{ card: 1, why: 'the push asks for what a session may not write' }]);
   assert.deepStrictEqual(r.start.map((x) => x.card), [2], 'a session that only ended is no fault of the card');
-  assert.ok(r.tell.some((l) => /#1 starts no more by itself: the push asks/.test(l)));
+  assert.ok(r.tell.some((l) => /ER1\.4 \(#1\) starts no more by itself: the push asks/.test(l)));
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1, 2]);
 });
 
@@ -199,7 +263,7 @@ test('R6.g: a card that its worker gave back between two rounds is named at once
   h.notes.get(2).push({ id: 6, body: 'Released: an old word (session:session_old). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(9) });
   const r = await h.go({ started: '1=session_a 2=session_b' });
   assert.deepStrictEqual(r.released, [{ card: 1, why: 'the design needs an answer' }]);
-  assert.ok(r.tell.some((l) => /^#1 starts no more by itself: the design needs an answer/.test(l)), r.tell.join('\n'));
+  assert.ok(r.tell.some((l) => /^ER1\.4 \(#1\) starts no more by itself: the design needs an answer/.test(l)), r.tell.join('\n'));
   assert.deepStrictEqual(r.archive.map((x) => x.session), ['session_a'], 'the word of another session says nothing about the one on its way');
   assert.deepStrictEqual([r.start, r.look], [[], []]);
   const later = await h.go({ now: () => NOW + 60 * 60000 });
@@ -214,7 +278,7 @@ test('R6.g, R7.d: a round picks up a batch that is out: it fetches the paid answ
   const h = swept('success');
   const r = await h.go();
   assert.deepStrictEqual(h.asked, [['flow-sweep.yml', { cards: '1', resume: '31' }]]);
-  assert.ok(r.did.some((l) => /Started a sweep that fetches the answers of the batch of run 31 for #1, which are paid for \(run 7000007\)\./.test(l)), r.did.join('\n'));
+  assert.ok(r.did.some((l) => /Started a sweep that fetches the answers of the batch of run 31 for ER1\.4 \(#1\), which are paid for \(run 7000007\)\./.test(l)), r.did.join('\n'));
   assert.match(r.waits, /1 more/);
   assert.deepStrictEqual(h.writes, [], 'the claim stays');
   const early = hub(cards, { api: false, sweeps: [{ id: 31, name: 'flow-sweep 1', status: 'completed', conclusion: 'success', created_at: ago(400) }] });
@@ -237,7 +301,7 @@ test('R7.d, R6.g: nobody knows whether the runs have a sign-in: one dry run says
   assert.deepStrictEqual(h.asked, [['flow-runner.yml', { card: '1', ask: 'sign-in', dry_run: 'true' }]]);
   assert.deepStrictEqual(r.start.map((x) => x.card), [1], 'no card waits for the next round');
   assert.match(r.did.join('\n'), /run 7000000, a dry run\)\.\nThe check of the sign-in says: no sign-in, took no card\./);
-  assert.match(r.tell.join('\n'), /sessions take its cards: run 7000000: no sign-in, took no card; remedy: .*dry_run ticked/);
+  assert.match(r.tell.join('\n'), /sessions take the issues: run 7000000: no sign-in, took no card; remedy: .*dry_run ticked/);
   const next = await h.go({ now: () => NOW + 60000 });
   assert.strictEqual(h.asked.length, 1, 'the answer stands');
   assert.deepStrictEqual(next.tell, [], 'and the person hears it once');
@@ -305,7 +369,7 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
   // What the integrator has to say does not wait for the merge, and each ten minutes a whole round is done.
   const news = await h.go({ started: '2=session_a', wait: true, clock: clock(0) });
   assert.match(news.then, /^Then call round with wait: /);
-  assert.match((await h.go({ wait: true, clock: clock(0), now: () => NOW + 11 * 60000 })).did.join('\n'), /on its way: it looks at #1/);
+  assert.match((await h.go({ wait: true, clock: clock(0), now: () => NOW + 11 * 60000 })).did.join('\n'), /on its way: it looks at ER1\.4 \(#1\)/);
   slept = 0;
   const third = await h.go({ wait: true, clock: clock(2) });
   assert.strictEqual(slept, 2, 'it returns as soon as the merge has ended');
@@ -339,8 +403,8 @@ test('R5.o, R6.g: a first round on a repository with hundreds of cards that wait
   h.gh.annotations = async () => lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2].replace(/%0A/g, '\n') }; });
   const r = await h.go();
   const held = r.tell.find((t) => /holds already/.test(t));
-  assert.match(held, /^24 output\(s\) whose work main holds already, so nobody builds them again: #301 \(its pull request #401 was merged on 2026-12-20\), .*#324 \(.*The person's yes closes a card/);
-  assert.ok(r.tell.some((t) => /^#325, #326, #327, #328, #329: flow-merge left it: waits for the person: a person may see what it changes: docs\/325\.md/.test(t)), r.tell.join('\n'));
+  assert.match(held, /^24 output\(s\) whose work main holds already, so nobody builds them again: ER1\.4 \(#301\) \(its pull request #401 was merged on 2026-12-20\), .*ER1\.4 \(#324\) \(.*The person's yes closes a card/);
+  assert.ok(r.tell.some((t) => /^ER1\.4 \(#325\), ER1\.4 \(#326\), ER1\.4 \(#327\), ER1\.4 \(#328\), ER1\.4 \(#329\): flow-merge left it: waits for the person: a person may see what it changes: docs\/325\.md/.test(t)), r.tell.join('\n'));
   assert.deepStrictEqual(r.start, []);
   assert.ok(JSON.stringify(r).length < 4000, `${JSON.stringify(r).length} letters`);
 });
@@ -355,8 +419,8 @@ test('R5.o, R6.g: what is not proven stands apart from what is; a yes that waits
   // Within the hour, so no look starts anew.
   h.gh.api = ((api) => async (m, p) => (/compare/.test(p) ? { files: [] } : api(m, p)))(h.gh.api);
   const t = (await h.go()).tell;
-  assert.ok(t.some((x) => /^2 output\(s\) not proven, look by hand: #1 \(only words speak for it\), #2 \(/.test(x) && !/nobody builds/.test(x)), t.join('\n'));
-  assert.ok(t.some((x) => /^1 output\(s\) whose work main holds already.*#3 \(commit abc1234 .*the integrator closes with that proof/.test(x)), t.join('\n'));
+  assert.ok(t.some((x) => /^2 output\(s\) not proven, look by hand: ER1\.4 \(#1\) \(only words speak for it\), ER1\.4 \(#2\) \(/.test(x) && !/nobody builds/.test(x)), t.join('\n'));
+  assert.ok(t.some((x) => /^1 output\(s\) whose work main holds already.*ER1\.4 \(#3\) \(commit abc1234 .*the integrator closes with that proof/.test(x)), t.join('\n'));
   assert.ok(!t.some((x) => /last run of the workflow|Up to/.test(x)), t.join('\n'));
 });
 
@@ -375,7 +439,7 @@ test('R5.aa, R6.g: a design that nobody would notice gets a second look on a sma
   const first = await go();
   assert.deepStrictEqual(first.start.map((x) => [x.card, x.title, x.model]), [[1, 'worker o/r#1 (second look)', require('../src/model.js').TIERS.haiku]]);
   assert.match(first.start[0].prompt, /For each of the cards 1, 2:[\s\S]*mcp__flow__look[\s\S]*session_boss/);
-  assert.ok(first.tell.some((t) => /^#3: its design waits for you, though it says that nobody notices it: it serves Q9/.test(t)), first.tell.join('\n'));
+  assert.ok(first.tell.some((t) => /^ER3\.4 \(#3\): its design waits for you, though it says that nobody notices it: it serves Q9/.test(t)), first.tell.join('\n'));
   // The session is on its way, then at work: nobody starts a second one, and it is not archived.
   const second = await go({ started: '1=session_l' });
   assert.deepStrictEqual([second.start, second.archive], [[], []]);
@@ -383,8 +447,8 @@ test('R5.aa, R6.g: a design that nobody would notice gets a second look on a sma
   h.notes.get(2).push({ id: 3, ...me, body: rule.lookRecord({ by: 'session:l', body: h.issues.get(2).body, found: 'seen', evidence: 'The help changes.' }), created_at: ago(10) });
   const third = await go();
   assert.ok(h.writes.includes('POST issues/1/comments') && h.writes.includes('POST issues/1/labels'), h.writes.join());
-  assert.match(third.did.join('\n'), /#1: its design starts by the rule/);
-  assert.ok(third.tell.some((t) => /^#2: .*a second agent found something that you would notice: The help changes/.test(t)), third.tell.join('\n'));
+  assert.match(third.did.join('\n'), /ER1\.4 \(#1\): its design starts by the rule/);
+  assert.ok(third.tell.some((t) => /^ER2\.4 \(#2\): .*a second agent found something that you would notice: The help changes/.test(t)), third.tell.join('\n'));
   assert.deepStrictEqual(third.archive.map((x) => x.session), ['session_l']);
   assert.match(third.archive[0].why, /its second look is over: .*no work to keep/);
   // Switched off, it asks for nothing and lets nothing in.
@@ -400,7 +464,7 @@ test('R5.aa: each new design that the person will read is read by a second agent
   const h = hub([...[1, 2, 3, 4].map((n) => [n, ['se:wait-input'], { min: 30 }]), [5, ['se:wait-input'], { min: 3 * 24 * 60 }], [6, ['se:wait-input', 'se:parked'], { min: 30 }]], { settings: { visible: 'README.md', design_look: 'on' } });
   const first = await h.go();
   assert.deepStrictEqual(first.start.map((x) => [x.card, x.title, x.model]), [[1, 'worker o/r#1 (second look)', TIERS.sonnet]]);
-  assert.match(first.start[0].why, /a second look at 3 design\(s\) before the person reads them: #1, #2, #3$/);
+  assert.match(first.start[0].why, /a second look at 3 design\(s\) before the person reads them: ER1\.4 \(#1\), ER1\.4 \(#2\), ER1\.4 \(#3\)$/);
   await h.go({ started: '1=session_l' });
   const look = (n, found, evidence) => h.notes.get(n).push({ id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body: h.issues.get(n).body, found, evidence })), created_at: ago(10) });
   look(1, 'fix', 'D2 names no limit: 100 or none.');
@@ -409,9 +473,9 @@ test('R5.aa: each new design that the person will read is read by a second agent
   look(3, 'fix', 'D1 has no unit.');
   h.notes.get(3).unshift({ id: 1, user: { login: 'github-actions[bot]' }, author_association: 'NONE', body: require('../src/template/bless.js').record({ tab: 'input', act: 'send-back', by: 'tool', body: 'x', text: 'a gap' }), created_at: ago(20) });
   const next = await h.go();
-  assert.match(next.did.join('\n'), /^#1: its design goes back to a worker with the remark of the second look\.$/m);
+  assert.match(next.did.join('\n'), /^ER1\.4 \(#1\): its design goes back to a worker with the remark of the second look\.$/m);
   assert.ok(!/#[23]: its design/.test(next.did.join('\n')), 'the second time the person decides, with the remark on the issue');
-  assert.deepStrictEqual(next.start.map((x) => [x.card, x.why]), [[4, 'a second look at 1 design(s) before the person reads them: #4'], [1, 'no run takes it now, so a session does']]);
+  assert.deepStrictEqual(next.start.map((x) => [x.card, x.why]), [[4, 'a second look at 1 design(s) before the person reads them: ER1.4 (#4)'], [1, 'no run takes it now, so a session does']]);
   assert.ok(!next.tell.some((t) => /^#[23]/.test(t)), next.tell.join('\n'));
   assert.deepStrictEqual((await hub([[1, ['se:wait-input'], { min: 30 }]], { settings: { visible: 'README.md' } }).go()).start, [], 'the setting switches it off');
 });
@@ -424,11 +488,11 @@ test('R5.aa: a result that tells its story is read by a second agent too; what t
   h.issues.get(1).body = body;
   h.issues.get(2).body = body.replace(/## Story\n[^]*?(?=## Overview)/, '');
   const first = await h.go();
-  assert.deepStrictEqual(first.start.map((x) => [x.card, x.why]), [[1, 'a second look at 1 issue(s) before the person reads them: #1']], 'one without a story gets none');
+  assert.deepStrictEqual(first.start.map((x) => [x.card, x.why]), [[1, 'a second look at 1 issue(s) before the person reads them: ER1.4 (#1)']], 'one without a story gets none');
   await h.go({ started: '1=session_l' });
   h.notes.get(1).push({ id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body, found: 'fix', evidence: 'It leaves out the second change.', retold: 'An error gets a number.', tab: 'output' })), created_at: ago(10) });
   const next = await h.go();
-  assert.match(next.did.join('\n'), /^#1: its result goes back to a worker with the remark of the second look\.$/m);
+  assert.match(next.did.join('\n'), /^ER1\.4 \(#1\): its result goes back to a worker with the remark of the second look\.$/m);
   assert.ok(h.writes.includes('POST issues/1/labels') && h.writes.some((w) => /^DELETE issues\/1\/labels\/se(:|%3A)wait-output/.test(w)), h.writes.join());
   assert.ok(h.notes.get(1).some((c) => /"look":true/.test(c.body) && /It leaves out the second change\.\n\nRepair it, and hand it in again\./.test(c.body)));
 });
@@ -456,7 +520,7 @@ test('R5.aa: a design that nobody would notice and that is weak goes back to a w
   const once = at([]);
   const r = await once.go(ctx);
   assert.deepStrictEqual([once.writes.filter((w) => /comments|labels$/.test(w)), r.start.map((x) => x.card), r.released], [['POST issues/1/comments', 'POST issues/1/labels'], [1], []]);
-  assert.match(r.did.join(), /#1: its design goes back to a worker with the remark/);
+  assert.match(r.did.join(), /ER1\.4 \(#1\): its design goes back to a worker with the remark/);
   const twice = at([back]);
   const s = await twice.go(ctx);
   assert.deepStrictEqual([twice.writes, s.tell, s.released.map((x) => x.card)], [[], [], [1]]);
@@ -559,7 +623,7 @@ test('R6.g: two sessions that end on a card with no claim are enough: the card i
   assert.deepStrictEqual((await h.go({ ended: '1=session_a' })).start.map((x) => x.card), [1], 'the same one counts once');
   const r = await h.go({ started: '1=session_b', ended: '1=session_b' });
   assert.deepStrictEqual([r.start, r.released.map((x) => x.card)], [[], [1]]);
-  assert.match(r.tell.join('\n'), /#1 starts no more by itself: 2 sessions started on it and ended with no claim \(session_a, session_b\)/);
+  assert.match(r.tell.join('\n'), /ER1\.4 \(#1\) starts no more by itself: 2 sessions started on it and ended with no claim \(session_a, session_b\)/);
   assert.deepStrictEqual((await h.go()).start, [], 'it stays so');
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1]);
   assert.deepStrictEqual((await h.go({ ended: '1=session_c' })).start.map((x) => x.card), [1], 'the count is new');
@@ -590,7 +654,7 @@ test('R6.h, R6.g: a round names two builds that change the same file, once, and 
   for (const n of [12, 15]) h.issues.get(n).body = body;
   const first = await h.go();
   assert.deepStrictEqual(first.start.map((x) => x.card), [12, 16]);
-  assert.deepStrictEqual(first.tell.filter((t) => /both change/.test(t)), ['#12 and #15 both change src/a.js, and neither waits for the other. A link between the two issues ends this message.']);
+  assert.deepStrictEqual(first.tell.filter((t) => /both change/.test(t)), ['ER1.4 (#12) and ER1.4 (#15) both change src/a.js, and neither waits for the other. A link between the two issues ends this message.']);
   assert.match(first.waits, /1 build\(s\) wait for a later round.*#15/);
   // The first one has started: the second goes too, and nobody hears it again.
   const next = await h.go({ started: '12=session_a 16=session_b' });
@@ -613,7 +677,7 @@ test('R6.h: two builds of one file meet also where one names it as it was called
     return api(m, p);
   })(h.gh.api);
   const r = await h.go();
-  assert.deepStrictEqual(r.tell.filter((t) => /both change/.test(t)), ['#12 and #15 both change src/new.js, and neither waits for the other. A link between the two issues ends this message.']);
+  assert.deepStrictEqual(r.tell.filter((t) => /both change/.test(t)), ['ER1.4 (#12) and ER1.4 (#15) both change src/new.js, and neither waits for the other. A link between the two issues ends this message.']);
   assert.deepStrictEqual(asked.filter((p) => /path=/.test(p)).length, 2, 'the old name, and the new file that is not there yet: ' + asked);
 });
 
@@ -666,7 +730,7 @@ test('R5.af, R6.g: the notes of a yes to an output are shown by the round and an
   const noted = (tab, notes) => ({ ...OWNER, id: 60, created_at: ago(20), body: bless.record({ tab, act: 'bless', body: b, notes }) });
   const h = hub([[5, ['se:output-blessed'], { comments: [noted('output', { M1: 'Write a ticket on how we do better.', CH4: 'I do not like this list.' })] }], [6, ['se:input-blessed', ...HARD], { comments: [noted('input', { D1: 'Shorter.' })] }]], { lists: true });
   const first = await h.go();
-  assert.match(first.did.join('\n'), /^#5 is blessed, with 2 notes: M1 "Write a ticket on how we do better\."; CH4 "I do not like this list\."\. A session answers: a note that asks for something becomes an issue in the backlog\.$/m);
+  assert.match(first.did.join('\n'), /^ER1\.4 \(#5\) is blessed, with 2 notes: M1 "Write a ticket on how we do better\."; CH4 "I do not like this list\."\. A session answers: a note that asks for something becomes an issue in the backlog\.$/m);
   assert.deepStrictEqual(first.start.filter((x) => /answer/.test(x.title)).map((x) => x.card), [5]);
   assert.match(first.start.find((x) => x.card === 5).prompt, /For each note: does it ask for something.*mcp__flow__new puts it in as an issue of its own, for the backlog, which quotes the note/);
   h.issues.get(5).state = 'closed';
@@ -687,7 +751,7 @@ test('R5.af: a session that left no answer is followed by one more, then the per
   }
   const r = await go();
   assert.deepStrictEqual(r.start, []);
-  assert.match(r.tell.join('\n'), /#5: your comment has no answer: two sessions/);
+  assert.match(r.tell.join('\n'), /ER1\.4 \(#5\): your comment has no answer: two sessions/);
 });
 
 test('R5.af, R6.e: the last round of an integrator says on the issue that the person reads next that nobody looks any more, and only where it finds no work', async () => {

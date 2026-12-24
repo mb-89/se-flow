@@ -332,8 +332,9 @@ test('R5.o: after a second join the yes of the tool leads to that of the person;
   const twice = joined(PLAIN, { more: [stood(6), failed(PLAIN, 7), head('c'.repeat(40), 8)] });
   assert.deepStrictEqual([merge.yesBefore(twice, S52).yes.id, merge.yesBefore(twice, S52).head], [3, 'b'.repeat(40)]);
   assert.strictEqual(merge.tries(twice.comments), 1);
-  const red = [yes('output', PLAIN, 3), failed(PLAIN, 4, false), stood(5), failed(PLAIN, 6, false), stood(7)];
+  const red = [yes('output', PLAIN, 3), failed(PLAIN, 4, false), head('c'.repeat(40), 4), stood(5), failed(PLAIN, 6, false), head('d'.repeat(40), 6), stood(7)];
   assert.strictEqual(merge.tries(red), 2, 'a check that is red for good ends with the person');
+  assert.strictEqual(merge.tries([yes('output', PLAIN, 3), failed(PLAIN, 4, false), stood(5)]), 0, 'with no hand-in between, the tool took its send-back back');
 });
 
 test('R5.p: `stands` asks for no second yes before the merge has looked, and the look counts as work', () => {
@@ -342,4 +343,12 @@ test('R5.p: `stands` asks for no second yes before the merge has looked, and the
   assert.match(stands(joined(), { ...S52, merge: 'off' }), /^Bless it again/);
   assert.strictEqual(merge.moves(joined(), S52), true);
   assert.strictEqual(stands(joined(PLAIN, { more: [{ ...BOT, ...at(6), body: `${merge.WAITS}Bless it again: x.` }] }), S52), 'Bless it again: x.');
+});
+
+test('R5.o: the words of a yes with changes are its text and the note on each line', () => {
+  const said = (o) => ({ id: 1, body: bless.record({ tab: 'output', act: 'bless-with-changes', body: PLAIN, ...o }), author_association: 'OWNER', user: { login: 'alice' }, created_at: '2026-12-24T10:00:00Z' });
+  const words = (o) => merge.openWords({ body: PLAIN, state: 'done', comments: [said(o)] });
+  assert.strictEqual(words({ notes: { M1: 'Make it 13.' } }), 'M1: Make it 13.');
+  assert.strictEqual(words({ text: 'Good.', notes: { M1: 'Make it 13.', CH2: 'No.' } }), 'Good. M1: Make it 13. CH2: No.');
+  assert.strictEqual(merge.openWords({ body: PLAIN, state: 'done', comments: [{ ...said({ text: 'x' }), author_association: 'NONE' }] }), '');
 });

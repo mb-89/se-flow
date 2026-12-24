@@ -96,13 +96,13 @@ function skeleton(kind) {
   return out.join('\n');
 }
 
-// The checks of card A1. Loaded when first needed, so a module that only reads the template does not need them.
+// The checks. Loaded when first needed, so a module that only reads the template does not need them.
 let checks = null;
 function useChecks(c) { checks = c; }
 function loadChecks() {
   if (!checks) {
     try { checks = require('./checks.js'); } catch (e) {
-      throw new Error(`the checks are not there (${e.message}): src/template/checks.js of card A1; remedy: build flow.html from a main that holds it`);
+      throw new Error(`the checks are not there (${e.message}): expected src/template/checks.js in the build; remedy: node build.js`);
     }
   }
   return checks;

@@ -1,5 +1,6 @@
 // `reply <card>` (SPEC R5.af): an agent answers a plain comment of the person on a card that waits for them, or the notes that they wrote with their yes to an output. The person reads it at the top of
 // the card, and answers there as before. It changes nothing: not the text of the card, and not its state.
+const { called } = require('../named.js');
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const answers = require('../answers.js');
@@ -29,7 +30,7 @@ module.exports = {
     if (!asks && !notes.length) throw refuse(`no word of the person waits for an answer on #${n}`, 'a card with a comment of theirs, or with notes on an output that they blessed, that nobody has answered', 'leave it, and go on with the next card');
     if (a.text === undefined) {
       const out = { number: n, title: card.title, state: card.state, ...(asks ? { comment: asks.body } : {}), ...(notes.length ? { notes } : {}), card: card.body, then: `reply with card ${n} and text` };
-      console.log(a.json ? JSON.stringify(out, null, 2) : `#${n} ${card.title}: ${card.state}\n\nThe person wrote:\n${[asks && asks.body, ...notes.map((x) => `On ${x.line}, with their yes: ${x.note}`)].filter(Boolean).join('\n')}\n\nThe card:\n${card.body}`);
+      console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}: ${card.state}\n\nThe person wrote:\n${[asks && asks.body, ...notes.map((x) => `On ${x.line}, with their yes: ${x.note}`)].filter(Boolean).join('\n')}\n\nThe card:\n${card.body}`);
       return 0;
     }
     const text = unmarked(String(a.text).trim());

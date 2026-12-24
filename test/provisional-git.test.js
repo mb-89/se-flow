@@ -45,7 +45,7 @@ test('R5.z: the shared branch is gone: a yes to one issue moves nothing of the o
   await w.answer(2, 'bless');
   assert.match(await w.look(), /#2: its own work is not on provisional\/dev; remedy: node flow\.html provisional/);
   assert.deepStrictEqual(w.files('main'), ['shared.txt']);
-  assert.match((await w.sync()).did.join('\n'), /provisional\/dev was gone: it goes on from [0-9a-f]{7}.*#2 joined provisional\/dev/s);
+  assert.match((await w.sync()).did.join('\n'), /provisional\/dev was gone: it goes on from [0-9a-f]{7}.*ER1\.2 \(#2\) joined provisional\/dev/s);
   await w.look();
   assert.deepStrictEqual([w.files('main'), w.at(1), w.at(2)], [['b.txt', 'shared.txt'], 'se:provisional se:wait-output', 'closed']);
 }));
@@ -160,7 +160,7 @@ test('R5.z: a merge by hand that names no issue is shown, and what stands on it 
   assert.match(await w.look(), /#2: it stands on the commit [0-9a-f]{7} of provisional\/dev \("ER1\.1 \(#1\): the word, provisional"\).*remedy: node flow\.html provisional --commit [0-9a-f]{7} --card <n>/);
   assert.strictEqual(w.at(2), 'se:output-blessed');
   const r = await w.sync({ name: { commit: commit.commit, card: 1 } });
-  assert.match(r.did.join('\n'), /#1 waits for the person, provisional/);
+  assert.match(r.did.join('\n'), /ER1\.1 \(#1\) waits for the person, provisional/);
   assert.deepStrictEqual(r.loose, []);
   await w.answer(1, 'bless');
   await w.look();
@@ -175,7 +175,7 @@ for (const why of ['not_planned', 'duplicate']) {
     await w.answer(2, 'bless');
     Object.assign(w.issues[1], { state: 'closed', state_reason: why });
     assert.match(await w.look(), /#2: it stands on #1, which is closed; remedy: node flow\.html provisional/);
-    assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\..*#2 goes back to a worker/s);
+    assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) went out of provisional\/dev, for it was dropped\..*ER1\.2 \(#2\) goes back to a worker/s);
     assert.deepStrictEqual(w.files(DEV), ['shared.txt']);
     assert.strictEqual(w.at(2), 'se:provisional se:sent-back');
     assert.deepStrictEqual((await w.sync()).did, []);

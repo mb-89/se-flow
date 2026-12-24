@@ -1,4 +1,4 @@
-// The start check (the person, 21 Dec; PLAN.md "How the work runs", step 4): within start_check_min of starting a
+// The start check (the person, 21 Dec; SPEC R6.g): within start_check_min of starting a
 // runner workflow, the integrator knows that it runs or what is wrong. GitHub shows a step's status and its
 // annotations once the step ends, so each part of a run is its own step and signs its state in an
 // annotation of its job whose title is the state (run.js `sign`). The agent could write any sign in its own job, so an

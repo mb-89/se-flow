@@ -4,11 +4,12 @@
 //   here(full, settings)                  the shared branch of the checkout at hand, with the rights of its `origin`
 //   start(S, card, waits, dry)            a claim: the branch is there and has the newest base; a rework gets its work back
 //   there(S)                              the branch is there, also where somebody took it away
-//   handIn(S, card, body, branch, built)  a hand-in: the work joins; answers { first, lacks, returned }: the issues that must go into the base first, what a merge left out, and the issues whose refused work it has again
+//   handIn(S, card, body, branch, built)  a hand-in: the work joins; answers { first, lacks, returned, cards }: the issues that must go into the base first, what a merge left out, and the issues whose refused work it has again
 //   needsOf(card)                         the issues that its text waits for
 //   sync(S, { request, repo, name, dry, on }) everything else, by one command of the integrator: { did, live, loose }
 'use strict';
 const def = require('../definition.js');
+const { byId } = require('../named.js');
 const acts = require('../acts.js');
 const answers = require('../answers.js');
 const provisional = require('../provisional.js');
@@ -94,7 +95,8 @@ async function handIn(S, card, body, branch, built) {
     returned = S.returned(card.number);
   });
   if (refused) throw new Error(refused);
-  return { first, lacks, returned };
+  // The commits of the shared branch name each issue with its id.
+  return { first, lacks, returned, cards: S.live().map((j) => ({ number: j.number, title: j.id })) };
 }
 
 // ---------- the command ----------
@@ -232,7 +234,8 @@ async function sync(S, { request, repo: full, name, dry, on = true, now = () => 
     const first = S.first(n, needsOf(c));
     live.push({ card: n, title: c.title, state: state[n] || c.state, first: first.conflicts ? null : first.issues });
   }
-  return { did, live, loose: S.loose().map((j) => ({ commit: j.commit, subject: j.subject, files: S.files(j) })) };
+  const names = (await Promise.all([...known.values()].map((c) => c.catch(() => null)))).filter(Boolean);
+  return { did: did.map((x) => byId(x, names)), live, loose: S.loose().map((j) => ({ commit: j.commit, subject: j.subject, files: S.files(j) })) };
 }
 const OUT_WHY = /^Take out [^\n]*: #(\d+) goes out/;
 
@@ -259,7 +262,7 @@ async function readIn(S, card, comments, { request, io, dry, now }) {
   const was = repo.tip(branch);
   if (was && was !== last.commit && !S.has(n, was) && !S.worksIn(was).length) throw new Error(`the branch ${branch} holds other work; expected the work of ${short(last.commit)} there, or no branch; remedy: look at it, then delete it or merge it`);
   const first = S.first(n, needsOf(card)).issues;
-  const plan = acts.steps(card, 'read in', { read: short(last.commit), body, comments, base: S.base, branch: S.branch, first });
+  const plan = acts.steps(card, 'read in', { read: short(last.commit), body, comments, base: S.base, branch: S.branch, first, cards: S.live().map((j) => ({ number: j.number, title: j.id })) });
   if (!dry) {
     // The branch is at the merge itself: what somebody repaired in it is what the person reads, too.
     if (was !== last.commit) await (was ? repo.replace(last.commit, branch, was) : repo.push(last.commit, branch));

@@ -1,4 +1,4 @@
-// The commands of card A2 through the built flow.html (SPEC R3.a, R6, R8.a, R9.c).
+// The commands that read, through the built flow.html (SPEC R3.a, R6, R8.a, R9.c).
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
@@ -34,7 +34,7 @@ test('R3.d: with SE\'s order as settings (builds first, designs at the border), 
 test('R3.a: waiting says how many more wait, and how to see them', () => {
   const first = flow('waiting', '--fixture', fixture);
   assert.strictEqual(first.status, 0, first.stderr);
-  assert.match(first.stdout, /^ +1\. #206 [\s\S]*\n2 more wait for you: node \S*flow\.html waiting --all\n/);
+  assert.match(first.stdout, /^ +1\. CP2\.2 [^\n]*\(#206\): [\s\S]*\n2 more wait for you: node \S*flow\.html waiting --all\n/);
   assert.doesNotMatch(flow('waiting', '--fixture', fixture, '--all').stdout, /more wait/);
 });
 
@@ -53,7 +53,7 @@ test('R3.a: pull --all gives the whole queue; an agent and the person get their 
 test('R8.a: moves names the open moves, who may make each, and whether the guard holds', () => {
   const m = json('moves', '#205', '--as', 'agent', '--fixture', fixture);
   assert.strictEqual(m.state, 'sent-back');
-  assert.deepStrictEqual(m.moves.map((x) => [x.to, x.by.join(','), x.holds]), [['design', 'agent,runner,person', true], ['build', 'agent,runner,person', false], ['wait-output', 'tool', false]]);
+  assert.deepStrictEqual(m.moves.map((x) => [x.to, x.by.join(','), x.holds]), [['design', 'agent,runner,person', true], ['build', 'agent,runner,person', false], ['wait-output', 'tool', false], ['done', 'tool', false]]);
   const t = flow('moves', '206', '--fixture', fixture);
   assert.match(t.stdout, /bless: -> input-blessed, by person/);
 });

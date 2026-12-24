@@ -1,4 +1,4 @@
-// The contract of se-flow (PLAN.md "Contracts between repositories", point 1; card B1): what flow.html guarantees to
+// The contract of se-flow (PLAN.md "Contracts between repositories", point 1): what flow.html guarantees to
 // every project that takes it in. A consumer states the part it relies on in its own file (SE:
 // contracts/expects/flow.cue, package flow), and se-flow's check unifies the two on every pull request
 // (contract/consumers.js). The examples in contract/examples/ are requests with the answers they must get; the check
@@ -165,7 +165,7 @@ package flow
 	waiting: [...{card: #Ref, state: "wait-input" | "wait-output"}]
 }
 
-// `propose --json`: what the integrator starts now (PLAN.md "How the work runs", step 3).
+// `propose --json`: what the integrator starts now (SPEC R6.g).
 #Propose: {
 	repo: string
 	// Whether the Claude API takes work now (src/api.js): from the runner's comments on the cards.
@@ -202,7 +202,7 @@ package flow
 
 #Dispatch: {card: int, ref: #Ref, model: string, workflow: {workflow: string, inputs: {card: =~"^[0-9]+$", lift?: "true"}}}
 
-// `watch --json` and `start <card> --json`: the state of a run of the runner (the start check, PLAN.md step 4).
+// `watch --json` and `start <card> --json`: the state of a run of the runner (the start check, SPEC R7.c).
 #Watch: {
 	ask?: string
 	run:  int | null

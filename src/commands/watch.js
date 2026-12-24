@@ -1,4 +1,4 @@
-// `watch` and `start` (the start check, PLAN.md "How the work runs", step 4): `start <card>` starts the runner
+// `watch` and `start` (the start check, SPEC R6.g): `start <card>` starts the runner
 // workflow for one card with an ask, and watches it; `watch --run <id|ask>` reads a run's state. Each waits up to
 // --within minutes (start_check_min) while the run is on its way, and answers its state: queued, starting, started,
 // claim-lost, api-closed, sign-in-refused, budget-out, released, stopped, no-sign-in (it took no card) or done.

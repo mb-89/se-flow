@@ -1,4 +1,4 @@
-// Runs the contract's examples against a built flow.html (PLAN.md "Contracts between repositories", point 1; card B1).
+// Runs the contract's examples against a built flow.html (PLAN.md "Contracts between repositories", point 1).
 // Each example is a file `NN-name.json` in a folder: one request, sent through `serve`, and the answer it must get.
 //   { "title", "request": { "cmd", "args", "stdin" } | "line": "a raw line", "ok": bool, "exit": n,
 //     "answer": { ...the fields the answer must hold... }, "schema": "#Definition" }
