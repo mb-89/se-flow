@@ -27,7 +27,8 @@ module.exports = {
     const shell = role === 'agent' || (role === 'dispatcher' && self.door !== 'mcp');
     h.commands = none ? [] : !shell ? [] : tools.lines([...new Set(roles.text(h).match(new RegExp(`${toolName('')}\\w+`, 'g')))], h.role);
     if (shell && role !== 'agent') h.commands.push('A further input of a tool is an option of its command: "repos" is --repos="<owner>/<name> <owner>/<name>", "attach" is --attach=<n>.');
-    console.log(o.json ? JSON.stringify(h, null, 2) : none ? said(roles.text(h)) : roles.text(h));
+    const out = o.json ? JSON.stringify(h, null, 2) : roles.text(h);
+    console.log(none ? said(out) : out);
     return 0;
   },
 };

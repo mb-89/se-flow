@@ -73,10 +73,11 @@ function roleOf(a, env = process.env) {
 // The owner a claim made here names (src/owner.js): this run of a workflow, else this Claude session, else nobody. A
 // cloud session's variable holds its id with another first word than the session tools use.
 function ownerHere(env = process.env) {
+  // One agent works where there is no GitHub, with a new session each day, or in a program that gives it no name.
+  if (here(undefined, env)) return 'session:local';
   if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_RUN_ID) return `run:${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT || 1}`;
   const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || '').replace(/^cse_/, 'session_') || env.CLAUDE_CODE_SESSION_ID;
-  // One agent works where there is no GitHub, and its program may give it no name.
-  return id ? `session:${id}` : here(undefined, env) ? 'session:local' : '';
+  return id ? `session:${id}` : '';
 }
 
 function readFile(file) {
@@ -137,7 +138,8 @@ async function around(card, act, opts, notes, request, open) {
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
   if (['agent', 'person'].includes(opts.role)) mayGoOut(opts.title, opts.text, ...Object.values(opts.notes || {}));
-  const { request, repo, send, then } = io(how);
+  const { request, repo, base, send, then } = io(how);
+  if (base && opts.base && opts.base !== base) throw new Error(`the base is ${opts.base}, and the program merges into ${base}; expected one base; remedy: leave --base out, or set runner_base in the project's settings`);
   // A hand-in says how the commits get to where it looks.
   if (send && opts.built) opts = { ...opts, built: { ...opts.built, send } };
   const open = () => (how.shared || require('./provisional.js').here)(repo.full, opts);

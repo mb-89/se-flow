@@ -14,6 +14,11 @@ async function main(argv) {
   let none = true;
   try { none = require('./node/local/here.js').here(); } catch (e) { /* said below */ }
   const { said } = require('./node/local/words.js');
+  // Git works in the folders that the tool names, and reaches no other machine.
+  if (none) {
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete process.env[k];
+    process.env.GIT_ALLOW_PROTOCOL = 'file';
+  }
   for (const to of ['log', 'error']) {
     const real = console[to];
     // A refusal speaks of what the project has.

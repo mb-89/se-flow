@@ -33,7 +33,9 @@ async function caught(cmd, args) {
     Object.assign(console, keep);
     process.exitCode = exitCode;
   }
-  return { exit, out: out.join('\n'), err: err.join('\n') };
+  let none = true;
+  try { none = require('../node/local/here.js').here(); } catch (e) { /* the command said it */ }
+  return { exit, out: out.join('\n'), err: none ? require('../node/local/words.js').said(err.join('\n')) : err.join('\n') };
 }
 
 // The answer to one line of the channel.
@@ -51,8 +53,8 @@ async function answer(line) {
   const def = require('../definition.js');
   const entry = def.commands.find((c) => c.cmd.split(' ')[0] === req.cmd);
   const cmd = require('./index.js').find((c) => c.name === req.cmd);
-  if (!cmd || req.cmd === 'serve') {
-    return { id, ok: false, exit: 2, error: `the command "${req.cmd}" is not served; expected one of the manifest's commands but serve; remedy: node flow.html manifest` };
+  if (!cmd || ['serve', 'local'].includes(req.cmd)) {
+    return { id, ok: false, exit: 2, error: `the command "${req.cmd}" is not served; expected one of the manifest's commands but serve and local; remedy: node flow.html manifest` };
   }
   let args = (req.args || []).slice();
   let tmp = null;

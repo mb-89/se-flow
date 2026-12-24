@@ -39,13 +39,13 @@ function say(text) {
 }
 
 const filesAt = (root) => Object.fromEntries((root ? NAMES : []).map((name) => [name, path.join(root, name)]).filter(([, p]) => fs.existsSync(p)).map(([name, p]) => [name, fs.readFileSync(p, 'utf8')]));
-// The settings with no word about a project that has none: null there. Files that cannot be read are the matter of `load`, but for one that says
-// connection: none, for then nothing may ask GitHub.
+// The settings with no word about a project that has none: null there. Files that cannot be read are the matter of `load`, but for one that names another
+// connection than GitHub, however it is written, for then nothing may ask GitHub.
 function quietly(dir, env) {
   const { root } = find(dir, env);
   const files = filesAt(root);
   try { return root && Object.assign(settings.fromFiles(files), { root }); } catch (e) {
-    if (Object.values(files).some((t) => /^\s*connection:\s*["']?none\b/m.test(t))) throw e;
+    if (Object.values(files).some((t) => /["']?connection["']?\s*:\s*(?!["']?github\b)/.test(t))) throw /remedy: /.test(e.message) ? e : new Error(`the settings in ${root} cannot be read: ${e.message}; expected lines like "connection: none"; remedy: write them so`);
     return null;
   }
 }
@@ -65,12 +65,14 @@ function load(dir) {
 // (src/node/runner/settings.js). Answers { values, source, from }; a variable's source is "variable FLOW_<NAME>".
 function effective(dir, env = process.env) {
   const s = load(dir);
+  // No workflow runs without GitHub, so no variable of one counts.
+  if (s.values.connection === 'none') return { values: s.values, source: s.source, from: s.from, root: s.root };
   const runner = require('./runner/settings.js');
   const values = runner.load(env, s.values);
   const source = Object.assign({}, s.source);
   for (const id of Object.keys(values)) {
     const v = env[runner.envName(id)];
-    if (id in source && v !== undefined && String(v).trim() !== '') source[id] = `variable ${runner.envName(id)}`;
+    if (id in source && id !== 'connection' && v !== undefined && String(v).trim() !== '') source[id] = `variable ${runner.envName(id)}`;
   }
   return { values, source, from: s.from, root: s.root };
 }

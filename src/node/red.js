@@ -17,6 +17,7 @@ const { spawn, spawnSync } = require('child_process');
 const { git } = require('./runner/git.js');
 const { agentEnv } = require('./runner/agent.js');
 const T = require('../template/tests.js');
+const { here } = require('./local/here.js');
 
 const LIMIT_MS = 10 * 60000;
 const MOST = 16 * 1024 * 1024;
@@ -221,7 +222,7 @@ async function red(body, { dir = '.', base = 'HEAD', limit = LIMIT_MS } = {}) {
 
 function startOf(dir, name, tip = 'HEAD') {
   const ask = (...args) => { try { return git(args, { cwd: dir }); } catch (e) { if (e.fault) throw e; return ''; } };
-  const base = [`refs/remotes/origin/${name}`, `refs/heads/${name}`].map((r) => ask('rev-parse', '-q', '--verify', `${r}^{commit}`)).find(Boolean);
+  const base = [...(here(dir) ? [] : [`refs/remotes/origin/${name}`]), `refs/heads/${name}`].map((r) => ask('rev-parse', '-q', '--verify', `${r}^{commit}`)).find(Boolean);
   return (base && (ask('merge-base', base, tip) || base)) || tip;
 }
 

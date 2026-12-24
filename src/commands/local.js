@@ -7,6 +7,8 @@ const { serve } = require('../node/local/program.js');
 const { here } = require('../node/local/here.js');
 const { flow } = require('../node/local/index.js');
 
+// The variables by which other agents than Claude Code show themselves. It is a hurdle and no lock: whoever starts programs as the person can start this one.
+const AGENTS = ['COPILOT_CLI', 'COPILOT_AGENT_SESSION_ID', 'AI_AGENT'];
 // Always the same address, for a browser keeps what belongs to a page by its address.
 const PORT = 4747;
 // A merge that something of the person held up, such as a change that is not committed, is tried again after this long.
@@ -17,16 +19,13 @@ module.exports = {
   async run(args) {
     const a = act.parse(args, { check: 'command', port: 'number', once: true });
     // Who has the address answers as the person, so no agent starts it.
-    const who = act.notAPerson(process.env);
-    if (who) throw new Error(`local: this runs in ${who}, and who has the address answers as the person; expected a person at their own terminal; remedy: ask the person to start it`);
-    if (!a.check) throw new Error('local: no check is named, and nothing goes into the base unchecked; expected the command that tests the project; remedy: node flow.html local --check "npm test"');
+    const who = act.notAPerson(process.env) || (AGENTS.some((k) => process.env[k]) ? 'the shell of an agent' : null);
+    if (who) throw new Error(`this runs in ${who}, and who has the address answers as the person; expected a person at their own terminal; remedy: ask the person to start it`);
+    if (!a.check) throw new Error('no check is named, and nothing goes into the base unchecked; expected the command that tests the project; remedy: node flow.html local --check "npm test"');
     const port = a.port === undefined ? PORT : Number(a.port);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`local: --port is "${a.port}"; expected a number up to 65535; remedy: leave it out, or give one like ${PORT}`);
-    // Git works in the folders that the tool names, and reaches no other machine.
-    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete process.env[k];
-    process.env.GIT_ALLOW_PROTOCOL = 'file';
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port is "${a.port}"; expected a number up to 65535; remedy: leave it out, or give one like ${PORT}`);
     const project = here();
-    if (!project) throw new Error('local: the settings of this project do not say that it works without GitHub issues; expected the line "connection: none"; remedy: write it into flow.yaml at the top of the project, and commit it');
+    if (!project) throw new Error('the settings of this project do not say that it works without GitHub issues; expected the line "connection: none"; remedy: write it into flow.yaml at the top of the project, and commit it');
     const { folder: at, values } = project;
     const connection = project.connection({ dir: project.root, folder: at, check: a.check, base: project.base });
     const own = store.open(folder(at), { from: 'program' });

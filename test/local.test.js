@@ -8,7 +8,7 @@ const path = require('node:path');
 const { tmp } = require('./tmp.js');
 const { sh } = require('./actions.js');
 const { start: github } = require('./provisional-world.js');
-const { STORES, VALUES, world, within, start, DESIGN, bodyOf } = require('./local-world.js');
+const { command, STORES, VALUES, world, within, start, DESIGN, bodyOf } = require('./local-world.js');
 const act = require('../src/node/act.js');
 const reader = require('../src/node/github.js');
 const pull = require('../src/pull.js');
@@ -458,7 +458,9 @@ test('R10.d: the command starts neither without a check nor in the session of an
   assert.match(none_.out, /no check is named.*expected .*remedy: node \S*flow\.html local --check/);
   const agent = start(w.dir, ['local', '--check', 'true'], { CLAUDE_CODE_SESSION_ID: 'x' });
   assert.strictEqual(await agent.ended, 1);
-  assert.match(agent.out, /this runs in a Claude Code session, and a person's acts are the person's/);
+  assert.match(agent.out, /this runs in a Claude Code session, and who has the address answers as the person; expected .*remedy: /);
+  const other = await command(w.dir, ['local', '--check', 'true'], { AI_AGENT: 'x' });
+  assert.match(other.out, /the shell of an agent/);
 }));
 
 test('R10.d: Ctrl+C, or a window that closes, ends the program with its check', async () => {

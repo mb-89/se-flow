@@ -25,6 +25,7 @@ const blockers = require('../blockers.js');
 const { isOpen } = require('../node/github.js');
 const { CARD, FILE } = require('../node/cli-args.js');
 const { here } = require('../node/local/here.js');
+const { said } = require('../node/local/words.js');
 
 const USAGE = 'node flow.html check <file|-> [--comments <file>] [--state <id>] [--was <file>] [--trace <file>] [--records <file>] [--json] | check <file> --card <n> [--json] | check --issue <n> [--repo <owner/name>]';
 
@@ -145,13 +146,17 @@ module.exports = {
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');
       return { number: issue.number == null ? null : issue.number, title: issue.title || null, problems: out };
     });
+    const none = here();
+    if (none) for (const r of results) r.problems = r.problems.map(said);
     if (o.json) console.log(JSON.stringify(one ? results[0] : results, null, 2));
     else {
       for (const r of results) {
         const name = r.number == null && !r.title ? '' : '#' + (r.number != null ? r.number : '?') + (r.title ? ' ' + r.title : '') + ': ';
         for (const p of r.problems) console.log(name + p);
       }
-      if (here() && !results.some((r) => r.problems.length)) console.log(`It fits.${o.card != null ? ` Next: node flow.html push ${hand.number} ${o.files[0]}` : ' Next: node flow.html new <kind> <file>'}`);
+      // Only a text that is no issue yet is one to put in.
+      const fresh = !hand && one && results[0].number == null && !results[0].title && !o.was && !o.state;
+      if (none && !results.some((r) => r.problems.length)) console.log(`It fits.${hand ? ` Next: node flow.html push ${hand.number} ${o.files[0]}` : fresh ? ' Next: node flow.html new <kind> <file>' : ''}`);
     }
     return results.some((r) => r.problems.length) ? 1 : 0;
   },

@@ -4,6 +4,8 @@ const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const engine = require('../engine.js');
 const pull = require('../pull.js');
+const { here } = require('../node/local/here.js');
+const { said } = require('../node/local/words.js');
 
 // The moves of one card. The card and its blockers answer each guard but one: whether a design may start hangs on how
 // many cards wait for the person (SPEC R6.b, R6.d). Where that decides, the whole plan answers.
@@ -27,6 +29,7 @@ module.exports = {
     const one = await source.cardFor(o, n);
     const { plan, card: c } = one;
     const { src, list } = await look(one, o.as || null, values);
+    if (!o.fixture && here(o.dir)) for (const m of list) if (m.git) m.git = said(m.git);
     if (o.json) {
       console.log(JSON.stringify({ number: c.number, title: c.title, state: c.state, marks: c.marks, moves: list, ...source.gaps(src) }, null, 2));
       return 0;

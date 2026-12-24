@@ -163,6 +163,7 @@ function deadlineOfSE(se) {
 function fromFiles(files) {
   const se = files['se.yaml'] == null ? null : yaml.parse(files['se.yaml']);
   const s = section(se, files);
+  if (s.values.connection !== 'none' && files['flow.yaml'] != null && s.from !== 'flow.yaml' && (yaml.parse(files['flow.yaml']) || {}).connection === 'none') throw new Error('flow.yaml says connection: none, and the section flow in se.yaml counts, which does not say it; expected one of them to hold the settings; remedy: write connection: none into se.yaml, or take that section out');
   const theirs = s.source.deadline === 'default' && deadlineOfSE(se);
   if (theirs) { s.values.deadline = theirs; s.source.deadline = 'se.yaml plan.deadline'; }
   // Work ahead of the yes needs a shared branch, which only a project on GitHub has yet.

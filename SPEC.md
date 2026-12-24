@@ -624,7 +624,8 @@ issues, and the connection outward. No rule, act or order asks which one it is.
   any agent or shell counts as their yes. Each comment says which door it came from. That is a record and no proof, for who can write the files
   can write that too. (UC5)
 - d. `local` runs the small program between the page and the folder. It answers this machine alone, and only who has the key in its address. The
-  key is new at each start, and stands where a browser sends it nowhere. (UC5, UC9)
+  key is new at each start, and stands where a browser sends it nowhere. It does not start in the shell of an agent that shows itself as one. That is a
+  hurdle and no lock: who can start programs as the person can start this one too. (UC5, UC9)
 - e. The acts say their writes in the words of GitHub's REST API. One module translates them for the store, and passes each other question to the
   connection. (UC8)
 - f. The connection is GitHub or none. With none nothing leaves the machine, and nothing asks for GitHub, a token or a remote. The check is the
@@ -633,8 +634,9 @@ issues, and the connection outward. No rule, act or order asks which one it is.
   written over: the merge waits, and the yes stands. One agent works, and the program tests and merges. A browser alone has no git and runs no
   test: without the program an issue there comes as far as an output that waits. (UC4, UC5)
 - i. The setting `connection: none` in the project's file says that it has no connection, and one place reads it. There an agent has the commands of its
-  loop: `how`, `template`, `check`, `red`, `new`, `pull`, `waiting`, `claim`, `push`, `release`, `reply`, `moves`, `help` and `settings`. Every other one
-  says that it needs GitHub, asks no token and starts no program. A command is the agent there, whatever its shell; an act of the person names the
+  loop: `how`, `template`, `check`, `red`, `new`, `pull`, `waiting`, `claim`, `push`, `release`, `reply`, `moves`, `help` and `settings`; `flow`, `manifest`
+  and `serve` answer as before, and `local` is the person's. Every other one says that it needs GitHub, asks no token and starts no program. A branch or
+  a worktree that is older than the setting, and a settings file with a fault, never open the way to GitHub: the command refuses. A command is the agent there, whatever its shell; an act of the person names the
   page. No text for the agent sends it to a remote. (UC6, UC8)
 - g. An issue that goes the whole way has the same result over each store. (UC5, UC6)
 - h. The folder lies beside the project, not in it: no commit takes the issues along, and no branch has other ones. (UC9)

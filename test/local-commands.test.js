@@ -116,12 +116,55 @@ test('R10.i: the texts for the agent of such a project send it nowhere else, and
   assert.match(roles.text(roles.how('agent', require('../src/settings.js').defaults())), /Started by the integrator/);
 });
 
-test('R10.f: the setting connection is github or none, and a settings file with a fault never opens the way to GitHub', within('folder', async (w) => {
-  w.commit({ 'flow.yaml': 'connection: maybe\n' }, 'settings');
-  const a = agentOf(w);
-  await a.no(/the setting connection is "maybe"; expected github or none/, 'pull', '--as', 'agent');
-  fs.writeFileSync(path.join(w.dir, 'flow.yaml'), 'connection: none\nno_such: 1\n');
-  for (const c of [['pull', '--as', 'agent'], ['round'], ['claim', '1']]) await a.no(/names the setting "no_such"/, ...c);
+test('R10.f, R10.i: no slip in the settings, no older branch or worktree and no variable opens the way to GitHub', within('folder', async (w) => {
+  const a = agentOf(w, { GH_TOKEN: 'a-token', GITHUB_REPOSITORY: 'o/r' });
+  const SLIPS = ['connection: maybe\n', 'connection: None\n', 'connection: off\n', '"connection": none\nno_such: 1\n', 'connection : none\nno_such: 1\n', '{connection: none}\n', 'connection: none\nno_such: 1\n'];
+  for (const text of SLIPS) {
+    fs.writeFileSync(path.join(w.dir, 'flow.yaml'), text);
+    await Promise.all([['close', '1'], ['moves', '1']].map((c) => a.no(/setting|settings|connection/, ...c)));
+    assert.doesNotMatch((await a.run('claim', '1')).out, /GitHub \(|token/);
+  }
+  fs.writeFileSync(path.join(w.dir, 'flow.yaml'), FILE);
+  fs.writeFileSync(path.join(w.dir, 'se.yaml'), 'components:\n  flow:\n    depth: 2\n');
+  await a.no(/flow\.yaml says connection: none, and the section flow in se\.yaml counts/, 'moves', '1');
+  fs.rmSync(path.join(w.dir, 'se.yaml'));
+  // A worktree from before the setting has the main checkout's; a branch from before it is refused, for the issues are there.
+  const old = path.join(tmp(), 'old');
+  w.git('worktree', 'add', '-q', '-b', 'older', old);
+  await w.agent.act(null, 'create', { body: DESIGN(bodyOf(1)) });
+  const there = (cwd, args, env = {}) => command(cwd, args, { GH_TOKEN: 'a-token', GITHUB_REPOSITORY: 'o/r', ...env });
+  assert.strictEqual(JSON.parse((await there(old, ['moves', '1', '--json'])).out).state, 'backlog');
+  const nested = path.join(w.dir, 'part');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(nested, 'flow.yaml'), 'depth: 1\n');
+  for (const [cwd, env] of [[nested, {}], [w.dir, { FLOW_PROJECT: tmp() }], [w.dir, { GIT_DIR: path.join(tmp(), 'x') }]]) assert.strictEqual(JSON.parse((await there(cwd, ['moves', '1', '--json'], env)).out).state, 'backlog', JSON.stringify(env));
+  fs.rmSync(path.join(w.dir, 'flow.yaml'));
+  await a.no(/the issues of this project are in \S+project\.issues, and the settings here do not say so; expected .*remedy: take the newest base branch/, 'moves', '1');
+}));
+
+test('R10.i: the commands and the program have one base, and the agent keeps its claim over a new session', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  w.git('branch', 'other');
+  await w.agent.act(null, 'create', { body: DESIGN(bodyOf(1)) });
+  await w.page.act(1, 'plan');
+  const a = agentOf(w, { FLOW_RUNNER_BASE: 'other', FLOW_CONNECTION: 'github', CLAUDE_CODE_SESSION_ID: 'one' }), b = agentOf(w, { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '5' });
+  const s = Object.fromEntries((await a.json('settings')).settings.map((x) => [x.id, [x.value, x.source]]));
+  assert.deepStrictEqual([s.runner_base, s.connection, s.provisional], [['main', 'default'], ['none', 'flow.yaml'], ['off', 'connection: none']]);
+  await a.no(/the base is other, and the program merges into main; expected one base/, 'claim', '1', '--base', 'other');
+  await a.json('claim', '1');
+  assert.match((await b.run('pull', '--as', 'agent')).out, /#1 is claimed: go on with it, or give it back with .*release <number>/);
+  await b.json('release', '1');
+  // What a check says of an issue that is there is no word to put it in again.
+  assert.strictEqual((await b.run('check', '--issue', '1')).out, 'It fits.\n');
+  // The texts of the answers name neither a remote nor an integrator.
+  await w.upTo(2, { 'README.md': 'one\n' });
+  await w.page.act(2, 'send back', { text: 'Again.' });
+  await a.json('claim', '2');
+  const waits = bodyOf(2).replace(/^\| M1 \|.*$/m, '| M1 | Does a real session reach the new part, not only a test? | no | | It needs a live session. |');
+  for (const args of [['moves', '2'], ['moves', '2', '--json'], ['how', 'agent', '--json'], ['check', a.file(waits), '--card', '2'], ['check', a.file(waits), '--card', '2', '--json']]) {
+    const { out } = await a.run(...args);
+    assert.doesNotMatch(out, /pull request|push the branch|git push|message the integrator/, args.join(' '));
+  }
 }));
 
 test('R10.h: a worker in another worktree of the project has the same issues', within('folder', async (w) => {

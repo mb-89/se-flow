@@ -84,7 +84,7 @@ const { spawn } = require('node:child_process');
 const BUILT = require('./built.js');
 function start(cwd, args, env = {}) {
   const own = { ...process.env, ...env };
-  for (const k of Object.keys(own)) if (/^CLAUDE|^GITHUB_|^FLOW_|^NODE_TEST_CONTEXT$/.test(k) && !(k in env)) delete own[k];
+  for (const k of Object.keys(own)) if (/^CLAUDE|^COPILOT|^AI_AGENT$|^GITHUB_|^FLOW_|^NODE_TEST_CONTEXT$/.test(k) && !(k in env)) delete own[k];
   const child = spawn(process.execPath, [BUILT, ...args], { cwd, env: own });
   const p = { out: '', child, ended: new Promise((ok) => { child.on('close', ok); }) };
   for (const x of [child.stdout, child.stderr]) x.on('data', (d) => { p.out += d; });
