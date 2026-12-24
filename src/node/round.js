@@ -10,6 +10,7 @@
 // itself in minutes, and nothing wakes the integrator when it does. While it goes on, the answer says so and asks for the next call.
 // `store` keeps between two rounds what GitHub does not know: the sessions that have not claimed yet, and what was told.
 'use strict';
+const { byId } = require('../named.js');
 const fs = require('fs');
 const path = require('path');
 const cache = require('./cache.js');
@@ -519,9 +520,11 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // The comments that this round read are the next one's too.
   if (src.save) src.save();
   store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, red: cut || !seen.red ? st.red : seen.red.map((x) => x.id), ...(cut ? { began: [...st.began, ...done] } : {}) });
+  // An agent tells the person what stands here, so each issue has its id.
+  const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));
   return {
-    repo, did, start, look, archive, released: [...released, ...designs.weak], tell,
-    waits: [second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' '),
+    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), tell: tell.map(says),
+    waits: says([second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
     idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !live(runs),
   };

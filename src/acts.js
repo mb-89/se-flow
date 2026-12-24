@@ -34,6 +34,7 @@
 //   checks fail { problems }         lease ends { comments, note, add? }          the tool's
 //   pass { text, stands? }   merge { text }   merge fails { text, conflict? }   merge waits { text, detail?, head? }    the tool's, on an output
 'use strict';
+const { byId } = require('./named.js');
 const def = require('./definition.js');
 const B = require('./body.js');
 const R = require('./ref.js');
@@ -237,7 +238,7 @@ function opens({ branch, base, title }, of, more = '') {
 // The comment of a hand-in, with the commit that waits now: a yes is for this one (src/merge.js).
 const handedIn = (n, said, mark = '') => comment(n, [said, new Text([mark + merge.HEAD_OPEN, from('branch.commit.sha'), merge.HEAD_CLOSE])]);
 // The issues whose work goes into the base before that of a provisional one: one group for the person.
-const firstText = (first, base) => `Its work cannot go into ${base} alone. Bless it together with ${first.map((n) => `#${n}`).join(', ')}, which must go in first.`;
+const firstText = (first, base, cards) => `Its work cannot go into ${base} alone. Bless it together with ${byId(first.map((n) => `#${n}`).join(', '), cards)}, which must go in first.`;
 
 // A build whose design replaces a record brings the new text of the record: the files are read on its branch.
 function recordsChanged(card, body, branch) {
@@ -397,9 +398,9 @@ const ACTS = {
     if (branch && o.built && o.built.nothing) said.push('The worker says that nothing had to change: this hand-in brings no commit.');
     if (o.bodySha && o.bodySha !== sha256(card.body)) said.push('The text of the card changed while the work went on, and this hand-in replaced it: the edits of the card show what is gone.');
     if (o.read) said.push(`It was built outside the flow: the tool took its work and its decisions from the commit ${o.read} on ${o.branch}.`);
-    if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main')}` : ''}`);
+    if (ahead && branch) said.push(`Provisional: the person reviews the design, its decisions and the result together. Until then its work is on ${o.branch || 'its branch'} alone, and no rule accepts it.${(o.first || []).length ? `\n\n${firstText(o.first, o.base || 'main', o.cards)}` : ''}`);
     if ((o.lacks || []).length) said.push(`Its branch took \`${o.base || 'main'}\` in, and left out what had come there: ${o.lacks.slice(0, 5).join('; ')}${o.lacks.length > 5 ? `; and ${o.lacks.length - 5} more` : ''}. With the yes it is gone from there.`);
-    if ((o.returned || []).length) said.push(`It has the work of ${o.returned.map((x) => `#${x}`).join(', ')} in it, which went out of \`${o.branch}\` after a no. With the yes it goes into \`${o.base || 'main'}\`.`);
+    if ((o.returned || []).length) said.push(`It has the work of ${byId(o.returned.map((x) => `#${x}`).join(', '), o.cards)} in it, which went out of \`${o.branch}\` after a no. With the yes it goes into \`${o.base || 'main'}\`.`);
     if (!(ahead && branch) && card.state === 'build' && !processSteps.isStep(card.body) && bless.blessedPart(card.body, 'input') !== bless.blessedPart(body, 'input')) said.push('This hand-in changes the text the person blessed (the front matter or an input chapter): the edits of the card show how.');
     // What somebody wrote into the text while the work went on.
     const { gone: lines, back } = edited.lost(o.comments, body);

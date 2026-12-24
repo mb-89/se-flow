@@ -1,6 +1,7 @@
 // `propose` (PLAN.md "How the work runs", step 3): what the integrator starts now. For each card a worker may pull,
 // the box (a session, the batch, or either) and the starts that follow: one session per card that may need a person,
 // one sweep with its cards, and for each card of either box a session or a runner workflow. It reads and answers; the worker claims once it runs.
+const { called } = require('../named.js');
 const args = require('../node/cli-args.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
@@ -23,7 +24,7 @@ module.exports = {
       return 0;
     }
     const lines = r.api.open ? [] : [`The API takes no work now: ${r.api.why} (since ${r.api.since}).${r.start.probe ? ` #${r.start.probe.card} tries it alone.` : ''}`, ''];
-    lines.push(...r.cards.map((x) => `#${x.number} ${x.title} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
+    lines.push(...r.cards.map((x) => `${called(x)} (${x.phase}, ${x.model.tier}): ${x.box === 'session' ? 'a session' : x.door === 'batch' ? 'the batch' : x.door === 'probe' ? 'its own run, as the probe' : 'a session or its own run'}; ${x.why}`));
     lines.push('', `Start: ${r.start.sessions.length} session(s), ${r.start.sweep ? `one sweep of ${r.start.sweep.inputs.cards.split(' ').length} card(s)` : 'no sweep'}, and ${r.start.either.length} card(s) in either box, split evenly between sessions and runner workflows.`);
     console.log(r.cards.length ? lines.join('\n') : 'Nothing to start: no card a worker may pull now. node flow.html help <card> says what holds one back.');
     if (r.review.why) console.log(`${r.review.held} design(s) held back: ${r.review.why}.`);

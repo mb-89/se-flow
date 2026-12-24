@@ -291,7 +291,7 @@ test('R5.j, R5.p: waiting names first where a result differs from what was bless
   assert.deepStrictEqual(next.deviations.map((d) => d.id), ['DV1']);
   assert.match(next.deviations[0].deviation, /split into two errors/);
   const { tell } = JSON.parse(said(talk(p, [as('integrator'), call(1, 'round', {})]).by[1]));
-  assert.ok(tell.some((l) => /^#3: Bless it again: .*conflicts with main.*DV1: /.test(l)), JSON.stringify(tell));
+  assert.ok(tell.some((l) => /^ER1\.4 \(#3\): Bless it again: .*conflicts with main.*DV1: /.test(l)), JSON.stringify(tell));
 });
 
 test('R8.f: the server restarts, the first call is a round, and it answers', () => {

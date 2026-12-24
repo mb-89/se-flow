@@ -79,7 +79,7 @@ test('R6.g, R7.d: a round decides the box of each card: a run, the batch or a se
   assert.strictEqual(r.started[0].inputs.ask, ASK);
   assert.deepStrictEqual([runs.length, r.sessions.length], [2, 3], 'the cards of either box are split evenly; card 7 needs a session');
   assert.deepStrictEqual([...runs.map(Number), ...r.sessions.map((x) => x[0])].sort(), [1, 2, 3, 4, 7], 'each card once');
-  assert.match(text, /Started a run for #\d \(run \d+\)\./);
+  assert.match(text, /Started a run for AB1\.2 \(#\d\) \(run \d+\)\./);
   await r.look();
   assert.strictEqual(new Set(r.numbers()).size, r.started.length, 'no second run for a card, and no second sweep');
   assert.ok(r.started.filter((s) => s.inputs.card).length <= 3);
@@ -89,7 +89,7 @@ test('R6.g: a start that GitHub refuses holds back no other start, and the round
   const r = repository([[5, []], [6, []], build(1), build(2)]);
   const { dispatch } = r.gh;
   r.gh.dispatch = async (file, ...a) => { if (file === 'flow-sweep.yml') throw new Error('GitHub refuses it (403): the workflow is disabled'); return dispatch(file, ...a); };
-  assert.match(await r.look(), /one sweep of #5, #6 did not start: GitHub refuses it \(403\): the workflow is disabled/);
+  assert.match(await r.look(), /one sweep of AB1\.2 \(#5\), AB1\.2 \(#6\) did not start: GitHub refuses it \(403\): the workflow is disabled/);
   assert.deepStrictEqual([r.numbers(), r.sessions.map((x) => x[0])], [['1'], [2]]);
 });
 

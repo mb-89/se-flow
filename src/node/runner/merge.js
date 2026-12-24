@@ -9,6 +9,7 @@
 //      the person (src/merge.js).
 // The job runs no code of the project and no agent: it reads commits as data. What GitHub does not answer changes nothing,
 // and the next round tries again.
+const { called } = require('../../named.js');
 const def = require('../../definition.js');
 const acts = require('../../acts.js');
 const travel = require('../../travel.js');
@@ -197,7 +198,7 @@ function meets(ctx, card, tip) {
   return (ctx.others || []).filter((c) => c.number !== card.number).flatMap((c) => {
     const there = ctx.git.tip(acts.branchOf(c));
     const same = there ? ctx.git.changes(base, there).filter((f) => mine.has(f)) : [];
-    return same.length ? [`#${c.number} changes ${same.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${same.length > 5 ? ` and ${same.length - 5} more` : ''} too`] : [];
+    return same.length ? [`${called(c)} changes ${same.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${same.length > 5 ? ` and ${same.length - 5} more` : ''} too`] : [];
   });
 }
 
@@ -318,7 +319,7 @@ async function one(ctx, n, blocked = false) {
     const refs = (list) => list.map((x) => `#${x}`).join(', ');
     const asks = first.filter((x) => !blessed.includes(x));
     say(`#${n}: ${why}; it goes into ${base} after ${refs(first)}${!asks.length ? '' : asks.length < first.length ? `: bless ${refs(asks)} too` : `: bless ${first.length > 1 ? 'them' : 'it'} too`}.`);
-    if (!ctx.dryRun && String(first) !== String(provisional.firstOf(card.comments))) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${acts.firstText(first, base)}${provisional.mark(first)}`) });
+    if (!ctx.dryRun && String(first) !== String(provisional.firstOf(card.comments))) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${acts.firstText(first, base, ctx.others)}${provisional.mark(first)}`) });
     return false;
   };
   // Provisional work (SPEC R5.z). A commit with its own work alone goes into the base as they read it, by git, like every other: `alone` is false. One that holds

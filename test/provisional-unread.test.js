@@ -72,7 +72,7 @@ test('R5.z: the setting goes off: the command ends what was begun, and touches n
   await w.answer(2, 'bless');
   assert.match(await w.look({ provisional: 'off' }), /#2: it stands on #1, which is closed; remedy: node flow\.html provisional/);
   const { did } = await w.sync({ on: false });
-  assert.match(did.join('\n'), /#1 went out/);
+  assert.match(did.join('\n'), /ER1\.1 \(#1\) went out/);
   assert.ok(!/#3/.test(did.join('\n')));
   assert.deepStrictEqual([w.at(2), w.at(3)], ['se:provisional se:sent-back', 'se:wait-output']);
 }));

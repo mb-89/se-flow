@@ -17,7 +17,7 @@ test('R5.z: a merge by hand of one more commit after the yes waits for a second 
   w.hand(1, { 'more.txt': 'nobody read it\n' }, decision(1, 'More of it; instead of less; why: it fits.'));
   assert.match(await w.look(), /#1: waits for the person.*work of it that the yes was not for/);
   assert.deepStrictEqual([w.files('main'), w.at(1)], [['shared.txt'], PROVISIONAL]);
-  assert.match((await w.sync()).did.join('\n'), /#1 waits for the person, provisional, with 1 decision from 2 commits/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) waits for the person, provisional, with 1 decision from 2 commits/);
   assert.match(w.issues[1].body, /\| CH1 \| More of it \| less \| it fits \|/);
   await w.answer(1, 'bless');
   await w.look();
@@ -85,7 +85,7 @@ test('R5.z: work merged by hand in several commits shows the decisions of all of
   await w.sync();
   w.hand(1, { 'a.txt': 'a\n' }, decision(1, 'The word is `count`; instead of `tally`; why: it is shorter.'));
   w.hand(1, { 'b.txt': 'b\n' }, decision(1, 'The table stays; instead of a list; why: one form.'));
-  assert.match((await w.sync()).did.join('\n'), /#1 waits for the person, provisional, with 2 decisions from 2 commits/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) waits for the person, provisional, with 2 decisions from 2 commits/);
   assert.match(w.issues[1].body, /\| CH1 \| The word is `count` \| `tally` \|[^\n]*\n\| CH2 \| The table stays \| a list \|/);
   await w.answer(1, 'bless');
   await w.look();
@@ -119,8 +119,8 @@ test('R5.z: what the person or a worker wrote on an issue stays, also in the mom
   };
   const did = (await w.sync({ request: slow })).did.join('\n');
   assert.ok(edited, did);
-  assert.match(did, /#2: its work is on provisional\/dev, and its issue does not show it: /);
-  assert.match(did, /#3: its work is on provisional\/dev, and its issue does not show it: somebody changed it in the same moment/);
+  assert.match(did, /ER1\.2 \(#2\): its work is on provisional\/dev, and its issue does not show it: /);
+  assert.match(did, /ER1\.3 \(#3\): its work is on provisional\/dev, and its issue does not show it: somebody changed it in the same moment/);
   for (const [n, re] of [[1, /MARKER1[\s\S]*\| A1 \| B \|/], [2, /MARKER2[\s\S]*MARKER3/], [3, /MARKER4/]]) assert.match(w.issues[n].body, re);
   assert.deepStrictEqual([1, 2, 3].map(w.at), [PROVISIONAL, 'se:wait-input', 'se:wait-input']);
 }));
@@ -133,9 +133,9 @@ test('R5.z: an issue that the person dropped, parked or kept for a session stays
   w.issues[3].labels.push({ name: 'se:with-person' });
   const was = [1, 2, 3].map(w.at);
   const did = (await w.sync()).did.join('\n');
-  assert.match(did, /#1 went out of provisional\/dev, for it was dropped/);
-  assert.match(did, /#2: its work is on provisional\/dev, and its issue does not show it: it has the mark parked/);
-  assert.match(did, /#3: .*it has the mark with-person/);
+  assert.match(did, /ER1\.1 \(#1\) went out of provisional\/dev, for it was dropped/);
+  assert.match(did, /ER1\.2 \(#2\): its work is on provisional\/dev, and its issue does not show it: it has the mark parked/);
+  assert.match(did, /ER1\.3 \(#3\): .*it has the mark with-person/);
   assert.deepStrictEqual([1, 2, 3].map(w.at), was);
   assert.deepStrictEqual(w.files(DEV), ['f2.txt', 'f3.txt', 'shared.txt']);
 }));

@@ -1,4 +1,5 @@
 // `round` (SPEC R6.g): one round of the integrator (src/node/round.js).
+const { called } = require('../named.js');
 const args = require('../node/cli-args.js');
 const { need } = require('../node/token.js');
 const project = require('../node/project.js');
@@ -38,7 +39,7 @@ module.exports = {
       ref: ((await gh.api('GET', `repos/${repo}`)) || {}).default_branch || 'main', settings: settingsOf.load(process.env, values), wrote: signIn.read(root), redRuns: () => redRuns(repo, need), rule: { unserved: unserved(o.dir), hasCode: hasCode(o.dir) }, toolIsOld: (src, base) => isOld(src, repo, base, root),
     })).catch((e) => { throw e.passing ? Object.assign(new Error(`${e.message}. The round has not ended; call round again with the same words: what it did stands, and nothing starts twice`), { passing: true }) : e; }).finally(() => copy.save(Date.now()));
     if (o.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
-    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.archive.map((x) => `Archive ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: #${x.card}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
+    console.log([...r.did, ...r.start.map((x) => `Start a session: ${x.title}, on ${x.model}; ${x.why}`), ...r.look.map((x) => `Look at ${x.session}: ${x.why}`), ...r.archive.map((x) => `Archive ${x.session}: ${x.why}`), ...r.released.map((x) => `Given back: ${called({ number: x.card, title: x.title })}: ${x.why}`), ...r.tell.map((t) => `Tell the person: ${t}`), r.waits, r.idle ? `No work waits in ${repo}.` : '', r.then].filter(Boolean).join('\n'));
     return 0;
   },
 };

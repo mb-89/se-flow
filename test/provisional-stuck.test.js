@@ -23,7 +23,7 @@ test('R5.z: the shared branch is gone, and the branch of a blessed issue is at t
   await w.look();
   w.check = () => 'success';
   sh(['branch', '-D', DEV], w.git);
-  assert.match((await w.sync()).did.join('\n'), /#2 joined provisional\/dev/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.2 \(#2\) joined provisional\/dev/);
   // It was built with the work of #1 beside it, and that branch is gone: the two go in together.
   assert.match(await w.look(), /#2: .*it goes into main after #1: bless it too/);
   await w.answer(1, 'bless');
@@ -40,7 +40,7 @@ test('R5.z: a dropped issue goes out also where another one stands between its t
   await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
   await w.answer(2, 'bless');
   Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
-  assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\. With it went #2, for it changed the same lines\.\n#2 goes back to a worker/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) went out of provisional\/dev, for it was dropped\. With it went ER1\.2 \(#2\), for it changed the same lines\.\nER1\.2 \(#2\) goes back to a worker/);
   assert.deepStrictEqual([w.show(DEV, 'shared.txt'), w.show(DEV, 'c.txt')], ['one\ntwo\nthree', 'c']);
   await w.claim(2);
   w.solve('work/ER1.2', DEV, { 'shared.txt': 'one\ntwo B\nthree\n' }, 'Take in the shared branch');
@@ -198,7 +198,7 @@ test('R5.z: a dropped issue takes nothing out that is in main and not yet on the
   await w.answer(3, 'bless');
   await w.look();
   Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
-  assert.match((await w.sync()).did.join('\n'), /main conflicts with provisional\/dev in shared\.txt[^]*#1 went out of provisional\/dev/);
+  assert.match((await w.sync()).did.join('\n'), /main conflicts with provisional\/dev in shared\.txt[^]*ER1\.1 \(#1\) went out of provisional\/dev/);
   assert.deepStrictEqual([w.files('main'), w.files(DEV)], [['c.txt', 'shared.txt'], ['c.txt', 'shared.txt']]);
   await w.sync();
   await w.build(4, { 'x.txt': 'x\n' });
@@ -224,7 +224,7 @@ test('R5.z: a dropped issue goes out also where main has changed the lines of wo
   await w.sync();
   await w.build(1, { 'shared.txt': 'one\ntwo A B C\nthree\n' });
   Object.assign(w.issues[1], { state: 'closed', state_reason: 'not_planned' });
-  assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\. With it went #3/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) went out of provisional\/dev, for it was dropped\. With it went ER1\.3 \(#3\)/);
   assert.deepStrictEqual([w.show(DEV, 'shared.txt'), w.show(DEV, 'g.txt')], ['one\ntwo\nthree', 'of main']);
 }));
 
@@ -321,9 +321,9 @@ test('R5.z: a blessed issue that does not fit on the shared branch and waits for
   sh(['branch', '-D', DEV], w.git);
   await w.build(1, { 'shared.txt': 'one\ntwo 1\nthree\n' });
   await w.answer(2, 'bless');
-  assert.match((await w.sync()).did.join('\n'), /#2: it is handed in and does not fit on provisional\/dev \(shared\.txt\): nothing can be built on it before its merge/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.2 \(#2\): it is handed in and does not fit on provisional\/dev \(shared\.txt\): nothing can be built on it before its merge/);
   w.issues[2].blockedBy = [1];
-  assert.match((await w.sync()).did.join('\n'), /#2 goes back to a worker: it is handed in and does not fit/);
+  assert.match((await w.sync()).did.join('\n'), /ER1\.2 \(#2\) goes back to a worker: it is handed in and does not fit/);
 }));
 
 test('R5.o, R5.z: a move cut short between "waits" and "sent back" is ended by the next look, and stops no other command', within(issues(2), async (w) => {

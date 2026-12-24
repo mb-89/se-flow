@@ -34,7 +34,7 @@ test('R3.d: with SE\'s order as settings (builds first, designs at the border), 
 test('R3.a: waiting says how many more wait, and how to see them', () => {
   const first = flow('waiting', '--fixture', fixture);
   assert.strictEqual(first.status, 0, first.stderr);
-  assert.match(first.stdout, /^ +1\. #206 [\s\S]*\n2 more wait for you: node \S*flow\.html waiting --all\n/);
+  assert.match(first.stdout, /^ +1\. CP2\.2 [^\n]*\(#206\): [\s\S]*\n2 more wait for you: node \S*flow\.html waiting --all\n/);
   assert.doesNotMatch(flow('waiting', '--fixture', fixture, '--all').stdout, /more wait/);
 });
 

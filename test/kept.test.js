@@ -202,7 +202,7 @@ test('R5.j: pull --as person names the questions first, then the choices', async
     await pull.run(['--as', 'person', '--fixture', file, '--all']);
     await pull.run(['--as', 'person', '--fixture', file, '--all', '--json']);
   } finally { console.log = log; }
-  assert.match(said[0], /#206 [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\.\n +OP2 is with #9: Where do old logs go\?\n +Outside the table of Open points: - And who tells the callers\?/);
+  assert.match(said[0], /\(#206\): [^\n]*\n +OP1 asks: Rename `guard\/check`\? Options: Rename it now or keep the old name[^\n]*Proposal: Rename it now\.\n +CH1 was chosen: Keep it\. Instead of: Rename it\. Why: Cheap\.\n +OP2 is with #9: Where do old logs go\?\n +Outside the table of Open points: - And who tells the callers\?/);
   const next = JSON.parse(said[1]).order.find((x) => x.card.number === 206);
   assert.deepStrictEqual([next.questions.map((q) => q.id), next.choices.map((c) => c.instead)], [['OP1'], ['Rename it.']]);
   assert.strictEqual(next.also.length, 2);
