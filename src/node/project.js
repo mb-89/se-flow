@@ -41,19 +41,23 @@ function say(text) {
 const filesAt = (root) => Object.fromEntries((root ? NAMES : []).map((name) => [name, path.join(root, name)]).filter(([, p]) => fs.existsSync(p)).map(([name, p]) => [name, fs.readFileSync(p, 'utf8')]));
 // The settings with no word about a project that has none: null there. Files that cannot be read are the matter of `load`, but for one that names another
 // connection than GitHub, however it is written, for then nothing may ask GitHub.
+const OTHER = /["']?connection["']?\s*:\s*(?!["']?github\b)/;
+function settingsAt(root) {
+  const files = filesAt(root);
+  try { return settings.fromFiles(files); } catch (e) {
+    const other = Object.values(files).some((t) => OTHER.test(t));
+    throw other && !/remedy: /.test(e.message) ? Object.assign(new Error(`the settings in ${root} cannot be read: ${e.message}; expected lines like "connection: none"; remedy: write them so`), { other }) : Object.assign(e, { other });
+  }
+}
 function quietly(dir, env) {
   const { root } = find(dir, env);
-  const files = filesAt(root);
-  try { return root && Object.assign(settings.fromFiles(files), { root }); } catch (e) {
-    if (Object.values(files).some((t) => /["']?connection["']?\s*:\s*(?!["']?github\b)/.test(t))) throw /remedy: /.test(e.message) ? e : new Error(`the settings in ${root} cannot be read: ${e.message}; expected lines like "connection: none"; remedy: write them so`);
-    return null;
-  }
+  try { return root && Object.assign(settingsAt(root), { root }); } catch (e) { if (e.other) throw e; return null; }
 }
 
 // The settings, as src/settings.js resolves them, and `root`, the folder that the setting `trace` starts from.
 function load(dir) {
   const { from, top, root } = find(dir);
-  const s = settings.fromFiles(filesAt(root));
+  const s = settingsAt(root);
   if (!s.from) {
     const cause = root ? `the settings file in ${root} has no section for flow (se.yaml: components.flow)` : `no se.yaml or flow.yaml in ${from}${top === from ? '' : `, nor above it up to ${top}`}`;
     say(`flow: ${cause}: every setting is its default, and no card is checked against a trace; expected the project's settings; remedy: run it inside the project, name its folder in FLOW_PROJECT, or write flow.yaml`);
