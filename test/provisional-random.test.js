@@ -40,17 +40,17 @@ async function play(seed) {
   const text = (ref, f) => { try { return sh(['show', `${ref}:${f}`], w.git).split('\n').filter(Boolean); } catch (e) { return []; } };
   const lines = (ref) => FILES.flatMap((f) => text(ref, f));
   const yes = new Set(), stale = new Set(), gone = new Set(), dropped = new Set(), parked = new Set();
-  // `again`: the lines of an issue that went out, which a squash made part of this one: they stand in its own commit, so they are read there.
-  const takes = Object.fromEntries(numbers.map((n) => [n, Object.assign([], { again: [] })]));
+  // What the person said yes to, by issue: the lines that its change adds and takes away.
+  const adds = Object.fromEntries(numbers.map((n) => [n, new Set()])), takes = Object.fromEntries(numbers.map((n) => [n, new Set()]));
   let known = new Set(), version = 0;
   const state = (n) => w.at(n).replace(/se:/g, '').replace(/\b(provisional|parked)\b ?/g, '').trim();
   const safe = (step) => {
     const now = new Set(lines('main'));
     for (const l of now) if (/^#\d/.test(l) && !yes.has(l)) flag(`${step}: main holds "${l}" with no yes`);
-    // A line comes in with its own issue, or with one whose own commit has it. A look that died may have closed nothing yet.
+    // A line comes in with its own issue, or with one whose own change has it. A look that died may have closed nothing yet.
     if (!/ (die|cut) /.test(step)) for (const l of now) {
       const n = Number((/^#(\d+) /.exec(l) || [])[1]);
-      if (n && !known.has(l) && w.at(n) !== 'closed' && !numbers.some((x) => w.at(x) === 'closed' && takes[x].again.includes(l))) flag(`${step}: "${l}" is in main, and #${n} is ${w.at(n)}`);
+      if (n && !known.has(l) && w.at(n) !== 'closed' && !numbers.some((x) => w.at(x) === 'closed' && adds[x].has(l))) flag(`${step}: "${l}" is in main, and #${n} is ${w.at(n)}`);
     }
     for (const l of known) if (!now.has(l) && !gone.has(l)) flag(`${step}: main lacks "${l}"`);
     known = new Set([...known].filter((l) => !gone.has(l)).concat([...now]));
@@ -60,34 +60,43 @@ async function play(seed) {
     const beside = near && FILES.find((g) => by(g) >= 0);
     if (beside) { const all = [...at(beside)]; all.splice(by(beside) + 1, 0, `#${n} v${version += 1}`); return { [beside]: `${all.join('\n')}\n` }; }
     const f = d.of(FILES), all = [...at(f)];
-    if (all.length > 1 && d.under(0.2)) takes[n].push(...all.splice(d.int(all.length), 1));
+    if (all.length > 1 && d.under(0.2)) all.splice(d.int(all.length), 1);
     all.splice(d.int(all.length + 1), 0, `#${n} v${version += 1}`);
     return { [f]: `${all.join('\n')}\n` };
   };
   const merge = (n, branch) => {
     const m = w.clone(`work/ER1.${n}`);
-    const [mine, theirs, both] = [`work/ER1.${n}`, branch, sh(['merge-base', `work/ER1.${n}`, branch], w.git)].map(lines);
     try { sh(['merge', '-q', '--no-edit', '-X', 'ours', `origin/${branch}`], m); } catch (x) {
       for (const f of FILES) try { sh(['checkout', '-q', '--ours', f], m); } catch (y) { if (/does not have our version/.test(y.message)) sh(['rm', '-q', f], m); }
       sh(['add', '-A'], m); sh(['commit', '-q', '--no-edit'], m); }
     sh(['push', '-q', 'origin', `work/ER1.${n}`], m);
-    takes[n].push(...sh(['show', '--remerge-diff', '-U0', '--format=', 'HEAD'], m).split('\n').filter((l) => /^-(?!--|<<<|===|>>>|\|\|\|)/.test(l)).map((l) => l.slice(1)));
-    const now = lines(`work/ER1.${n}`);
-    for (const [a, b] of [[mine, theirs], [theirs, mine]]) takes[n].push(...a.filter((l) => !now.includes(l) && !(both.includes(l) && !b.includes(l))));
   };
   const mend = (n, words) => {
     const b = [...words.matchAll(/([\w.]+) "(lacks )?([+-]) ([^"]*)"/g)].map(([, f, lacks, sign, l]) => ['', f, lacks ? { '+': '-', '-': '+' }[sign] : sign, l]);
     log.push(`mend #${n}: ${words}`);
-    // What it puts back stands in a commit of its own.
-    takes[n].again.push(...b.filter((x) => x[2] === '-').map((x) => x[3]));
     w.write(n, Object.fromEntries(FILES.filter((f) => b.some((x) => x[1] === f)).map((f) => [f, `${text(`work/ER1.${n}`, f).filter((l) => !b.some((x) => x[1] === f && x[2] === '+' && x[3] === l)).concat(b.filter((x) => x[1] === f && x[2] === '-').map((x) => x[3])).join('\n')}\n`])));
   };
-  // What the commit that first wrote this line on the shared branch added: only a squash that holds all of it is known for the work of that issue.
-  const wrote = (l) => { const c = sh(['log', '--format=%H', `-S${l}`, DEV], w.git).trim().split('\n').pop(); return c ? sh(['show', '-U0', '--format=', c], w.git).split('\n').filter((x) => /^\+(?!\+\+)/.test(x)).map((x) => x.slice(1)) : []; };
   const sync = async (o) => { w.shift += 2000; const r = await watched('sync', () => w.sync(o)); log.push('  sync: ' + (r.did.join('\n        ') || '-')); return r; };
   // What they read is the commit that the newest word of the tool names, and no later one of the branch.
   const headOf = (n) => { const all = w.issues[n].notes.map((c) => /flow:head \{"sha":"([0-9a-f]{40})"/.exec(c.body)).filter(Boolean); return all.length ? all[all.length - 1][1] : `work/ER1.${n}`; };
-  const allow = (n) => { for (const l of lines(headOf(n))) if (l.startsWith(`#${n} `) || takes[n].again.includes(l)) yes.add(l); for (const l of takes[n]) if (!lines(headOf(n)).includes(l)) gone.add(l); for (let v = 1; v <= version; v += 1) gone.add(`#${n} v${v}`); stale.delete(n); };
+  // Its change: that of its commits on the shared branch, each against the one before it; where that does not have it, its branch against main.
+  const changes = (n, main) => {
+    let its = [];
+    for (const [c, on, words] of (sh(['branch', '--list', DEV], w.git) ? sh(['log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', DEV, `^${main}`], w.git) : '').split('\x1e').map((x) => x.trim().split('\x1f'))) {
+      if (new RegExp(`^Take out \\S+ #${n}:`).test(words)) its = [];
+      if (new RegExp(`^Provisional \\S+ #${n}\\b`).test(words)) { const [first, side] = on.split(' '); its.push([first, c, words, side]); }
+    }
+    if (!its.some((x) => x[1] === headOf(n) || x[2].includes(`Provisional-Work: ${headOf(n)}`))) its = [[sh(['merge-base', main, headOf(n)], w.git).trim(), headOf(n)]];
+    // What main had brought and is not there any more, it took away as well.
+    const left = ([on, c, , side]) => { if (!side) return []; const [x, y, z, both] = [side, c, on, sh(['merge-base', on, side], w.git).trim()].map(lines); return x.filter((l) => !y.includes(l) && (z.includes(l) || !both.includes(l))).map((l) => `-${l}`); };
+    return its.flatMap(left).concat(its.flatMap(([a, b]) => sh(['diff', '--no-renames', '-U0', a, b], w.git).split('\n').filter((l) => /^[+-](?!--|\+\+)/.test(l))));
+  };
+  const allow = (n, main = w.tip('main')) => {
+    for (const l of changes(n, main)) if (l[0] === '+') { adds[n].add(l.slice(1)); if (/^#\d/.test(l.slice(1))) yes.add(l.slice(1)); } else { takes[n].add(l.slice(1)); gone.add(l.slice(1)); }
+    // A newer word of the same issue takes the older one back.
+    for (let v = 1; v <= version; v += 1) gone.add(`#${n} v${v}`);
+    stale.delete(n);
+  };
   const wordsOf = (n) => w.issues[n].notes.map((c) => c.body);
   // One look, and what must hold after each: the promises of SPEC R5.o and R5.z that a reader of the lines alone does not see.
   const watched = async (what, run) => {
@@ -97,7 +106,7 @@ async function play(seed) {
       const news = wordsOf(n).slice(was[n].said);
       if (news.some((t) => /Accepted by the rule/.test(t))) {
         if (sh(['diff', '--name-only', `${main}...${headOf(n)}`], w.git).includes(SEEN)) flag(`${what}: the rule accepted #${n}, and a person sees what it changes`);
-        allow(n);
+        allow(n, main);
       }
       const went = w.at(n) === 'closed' && was[n].at !== 'closed';
       if (parked.has(n) && w.at(n) !== was[n].at) flag(`${what}: #${n} is parked and went from ${was[n].at} to ${w.at(n)}`);
@@ -118,8 +127,7 @@ async function play(seed) {
       log.push(`  hand-in #${n} refused: ${e.message.slice(0, 400)}`);
       if (/which nobody handed in/.test(e.message)) { under.add(n); return; }
       if (tries > 3) throw e;
-      if (/changes what no commit of it says/.test(e.message)) { if (tries && !/git merge/.test(e.message.split('what no commit')[0]) && (tries > 1 || !/remedy: git merge/.test(e.message))) mend(n, e.message); else if (/remedy: git merge/.test(e.message)) merge(n, DEV); else mend(n, e.message); }
-      else if (/which is not on provisional\/dev/.test(e.message)) await sync();
+      if (/which is not on provisional\/dev/.test(e.message)) await sync();
       else if (/conflicts with provisional\/dev/.test(e.message)) merge(n, DEV);
       else if (/that work\/ER1/.test(e.message)) merge(n, DEV);
       else throw e;
@@ -135,7 +143,6 @@ async function play(seed) {
     const last = again ? w.words(n).split('\n----\n').filter((x) => /Sent back by the tool/.test(x)).pop() || '' : '';
     if (/Merge `origin\/provisional\/dev`/.test(last)) merge(n, DEV);
     if (/Bring the branch up to date with/.test(last) || (again && !last && d.under(0.5))) merge(n, 'main');
-    if (/changes what no commit of it says/.test(last)) try { mend(n, last); } catch (e) { log.push('  nothing to mend'); }
     const why = again && w.words(n).split('\n----\n').filter((x) => /Sent back by the tool/.test(x)).pop() || '';
     if (/is not what the yes was for/.test(why)) try { mend(n, why); } catch (e) { log.push('  nothing to mend'); }
     w.write(n, edit(n, (f) => text(`work/ER1.${n}`, f), near));
@@ -148,11 +155,11 @@ async function play(seed) {
   };
   // the process dies: from the k-th write to GitHub on, nothing answers
   const dying = async (what, k, hits = () => true) => {
-    let i = 0; const was = numbers.map((n) => wordsOf(n).length);
+    let i = 0; const main = w.tip('main'), was = numbers.map((n) => wordsOf(n).length);
     w.fails = (m) => { if (hits(m)) i += 1; return i > k && (hits(m) || k) ? [404, { message: 'the machine is gone' }] : null; };
     log.push(`  (${what} dies after ${k} requests)`);
     try { log.push('  ' + JSON.stringify(what === 'sync' ? (await w.sync()).did : await w.look(RULES))); } catch (e) { log.push(`  died: ${e.message.slice(0, 160)}`); } finally { w.fails = null; }
-    numbers.forEach((n, k) => { if (wordsOf(n).slice(was[k]).some((t) => /Accepted by the rule/.test(t))) allow(n); });
+    numbers.forEach((n, k) => { if (wordsOf(n).slice(was[k]).some((t) => /Accepted by the rule/.test(t))) allow(n, main); });
   };
   try {
     await sync(); known = new Set(lines('main'));
@@ -189,7 +196,7 @@ async function play(seed) {
       else if (kind === 'session') { await w.answer(n, 'bless'); const c = w.issues[n].notes.filter((x) => /se:answer/.test(x.body)).pop(); c.body = c.body.replace('"act":"bless"', '"act":"bless","by":"session"'); }
       else if (kind === 'old yes') { await w.answer(n, 'bless'); const c = w.issues[n].notes.filter((x) => /se:answer/.test(x.body)).pop(); if (/"design":/.test(c.body)) c.body = c.body.replace(/,"design":"\w+"/, ''); else allow(n); }
       else if (kind === 'link') { const x = numbers.filter((y) => y < n && !dropped.has(y) && w.at(y) !== 'closed' && !deps[n].includes(y)); if (x.length) { deps[n] = [...deps[n], d.of(x)]; w.issues[n].blockedBy = deps[n]; log.push(`  now it waits for #${deps[n].slice(-1)}`); } }
-      else if (kind === 'squash') { if (d.under(0.7) && lines(DEV).length) merge(n, DEV); const all = lines(`work/ER1.${n}`); for (const l of all) if (/^#\d/.test(l) && (!lines(DEV).includes(l) || !wrote(l).every((x) => all.includes(x)))) takes[n].again.push(l); const m = w.clone(`work/ER1.${n}`), to = sh(['merge-base', 'origin/main', 'HEAD'], m).trim(); sh(['reset', '-q', '--soft', to], m); sh(['commit', '-q', '--allow-empty', '-m', `All of ${n}`], m); sh(['push', '-q', '-f', 'origin', `HEAD:work/ER1.${n}`], m); }
+      else if (kind === 'squash') { if (d.under(0.7) && lines(DEV).length) merge(n, DEV); const m = w.clone(`work/ER1.${n}`), to = sh(['merge-base', 'origin/main', 'HEAD'], m).trim(); sh(['reset', '-q', '--soft', to], m); sh(['commit', '-q', '--allow-empty', '-m', `All of ${n}`], m); sh(['push', '-q', '-f', 'origin', `HEAD:work/ER1.${n}`], m); }
       // Somebody acts while the check of the merge runs.
       else if (kind === 'race') {
         const what = d.of(['main', 'late', 'late', 'text', 'text']);
@@ -201,7 +208,7 @@ async function play(seed) {
       else if (kind === 'cut look') await dying('look', 0, (m) => m === 'DELETE');
       else if (kind === 'cut-sync') await dying('sync', 0, (m) => m === 'DELETE');
       else if (kind === 'main') { const f = d.of(FILES), all = text('main', f); all.splice(d.int(all.length + 1), 0, `main ${i}`); w.main({ [f]: `${all.join('\n')}\n` }); }
-      else if (kind === 'branch gone') { for (const x of numbers) for (const l of lines(`work/ER1.${x}`)) if (/^#\d/.test(l) && !l.startsWith(`#${x} `)) takes[x].again.push(l); try { sh(['branch', '-D', DEV], w.git); } catch (e) { /* none */ } }
+      else if (kind === 'branch gone') { try { sh(['branch', '-D', DEV], w.git); } catch (e) { /* none */ } }
       else if (kind === 'red') { w.check = () => 'failure'; await look('red'); w.check = () => 'success'; }
       else if (kind === 'look') await look();
       else if (kind === 'sync') await sync();
@@ -230,7 +237,7 @@ async function play(seed) {
     }
     for (const n of numbers) if (!dropped.has(n) && state(n) !== 'closed') flag(`#${n} never ends: ${state(n)}`);
     const now = lines('main');
-    for (const n of numbers) if (!dropped.has(n)) for (const l of lines(headOf(n))) if (l.startsWith(`#${n} `) && !now.includes(l) && !Object.keys(takes).some((x) => takes[x].includes(l))) flag(`"${l}" is lost`);
+    for (const n of numbers) if (!dropped.has(n)) for (const l of lines(headOf(n))) if (l.startsWith(`#${n} `) && !now.includes(l) && !Object.keys(takes).some((x) => takes[x].has(l))) flag(`"${l}" is lost`);
     log.push('done');
   } catch (e) { flag(e.stack); } finally {
     if (process.env.FLOW_LOGS) {

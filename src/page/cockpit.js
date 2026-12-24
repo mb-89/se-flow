@@ -1956,6 +1956,9 @@ function startCockpit() {
     return all;
   }
 
+  // Bless is for the text of the issue.
+  const newerEl = (k) => (ANSWERS.newer((ccache.get(k) || {}).comments) ? el('p', { class: 'newer', text: 'A comment replaces this text. Bless does not cover it.' }) : '');
+
   // ---------- Estimates and the calibration in Git (DEC-U72) ----------
   // Each body carries `estimate_min: <n>` in its front matter: the agent's own guess. The factor is the median of
   // real/estimate over the entries of `.se/calibration.yaml` in the repositories, once there are 3 or more; else 1.
@@ -2217,7 +2220,7 @@ function startCockpit() {
     p.dataset.loaded = '1';
     drawn.set(p, o);
     drawActs(d, true);
-    p.append(replies || '', sum);
+    p.append(replies || '', newerEl(k), sum);
     const msg = $('.msg', d);
     if (msg.textContent === UNSEEN) msg.textContent = '';
     const block = writeBlock();
@@ -2570,7 +2573,7 @@ function startCockpit() {
       if (!o || !d) swEl.body.append(el('p', { class: 'meta unread', text: unreadText() }));
       else {
         const replies = repliesEl(swTop);
-        if (replies) swEl.body.append(replies);
+        swEl.body.append(replies || '', newerEl(swTop));
         swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
         if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
       }

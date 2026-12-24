@@ -416,6 +416,17 @@ test('R5.aa: each new design that the person will read is read by a second agent
   assert.deepStrictEqual((await hub([[1, ['se:wait-input'], { min: 30 }]], { settings: { visible: 'README.md' } }).go()).start, [], 'the setting switches it off');
 });
 
+test('R5.h, R5.aa: a design that a comment says it replaces goes to a worker, who brings it into the text: no yes covers a comment', async () => {
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const find = { id: 9, ...me, body: `${require('../src/answers.js').FIND}agent:\n\nThis text replaces the design above. A bless holds for this text.`, created_at: ago(10) };
+  const h = hub([[1, ['se:wait-input'], { min: 10, comments: [find] }], [2, ['se:wait-input', 'se:parked'], { min: 10, comments: [{ ...find }] }]], { settings: { visible: 'README.md', design_look: 'on' } });
+  const r = await h.go();
+  assert.match(last(h, 1), /A comment says that it replaces the design, and no yes covers a comment\. Bring what it says into the text/);
+  assert.ok(h.writes.includes('POST issues/1/labels'), h.writes.join());
+  assert.ok(r.tell.some((t) => /#1.*a comment says that it replaces the design/.test(t)), r.tell.join('\n'));
+  assert.deepStrictEqual(h.writes.filter((w) => /issues\/2\//.test(w)), [], 'a parked one is the person\'s');
+});
+
 test('R5.aa: a design that nobody would notice and that is weak goes back to a worker with the remark; the second time it is the integrator\'s, and the person hears of neither', async () => {
   const rule = require('../src/design-rule.js');
   const CLOSE = '--' + '>';

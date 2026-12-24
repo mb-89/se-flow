@@ -16,7 +16,7 @@ const cache = require('./cache.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
 const { HEARD_DAYS, STOPPED, unanswered, gaveUp, hadIt, blocked } = require('../said.js');
-const { marked, ofTool } = require('../answers.js');
+const { marked, ofTool, newer } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
 const { runOf } = require('../owner.js');
@@ -130,6 +130,13 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
     if (got.to === 'look') {
       if (!c.comments && src.api) await github.comments(repo, src.api, c);
       got = designRule.judge({ ...c, comments: c.comments || [] }, ctx(c));
+      // Their yes would be for the text of the issue, and not for the newer one that they have just read.
+      if (newer(c.comments)) {
+        await deps.fix(repo, c.number, { text: 'A comment says that it replaces the design, and no yes covers a comment. Bring what it says into the text of the issue, look whether it still fits, and hand it in again.', bodySha: sha256(c.body) });
+        out.changed += 1;
+        out.stay.push([c.number, 'it goes to a worker, not to you: a comment says that it replaces the design, and your yes would not cover it. The worker brings it into the text; write no such comment']);
+        return;
+      }
     }
     if (got.to === 'look') { out.look.push(c); if (got.gaps) out.gaps.add(c.number); }
     else if (got.to === 'wait' && got.says) out.stay.push([c.number, `its design waits for you, though it says that nobody notices it: ${got.why}`]);

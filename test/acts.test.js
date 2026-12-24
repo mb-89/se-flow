@@ -541,6 +541,17 @@ test('R4.a, R5.aa: the evidence of a second look holds no private data either', 
   assert.ok(!asked.includes('POST'));
 });
 
+test('R5.aa: the second look reads the comments too: one may say what the text does not', async () => {
+  const https = require('../src/node/https.js');
+  const [real, log, env, said] = [https.fetch, console.log, { ...process.env }, []];
+  https.fetch = async (url) => { const x = /comments/.test(url) ? [{ id: 1, body: 'There is no server any more.', user: { login: 'person' }, author_association: 'OWNER', created_at: '2026-12-23T10:00:00Z' }] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };
+  Object.assign(process.env, { GH_TOKEN: 'x', FLOW_PROJECT: require('./tmp.js').tmp() });
+  console.log = (t) => said.push(t);
+  try { for (const how of [[], ['--json']]) await require('../src/commands/look.js').run(['7', '--repo', 'o/r', ...how]); } finally { https.fetch = real; process.env = env; console.log = log; }
+  assert.match(said[0], /There is no server any more\./);
+  assert.match(JSON.stringify(JSON.parse(said[1]).comments), /There is no server any more\./);
+});
+
 // ---------- the gate (SE's tools/card_gate.py) ----------
 
 const event = (action, labels, over = {}, extra = {}) => Object.assign({ action, issue: issue(7, labels, over) }, extra);

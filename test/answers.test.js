@@ -67,3 +67,12 @@ test('R5.a, R5.o: a comment that the tool wrote with the token of a person is no
   }
   for (const t of ['Released the brake: go on.', 'Handed in to me by mistake, redo it.', 'Claimed by nobody? Then try again.']) assert.ok(!answers.ofTool(owner(t, 2)), t);
 });
+
+test('R5.h: a comment that says that it replaces the text of the issue is found until a hand-in takes it in; a quote, a stranger and an answer are none', () => {
+  const by = (body, more = {}) => ({ body, user: { login: 'person' }, author_association: 'OWNER', ...more });
+  const handed = by('Handed in (wait-input).\n\n<!-- flow:tool -->');
+  const find = by(answers.FIND + 'agent:\n\nThis text replaces the design above: there is no server. A bless holds for this text.');
+  assert.strictEqual(answers.newer([handed, find, by('Fine.')]), find);
+  assert.ok(answers.newer([handed, by('**This version** supersedes the one above.'.replace(/\*/g, ''))]));
+  for (const all of [[], [find, handed], [handed, by('> This text replaces the design above.\n\nDoes it?')], [handed, by(find.body, { author_association: 'NONE' })], [handed, by('The server replaces the file.')]]) assert.strictEqual(answers.newer(all), null);
+});

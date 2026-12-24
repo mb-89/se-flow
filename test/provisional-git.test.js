@@ -88,7 +88,7 @@ test('R5.z: a branch made from the shared branch by hand brings no work along th
   w.issues[2].labels = [{ name: 'se:package' }, { name: 'se:wait-output' }];
   w.waits(2);
   await w.answer(2, 'bless');
-  assert.match(await w.look(), /#2: its branch holds the work of #1, which is not in main/);
+  assert.match(await w.look(), /#2: its own work is not on provisional\/dev; remedy: node flow\.html provisional/);
   assert.deepStrictEqual(w.files('main'), ['shared.txt']);
   await w.sync();
   await w.look();

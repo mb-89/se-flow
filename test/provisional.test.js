@@ -264,7 +264,7 @@ test('R5.y: a branch that holds the provisional work of another issue does not g
     w.write(2, { 'b.txt': 'b\n' });
     w.waits(2);
     await w.answer(2, 'bless');
-    assert.match(await w.merge(), /#2: its branch holds the work of #1, which is not in main/);
+    assert.match(await w.merge(), /#2: its own work is not on provisional\/dev/);
     assert.deepStrictEqual(w.files('main'), ['shared.txt']);
     // The one command gives it its place, and then its own work goes alone.
     await w.sync();
