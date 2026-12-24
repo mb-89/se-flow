@@ -720,10 +720,36 @@ test('R5.o, R6.g: one session joins the waiting results that collide with main, 
   assert.match(r.start[0].prompt, /cards 46:[\s\S]*mcp__flow__joined/);
   assert.doesNotMatch(r.tell.join('\n'), /collide/);
   assert.deepStrictEqual((await h.go({ started: '46=session_a' })).start, [], 'it is on its way');
-  h.issues.get(46).updated_at = new Date(Date.now() + 60000).toISOString();
+  // A comment on it ends no join, and starts no second one.
+  const later = new Date(Date.now() + 60000).toISOString();
+  h.issues.get(46).updated_at = later;
+  h.notes.set(46, [{ ...OWNER, id: 1, created_at: later, body: 'When does it come?' }]);
+  h.issues.get(46).comments = 1;
+  const still = await h.go();
+  assert.deepStrictEqual([still.start.filter((x) => /join/.test(x.title)), still.archive], [[], []]);
+  h.notes.get(46).push({ ...OWNER, id: 2, created_at: later, body: 'Handed in (wait-output).\n\n<!-- flow:tool -->' });
   const done = await h.go();
   assert.match(done.archive[0].why, /its join is over: /);
-  assert.deepStrictEqual(done.start, []);
+  assert.deepStrictEqual(done.start.filter((x) => /join/.test(x.title)), []);
+});
+
+test('R5.o, R6.g: a join that a session gave up is not tried again for the same collision, whatever else changes; a new commit gets a new try', async () => {
+  const { COLLIDES } = require('../src/merge.js');
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10), updated_at: ago(1) }];
+  const h = hub([[46, ['se:wait-output']]], { merges, settings: { merge: 'on' } });
+  let commit = 'abc1234';
+  h.gh.annotations = async () => [{ title: 'flow-left', message: `#46: ${COLLIDES} (${commit}): \`a.yaml\`` }];
+  const joins = async (o) => { const r = await h.go(o); return [r.start.filter((x) => /join/.test(x.title)).length, r.look.length, r.released.length]; };
+  assert.deepStrictEqual(await joins(), [1, 0, 0]);
+  assert.deepStrictEqual(await joins({ started: '46=session_a' }), [0, 0, 0]);
+  assert.deepStrictEqual(await joins({ ended: '46=session_a' }), [0, 0, 0], 'the same collision');
+  // Another look sees the same, then another commit.
+  const again = (id) => merges.unshift({ id, status: 'completed', conclusion: 'success', created_at: ago(0), updated_at: new Date(Date.now() + 1000).toISOString() });
+  again(72);
+  assert.deepStrictEqual(await joins(), [0, 0, 0]);
+  commit = 'def5678';
+  again(73);
+  assert.deepStrictEqual(await joins(), [1, 0, 0]);
 });
 
 test('R5.af, R5.y: with the setting provisional on, the round starts no build of an issue whose worker asked the person, and one again after their answer', async () => {

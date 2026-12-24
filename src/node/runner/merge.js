@@ -592,7 +592,7 @@ async function collisions(ctx, open) {
     const now = await read(ctx, c.number), head = merge.handedHead(now.comments);
     if (now.state !== 'wait-output' || !head || !tip.startsWith(head)) continue;
     out.push(c.number);
-    ctx.say(`#${c.number}: ${merge.COLLIDES}: ${conflicts.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ''}`);
+    ctx.say(`#${c.number}: ${merge.COLLIDES} (${short(tip)}): ${conflicts.slice(0, 5).map((f) => `\`${plain(f)}\``).join(', ')}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ''}`);
   }
   return out;
 }
@@ -624,7 +624,8 @@ async function look(o) {
         leave(i.number);
       }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
-      (await collisions(ctx, open.filter((i) => !isBlocked(i)))).forEach(leave);
+      // One whose work the base holds, or may hold, has its word already.
+      (await collisions(ctx, open.filter((i) => !isBlocked(i) && ![merge.HELD, merge.UNPROVEN].some((x) => (word[i.number] || '').startsWith(x))))).forEach(leave);
       return out;
     }
     if (ctx.now() - began > LOOK_MIN * 60000) { ctx.say(`${free.length} more wait for the next round.`); return out; }

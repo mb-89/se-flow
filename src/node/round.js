@@ -19,7 +19,7 @@ const def = require('../definition.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
 const { HEARD_DAYS, STOPPED, unanswered, noted, gaveUp, hadIt, blocked } = require('../said.js');
-const { marked, ofTool, newer } = require('../answers.js');
+const { marked, ofTool, newer, trusted, handedIn } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
 const { runOf } = require('../owner.js');
@@ -63,6 +63,8 @@ const LOST = 2;
 // How many designs one second look takes, and how long it may take.
 // A design read for gaps costs about 100,000 tokens (ten of SE, 24 Dec), so one session takes few.
 const [LOOKS, GAPS, LOOK_MIN] = [10, 3, 30];
+// A join runs the checks of the project too. After LOOK_MIN the integrator looks whether its session still lives.
+const JOIN_MIN = 180;
 
 // The sessions that hold no card: the second look at designs, the answers to comments of the person, and the join of results that collide with the base.
 const HELPERS = ['looker', 'replier', 'joiner'];
@@ -186,7 +188,8 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
-  // `joiner`, `unjoined`: the same for the outputs that wait for the person and collide with the base.
+  // `joiner`: the session that joins outputs that wait for the person and collide with the base; `unjoined`: the collision that one was started for, by card: its
+  // commit and its files. The same one is tried once.
   const helps = new Map();
   for (const k of HELPERS) {
     const x = st[k] && !st[k].id && begun.find((b) => b.card === st[k].cards[0] && !helps.has(b));
@@ -213,6 +216,8 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   for (const x of over) {
     if (st.over.includes(x.id)) continue;
     st.over = [...st.over, x.id].slice(-50);
+    // It held no card.
+    if (st.joiner && st.joiner.id === x.id) continue;
     if ((st.sessions[x.card] || {}).id === x.id) delete st.sessions[x.card];
     const claim = await deps.claimOf(repo, x.card);
     if (!claim.held) { st.lost[x.card] = [...new Set([...(st.lost[x.card] || []), x.id])]; continue; }
@@ -288,19 +293,27 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The second looks: one session of a small model for up to LOOKS designs. It is done when each has its word, or has moved on.
   // The comments of the person that wait for an answer go the same way.
   const comments = await heardOn(cards.filter((c) => ['wait-input', 'wait-output', 'done'].includes(c.state)));
-  // So do the outputs that the last look of the merge saw collide. One that changed since is for the next look.
+  // The outputs that the last look of the merge saw collide. One that changed since is for the next look.
   const collide = () => cards.filter((c) => c.state === 'wait-output' && String(st.left.cards[c.number] || '').startsWith(COLLIDES) && (Date.parse(c.updatedAt) || 0) <= (st.left.at || 0));
-  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments], ['joiner', 'unjoined', collide()]]) {
+  // The join is over when each of its outputs is handed in again, or waits no more: a comment on one ends nothing.
+  const unjoined = !st.joiner ? [] : cards.filter((c) => st.joiner.cards.includes(c.number) && c.state === 'wait-output');
+  if (src.api) await github.pool(unjoined.filter((c) => !c.comments && (Date.parse(c.updatedAt) || 0) > st.joiner.at), github.POOL, (c) => github.comments(repo, src.api, c));
+  const joining = unjoined.filter((c) => !(c.comments || []).some((x) => trusted(x) && handedIn(x) && Date.parse(x.created_at) > st.joiner.at));
+  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments], ['joiner', null, joining]]) {
     const still = (n) => list.some((c) => c.number === Number(n));
     if (st[k]) {
       const without = st[k].cards.filter(still);
-      const late = now() - st[k].at > (st[k].id ? LOOK_MIN : settings.start_check_min) * MIN;
+      const age = now() - st[k].at, join = k === 'joiner';
+      const late = age > (!st[k].id ? settings.start_check_min : join ? JOIN_MIN : LOOK_MIN) * MIN || (join && over.some((x) => x.id === st[k].id));
+      // Nobody started it, so it was no try.
+      if (join && late && !st[k].id) for (const n of st[k].cards) delete st.unjoined[n];
+      if (join && !late && without.length && st[k].id && age > LOOK_MIN * MIN) look.push({ session: st[k].id, card: without[0], why: `it joins the base into ${without.map((n) => `#${n}`).join(', ')} for ${Math.round(age / MIN)} min` });
       if (!without.length || late) {
-        if (late && st[k].id) for (const n of without) st[un][n] = (st[un][n] || 0) + 1;
+        if (un && late && st[k].id) for (const n of without) st[un][n] = (st[un][n] || 0) + 1;
         st[k] = null;
       } else held += 1;
     }
-    for (const n of Object.keys(st[un])) if (!still(n)) delete st[un][n];
+    for (const n of Object.keys(st[un] || {})) if (!still(n)) delete st[un][n];
   }
   // Read where a card changed since the last round (the first one looks HEARD_DAYS back), and where a comment waited then: a queue that stands costs nothing.
   async function heardOn(waiting) {
@@ -423,7 +436,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   helper('looker', wantLook, quick.length ? TIERS.haiku : TIERS.sonnet, (n) => `a second look at ${n} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}`);
   helper('replier', comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS), TIERS.sonnet, (n) => `the person wrote on ${n} card(s), and nobody has answered`);
   // One try: what it cannot join, a worker joins after the yes.
-  helper('joiner', collide().filter((c) => !st.unjoined[c.number]).slice(0, GAPS), TIERS.sonnet, (n) => `${n} result(s) that wait for the person collide with ${settings.runner_base}, because another one went in`);
+  for (const n of Object.keys(st.unjoined)) if ((by.get(Number(n)) || {}).state !== 'wait-output') delete st.unjoined[n];
+  const toJoin = collide().filter((c) => st.unjoined[c.number] !== st.left.cards[c.number]).slice(0, GAPS);
+  if (!st.joiner && free.sessions > 0) for (const c of toJoin) st.unjoined[c.number] = st.left.cards[c.number];
+  helper('joiner', toJoin, TIERS.sonnet, (n) => `${n} result(s) that wait for the person collide with ${settings.runner_base}, because another one went in`);
   const [chosen, batch] = [[], []];
   let [more, late] = [0, 0];
   // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is

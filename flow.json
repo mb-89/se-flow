@@ -1586,7 +1586,7 @@
     {
       "cmd": "unlink <issue>",
       "who": "agent",
-      "says": "Takes away a link that is left over: the issue is blocked by one whose work the base holds already. It needs the commit and its files as the proof, and the reason. The first agent writes them on the issue; a second one, in another session, says the same, and the link goes. An issue that waits for the person is left alone.",
+      "says": "Takes away a link that is left over: the issue is blocked by one whose work the base holds already. It needs the commit of the base as the proof, and the reason. The first agent writes them on the issue; a second one, in another session, says the same, and the link goes. An issue that waits for the person is left alone.",
       "json": true,
       "new": true
     },

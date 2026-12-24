@@ -310,7 +310,7 @@ test('R5.o, R5.af: right after a merge the tool finds each waiting result that c
     await w.settle();
     assert.deepStrictEqual(w.all(), { 1: 'closed', 2: OUTPUT, 3: OUTPUT });
     const log = w.lines.join('\n');
-    assert.match(log, /#2: it collides with the base now: `shared\.txt`/);
+    assert.match(log, /#2: it collides with the base now \([0-9a-f]{7}\): `shared\.txt`/);
     assert.doesNotMatch(log, /#3: it collides/);
     const jobs = [...log.matchAll(/"title": "worker o\/r#(\d) \(join\)"/g)].map((m) => m[1]);
     assert.deepStrictEqual(jobs, ['2'], 'one session, once');
@@ -574,6 +574,7 @@ test('R5.o: an output whose work the base holds already is never built again: by
     assert.match(log, /#1: the base holds its work already: each change of its branch \(\w{7}\) is in it/);
     assert.match(log, /#2: the base holds its work already: its pull request #3\d was merged on 2026-12-20/);
     assert.match(log, /#3: the base holds its work already: each file of its branch stood in it as the branch left it \(\w{7}\)/);
+    assert.doesNotMatch(log, /collides/, 'work that is in needs no join');
     assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n)), [OUTPUT, OUTPUT, OUTPUT], 'the yes is still the person\'s');
     assert.match(w.words(4), /\*\*Sent back by the tool\*\*[\s\S]*it has no branch/);
     for (const n of [1, 2, 3]) await w.answer(n, 'bless');
