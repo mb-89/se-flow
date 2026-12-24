@@ -375,6 +375,19 @@
     {
       "from": [
         "done",
+        "sent-back"
+      ],
+      "to": "done",
+      "act": "yes stands",
+      "by": [
+        "tool"
+      ],
+      "guard": "only the tool answered since the yes",
+      "new": true
+    },
+    {
+      "from": [
+        "done",
         "wait-output"
       ],
       "to": "wait-output",
@@ -1461,6 +1474,13 @@
       "new": true
     },
     {
+      "cmd": "words <issue>",
+      "who": "integrator",
+      "says": "Says what became of the words that the person wrote with their yes to a result: --became for each of them, such as a new issue or a talk; the merge then goes on. With --work they ask for work on this result, and it goes back to a worker.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "look <issue>",
       "who": "agent",
       "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it).",
@@ -1611,6 +1631,7 @@
       "round",
       "waiting",
       "close",
+      "words",
       "watch",
       "settings"
     ],

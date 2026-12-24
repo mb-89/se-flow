@@ -92,13 +92,16 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     const run = { id: 7000 + world.runs.length, name: file.replace('.yml', ''), display_title: file.replace('.yml', '') + card, path: `.github/workflows/${file}`, status: 'queued', conclusion: null, run_attempt: 1, created_at: now(), html_url: `https://github.com/o/r/actions/runs/${7000 + world.runs.length}` };
     world.runs.unshift(run);
     if (file === 'check.yml') {
-      Object.assign(run, { head_sha: world.tip(ref), status: 'completed', conclusion: world.check(ref, world.tip(ref)) });
+      Object.assign(run, { head_sha: world.tip(ref), status: 'completed', conclusion: world.check(ref, world.tip(ref), 1) });
       world.checks.push({ ref, sha: run.head_sha, conclusion: run.conclusion });
     } else world.queue.push({ file, ref, inputs, run });
     return run;
   };
   const answer = (method, p, body) => {
     if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes) : []];
+    const once = method === 'POST' && /^actions\/runs\/(\d+)\/rerun-failed-jobs$/.exec(p);
+    // The next attempt of a check: it ends at once too, on the same commit.
+    if (once) { const r = world.runs.find((x) => String(x.id) === once[1]); r.run_attempt += 1; r.conclusion = world.check('', r.head_sha, r.run_attempt); return [201, {}]; }
     const act = /^actions\/(?:workflows\/([\w-]+\.yml)\/(dispatches|runs)|runs\/(\d+)(\/jobs)?)/.exec(p);
     if (act) {
       if (act[2] === 'dispatches') return [200, { workflow_run_id: world.dispatch(act[1], body.ref, body.inputs).id }];

@@ -120,28 +120,38 @@ function repository(ctx) {
 // and `spare` names the red ones that nobody requires.
 // The jobs that decide: a list, or a text with commas; a comma in brackets belongs to the name of a job of a matrix.
 const namesOf = (x) => (Array.isArray(x) ? x : String(x || '').split(/,(?![^()]*\))/)).map((y) => String(y).trim()).filter(Boolean);
+// What a run that has ended says of a commit.
+async function judged({ gh, settings }, r, commit) {
+  const other = r.head_sha && r.head_sha !== commit;
+  const jobs = await gh.jobs(r.id);
+  const must = namesOf(settings.runner_check_jobs);
+  const missing = must.filter((x) => !jobs.some((j) => j.name === x));
+  const ends = must.length ? jobs.filter((j) => must.includes(j.name)).map((j) => j.conclusion) : [r.conclusion];
+  const green = other || missing.length ? null : ends.every((x) => x === 'success') ? true : ends.includes('failure') ? false : null;
+  const red = (list) => list.map((j) => `${j.name}: ${(j.steps || []).filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ') || 'failed'}`).map(plain);
+  const bad = jobs.filter((j) => j.conclusion === 'failure');
+  const [failed, spare] = [green === false ? red(bad.filter((j) => !must.length || must.includes(j.name))) : [], must.length ? red(bad.filter((j) => !must.includes(j.name))) : []];
+  return { green, url: r.html_url || '', failed, spare, passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : missing.length ? `it has no job ${missing.map((x) => `"${plain(x)}"`).join(', ')}, which the setting runner_check_jobs names; remedy: correct the setting` : r.conclusion };
+}
 async function check(ctx, branch, commit) {
   const { gh, settings } = ctx;
   const answer = await gh.dispatch(settings.runner_check, branch, {});
   let id = answer && answer.workflow_run_id;
-  const until = ctx.now() + CHECK_MIN * 60000;
+  let until = ctx.now() + CHECK_MIN * 60000, once = null;
   for (;;) {
     let r = null;
     try {
       r = id ? await gh.run(id) : (await gh.runs(settings.runner_check, 50)).find((x) => x.head_sha === commit) || null;
     } catch (e) { if (!e.passing) throw e; }
     if (r) id = r.id;
-    if (r && r.status === 'completed') {
-      const other = r.head_sha && r.head_sha !== commit;
-      const jobs = await gh.jobs(r.id);
-      const must = namesOf(settings.runner_check_jobs);
-      const missing = must.filter((x) => !jobs.some((j) => j.name === x));
-      const ends = must.length ? jobs.filter((j) => must.includes(j.name)).map((j) => j.conclusion) : [r.conclusion];
-      const green = other || missing.length ? null : ends.every((x) => x === 'success') ? true : ends.includes('failure') ? false : null;
-      const red = (list) => list.map((j) => `${j.name}: ${(j.steps || []).filter((s) => s.conclusion === 'failure').map((s) => s.name).join(', ') || 'failed'}`).map(plain);
-      const bad = jobs.filter((j) => j.conclusion === 'failure');
-      const [failed, spare] = [green === false ? red(bad.filter((j) => !must.length || must.includes(j.name))) : [], must.length ? red(bad.filter((j) => !must.includes(j.name))) : []];
-      return { green, url: r.html_url || '', failed, spare, passed: jobs.filter((j) => j.conclusion === 'success').map((j) => j.name), said: other ? 'it ran on another commit' : missing.length ? `it has no job ${missing.map((x) => `"${plain(x)}"`).join(', ')}, which the setting runner_check_jobs names; remedy: correct the setting` : r.conclusion };
+    if (r && r.status === 'completed' && !(once && !(r.run_attempt > 1))) {
+      const v = await judged(ctx, r, commit);
+      // One red job may be the fault of the machine or of a shaky test: the failed jobs run once more before anybody hears of it.
+      if (v.green !== false || once || r.run_attempt > 1) return { ...v, once };
+      try { await gh.rerun(r.id); } catch (e) { return e.passing ? { ...v, green: null, said: 'its failed jobs did not start again' } : v; }
+      once = v.failed;
+      until = ctx.now() + CHECK_MIN * 60000;
+      continue;
     }
     if (ctx.now() >= until) return { green: null, url: (r || {}).html_url || '', failed: [], spare: [], said: `no end after ${CHECK_MIN} min` };
     await ctx.sleep(POLL_S * 1000);
@@ -264,10 +274,14 @@ async function one(ctx, n) {
     if (!ctx.dryRun) await act(ctx, card, 'merge waits', { text, ...o });
     return true;
   };
-  const yes = answers.newest(card.comments);
+  // The tool may have said that a yes of before stands: then that one is the yes.
+  const last = answers.newest(card.comments);
+  const yes = (last && last.stands && answers.records(card.comments).find((r) => r.c.id === last.stands)) || last;
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
 
+  // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
+  if (merge.openWords(card)) { say(`#${n}: blessed with changes: it goes on when the integrator says what became of the words of the person.`); return false; }
   const start = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
   const close = async (text) => {
@@ -279,17 +293,12 @@ async function one(ctx, n) {
   const known = start ? (same ? start : '') : head;
   const there = known || !start ? await inBase(ctx, card, branch, known) : null;
   if (there && there.out) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
-  if (there && there.sure && yes.act !== 'bless-with-changes') return close(`Its work is in \`${base}\` already: ${there.why}.`);
+  if (there && there.sure) return close(`Its work is in \`${base}\` already: ${there.why}.`);
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
   // round's list of what stands still (src/stands.js).
   if (!start) { say(`#${n}: ${there && there.held ? merge.HELD : merge.UNPROVEN}: ${there ? there.why : `there is no branch ${branch}, and no commit names the card`}`); return false; }
   if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
   if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
-  if (yes.act === 'bless-with-changes') {
-    say(`#${n}: blessed with changes; back for them.`);
-    if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The person blessed this output with changes. Make them, and hand it in again:\n\n${yes.text.split('\n').map((l) => `> ${l}`).join('\n')}` });
-    return true;
-  }
   // No pull request can hold a change that is none: the yes of the person is enough, but not for work that was taken out again.
   if (!repo.difference(repo.tip(base), start).length) {
     const stood = shown(ctx, card);
@@ -331,12 +340,12 @@ async function one(ctx, n) {
       return byHand(e, `The check is \`${settings.runner_check}\`. `);
     }
     if (c.green === null) { say(`#${n}: the check gave no verdict (${c.said}) ${c.url}; a later look tries again.`); return false; }
-    if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` merged in is red: ${c.url}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}`);
+    if (!c.green) return failed('fails its check', `The check with \`${base}\` at \`${short(from)}\` ${merge.RED}${c.url}${c.once ? ', also after its failed jobs ran once more' : ''}\n\n${c.failed.map((f) => `- ${f}`).join('\n')}`);
     await repo.fetch();
     if (repo.tip(base) !== from) { say(`#${n}: ${base} moved while the check ran; again with the newest.`); continue; }
     // The person may have written, or the branch moved, while the check ran.
     const now = await read(ctx, n);
-    if (!now.open || now.state !== 'done' || ((answers.newest(now.comments) || {}).c || {}).id !== yes.c.id || repo.tip(branch) !== tip) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
+    if (!now.open || now.state !== 'done' || ((answers.newest(now.comments) || {}).c || {}).id !== last.c.id || repo.tip(branch) !== tip) { say(`#${n}: it has changed while the check ran; left as it is.`); return false; }
     let done;
     try {
       // GitHub does not count the check of a run that was started by hand toward a rule of the branch: its page asks to
@@ -373,7 +382,7 @@ async function one(ctx, n) {
       late = ` \`${base}\` moved in the same moment, so the check runs once more on \`${base}\`.`;
       await gh.dispatch(settings.runner_check, base, {}).catch((e) => say(`the check of ${base} did not start (${e.message.split(';')[0]}).`));
     }
-    await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${c.spare.length ? ` Red, and not required (runner_check_jobs): ${c.spare.join('; ')}.` : ''}${late}`);
+    await close(`Merged into \`${base}\` as \`${short(done.sha)}\`. The check was green with the newest \`${base}\` merged in: ${c.url}${c.once ? ` Red once, and green when the tool started it again: ${c.once.join('; ')}.` : ''}${c.spare.length ? ` Red, and not required (runner_check_jobs): ${c.spare.join('; ')}.` : ''}${late}`);
     for (const wf of String(settings.after_merge || '').split(/[\s,]+/).filter(Boolean)) {
       await gh.dispatch(wf, base).catch((e) => say(`${wf} did not start after the merge (${e.message.split(';')[0]}).`));
     }
@@ -381,6 +390,27 @@ async function one(ctx, n) {
   }
   say(`#${n}: ${base} moved ${MOVES} times while the check ran; the next round tries again.`);
   return false;
+}
+
+// ---------- a send-back that the tool takes back ----------
+
+// An output that the tool sent back for a red check, whose same run is green in a later attempt: the yes was for this text and this commit, and both are
+// as they were, so it stands and nobody is asked. `cards`: the sent-back ones, with their comments. Answers the numbers that `stand` moved.
+async function takeBack({ gh, repo, settings, cards, stand, say }) {
+  const out = [];
+  const none = (e) => { if (e.passing || [403, 404].includes(e.status)) return null; throw e; };
+  for (const c of cards) {
+    const got = merge.lastYes(c);
+    const id = got && got.back && (new RegExp(`${merge.RED}\\S*/${repo}/actions/runs/(\\d+)`, 'i').exec(got.back.text) || [])[1];
+    const run = id && await gh.run(id).catch(none);
+    if (!run || run.status !== 'completed' || !(run.run_attempt > 1) || !(await judged({ gh, settings }, run, run.head_sha)).green) continue;
+    const at = await gh.api('GET', `repos/${repo}/git/ref/heads/${acts.branchOf(c)}`).catch(none);
+    if (!at || at.object.sha !== run.head_sha) continue;
+    await stand(c.number, { stands: got.yes.c.id, text: `Your yes stands. The check of the merge was red once, and is green now on the same commit: ${run.html_url}. Neither the text of this issue nor its branch has changed since your yes, so the merge goes on.` });
+    say(`#${c.number}: the yes stands, for the check that sent it back is green now on the same commit.`);
+    out.push(c.number);
+  }
+  return out;
 }
 
 // ---------- the look ----------
@@ -492,4 +522,4 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   }
 }
 
-module.exports = { notes, told, look, due, start, candidates, isDone };
+module.exports = { takeBack, notes, told, look, due, start, candidates, isDone };

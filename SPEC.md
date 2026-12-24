@@ -233,7 +233,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hold for the tool too, and it needs no right to pass them by. Then the card closes, and what waited on it may be built. A
   blessed output that is not merged frees no build. A conflict or a red check sends the card back for rework, twice at
   most; then it waits for the person with one sentence. A check that GitHub does not show yet, a moment after its start, is no refusal: the tool
-  looks again. A yes with changes sends it back for the changes, and the new
+  looks again. A red check runs its failed jobs once
+  more before the tool says anything; the comment of the merge names what was red once. Where the same run is green in a later attempt, and neither
+  the text nor the branch has changed since the yes, `round` takes the send-back of the tool back, and the merge goes on. A yes with changes stands too: `round`
+  gives the words to the integrator, who says what became of them (`words`). Only words that ask for work on this result send it back, and the new
   output waits for a yes. The same sentence comes with each merge the tool may not make: a branch that changed after the
   hand-in, a text that changed after the yes, a rule of the base it cannot meet. A blessed
   output with no branch is no question to the person: it stays done, and `round` names it for the integrator. The job that merges runs no agent and no
