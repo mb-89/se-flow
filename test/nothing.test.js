@@ -14,7 +14,7 @@ const nothing = async (w, { inMain = true, text } = {}) => {
   w.main({ 'a.txt': 'the work\n' }, 'Another package');
   await w.claim(1);
   const sha = sh(['rev-parse', 'main'], w.git);
-  await w.push(1, inMain ? bodyOf(1).replace('## Implementation\n', `## Implementation\n\nMain has it already (${sha}).\n`) : bodyOf(1), { nothing: true });
+  await w.push(1, inMain ? bodyOf(1).replace('## Implementation\n', `## Implementation\n\nIn the base already: ${sha}.\n`) : bodyOf(1), { nothing: true });
 };
 
 test('R5.o: a hand-in that changes nothing, whose work main got since the issue was made, is closed by the rule, and the person is asked nothing', within([{ n: 1 }], async (w) => {
@@ -28,7 +28,7 @@ test('R5.o: a hand-in that changes nothing, whose work main got since the issue 
 
 test('R5.o: where the worker names no commit of main, a worker gets it back once, and only then the person', within([{ n: 1 }], async (w) => {
   await nothing(w, { inMain: false });
-  assert.match(await w.look(RULES), /#1: goes back to a worker: it changes nothing, and its Implementation names no commit of the base/);
+  assert.match(await w.look(RULES), /#1: goes back to a worker: it changes nothing, and its Implementation names no commit that has its work/);
   await w.claim(1);
   await w.push(1, bodyOf(1), { nothing: true });
   assert.match(await w.look(RULES), /#1: waits for the person: it changes nothing/);

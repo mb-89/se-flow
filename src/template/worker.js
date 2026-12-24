@@ -3,7 +3,7 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, in_base: IN_BASE, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
 const { WORKER: LIVE } = require('../live.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
@@ -74,8 +74,8 @@ which guidance you follow (\`guidance\`).
    Does the Design bring tests? Then \`node flow.html red <file>\` runs them on the base, as the push does: a design before you
    hand it in, a build before you begin. A test that was never red there needs a deviation that names its file.
 7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
-   Where nothing had to change, hand in with \`--nothing-changed\` instead. The Implementation then
-   names the commit of the base that has the work: the tool checks it.
+   Where nothing had to change, hand in with \`--nothing-changed\` instead. The Implementation then says
+   \`${IN_BASE} <commit>\` for the commit that has the work: the tool checks it.
 8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 

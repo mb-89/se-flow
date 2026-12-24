@@ -32,6 +32,8 @@ module.exports = {
   partly: ['Met:', 'Missing:'],
   // Starts the last sentence of a row whose check is not green and cannot be made green now: the reason, for the person.
   in_way: 'In the way:',
+  // How the Implementation of a hand-in that changes nothing names the commit of the base that has its work.
+  in_base: 'In the base already:',
   // Starts a choice that closes a gap of the blessed design: the person reads it above the others.
   gap: 'Chosen by me:',
   trivial: 'nothing is left open, no new interface or contract, no spike; changed texts, new files and new dependencies the design names are trivial',

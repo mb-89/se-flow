@@ -43,7 +43,7 @@ test('R5.o: an output is accepted by one rule: its design has the yes, its check
   assert.strictEqual(why(at0(PLAIN), { files: [], stood: 'commit abc', visible: '' }), 'same: commit abc');
   assert.strictEqual(why(at0(PLAIN), { files: [], stood: 'commit abc', byRule: 'the group is theirs' }), 'wait: the group is theirs', 'the setting by_rule holds here too');
   assert.match(why(at0(OP('decision')), { files: [], stood: 'commit abc' }), /wait: OP3 asks the person/);
-  assert.match(why(at0(PLAIN), { files: [] }), /back: it changes nothing, and its Implementation names no commit of the base/);
+  assert.match(why(at0(PLAIN), { files: [] }), /back: it changes nothing, and its Implementation names no commit that has its work/);
   assert.match(why(c('se:wait-output', PLAIN, [])), /wait: neither the person nor the rule let its design start/);
   assert.match(why(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: 'Blessed by the integrator: fine' }])), /wait: neither the person nor the rule/);
   assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1), { ...OWNER, ...at(2), body: bless.record({ tab: 'output', act: 'send-back', body: PLAIN, text: 'x' }) }])), /wait: the person sent it back before/);

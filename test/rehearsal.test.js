@@ -197,9 +197,9 @@ test('R5.o: a red check sends the card back twice; then it waits for the person 
   } finally { await w.close(); }
 });
 
-const add = (w, branch, file) => {
+const add = (w, branch, file, as = 'main:README.md') => {
   const tree = sh(['ls-tree', `refs/heads/${branch}`], w.git).split('\n').filter((l) => !l.endsWith(`\t${file}`)).join('\n');
-  const blob = sh(['rev-parse', 'main:README.md'], w.git);
+  const blob = sh(['rev-parse', as], w.git);
   const t = require('node:child_process').spawnSync('git', ['mktree'], { cwd: w.git, input: `${tree}\n100644 blob ${blob}\t${file}\n`, encoding: 'utf8' }).stdout.trim();
   const c = sh(['commit-tree', t, '-p', `refs/heads/${branch}`, '-m', `somebody adds ${file}`], w.git);
   sh(['update-ref', `refs/heads/${branch}`, c], w.git);
@@ -435,7 +435,7 @@ async function none(n, before, more = {}) {
     const [was, c] = [w.tip(`work/ER1.${k}`), git('commit-tree', git('rev-parse', 'main^{tree}'), '-p', w.tip(`work/ER1.${k}`), '-p', w.tip('main'), '-m', 'Take main in: its files stand')];
     git('update-ref', `refs/heads/work/ER1.${k}`, c);
     where(w, k, `came-${k}.txt`);
-    if (named[k]) w.issues[k].body = w.issues[k].body.replace('## Implementation\n', `## Implementation\n\nIt is in main already (${named[k].slice(0, 9)}).\n`);
+    if (named[k]) w.issues[k].body = w.issues[k].body.replace('## Implementation\n', `## Implementation\n\nIn the base already: ${named[k].slice(0, 9)}.\n`);
     const [act, text] = k === 1 ? early : late;
     for (const x of w.issues[k].notes) {
       x.body = x.body.split(was).join(c);
@@ -461,7 +461,7 @@ test('R5.o: a hand-in that changes nothing, whose work main got since, is closed
     await w.answer(4, 'bless');
     const log = await w.judged();
     assert.match(log, /#1: closed by the rule: it changes nothing, and commit [0-9a-f]{7,} \("Another package, for {1,2}somebody[^@#!]*"\) changed came-1\.txt/);
-    assert.match(log, /#2: goes back to a worker: it changes nothing, and its Implementation names no commit of the base/);
+    assert.match(log, /#2: goes back to a worker: it changes nothing, and its Implementation names no commit that has its work/);
     for (const n of [3, 4]) assert.match(log, new RegExp(`#${n}: It changes no file, ${n === 3 ? 'and its work is in `main` already: commit' : 'so there is nothing to merge'}`), log);
     assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), ['closed', 'se:sent-back', 'closed', 'closed'], log);
     assert.match(w.words(1), /Accepted by the rule: it changes nothing, so there is nothing to read\. The person blessed its design[^]*What the worker did on its own, to read later:[^]*\n- DV1: [^]*Its work is in `main` already: commit [0-9a-f]{7} /);
@@ -485,6 +485,32 @@ test('R5.o: no hand-in without a change is closed by a commit that was taken out
     const log = await w.judged();
     for (const n of [1, 2, 3, 4]) assert.match(log, new RegExp(`#${n}: goes back to a worker: it changes nothing`), log);
     assert.deepStrictEqual([5, 6].map((n) => w.at(n)), ['se:wait-output', 'closed'], log);
+  } finally { await w.close(); }
+});
+
+test('R5.o: no yes closes a hand-in without a change whose work was taken out again: by a revert of its commit, or of the merge that brought it in, with later work over it', async () => {
+  const w = await none(3, (x, git) => {
+    const back = (what, tree) => git('update-ref', 'refs/heads/main', git('commit-tree', tree, '-p', 'main', '-m', `Out again\n\nThis reverts commit ${what}.`));
+    // 1: its number is in the words, and its worker names nothing.
+    const one = brings(x, git, 'came-1.txt', 'ER1.1: the work (#1)');
+    back(one, `${one}^1^{tree}`);
+    // 2: a branch, its merge, the revert of the merge, and then another work on the same file.
+    const was = x.tip('main'), two = brings(x, git, 'came-2.txt', 'Two');
+    const m = git('commit-tree', `${two}^{tree}`, '-p', was, '-p', two, '-m', 'Merge pull request #52 from o/two');
+    git('update-ref', 'refs/heads/main', m);
+    back(m, `${was}^{tree}`);
+    add(x, 'main', 'came-2.txt', 'main:shared.txt');
+    return { 2: two };
+  });
+  try {
+    // 3: a commit that the text names, but not as the one that has the work.
+    w.issues[3].body = w.issues[3].body.replace('## Implementation\n', `## Implementation\n\nBuilt on main at ${w.tip('main')}.\n`);
+    await w.answer(1, 'bless');
+    await w.answer(2, 'bless');
+    const log = await w.judged();
+    assert.deepStrictEqual([1, 2, 3].map((n) => w.at(n) === 'closed'), [false, false, false], log);
+    assert.match(w.words(2), /commit [0-9a-f]{7} takes out the merge that brought it in/);
+    assert.match(log, /#3: goes back to a worker: it changes nothing/);
   } finally { await w.close(); }
 });
 

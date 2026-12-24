@@ -4,11 +4,12 @@
 //   landed(run, base, sha, number)   by the commit that brought it into the base, as a merged pull request names it
 //   named(run, base, card)           by the words of commits: the weakest one, so only a commit that changes files of the card's `where` counts,
 //                                    and what the card's own commits added is in the base still, or a commit took it out on purpose
-//   told(run, base, card)            for a hand-in that changes nothing: the commit that its Implementation names, where the base holds it, it is newer
-//                                    than the card, changed a file of the card's `where`, and is not taken out again. { why, files } or null
+//   told(run, base, card)            for a hand-in that changes nothing: the commit that its Implementation names (template in_base), where the base holds it, it is
+//                                    newer than the card and changed a file of the card's `where`. { why, files }; { out: why } where it was taken out again; or null
 // Each answers null, or { held: why } or { look: why }: something speaks for it, and nothing proves it.
 'use strict';
 const checks = require('../../template/checks.js');
+const { in_base: IN_BASE } = require('../../template/work-item.js');
 
 // More files than this are not looked at one by one.
 const MOST = 300;
@@ -149,18 +150,32 @@ function lost(run, base, { work, proof, names }) {
   return `the base lacks what the card added: ${some(missing.map((x) => x.f))}${sha ? ` (${plain ? 'taken out by' : 'left out by the merge'} ${short(sha)}: "${says.slice(0, 60)}")` : ''}`;
 }
 
+// Whether a later revert took out a merge that brought the commit in: its words name the merge, not the commit.
+function undone(run, base, c) {
+  const said = run(['log', '-E', '--grep=^This reverts commit', '--format=%x1e%h%x1f%B', `${c}..${base}`]).split('\x1e').filter(Boolean);
+  for (const [by, words] of said.map((x) => x.split('\x1f'))) {
+    for (const [, r] of words.matchAll(/^This reverts commit ([0-9a-f]{7,40})/gm)) {
+      const holds = (x) => at(run, x) && yes(run, ['merge-base', '--is-ancestor', c, x]);
+      if (holds(r) && !holds(`${r}^1`)) return `commit ${by} takes out the merge that brought it in`;
+    }
+  }
+  return '';
+}
 // `card`: { number, where, made: when the card was made, text: its Implementation }.
 function told(run, base, { number, where, made, text }) {
-  for (const sha of new Set(text.match(/\b(?=[a-f]*[0-9])[0-9a-f]{7,40}\b/g))) {
+  let out = null;
+  for (const [, sha] of text.matchAll(new RegExp(`${IN_BASE}[\\s\`*]*([0-9a-f]{7,40})\\b`, 'gi'))) {
     const c = at(run, sha), before = c && at(run, `${c}^1`);
     if (!before || !yes(run, ['merge-base', '--is-ancestor', c, base])) continue;
     const [when, says] = run(['log', '-1', '--format=%ct%x1f%s', c]).split('\x1f');
     const files = changed(run, before, c).filter((f) => checks.inWhere(f, where));
-    if (!files.length || files.length > MOST || !(Number(when) * 1000 >= Date.parse(made)) || takenOut(run, base, before, files, [c], number)) continue;
+    if (!files.length || files.length > MOST || !(Number(when) * 1000 >= Date.parse(made))) continue;
+    const gone = takenOut(run, base, before, files, [c], number) || undone(run, base, c);
+    if (gone) { out = { out: `commit ${short(c)}: ${gone}` }; continue; }
     // Its words go into a comment: no name is called there, and no issue is linked.
     return { why: `commit ${short(c)} ("${says.replace(/[@#!\[\]()]+/g, ' ').slice(0, 70).trim()}") changed ${some(files)}`, files };
   }
-  return null;
+  return out;
 }
 
 module.exports = { branch, landed, named, told };

@@ -265,7 +265,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   a path of the setting says: `**/test/`, `**/tests/`, `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`,
   `**/test_*.py`. The record says "Accepted by the rule:
   nothing visible changed". It names the files, and a line for each choice, deviation and open point of the worker. A hand-in that
-  changes no file is no question to them either. Its Implementation names the commit of the base that has the work. Where git
+  changes no file is no question to them either. Its Implementation says `In the base already: <commit>`. Where git
   confirms that commit, the tool closes the issue by the rule and names it: it is newer than the issue, changed the files that
   the issue names, and was not taken out again. Without it a worker gets the issue back once. An output waits for the person where they see the change, where an open point asks them for a decision, where they set the
   mark with-person, and where they sent it back before. A mark that the tool set has its answer in the bless of the design.
