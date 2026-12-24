@@ -63,7 +63,7 @@ function here(dir, env = process.env) {
 }
 
 // How a worker's commits get to where the hand-in looks: they are there.
-const SEND = (branch) => `commit your work on the branch ${branch}`;
+const SEND = (branch) => `commit your work on the branch ${branch} (git refuses the commit? Ask the person: node flow.html release <number> --asks "<why, and what you propose>")`;
 
 // The refusal of what only GitHub can give.
 const needs = (what) => new Error(`${what} needs GitHub, and this project has no connection to it (connection: none in its settings); expected a command that works without it; remedy: node flow.html help lists them`);

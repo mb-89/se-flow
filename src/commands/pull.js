@@ -7,6 +7,7 @@ const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
 const engine = require('../engine.js');
+const def = require('../definition.js');
 const github = require('../node/github.js');
 const { pool } = github;
 const AT_ONCE = 5;
@@ -85,11 +86,11 @@ function since(c) {
 function asks(x) {
   const C = require('../template/checks.js');
   if (x.move.act !== 'review') return {};
-  const news = since(x.card);
-  if (!C.isWorkItem(x.card.body)) return { news };
+  const news = since(x.card), asked = x.card.asked ? { asked: x.card.asked } : {};
+  if (!C.isWorkItem(x.card.body)) return { news, ...asked };
   const b = C.bottomLine(C.workItem(x.card.body), reviewOf(x.card.labels));
   return {
-    news,
+    news, ...asked,
     deviations: b.deviations.map((d) => ({ id: d.id, deviation: d.text, why: d.why })),
     questions: b.questions.map((q) => ({ id: q.id, question: q.text, options: q.whyNot, proposal: q.proposal })),
     choices: b.choices.map((c) => ({ id: c.id, choice: c.text, instead: c.instead, why: c.why })),
@@ -192,6 +193,9 @@ module.exports = {
     // An output that the merge has yet to look at may need no word of the person, so it stands apart until the look has left it to them.
     // Both cost a read of comments, so only a look that asks GitHub anew has them (`--now`); one that has not changed is free then.
     let first = [];
+    // A question that the agent asked with release --asks stands in a comment, and where the issues are at hand that costs nothing to read.
+    const theirs = o.as === 'person' && !o.fixture && here(o.dir);
+    if (theirs) for (const { card } of r.order) { await github.comments(repo, api, card); card.asked = merge.waitsFor(card.comments); }
     if (o.as === 'person' && src.save && o.now) {
       const all = project.effective(o.dir).values;
       const its = new Map(r.order.map((x) => [x.card.ref, x.card]));
@@ -247,7 +251,7 @@ module.exports = {
     if (src.stats) answer.read = { requests: src.stats.requests, notModified: src.stats.notModified, age: src.age, seconds: Math.round((Date.now() - started) / 100) / 10 };
     // Where one agent works alone, the answer says what comes next.
     const alone = o.as === 'agent' && !o.fixture && here(o.dir);
-    if (alone) answer.then = r.next ? `Next: node flow.html claim ${r.next.card.number}` : afterNothing([...plan.cards.values()].filter((c) => c.open));
+    if (alone) answer.then = r.next ? `Next: node flow.html claim ${r.next.card.number}` : afterNothing([...plan.cards.values()].filter((c) => c.open), (await github.paged(api, `repos/${repo}/issues?state=closed&labels=${encodeURIComponent(def.github.card)}`)).sort((a, b) => String(b.closed_at).localeCompare(String(a.closed_at))).map((i) => i.number));
     if (o.all) answer.order = r.order.map(entry);
     if (o.json) {
       console.log(JSON.stringify(answer, null, 2));
@@ -258,6 +262,7 @@ module.exports = {
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
     for (const l of answer.red || []) console.log(l);
     if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map(called).join(', ')}.`);
+    if (!r.next && theirs) { console.log('Nothing waits for the person.'); return 0; }
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
       console.log(`No card for the ${r.role} in ${r.queue} among ${r.held.length} open issues${why ? ` (${why})` : ''}. ${alone ? answer.then : 'Remedy: node flow.html help <card> names what holds one back.'}`);
@@ -267,8 +272,8 @@ module.exports = {
     }
     const list = o.all ? r.order : [r.next];
     const say = (x) => {
-      const { news = [], deviations = [], questions = [], choices = [], also = [] } = asks(x);
-      return [...news.map((t) => `     New since its hand-in: ${t}`), ...deviations.map((d) => `     ${d.id} differs from ${x.card.marks.provisional ? 'the design' : 'what you blessed'}: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
+      const { news = [], asked = '', deviations = [], questions = [], choices = [], also = [] } = asks(x);
+      return [...(asked ? [`     Asks you now: ${asked}`] : []), ...news.map((t) => `     New since its hand-in: ${t}`), ...deviations.map((d) => `     ${d.id} differs from ${x.card.marks.provisional ? 'the design' : 'what you blessed'}: ${d.deviation} Why: ${d.why}`), ...questions.map((q) => `     ${q.id} asks: ${q.question} Options: ${q.options || 'see the proposal'} Proposal: ${q.proposal}`),
         ...choices.map((c) => `     ${c.id} was chosen${x.card.marks.provisional ? ', provisional' : ''}: ${c.choice} Instead of: ${c.instead} Why: ${c.why}`), ...also.map((t) => `     ${t}`)];
     };
     console.log(list.flatMap((x, i) => [line(x, i), ...say(x)]).join('\n'));

@@ -175,7 +175,7 @@ test('R10.f: a red check merges nothing: the issue goes back with what the check
   assert.ok(fs.existsSync(path.join(w.beside, 'checks', '1.log')));
   await w.agent.act(1, 'pull');
   // The same commit once more is no work.
-  await assert.rejects(w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Rebuilt') }), (e) => /the branch work\/ER1\.1 holds no work of this build; .*remedy: git commit your work on the branch work\/ER1\.1/.test(e.message) && !/git push|origin|GitHub/.test(e.message));
+  await assert.rejects(w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Rebuilt') }), (e) => /the branch work\/ER1\.1 holds no work of this build; .*remedy: commit your work on the branch work\/ER1\.1/.test(e.message) && !/git push|origin|GitHub/.test(e.message));
   w.work(1, { 'bad.txt': null });
   await w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Rebuilt') });
   await w.page.act(1, 'bless');

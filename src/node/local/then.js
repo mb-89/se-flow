@@ -1,28 +1,48 @@
 // What an agent does next, in words, after each command (SPEC R10.i): where one agent works alone, no integrator tells it. The first agent that tried the
 // loop with nothing but the tool's own words stopped at each answer to ask itself just this.
 'use strict';
+const answers = require('../../answers.js');
+const merge = require('../../merge.js');
 const WAIT = 'look again with node flow.html pull --as agent about once a minute, at most ten times; then end, and they start you again';
 
-// After an act: out is the answer of src/node/act.js, `kind` the template of a new issue.
-function afterAct(act, out, kind) {
+const quoted = (t) => `"${String(t).replace(/\s+/g, ' ').trim().slice(0, 600)}"`;
+// What the person said last to an issue that comes back to the agent, or ''. comments: those that stood on it before the claim.
+function word(comments) {
+  const all = (comments || []).filter(answers.trusted), r = answers.newest(all);
+  if (!r) return '';
+  const whose = answers.ofTool(r.c) || r.by === 'tool' ? 'The program' : 'The person', says = merge.wordsOf(r).replace(/ ?Built on it, and waiting: [^"]*$/, '');
+  if (r.act === 'send-back') return `${whose} sent it back${says ? `: ${quoted(says)}` : ''}. Do that first. The Design stays as it was blessed: what the result now does in another way is a row of Deviations. The lists ### Changes and ### Run are the tool's.`;
+  if (!/^bless/.test(r.act)) return '';
+  // A question that stood before this yes, and that no other answer came to.
+  const asked = merge.waitsFor(all.slice(0, all.indexOf(r.c)));
+  return `${asked ? `${whose} said yes to your question ${quoted(asked)}: go on where you stopped.` : ''}${says ? ` With their yes they said: ${quoted(says)}. The build does that too.` : ''}`.trim();
+}
+
+// After an act: out is the answer of src/node/act.js, `kind` the template of a new issue, comments: of the issue before the act.
+function afterAct(act, out, kind, comments) {
   const n = out.number;
-  if (act === 'create' && kind === 'milestone') return `It is a milestone: it has no work of its own. Next: node flow.html new work-item <file> --plan ${n}`;
+  if (act === 'create' && kind === 'milestone') return `It is a milestone: it has no work of its own, and is met when its issues are done. Next: node flow.html new work-item <file> --plan ${n}`;
   if (act === 'create' && out.to === 'backlog') return 'It waits in the backlog until the person plans it. Work for now goes in with --plan <the number of a milestone>.';
   if (act === 'create' && out.to === 'ready') return `Next: node flow.html claim ${n}`;
-  if (act === 'pull') return `${out.branch ? `Next: git switch ${out.branch}, and do the work there. Then` : 'Next:'} write the whole new text of the issue into a file outside the project, node flow.html check <file> --card ${n}, and node flow.html push ${n} <file>. The column By in Versions is the tool's.`;
+  if (act === 'pull') return [word(comments), `${out.branch ? `Next: git switch ${out.branch}, and do the work there. Then` : 'Next:'} write the whole new text of the issue into a file outside the project, node flow.html check <file> --card ${n}, and node flow.html push ${n} <file>. The column By in Versions is the tool's.`].filter(Boolean).join(' ');
+  if (act === 'ask') return `The person has your question now: tell them so. Their yes takes what you proposed. Then ${WAIT}.`;
   if (out.to === 'wait-input') return `The person has it now, on their page: tell them so. Then ${WAIT}.`;
   if (out.to === 'wait-output') return `The program checks and merges it once the person has blessed it, or by itself where they see nothing of the change: tell them so. Go back to the base branch. Then ${WAIT}.`;
   return '';
 }
 
-// After a look that found nothing to claim. cards: the open ones of the plan.
-function afterNothing(cards) {
+// After a look that found nothing to claim. cards: the open ones of the plan; merged: the numbers of those that are done, the last one first.
+function afterNothing(cards, merged) {
   const open = cards.filter((c) => c.kind === 'card'), at = (...states) => open.filter((c) => states.includes(c.state)).map((c) => `#${c.number}`);
-  const [person, merge, mine, back] = [at('wait-input', 'wait-output'), at('done'), at('design', 'build'), at('backlog')];
-  const list = [mine.length && `${mine.join(', ')} is claimed: go on with it, or give it back with node flow.html release <number>`, merge.length && `${merge.join(', ')} has the yes, and the program merges it`,
-    person.length && `the person has ${person.join(', ')} on their page`, back.length && `${back.join(', ')} waits in the backlog until they plan it`].filter(Boolean);
-  if (!list.length) return open.length ? 'node flow.html help <number> says what keeps an issue back.' : 'Nothing is left for you: every issue is done, and its work is merged. Tell the person, and end.';
-  return `${list.join('; ')}.${person.length || merge.length ? ` ${WAIT[0].toUpperCase()}${WAIT.slice(1)}.` : ''}`;
+  const [person, merge_, mine, back] = [at('wait-input', 'wait-output'), at('done'), at('design', 'build'), at('backlog')];
+  const done = merged.length ? `Merged: ${merged.slice(0, 5).map((n) => `#${n}`).join(', ')}${merged.length > 5 ? ` and ${merged.length - 5} more` : ''}. ` : '';
+  if (!open.length && !merged.length) return 'There is no issue yet. Did the person ask for something? Then put it in: step 3 of node flow.html how agent. Else tell them that nothing is there to do, and end.';
+  const now = [mine.length && `${mine.join(', ')} is claimed: go on with it, or give it back with node flow.html release <number>`, merge_.length && `${merge_.join(', ')} has the yes, and the program merges it`,
+    person.length && `The person has ${person.join(', ')} on their page`].filter(Boolean);
+  const later = back.length ? ` ${back.join(', ')} waits in the backlog until the person plans it: tell them.` : '';
+  if (now.length) return `${done}${now.join('; ')}.${person.length || merge_.length ? ` ${WAIT[0].toUpperCase()}${WAIT.slice(1)}.` : ''}${later}`;
+  if (open.length > back.length) return `${done}Nothing can start now: node flow.html help <number> says what keeps an issue back.${later}`;
+  return `${done}Nothing is left for you now: tell the person, and end.${later}`;
 }
 
 module.exports = { afterAct, afterNothing };

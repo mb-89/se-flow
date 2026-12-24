@@ -28,6 +28,8 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   w.commit({ 'flow.yaml': FILE }, 'settings');
   const short = (b) => b.replace(/^where: .*$/m, 'where: [README.md]');
   const a = agentOf(w), design = short(DESIGN(bodyOf(1)));
+  assert.match((await a.json('pull', '--as', 'agent')).then, /^There is no issue yet\. Did the person ask for something\? Then put it in: step 3 of/);
+  assert.strictEqual((await a.run('waiting')).out, 'Nothing waits for the person.\n');
   const m = await a.json('new', 'milestone', a.file('---\ntemplate: milestone\n---\n# M1 First\n'));
   assert.match(m.then, /It is a milestone.*new work-item <file> --plan 1$/);
   assert.match((await a.run('moves', '1')).out, /a milestone, which has no state: it is met when all it waits for is done\n$/);
@@ -44,28 +46,31 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   assert.match((await a.run('waiting')).out, /ER1\.1 .*#2/);
   const nothing = await a.json('pull', '--as', 'agent');
   assert.strictEqual(nothing.next, null);
-  assert.match(nothing.then, /^the person has #2 on their page\. Look again with .* once a minute/);
+  assert.match(nothing.then, /^The person has #2 on their page\. Look again with .* once a minute/);
   await w.page.act(2, 'bless');
   const build = await a.json('claim', '2');
   assert.deepStrictEqual([build.to, build.branch], ['build', 'work/ER1.1']);
   const text = await w.stamp(2, short(bodyOf(1)), 'Built');
-  await a.no(/the branch work\/ER1\.1 holds no work of this build; .*remedy: commit your work on the branch work\/ER1\.1, then push #2 again/s, 'push', '2', a.file(text));
+  await a.no(/the branch work\/ER1\.1 holds no work of this build; .*remedy: commit your work on the branch work\/ER1\.1 \(git refuses the commit\? Ask the person: .*\), then push #2 again/s, 'push', '2', a.file(text));
   w.work(1, { 'README.md': 'one\n' });
   assert.strictEqual((await a.json('push', '2', a.file(text))).to, 'wait-output');
+  assert.match((await a.run('waiting')).out, /ER1\.1 .*#2/);
   await w.page.act(2, 'send back', { text: 'Shorter.' });
-  assert.match(JSON.stringify((await a.json('claim', '2')).comments), /Shorter\./);
+  // The words of the person come first.
+  assert.match((await a.json('claim', '2')).then, /^The person sent it back: "Shorter\."\. Do that first\./);
   assert.strictEqual((await a.json('release', '2', '--why', 'It needs more time.')).to, 'sent-back');
   await a.json('claim', '2');
   await a.json('release', '2', '--asks', 'Is one word enough? I propose yes.');
   assert.match((await w.store.read(2)).comments.pop().body, /Waits for you: Is one word enough\?/);
-  await w.page.act(2, 'bless');
-  await a.json('claim', '2');
+  assert.match((await a.run('waiting')).out, /Asks you now: Is one word enough\? I propose yes\./);
+  await w.page.act(2, 'bless', { text: 'Two would do too.' });
+  assert.match((await a.json('claim', '2')).then, /^The person said yes to your question "Is one word enough\? I propose yes\.": go on where you stopped\. With their yes they said: "Two would do too\."/);
   await a.json('push', '2', a.file(await w.stamp(2, text, 'Built')), '--nothing-changed');
   await w.page.act(2, 'bless');
   assert.match((await a.run('pull', '--as', 'agent')).out, /#2 has the yes, and the program merges it/);
   await w.look();
   assert.strictEqual(await w.at(2), 'closed');
-  assert.match((await a.run('pull', '--as', 'agent')).out, /Nothing is left for you: every issue is done, and its work is merged/);
+  assert.match((await a.run('pull', '--as', 'agent')).out, /Merged: #2\. Nothing is left for you now: tell the person, and end\./);
 }));
 
 test('R10.i: an agent answers a comment of the person, and what it may not do is refused with who may', within('folder', async (w) => {

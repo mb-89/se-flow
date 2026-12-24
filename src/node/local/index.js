@@ -11,6 +11,7 @@ const pull = require('../../pull.js');
 const merge = require('../runner/merge.js');
 const rest = require('../runner/rest.js');
 const { door } = require('../../store/door.js');
+const { SEND } = require('./here.js');
 
 const ROLE = { page: 'person', command: 'agent', program: 'tool' };
 const LOOK_S = 5;
@@ -24,7 +25,7 @@ function flow({ store, connection, settings }) {
   async function run(n, name, opts = {}, request = fresh()) {
     if (opts.role && opts.role !== role) throw new Error(`this comes from the ${store.from}, and that is no ${opts.role}; expected the ${role}; remedy: ${opts.role === 'person' ? 'the person makes the move on the page' : 'leave the role out'}`);
     const how = { request, repo, env: opts.env || {} };
-    const built = ['push', 'create'].includes(name) ? { built: { nothing: false, local: () => '', send: (b) => `git commit your work on the branch ${b}`, ...opts.built } } : {};
+    const built = ['push', 'create'].includes(name) ? { built: { nothing: false, local: () => '', send: SEND, ...opts.built } } : {};
     return act.run(n, name, { base: connection.base, settings, ...opts, ...built, role, provisional: 'off' }, how);
   }
   // Another issue may take the number first, and then nothing is written: the same act once more takes the next one.

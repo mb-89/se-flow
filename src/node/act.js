@@ -201,7 +201,7 @@ async function run(number, act, opts, how = {}) {
   const results = await acts.perform(plan.steps, request, known).catch(refused);
   if (results.new) out.number = results.new.number;
   if (results.pull) out.pull = results.pull.html_url || results.pull.number;
-  const next = then && then(act, out, opts.kind || template.kindOf(opts.body));
+  const next = then && then(act, out, opts.kind || template.kindOf(opts.body), notes);
   if (next) out.then = next;
   return out;
 }
