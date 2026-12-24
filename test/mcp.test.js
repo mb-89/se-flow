@@ -189,12 +189,12 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
     https.fetch = async (url, init) => {
       const p = url.replace(/^.*\/repos\/o\/r\//, '');
       if (init.method !== 'GET') { wrote.push([init.method, p, JSON.parse(init.body)]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' }; }
-      const a = /comments/.test(p) ? (o.yes === null ? [] : [yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
+      const a = /comments/.test(p) ? (o.yes === null ? [] : [o.yes || yes]) : /^issues/.test(p) ? issue(7, [o.state || 'se:output-blessed']) : /^commits\?/.test(p) ? [] : /^commits/.test(p) ? { sha: 'abc1234'.padEnd(40, '0'), files: [{ filename: 'se/internal/log/a.go' }, { filename: 'README.md' }] } : { status: o.way || 'ahead' };
       return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(a) };
     };
     process.env.GH_TOKEN = 't';
     console.log = () => {};
-    try { await close.run(['7', '--commit', 'abc1234', '--files', files, '--repo', 'o/r', '--json']); } finally {
+    try { await close.run(['7', '--commit', 'abc1234', '--files', files, ...(o.changes ? ['--changes', o.changes] : []), '--repo', 'o/r', '--json']); } finally {
       https.fetch = kept.fetch; console.log = kept.log;
       if (kept.token === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = kept.token;
     }
@@ -208,6 +208,12 @@ test('R5.o: the integrator closes a card that has its yes with a proof: a commit
   await assert.rejects(run({ way: 'diverged' }), /abc1234 is no commit of main.*remedy: /);
   await assert.rejects(run({}, 'b.go'), /does not change b\.go.*remedy: /);
   await assert.rejects(run({}, 'README.md'), /none of the files is in the card's where/);
+  // A yes with changes is a yes: somebody says what became of the words, and both stand on the issue.
+  const words = { ...yes, body: bless.record({ tab: 'output', act: 'bless-with-changes', body, text: 'Why did you ask me this?' }) };
+  await assert.rejects(run({ yes: words }), /blessed #7 with these words: "Why did you ask me this\?"; expected what became of them; remedy: .*--changes .*leave it open: the merge gives it to a worker/);
+  const closed = await run({ yes: words, changes: 'It asks for no change.' });
+  assert.deepStrictEqual(closed.map((w) => w.slice(0, 2)), [['POST', 'issues/7/comments'], ['PATCH', 'issues/7']]);
+  assert.match(closed[0][2].body, /It came with the words: "Why did you ask me this\?" What became of them: It asks for no change\./);
 });
 
 test('R8.b, R8.d: every tool names a card "card", and a role "worker" is told its name', () => {

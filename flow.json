@@ -1456,7 +1456,7 @@
     {
       "cmd": "close <issue>",
       "who": "integrator",
-      "says": "Closes an issue that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files.",
+      "says": "Closes an issue that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files. A yes with changes counts too: --changes says what became of their words.",
       "json": true,
       "new": true
     },

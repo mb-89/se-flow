@@ -1,6 +1,7 @@
 // `close <card>`: closes a card whose work the base holds already (SPEC R5.o), where the merge cannot prove it by itself. The proof is a
 // must: a commit of the base, and the files of it that are the card's work. It gives no yes: the person's yes to the output comes
-// first, and their word stays what it is.
+// first, and their word stays what it is. A yes "with changes" is one too, once nothing of what they wrote is left to do: `changes` says what became of it,
+// and the proof quotes both.
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const answers = require('../answers.js');
@@ -32,12 +33,13 @@ module.exports = {
       card: CARD,
       commit: { type: 'string', description: 'The commit of the base that brought the work in.', sample: '<commit>' },
       files: { type: 'string', description: 'The files of that commit that are the work of the card, separated by spaces.', sample: '<files>' },
+      changes: { type: 'string', description: 'Only where their yes came with changes: what became of each thing that they asked for, or that they asked for none. Something is left to do? Then do not close it.', sample: '<what became of their words>' },
     },
     needs: ['card', 'commit', 'files'],
-    args: (i) => [i.card, '--commit', i.commit, '--files', i.files],
+    args: (i) => [i.card, '--commit', i.commit, '--files', i.files, ...(i.changes ? ['--changes', i.changes] : [])],
   },
   async run(args) {
-    const a = act.parse(args, { commit: 'sha', files: 'paths', repo: 'owner/name', 'dry-run': true, json: true });
+    const a = act.parse(args, { commit: 'sha', files: 'paths', changes: 'text', repo: 'owner/name', 'dry-run': true, json: true });
     const n = act.numberOf(a._[0]);
     const files = String(a.files || '').split(/\s+/).filter(Boolean);
     if (!/^[0-9a-f]{7,40}$/.test(a.commit || '') || !files.length) throw refuse('the proof is missing', 'a commit of the base and the files of it that are the work', `node flow.html close ${n} --commit <sha> --files "<path> <path>"`);
@@ -45,7 +47,10 @@ module.exports = {
     const base = project.load().values.runner_base;
     const card = acts.cardOf(await request('GET', `issues/${n}`));
     const yes = answers.newest(await act.comments(request, n));
-    if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || yes.act !== 'bless' || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
+    if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
+    const words = yes.act === 'bless-with-changes' ? yes.text.replace(/\s+/g, ' ').slice(0, 300) : '';
+    const became = String(a.changes || '').trim();
+    if (words && !became) throw refuse(`the person blessed #${n} with these words: "${words}"`, 'what became of them', `node flow.html close ${n} --commit ${a.commit} --files "${files.join(' ')}" --changes "<what was done, or that they ask for no change>"; something is left to do? then leave it open: the merge gives it to a worker`);
     const commit = await request('GET', `commits/${a.commit}`);
     const way = await request('GET', `compare/${commit.sha}...${encodeURIComponent(base)}`);
     if (!['ahead', 'identical'].includes(way.status)) throw refuse(`${a.commit} is no commit of ${base}`, `one that ${base} holds`, 'name the commit that brought the work in');
@@ -54,7 +59,7 @@ module.exports = {
     if (not.length) throw refuse(`${a.commit} does not change ${not.join(', ')}`, `files of ${its.slice(0, 10).join(', ') || 'it, and it changes none'}`, 'name files that it changes');
     const now = await mustBeIts(request, card, files, base);
     const by = act.ownerHere() || 'hand';
-    const text = `Closed by ${by}: its work is in \`${base}\` already. The proof: commit ${commit.sha.slice(0, 7)} changes ${files.map((f) => `\`${f}\``).join(', ')}.${now.length ? ` GitHub sees ${now.map((f) => `\`${f}\``).join(', ')} as moved from a file that the card names.` : ''} The person's yes to the output stands.`;
+    const text = `Closed by ${by}: its work is in \`${base}\` already. The proof: commit ${commit.sha.slice(0, 7)} changes ${files.map((f) => `\`${f}\``).join(', ')}.${now.length ? ` GitHub sees ${now.map((f) => `\`${f}\``).join(', ')} as moved from a file that the card names.` : ''} The person's yes to the output stands.${words ? ` It came with the words: "${words}" What became of them: ${became}` : ''}`;
     const out = await act.run(n, 'merge', { text, dry: a['dry-run'] }, { repoName: a.repo });
     return act.report(out, a.json, 'Closed');
   },
