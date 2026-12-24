@@ -3,7 +3,7 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, records: [KEPT, REPLACED] } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).filter((p) => !p.setting).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
@@ -22,6 +22,9 @@ which guidance you follow (\`guidance\`).
 1. Get the format: \`node flow.html template work-item\`.
 2. Find your phase from the card's state:
    - \`design\`: write the Design chapter. Do not argue choices the Overview made. Write no code.
+     Leave the builder nothing to make up. Read your Design once as the one who builds it. Look for each number, limit, unit and
+     error case that they would have to choose, and for each promise that the named functions cannot keep. Set each one, or ask it as
+     an open point that needs \`decision\`, with your Proposal.
      Say in the front matter what a person would notice of the result: \`noticed: nothing\`, or what (\`noticed: the button reads
      "Send"\`). "nothing" lets the design start with no bless, once a second agent has looked and found nothing either, and it
      serves a requirement that exists. Say it only where it is so: in doubt, name what they may notice.
@@ -32,7 +35,12 @@ which guidance you follow (\`guidance\`).
      "No new test" and says why. Name each contract that changes in D2, in backticks.
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
      the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, then the
-     code, then the tests green. Change only files that \`where\` names, keep the tests of the Design as they are, and change no
+     code, then the tests green.
+     A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose, and write it as the
+     first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Is it a contradiction, or a choice that
+     somebody would notice? Then do not settle it alone: build what stands without it, and ask it as the first open point, with your
+     Proposal.
+     Change only files that \`where\` names, keep the tests of the Design as they are, and change no
      contract that D2 does not name. Where you must, a row of Deviations names the file in backticks and says why. The push
      compares the branch with the design, and writes the list \`### Changes\` itself.
      When nothing needs to change, that is an outcome too: still write the Implementation chapter, with what you

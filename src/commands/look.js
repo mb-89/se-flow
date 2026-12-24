@@ -11,7 +11,7 @@ const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expe
 
 const ASK = `Two questions, apart.
 1. Would the owner notice it? Look for something of the result that a person of the project would see: a page, a text, a command, an output, a document, a rule, how something behaves for them. Think of what it leads to, not only of the files it names. They would, or you doubt it: seen.
-2. Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. A matter of taste is no fix.
+2. Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. Look for each number, limit, unit and error case that the builder would have to make up, and for a promise that the named functions cannot keep: fix, with the value that you would set. A matter of taste is no fix.
 Neither: nothing.`;
 
 module.exports = {

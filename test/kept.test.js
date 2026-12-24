@@ -51,6 +51,15 @@ test('R4.d: a choice in place of a question is a row: what was chosen, the other
   assert.ok(p.some((x) => /choice CH1 names no other option/.test(x)) && p.some((x) => /choice CH1 has no why/.test(x)), p.join('\n'));
 });
 
+test('R5.j: a gap of the blessed design that the worker closed alone stands above the other yellow lines, and the texts of the workers and of the second look ask for it', () => {
+  const body = FULL.replace(/(\n## Implementation[\s\S]*?)\nBottom line:/, `$1\n${CHS}| CH1 | Keep the name. Criticality: high. | Rename it. | Cheap. |\n| CH2 | Chosen by me: the range is 0 to 100. | 0 to 10. | The Design gives none. |\n\nBottom line:`);
+  const yellow = C.bottomLine(C.workItem(body), 'implementation').lines.filter((l) => l.colour === 'y').map((l) => l.id);
+  assert.deepStrictEqual([yellow[0], yellow.includes('CH1')], ['CH2', true], yellow.join());
+  const guide = require('../src/template/worker.js');
+  assert.match(guide, /Leave the builder nothing to make up\./);
+  assert.match(guide, /begins with `Chosen by me:` and says what else it could be/);
+});
+
 test('R5.j: the Bottom line puts the questions to the person first and shows each choice; Bless does not wait for a choice', () => {
   const b = C.bottomLine(C.workItem(design(CHS + '| CH1 | Keep it. | Rename it. | Cheap. |\n\n' + OPS + ASK)), 'design');
   assert.deepStrictEqual(b.lines.map((l) => l.id + ':' + l.colour), ['OP1:r', 'D4:r', 'CH1:y']);

@@ -1,5 +1,5 @@
 // `template <kind>`: the template to fill, before any writing (SPEC R2.a). --json gives the template as data;
-// --worker gives the worker's text.
+// `template worker` (or --worker) gives the worker's text.
 const template = require('../template/index.js');
 const project = require('../node/project.js');
 const { withBase } = require('../roles.js');
@@ -10,16 +10,16 @@ module.exports = {
     text: true,
     input: { kind: { type: 'string', enum: [...template.kinds(), 'worker'], description: 'The kind of card, or worker for the text of how a worker works its card.', sample: '<kind>' } },
     needs: ['kind'],
-    args: (i) => [i.kind === 'worker' ? '--worker' : i.kind],
+    args: (i) => [i.kind],
   },
   run(args) {
     const a = require('../node/act.js').parse(args, { json: true, worker: true });
-    if (a.worker) {
+    if (a.worker || a._[0] === 'worker') {
       console.log(withBase(require('../template/worker.js'), project.effective(a.dir).values));
       return 0;
     }
     const kind = a._[0];
-    if (!kind) throw new Error(`no kind given; expected one of ${template.kinds().join(', ')}; remedy: node flow.html template <kind>`);
+    if (!kind) throw new Error(`no kind given; expected one of ${template.kinds().join(', ')}, worker; remedy: node flow.html template <kind>`);
     const t = template.get(kind);
     console.log(a.json ? JSON.stringify(t, null, 2) : template.skeleton(kind));
     return 0;

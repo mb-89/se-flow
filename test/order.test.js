@@ -75,6 +75,18 @@ test('R3.e: a design for a human comes after every other card, urgent or not, an
   assert.strictEqual(a.next.card.number, 6, 'and its first');
 });
 
+test('R3.e: a card with an open question to the person comes first, before an urgent one; one whose question an issue took does not', async () => {
+  const { body } = require('./fixtures/acts/github.js');
+  const ask = (disposition) => body.slice(0, body.indexOf('\n## Implementation')).replace(/### Open points[\s\S]*$/, `### Open points\n\n| ID | Point | Problem | Needs | Why not you | Proposal | Disposition |\n|---|---|---|---|---|---|---|\n| OP1 | Rename it? | | decision | Rename it now or keep the name. | Keep it. | ${disposition} |\n\nBottom line: one.\n`);
+  const list = issues([[1, [], 10, 20, 'se:urgent'], [2, [], 10, 20], [3, [], 90, 20], [4, [], 90, 20], [5, [], 10, 20, 'se:parked']], 'se:wait-input');
+  Object.assign(list[2], { body: ask('#1') });
+  Object.assign(list[3], { body: ask('') });
+  Object.assign(list[4], { body: ask('') });
+  const want = page(list);
+  assert.deepStrictEqual([want[0], want[1], want[4]], [4, 1, 5]);
+  assert.deepStrictEqual((await says(waiting.run, [], list)).order.map((x) => x.card.number), want);
+});
+
 test('R3.e: on the recorded plan of SE the page and the queue give the same order, for all 125 cards that wait', async () => {
   const rec = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'se-recorded.json.gz'))));
   const { plan: p } = await github.read(rec.repo, github.fixtureApi(rec));

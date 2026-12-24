@@ -127,7 +127,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card, but the dispatcher a step with the person', () => {
   assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
-  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'close', 'watch', 'settings']);
+  assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'pull', 'close', 'watch', 'settings'], 'pull with a card: it judges what lies there');
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });
 

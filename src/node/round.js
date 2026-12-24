@@ -85,11 +85,11 @@ const live = (runs) => runs.filter((r) => r.status !== 'completed').length;
 // Why a worker's session gave the card back in its own words, or '': its release is the newest word on the card. Such a card
 // waits until the integrator says that the cause is gone (`again`), or somebody writes on it: else each round would start
 // one more session on the same fault.
-const GAVE_UP = /^Released: ([\s\S]+) \(session:[\w-]+\)\. /;
+const GAVE_UP = /^Released: ([\s\S]+) \(session:([\w-]+)\)\. /;
 function gaveUp(card) {
   const last = (card.comments || []).filter(trusted).pop() || {};
   const m = GAVE_UP.exec(String(last.body || ''));
-  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}` } : null;
+  return m && !/^its (session|owner) has ended$/.test(m[1]) ? { why: m[1], said: `${last.id || last.created_at}`, by: m[2] } : null;
 }
 
 // What stands still, [card, sentence]: a line for each, and one line for more than FEW with the same cause, for which the detail stands on the card.
@@ -238,9 +238,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     holding.add(owner.slice(SESSION.length));
     if (engine.silent(c, settings, now())) look.push({ session: owner.slice(SESSION.length), card: c.number, why: `it holds #${c.number}, and the card has not changed for ${Math.round((now() - (Date.parse(c.updatedAt) || 0)) / MIN)} min` });
   }
+  const read = async (c) => { if (!c.comments && c.commentCount && src.api) await github.comments(repo, src.api, c); return c; };
   for (const [n, s] of Object.entries(st.sessions)) {
-    // Handed in between two rounds, or gone from the queue.
-    if (!ready.some((x) => x.number === Number(n))) { delete st.sessions[n]; continue; }
+    // Handed in between two rounds, or gone from the queue; or claimed and given back between them: its own word says so.
+    if (!ready.some((x) => x.number === Number(n)) || (gaveUp(await read(by.get(Number(n)))) || {}).by === s.id) { delete st.sessions[n]; continue; }
     held += 1;
     if (now() - s.at > settings.start_check_min * MIN) look.push({ session: s.id, card: Number(n), why: `it has not claimed #${n} within ${settings.start_check_min} min` });
   }
@@ -289,9 +290,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const released = [];
   const again_ = {};
   for (const n of new Set([...open.map((x) => x.number), ...anew.filter((x) => by.has(x))])) {
-    const c = by.get(n);
-    if (!c.comments && c.commentCount && src.api) await github.comments(repo, src.api, c);
-    const gave = gaveUp(c);
+    const gave = gaveUp(await read(by.get(n)));
     const lost = st.lost[n] || [];
     if (lost.length >= LOST) { released.push({ card: n, why: `${lost.length} sessions started on it and ended with no claim (${lost.join(', ')}); the last one says why` }); continue; }
     if (!gave) continue;

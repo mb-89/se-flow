@@ -228,6 +228,23 @@ test('R6.g: a card that a worker gave back is named with the reason, and starts 
   assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1, 2]);
 });
 
+test('R6.g: a card that its worker gave back between two rounds is named at once: the giving back wins over "a worker is at work"', async () => {
+  const h = hub([[1, HARD], [2, HARD]]);
+  await h.go();
+  // Both claimed and gave back before the next round, so no round saw a claim.
+  h.notes.get(1).push(claimed('session:session_a'), { id: 5, body: 'Released: the design needs an answer (session:session_a). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(1) });
+  h.notes.get(2).push({ id: 6, body: 'Released: an old word (session:session_old). The card is back in its queue.', user: { login: 'me' }, author_association: 'OWNER', created_at: ago(9) });
+  const r = await h.go({ started: '1=session_a 2=session_b' });
+  assert.deepStrictEqual(r.released, [{ card: 1, why: 'the design needs an answer' }]);
+  assert.ok(r.tell.some((l) => /^#1 starts no more by itself: the design needs an answer/.test(l)), r.tell.join('\n'));
+  assert.deepStrictEqual(r.archive.map((x) => x.session), ['session_a'], 'the word of another session says nothing about the one on its way');
+  assert.deepStrictEqual([r.start, r.look], [[], []]);
+  const later = await h.go({ now: () => NOW + 60 * 60000 });
+  assert.deepStrictEqual(later.look.map((x) => x.card), [2]);
+  // The cause is gone: the card starts again, though its worker gave it back.
+  assert.deepStrictEqual((await h.go({ again: '1' })).start.map((x) => x.card), [1]);
+});
+
 test('R6.g, R7.d: a round picks up a batch that is out: it fetches the paid answers first, and starts no second batch beside it', async () => {
   const cards = [[1, ['se:design', 'se:runner'], { comments: [claimed('run:31/1')] }], [2, []]];
   const swept = (conclusion, more = []) => hub(cards, { api: true, sweeps: [...more, { id: 31, name: 'flow-sweep 1', status: 'completed', conclusion, created_at: ago(400) }] });
@@ -325,7 +342,7 @@ test('R6.g: a round that started the merge asks for one more with wait; that one
   // What the integrator has to say does not wait for the merge, and each ten minutes a whole round is done.
   const news = await h.go({ started: '2=session_a', wait: true, clock: clock(0) });
   assert.match(news.then, /^Then call round with wait: /);
-  assert.match((await h.go({ wait: true, clock: clock(0), now: () => NOW + 11 * 60000 })).did.join('\n'), /on its way for #1/);
+  assert.match((await h.go({ wait: true, clock: clock(0), now: () => NOW + 11 * 60000 })).did.join('\n'), /on its way: it looks at #1/);
   slept = 0;
   const third = await h.go({ wait: true, clock: clock(2) });
   assert.strictEqual(slept, 2, 'it returns as soon as the merge has ended');

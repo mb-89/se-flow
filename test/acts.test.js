@@ -37,7 +37,7 @@ test('R1.b: a move flow.json does not list is refused, and the refusal names the
 });
 
 test('R1.b: an unknown act is refused with the acts there are', () => {
-  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'conjure', person), /no act "conjure".*the acts are .*bless.*remedy:/);
+  assert.throws(() => acts.steps(acts.cardOf(issue(7, [])), 'conjure', person), /no act "conjure"; expected one of .*bless.*remedy:/);
 });
 
 // ---------- R2.a, R2.b: putting work in ----------
@@ -624,7 +624,7 @@ test('R4.b: a session\'s build is handed in only with its commits on GitHub, or 
   const push = (gh, built) => run(gh, 7, 'push', { body: BODY, role: 'agent', built: { nothing: false, local: () => sha, ...built } });
   const refused = async (gh, built, why) => { await assert.rejects(push(gh, built), why); assert.deepStrictEqual(gh.writes(), []); };
   await refused(world([]), {}, /work\/ER1\.4 on GitHub holds no work of this build.*remedy: git push origin HEAD:work\/ER1\.4/s);
-  await refused(world([{ filename: 'se/internal/log/a.go' }]), { local: () => old }, /your checkout has work\/ER1\.4 at aaaaaaa, and GitHub has it at bbbbbbb.*git push origin HEAD/s);
+  await refused(world([{ filename: 'se/internal/log/a.go' }]), { local: () => old }, /your checkout has work\/ER1\.4 at aaaaaaa, and GitHub has it at bbbbbbb; expected the same commit in both; remedy: git push origin HEAD/s);
   // A rework: the commits of the hand-in before are there, and nothing new.
   const before = [{ id: 1, body: `Handed in (wait-output).${require('../src/merge.js').headMark(sha)}`, author_association: 'OWNER', user: { login: 'person' } }];
   await refused(world([{ filename: 'se/internal/log/a.go' }], before), {}, /holds no work of this build/);
@@ -698,6 +698,6 @@ test('R4.e: a design is handed in only with its tests, where the project asks fo
 
 test('R4.b: a claim in a project whose runner_base is no branch says so, and writes nothing', async () => {
   const gh = fake({ 'GET issues/7': issue(7, [L('input-blessed')]), 'GET issues/7/comments?per_page=100&page=1': [{ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: BODY }), author_association: 'OWNER', user: { login: 'person' } }] });
-  await assert.rejects(run(gh, 7, 'pull', { role: 'agent', base: 'main' }), /the repository has no branch main: the integration branch that the setting runner_base names; remedy: .*runner_base/);
+  await assert.rejects(run(gh, 7, 'pull', { role: 'agent', base: 'main' }), /the repository has no branch main; expected the integration branch that the setting runner_base names; remedy: .*runner_base/);
   assert.deepStrictEqual(gh.writes(), []);
 });

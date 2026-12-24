@@ -102,7 +102,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   Then a design with the mark with-person comes after every other card, urgent or not: "everything that we mark as for a
   human, that probably is something that we do in a session like this and not on the phone" (the person, 23 Dec). The
   page says on it "for a human: in a session", and it can be blessed there as any other. On a result the mark says only
-  how the work was done. Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards
+  how the work was done. Then a card with an open question to the person: their answer is what it waits for. Then urgent, with every open card on its path (c). Then the front, layer by layer: the cards
   with no open blocker, those that open most other cards first. Then the shorter estimate, then the card that has not
   changed for longer, then the plan order. The links are those that GitHub keeps, never the text of a card. Where a text
   names an open blocker that has no link, `round` and `check --issue` say so. Only a ref, or the id of an open card,

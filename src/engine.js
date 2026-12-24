@@ -162,4 +162,4 @@ const cutText = (c) => {
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { transitions, guards, moves, act, cutMoves, cutText, held, silent, sentBack, phaseOf, reworkPhase, claimedStates, claimedLabels };
+module.exports = { refuse, transitions, guards, moves, act, cutMoves, cutText, held, silent, sentBack, phaseOf, reworkPhase, claimedStates, claimedLabels };

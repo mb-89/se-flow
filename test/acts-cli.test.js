@@ -43,7 +43,7 @@ test('R3.f, R4.b: the claim and the push of a session take the project\'s integr
   assert.deepStrictEqual(bases, ['develop', 'develop', 'other', 'other']);
 });
 
-test('R2.a: template <kind> prints the template; --json gives it as data; --worker the worker\'s text', () => {
+test('R2.a: template <kind> prints the template; --json gives it as data; worker, or --worker, the worker\'s text', () => {
   const r = flow(['template', 'work-item']);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^---\ntemplate: work-item/);
@@ -51,6 +51,7 @@ test('R2.a: template <kind> prints the template; --json gives it as data; --work
   const j = flow(['template', 'work-item', '--json']);
   assert.strictEqual(JSON.parse(j.stdout).version, 2);
   assert.match(flow(['template', '--worker']).stdout, /node flow.html push <number> <file>/);
+  assert.strictEqual(flow(['template', 'worker']).stdout, flow(['template', '--worker']).stdout, 'the kind that the tool names, on the command line too');
 });
 
 test('R8.b: template refuses an unknown kind and names the kinds', () => {

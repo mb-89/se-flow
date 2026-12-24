@@ -571,18 +571,18 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   const cards = await candidates(gh, repo);
   if (!cards.length) return null;
   const all = cards.map((i) => `#${i.number}`).join(', ');
+  const [yes, none] = [true, false].map((x) => cards.filter((i) => isDone(i) === x).map((i) => `#${i.number}`).join(', '));
   try {
     const runs = await gh.runs(WORKFLOWS.merge.file, 5);
     const on = underWay(runs, now);
-    if (on) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: on.id }; }
-    if (mine && !runs.some((r) => r.id === mine.id)) { say(`${WORKFLOWS.merge.name} is on its way for ${all}.`); return { id: mine.id }; }
+    if (on) { say(`${WORKFLOWS.merge.name} is on its way: it looks at ${all}.`); return { id: on.id }; }
+    if (mine && !runs.some((r) => r.id === mine.id)) { say(`${WORKFLOWS.merge.name} is on its way: it looks at ${all}.`); return { id: mine.id }; }
     const newest = newestOf(runs);
     if (newest.id) ended(newest);
-    if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.`); return null; }
+    if (!due(cards.map((i) => ({ done: isDone(i), updatedAt: i.updated_at })), runs, now).length && !(await changedSince(gh, repo, ref, newest))) { say(`${WORKFLOWS.merge.name} has looked at ${all}, and neither the cards nor the settings nor the tool has changed since.${none ? ` Not blessed yet: ${none}, so the merge waits for the person.` : ''}`); return null; }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
-    // The round says on what ground each may go in: one with no yes waits for the person at the same moment.
-    const [yes, none] = [true, false].map((x) => cards.filter((i) => isDone(i) === x).map((i) => `#${i.number}`).join(', '));
-    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name} for ${all}.${yes ? ` With their yes: ${yes}.` : ''}${none ? ` With no yes yet: ${none}; such an output goes in without the person only where the rule lets it (its checks are green, and nothing that they see has changed), and else it waits for them.` : ''}`);
+    // What the look does with each: it merges what has the yes, and only looks at what has none, for that waits for the person at the same moment.
+    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name}.${yes ? ` It merges what the person blessed, once its check is green: ${yes}.` : ''}${none ? ` It only looks at ${none}, which nobody has blessed: such an output waits for the person, and goes in without them only where the rule lets it (its checks are green, and nothing that they see has changed).` : ''}`);
     return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
   } catch (e) {
     if (![403, 404].includes(e.status)) throw e;

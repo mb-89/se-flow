@@ -382,7 +382,9 @@ function weightOf(text) {
 // The order of the lines (CP1.15, PS2.13): red, then yellow; inside a colour what states its weight, the highest first; then
 // what the person decides; then the order of the card.
 const weigh = (l) => (l.kind === 'point' ? weightOf((l.cells || []).join(' ')) : 0);
-const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
+// A gap of the blessed design that the worker closed alone stands above the other lines of its colour.
+const closesGap = (l) => l.shape === 'choices' && String(l.text).startsWith(TEMPLATE.gap);
+const byWeight = (a, b) => RANK[a.colour] - RANK[b.colour] || closesGap(b) - closesGap(a) || weigh(b) - weigh(a) || isQuestion(b) - isQuestion(a) || a.seq - b.seq;
 // Whether a text names the thing `id`: a row that starts with "OP2:" says what became of OP2.
 const naming = (id) => new RegExp('(?<![\\w.])' + id.replace(/[^\w]/g, '\\$&') + '(?![\\w]|\\.\\w)');
 // The open points of the design that still wait for the person, each with the choice of the implementation that decides it, if one does.
@@ -425,6 +427,8 @@ function bottomLine(w, review, more = []) {
   const loose = w.loose.filter((l) => inIt(w.template.chapters.find((c) => c.name === l.chapter)));
   return { lines, questions, choices, deviations, taken, loose, shares: { g, y, r: 100 - g - y }, bottoms };
 }
+// Whether a card's text holds a question that waits for the person: such a card comes first in their queue (SPEC R3.e).
+const asksPerson = (body, review) => isWorkItem(body) && bottomLine(workItem(body), review).questions.length > 0;
 // The lines that keep Bless greyed out: sent back, or red and not blessed (D2).
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
@@ -436,5 +440,5 @@ function lineAnswers(comments) {
   return out;
 }
 module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
-  judge, problems, isWorkItem, isStep, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion,
+  judge, problems, isWorkItem, isStep, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion, asksPerson,
   naming, undecided, byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };
