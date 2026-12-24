@@ -204,6 +204,7 @@ function startCockpit() {
   let pausedUntil = 0;
   let running = 0;                 // the reads under way: a start, a poll
   let wanted = false;              // somebody asked for a look meanwhile: the next poll comes right after them
+  let asleep = false;              // GitHub refused the token: no poll before the person gave a new one, or starts anew
   let loading = false;             // a full read runs: the queues fill item by item
   let partial = false;             // the last read stopped on an error: what it had read is still to be drawn in full
 
@@ -675,7 +676,7 @@ function startCockpit() {
   }
   let rr = 0;
   function tickMs() { return pollMs() / Math.max(1, repos().length); }
-  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused && tokens().length) timer = setTimeout(poll, ms != null ? ms : wanted ? 0 : tickMs()); }
+  function schedule(ms) { if (timer) clearTimeout(timer); if (!apiRefused && !asleep && tokens().length) timer = setTimeout(poll, ms != null ? ms : wanted ? 0 : tickMs()); }
   // What a read under way brings may be older than now, and its end sets the time of the next poll.
   function lookNow() { if (running) wanted = true; else schedule(0); }
   function setLive() {
@@ -716,7 +717,7 @@ function startCockpit() {
   }
   function handleError(e) {
     if (e.status === 401 && !tokens().length) { noToken(); return; }
-    if (e.status === 401) { setConn('error'); stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
+    if (e.status === 401) { setConn('error'); asleep = true; stop(); if (!$('#renew').open) $('#renew').showModal(); return; }
     if (rateLimited(e)) {
       const h = e.headers, ra = h && h.get('Retry-After');
       const wait = ra ? Number(ra) || 60 : h && h.get('X-RateLimit-Remaining') === '0' ? Math.max(1, Number(h.get('X-RateLimit-Reset')) - Math.floor(Date.now() / 1000)) : 60;
@@ -2916,7 +2917,7 @@ function startCockpit() {
   }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
-  window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || document.body.dataset.ready) lookNow(); });
+  window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || timer || document.body.dataset.ready) lookNow(); });
   document.addEventListener('visibilitychange', () => {
     if (tokens().length) outbox.pump();
     if (document.visibilityState === 'hidden') keepTyped(); else { drawDone(); if (running || timer) lookNow(); }
@@ -3106,6 +3107,7 @@ function startCockpit() {
     setTokens(tokens().filter((t) => !refused.has(t) && t !== tok).concat(tok));
     $('#r-token').value = '';
     $('#renew').close();
+    asleep = false;
     if (!issues.size || !document.body.dataset.ready) { await start(); return; }
     setConn('idle');
     try { me = (await gh('/user')).data.login; } catch (e) { handleError(e); return; }
@@ -3233,6 +3235,7 @@ function startCockpit() {
   // ---------- Start ----------
   async function start(fresh) {
     stop();
+    asleep = false;
     // "Ready" means: the queues show the data of this start.
     delete document.body.dataset.ready;
     swFrom = Date.now() + SHOW_MS;

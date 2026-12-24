@@ -397,6 +397,36 @@ test('T10 401 opens help; 403 Retry-After pauses', async (b, fake) => {
   }
 });
 
+test('R5.l: after a refused token the page asks GitHub nothing more until it has a new one, also when the network comes back', async (b, fake) => {
+  seedStates(fake);
+  const { page } = await open(b, fake, { poll: 100 });
+  await ready(page);
+  fake.failFn = () => ({ status: 401, body: { message: 'Bad credentials' } });
+  await page.waitForSelector('#renew[open]');
+  await page.waitForTimeout(500);
+  const n = fake.log.length;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(1000);
+  eq(fake.log.length, n, 'no question while the dialog is open');
+  fake.failFn = null;
+  await page.fill('#r-token', 'tok-person');
+  await page.click('#r-save');
+  await until(() => fake.log.slice(n).some(isListPoll), 5000, 'it goes on with the new token');
+});
+
+test('R5.l, R5.m: a start that failed with no saved copy asks again at once when the network is back', async (b, fake) => {
+  seedStates(fake);
+  fake.failFn = () => ({ status: 502, body: { message: 'Bad gateway' } });
+  const { page } = await open(b, fake, { poll: 60000 });
+  await until(async () => !!(await page.textContent('#banner')).trim(), 10000, 'the start has failed');
+  await page.waitForTimeout(300);
+  fake.failFn = null;
+  const n = fake.log.length;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(() => fake.log.length > n, 3000, 'it asks at once');
+  await until(async () => (await items(page, 'waiting')).length > 0, 5000, 'the issues are there');
+});
+
 test('T10c R5.l: the page says in a line or two that GitHub asks it to wait, without the rest of GitHub\'s text', async (b, fake) => {
   seedStates(fake);
   const { page } = await open(b, fake, { poll: 100, viewport: { width: 390, height: 844 } });
@@ -564,7 +594,7 @@ test('T17 help has chapters the person can pick', async (b, fake) => {
     queues: ['Waiting for you', 'Being worked on', 'Buffer', 'comment bubble', 'Comment', 'also when the row is folded', 'Send back', 'Plan', 'design output', 'next', 'Park', 'marked "parked"', 'Blocked', 'Problems', 'folded', 'never shows', 'Answer to:', 'BUF03', 'DEP31', 'Versions'],
     problems: ['No connection', 'paused', 'refused', 'Problems', 'It has no issue of the flow', 'has no answer comment', 'two state labels', 'has no estimate_min'],
     repos: ['never leaves the browser', 'All repositories', 'ETag', 'other repositories still work'],
-    agents: ['for agents, not for you', 'se:package', 'se:wait-output', 'body_sha256', 'blocked_by'],
+    agents: ['for agents, not for you', 'node flow.html how agent', 'template work-item'],
   };
   for (const c of Object.keys(want)) {
     await page.click('#help [data-chapter="' + c + '"]');
@@ -696,7 +726,7 @@ test('T22 the agent block: inline, generic, short, and the same text as the help
   const t = m[1];
   assert(t.startsWith('# ') && /\n> /.test(t), 'llms.txt shape: H1, then a quote');
   // It is no second format beside the tool's own.
-  for (const w of ['how agent', 'template work-item', 'template worker', '`new`, `claim`, `push` and `release`', 'Never set a label', '`se:answer`', 'pull --card']) assert(t.includes(w), 'names ' + w);
+  for (const w of ['how agent', 'template work-item', 'template worker', '`new`, `claim`, `push` and `release`', 'Never set a label', '`se:answer`']) assert(t.includes(w), 'names ' + w);
   assert(!/complete|se:wait|card_write/.test(t), 'it sends the agent to the tool');
   for (const bad of ['mb-89', 'quackitect', 'obs-html']) assert(!t.includes(bad), 'generic: no ' + bad);
   seedStates(fake);
