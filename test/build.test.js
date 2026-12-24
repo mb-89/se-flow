@@ -74,3 +74,16 @@ test('R9.a: the file alone in an empty folder gives its help in node, and leaves
   assert.match(r.stdout, /node flow\.html <command>[^]*\n  moves <issue> /);
   assert.deepStrictEqual(fs.readdirSync(dir), ['flow.html']);
 });
+
+test('R9.b: the values of the look stand in tokens.css only, each is read, and the build puts them into the page', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'page', f), 'utf8');
+  const [tokens, look, page] = ['tokens.css', 'look.css', 'index.html'].map(read);
+  assert.deepStrictEqual(look.replace(/\/\*[\s\S]*?\*\//g, '').match(/#[0-9a-f]{3,8}\b(?=[;, )])|\b(?:rgba?|hsl|light-dark|color-mix)\(/g), null, 'look.css holds no colour of its own');
+  const names = [...tokens.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]);
+  const all = tokens + look + page + read('dictate.js');
+  assert.deepStrictEqual(names.filter((n) => !new RegExp('var\\(' + n + '[,)]').test(all)), [], 'each value is read');
+  const own = new Set([...all.matchAll(/(--[\w-]+):/g)].map((m) => m[1]));
+  assert.deepStrictEqual([...new Set([...look.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((n) => !own.has(n)), [], 'and each name that look.css reads is there');
+  const built = fs.readFileSync(BUILT, 'utf8');
+  assert.ok(built.includes('--signal: light-dark(') && !built.includes('<!--LOOK-->'), 'the built page has them');
+});

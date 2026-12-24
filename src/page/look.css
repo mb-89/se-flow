@@ -1,0 +1,209 @@
+/* The look of the cockpit, "Signal": colours, type and forms. No values here: they stand in tokens.css. The layout stands in
+   index.html, before it. Orange means one thing: this waits for you. The flow page (#docs) has a look of its own, so the
+   rules for bare elements leave it out. */
+body { font: var(--plain) var(--text-base)/var(--leading) var(--font-ui); }
+:is(b, strong):where(:not(#docs *)) { font-weight: var(--strong); }
+a:where(:not(#docs *)) { color: var(--accent); text-underline-offset: var(--underline); text-decoration-thickness: var(--hair); }
+a:where(:not(#docs *)):hover { text-decoration-thickness: var(--ring); }
+::selection { background: var(--accent-soft); color: var(--fg); }
+:is(button, summary, a, input, textarea, select, [tabindex]):where(:not(#docs *)):focus-visible, .row-acts button:focus-visible { outline: var(--ring) solid var(--accent); outline-offset: var(--ring); }
+code:where(:not(#docs *)) { font: var(--text-sm) var(--font-mono); background: var(--raised); border-radius: var(--round-chip); padding: 0 var(--space-1); }
+
+/* Frame */
+body > header { background: var(--surface); }
+header .version { font: var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; }
+#tabs { padding-bottom: var(--space-2); }
+#tabs button { border: var(--hair) solid transparent; border-radius: var(--round-control); font-weight: var(--strong); }
+#tabs button:hover { background: var(--hover); color: var(--fg); }
+#tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+
+/* What you can press: one shape, a foot, and four states. */
+.buttons button, dialog button, #where > summary, #menu > summary, .where-body button, #statistics button,
+.rd-head button, .rd-more :is(button, a), .bubble .bubble-close, button.dictate {
+  background: var(--surface); color: var(--fg); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot);
+  font-weight: var(--strong);
+}
+.buttons button:hover, dialog button:hover, #where > summary:hover, #menu > summary:hover, .where-body button:hover, #statistics button:hover, .rd-head button:hover, .rd-more button:hover, .rd-more a:hover, .bubble .bubble-close:hover, button.dictate:not([aria-pressed="true"]):hover { background: var(--hover); border-color: var(--field); }
+.buttons button:active, dialog button:active, #where > summary:active, #menu > summary:active, .where-body button:active, #statistics button:active, .rd-head button:active, .rd-more button:active, .rd-more a:active, .bubble .bubble-close:active, button.dictate:active { box-shadow: none; translate: 0 var(--hair); }
+#menu > summary { min-height: var(--space-6); padding-inline: var(--space-3); display: flex; align-items: center; }
+:is(#where, #menu)[open] > summary { background: var(--hover); box-shadow: none; }
+button.dictate { border-radius: 50%; color: var(--muted); }
+
+/* The decision */
+.buttons button[data-act="bless"] { background: var(--ok); border-color: var(--ok); color: var(--on-ok); box-shadow: 0 var(--hair) 0 var(--ok-foot); }
+.buttons button[data-act="bless"]:hover { background: var(--ok-hover); border-color: var(--ok-hover); }
+.buttons button[data-act="send-back"] { background: var(--bad-soft); border-color: var(--bad-edge); color: var(--bad); box-shadow: 0 var(--hair) 0 var(--bad-edge); }
+.buttons button[data-act="send-back"]:hover { background: var(--bad-tint); border-color: var(--bad); color: var(--bad-hover); }
+.buttons button:is([data-act="park"], [data-act="comment"]) { color: var(--muted); }
+.buttons button:is([data-act="park"], [data-act="comment"]):hover { color: var(--fg); }
+.buttons button[data-act="comment"][aria-expanded="true"], #sw-acts button[data-act="comment"][aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); box-shadow: none; }
+.row-acts button { font-size: var(--text-sm); }
+#sw-acts { gap: var(--space-2); }
+#sw-acts button { min-height: var(--space-6); }
+/* One line of the card: tinted at rest, full when chosen. */
+.ticket details.ln .row-acts button[data-act="bless"] { background: var(--ok-soft); border-color: var(--ok-edge); color: var(--ok); box-shadow: 0 var(--hair) 0 var(--ok-edge); }
+.ticket details.ln .row-acts button[data-act="bless"]:hover { background: var(--ok-tint); border-color: var(--ok); color: var(--ok-hover); }
+.ticket details.ln .row-acts button[data-act="bless"][aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--on-ok); box-shadow: none; }
+.ticket details.ln .row-acts button[data-act="send-back"] { background: var(--surface); }
+.ticket details.ln .row-acts button[data-act="send-back"]:hover { background: var(--bad-soft); }
+.ticket details.ln .row-acts button[data-act="send-back"][aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: var(--on-bad); box-shadow: none; }
+/* Off: flat, no foot, no colour, still readable. */
+:is(.buttons, .ticket details.ln .row-acts) button:is(:disabled, [aria-disabled="true"], [data-act][aria-disabled="true"]),
+.buttons button[data-act]:is(:disabled, [aria-disabled="true"], [aria-disabled="true"]:hover), #statistics button:disabled { opacity: 1; background: transparent; border: var(--hair) dashed var(--edge); color: var(--muted); box-shadow: none; translate: none; cursor: not-allowed; }
+
+/* Fields */
+.answer-text, .list-find, dialog :is(input, select, textarea) { background: var(--well); border-color: var(--field); border-radius: var(--round-control); padding: var(--space-2); }
+:is(.answer-text, .list-find, dialog :is(input, select, textarea)):hover { border-color: var(--muted); }
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* What floats */
+.where-body, #menu .menu-body, .options-menu, .filter-values, dialog, .bubble, #sw-reason, .t-tip, div.dictate-pop { background: var(--surface); border-color: var(--edge); border-radius: var(--round-float); box-shadow: var(--float); }
+:is(#menu button, #menu a[data-docs]):hover { background: var(--hover); }
+:is(#menu button, #menu a[data-docs]) { border-radius: var(--round-chip); }
+.bubble, #sw-reason { padding: var(--space-3); }
+#sw-reason { top: 100%; }
+.bubble::before, #sw-reason::before { background: var(--surface); border-color: var(--edge); }
+#sw-reason label, .bubble .bubble-head { margin-bottom: var(--space-1); color: var(--fg); font-size: var(--text-sm); font-weight: var(--strong); }
+.options-menu .pill, .filter-values button { background: var(--surface); border-color: var(--edge); border-radius: var(--round-control); }
+.filter-values button { border-radius: 0; }
+:is(.options-menu .pill, .filter-values button):hover { background: var(--hover); }
+.options-menu .pill:is([aria-pressed="true"], [aria-expanded="true"], [data-picked="1"]), .filter-values button[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); }
+
+/* Card: one layer, the bar of what waits, hairlines inside. */
+.sw-bar { padding-block: var(--space-2); }
+#sw-msg:empty { margin: 0; }
+.sw-head .meta { font-size: var(--text-sm); }
+.sw-head h2 { font-size: var(--text-lg); font-weight: var(--heavy); letter-spacing: var(--track-tight); line-height: var(--leading-tight); margin-bottom: var(--space-3); }
+.ticket { background: var(--surface); border: var(--hair) solid var(--line); border-left: var(--bar) solid var(--signal-fill); border-radius: 0 var(--round-control) var(--round-control) 0; padding: var(--space-1) var(--space-4); }
+.ticket details.fold > summary { border-radius: var(--round-chip); padding-block: var(--space-2); }
+.ticket details.fold > summary::marker { color: var(--muted); }
+.ticket details.fold > summary:hover { background: var(--raised); }
+.ticket .section-body > .meta { margin-block: 0 var(--space-2); }
+.sbar { height: var(--space-2); border-radius: var(--round-chip); gap: var(--ring); }
+.sbar > span[style*="width: 0%"] { display: none; }
+.ticket .lines { border-block: var(--hair) solid var(--line); }
+.ticket details.ln > summary { padding: var(--space-2) var(--space-1); }
+.ticket details.ln .fold-btn:hover .ltext { text-decoration: underline; text-underline-offset: var(--underline); }
+.ticket details.ln .lid { font: var(--strong) var(--text-sm)/var(--leading) var(--font-ui); font-variant-numeric: tabular-nums; }
+.ticket details.ln > .detail { padding-left: var(--space-5); }
+.ticket details.ln > .detail p { margin-block: var(--space-2); }
+.ticket details.ln > .detail .parts-head { margin: var(--space-3) 0 0; font-weight: var(--strong); color: var(--muted); font-size: var(--text-sm); }
+.ticket details.ln > .detail .parts-head + p { margin-top: 0; }
+.ticket :is(ul.bls, ol, ul) li::marker { color: var(--muted); }
+:is(.ticket, .reply) pre { background: var(--raised); border-radius: var(--round-control); padding: var(--space-3); }
+:is(.ticket, .reply) pre code { background: none; padding: 0; }
+.replies, .summary { border-radius: var(--round-control); }
+
+/* Tables, the same in the documents: a quiet head on a strong line, hairlines between rows, no lines between columns. */
+:is(.ticket, .reply) :is(th, td) { border-bottom: var(--hair) solid var(--line); padding: var(--space-1) var(--space-3); }
+.versions :is(th, td) { padding-inline: var(--space-2); }
+:is(.ticket, .reply) thead th { border-bottom-color: var(--edge); color: var(--muted); font-size: var(--text-sm); font-weight: var(--strong); white-space: nowrap; }
+:is(.ticket, .reply) tbody tr:hover > td { background: var(--raised); }
+:is(.ticket, .reply) .stacked tr { padding: var(--space-2) 0; border-bottom: var(--hair) solid var(--line); }
+:is(.ticket, .reply) .stacked :is(th, td) { padding: 0; border: 0; }
+:is(.ticket, .reply) .stacked tbody tr:hover > td { background: none; }
+
+/* List */
+#queues { --tint: var(--raised); background: var(--surface); border: var(--hair) solid var(--edge); border-radius: var(--round-control); }
+.list-head { background: var(--surface); border-bottom-color: var(--edge); border-radius: var(--round-control) var(--round-control) 0 0; color: var(--muted); }
+.list-col { font-size: var(--text-sm); }
+.list-col + .list-col, .fold-btn .cell, details.item > summary > .row-acts { border-left-color: transparent; }
+.fold-btn .cell[data-col="rank"] { border-right-color: transparent; color: var(--muted); font-variant-numeric: tabular-nums; }
+.list-col button:hover, .list-options:hover { background: var(--hover); color: var(--fg); }
+.list-options .sign { border-color: var(--edge); background: var(--surface); }
+.queue:not(.bare) > summary { font-size: var(--text-sm); }
+.queue:not(.bare) > summary:hover { background: var(--hover); }
+.queue .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.queue[data-queue="waiting"] { position: relative; }
+.queue[data-queue="waiting"]::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--bar); background: var(--signal-fill); pointer-events: none; }
+.queue[data-queue="waiting"]:not(.bare) > summary { background: var(--signal-soft); color: var(--signal); }
+.queue[data-queue="waiting"] > summary :is(.count, .done), .queue[data-queue="waiting"] > summary::before { color: inherit; }
+.queue[data-queue="waiting"] > summary:hover .name { text-decoration: underline; text-underline-offset: var(--underline); }
+#queues > :last-child > details.item:last-child, #queues > .queue:last-child:not([open]) > summary { border-bottom: 0; border-radius: 0 0 var(--round-control) var(--round-control); }
+details.item > summary:hover { background: var(--raised); }
+details.item[open] > summary { background: var(--raised); }
+details.item[open] > summary:hover { background: var(--hover); }
+details.item[open] > summary .title { font-weight: var(--strong); }
+#queues :is(.row-acts, .bubble) button:focus-visible { outline-offset: var(--ring); }
+#queues .ticket { background: none; border: 0; padding: 0; }
+.flow { font: var(--text-sm)/var(--leading) var(--font-mono); }
+.flow > .zero { color: var(--muted); }
+.list-filtered > span { background: var(--warn-soft); }
+.shares > span { border-radius: var(--round-chip); padding: 0 var(--space-1); font-weight: var(--strong); font-variant-numeric: tabular-nums; }
+.shares > .g { background: var(--ok-soft); } .shares > .y { background: var(--warn-soft); } .shares > .r { background: var(--bad-soft); }
+.shares > :is(.y, .r):not(.zero) { text-decoration: underline var(--ring); text-underline-offset: var(--ring); }
+.shares > .y:not(.zero) { text-decoration-style: dotted; }
+.shares > .zero { background: none; color: var(--muted); font-weight: var(--plain); }
+.attrs { font-size: var(--text-sm); }
+
+/* Plan */
+/* The totals and the marks: one key each, cut by hairlines. */
+.rd-totals, #road .rd-marks { width: fit-content; max-width: 100%; margin-inline: auto; background: var(--surface); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot); }
+#road .rd-marks { margin-block: var(--space-2); }
+.rd-totals button, .rd-marks button { border-radius: var(--round-control); }
+:is(.rd-totals, .rd-marks) button + button { position: relative; }
+:is(.rd-totals, .rd-marks) button + button::before { content: ''; position: absolute; inset: var(--space-2) auto var(--space-2) calc(-1 * var(--hair)); border-left: var(--hair) solid var(--line); }
+.rd-totals button { padding-inline: var(--space-4); }
+.rd-marks button { padding-inline: var(--space-2); }
+.rd-totals [data-set="you"] { font-weight: var(--strong); }
+.rd-totals b { font-variant-numeric: tabular-nums; }
+:is(.rd-totals, .rd-marks) button:hover { background: var(--hover); }
+#road .rd-left button[aria-pressed="true"]:not(.rd-line) { background: var(--accent-soft); border-color: var(--accent); }
+.rd-map text { font: var(--strong) var(--text-sm) var(--font-ui); }
+.rd-map .stopper { stroke: var(--field); }
+/* "designed" on the map is a border, not a state: ink, dashed. */
+.rd-map .e-design { stroke: var(--fg); }
+.rd-map .w-design { fill: var(--fg); }
+.rd-map .zones rect { fill: var(--raised); opacity: 1; }
+.rd-border[data-border="design"] { color: var(--fg); }
+/* The marks of what waits. */
+#road .p-built > :is(circle, rect) { fill: var(--signal-fill); stroke: var(--signal-fill); }
+#road :is(.p-provisional, .p-design) > :is(circle, rect), #road .hatch, .rd-map :is(.l-built, .l-provisional) { stroke: var(--signal-fill); }
+.rd-list.road > :is([data-phase="built"], [data-phase="provisional"])::before { border-left-color: var(--signal-fill); }
+.rd-goal { background: var(--surface); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot); }
+.rd-goal:hover { background: var(--hover); border-color: var(--field); }
+.rd-goal:active { box-shadow: none; translate: 0 var(--hair); }
+.rd-goal b { font: var(--strong) var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; }
+.rd-row { border-radius: var(--round-chip); }
+:is(.rd-row, .rd-done > summary, #plan-all > summary, .rd-item > .rd-all):hover { background: var(--raised); }
+.rd-text b { font-weight: var(--strong); }
+.rd-sub .you { font-weight: var(--strong); }
+.rd-more :is(button, a) { border-radius: var(--round-control); }
+.rd-acts a { color: var(--accent); }
+.rd-more .rd-answer { background: var(--signal-fill); border-color: var(--signal-fill); color: var(--on-signal); box-shadow: 0 var(--hair) 0 var(--signal-foot); }
+.rd-more .rd-answer:hover { background: var(--signal-hover); border-color: var(--signal-hover); }
+#road .rd-more :is(button, a):focus-visible { outline-offset: var(--ring); }
+@media (max-width: 899px) { .rd-sheet { background: var(--surface); border: var(--hair) solid var(--edge); border-bottom: 0; border-radius: var(--round-float) var(--round-float) 0 0; box-shadow: var(--float); } }
+
+/* Statistics */
+.arrive { font-size: var(--text-2xl); font-weight: var(--heavy); letter-spacing: var(--track-tight); }
+.pace, .chart-read.cols { font-size: var(--text-sm); }
+.pace { border-block: var(--hair) solid var(--edge); padding-block: var(--space-3); margin-top: var(--space-4); }
+.pace b { font-size: var(--text-xl); font-weight: var(--heavy); letter-spacing: var(--track-tight); }
+#statistics .due { background: var(--surface); border: var(--hair) solid var(--edge); color: var(--bad); font-size: var(--text-sm); margin-top: var(--space-3); }
+#statistics .due:focus-visible { outline-offset: var(--ring); }
+#statistics .names button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+#statistics .stats .row { border-radius: 0; font-weight: var(--plain); box-shadow: none; }
+#statistics .stats .row:not(.still):hover { background: var(--hover); }
+.chart svg:focus-visible { border-radius: var(--round-chip); }
+.t-box { border-radius: var(--round-chip); background: var(--surface); }
+.t-box.t-card:not(.on, :focus-visible) { border-color: var(--fg); }
+.dot { width: var(--mark); height: var(--mark); }
+.dot.y { border-radius: 0; clip-path: var(--triangle); }
+.dot.r { border-radius: 0; }
+
+@media (max-width: 900px) {
+  #sw-acts button { min-height: var(--touch); }
+  .ticket details.ln .row-acts button { min-height: var(--space-6); }
+  .ticket { padding-inline: var(--space-3); }
+  .rd-marks button { padding-inline: var(--space-1); }
+}
+@media (max-width: 600px) {
+  #queues { border-inline: 0; border-radius: 0; }
+  .fold-btn > .cell:first-child::before { left: calc(var(--bar) + var(--ring)); }
+  .shares > span { letter-spacing: var(--track-chip); }
+  .rd-totals button { padding-inline: var(--space-2); }
+  .list-head, #queues > :last-child > details.item:last-child, #queues > .queue:last-child:not([open]) > summary { border-radius: 0; }
+}
+/* A key fades under the mouse only: a change to dark is at once, so no word is unreadable on the way. */
+:is(button, summary, a):where(:not(#docs *)):hover { transition: background var(--quick), border-color var(--quick), color var(--quick); }

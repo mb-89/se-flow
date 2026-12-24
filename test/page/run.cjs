@@ -2451,7 +2451,7 @@ test('T72m on a phone no table of a card scrolls to the side or is cut: the rows
   const word = 'se/internal/a/very/long/path/WithATestNameThatHasNoSpace';
   const rows = (cell, all) => all.map((r) => '<tr>' + r.map((c) => '<' + cell + '>' + c + '</' + cell + '>').join('') + '</tr>').join('');
   const tableOf = (head, ...body) => '<table><thead>' + rows('th', [head]) + '</thead><tbody>' + rows('td', body) + '</tbody></table>';
-  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file.', '']);
+  const wide = tableOf(['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], ['OP1', 'Which way?', 'It has <code>' + word + '</code>.', 'decision', '<code>' + word + '</code>', 'The first way, for it needs no new file and no new test.', '']);
   const run = tableOf(['#', 'At', 'Share', 'Step', 'For'], ['1', '3 %', '&lt;1 %', '<code>Bash: go test ' + word + '</code>', 'Run the tests of the hub, for the change of its door'], ['2', '40 %', '18 %', '<code>Read: ' + word + '</code>', '']), two = tableOf(['Path', 'What'], [word, 'a file']), small = tableOf(['A', 'B'], ['1', '2']);
   const rowsOf = tableOf(['ID', 'Question', 'Met', '!', 'Evidence'], ['O1', 'Is it one thing?', 'yes', '', 'It is.'], ['O2', 'Which checks show it is done?', 'partly', '', 'the check <code>' + word + '</code> passes, and ' + word]);
   fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<ol><li>One.</li></ol>' + H(2, 'Decisions') + rowsOf + wide + run + two + small });
@@ -4271,6 +4271,8 @@ test('R5.l, R5.m: the last reply to an answer got lost, and the flow has asked a
     eq(fake.issues.get(1).labels.includes('se:wait-input'), true, 'the question stands: ' + fake.issues.get(1).labels.join());
     eq(fake.issues.get(1).labels.includes('se:input-blessed'), half, 'no second yes');
     if (half) fake.change(1, (i) => { i.labels = i.labels.filter((l) => l !== 'se:input-blessed'); });
+    // The start sets its own time for the next look: an event before its end would bring none.
+    await page.waitForSelector('body[data-ready="1"][data-conn="live"]');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await until(async () => (await items(page, 'waiting')).includes(1), 5000, 'and it is seen');
     await ctx.close();
@@ -7965,6 +7967,28 @@ test('R5.x: while GitHub wants the page to wait the Plan asks nothing, and then 
   }
 });
 
+test('R5.x: a map without width is not drawn and is no error; it draws once it has one, with what came meanwhile', async (b, fake) => {
+  onRoad(fake, 1, 'AB1.1 One', 'built');
+  const { page, errors } = await onPlan(b, fake);
+  await wholePlan(page).catch(() => {});
+  await page.evaluate(() => { document.querySelector('main').style.display = 'none'; });
+  onRoad(fake, 2, 'CD1.1 Two', 'design');
+  const n = await polls(page);
+  await until(async () => (await polls(page)) > n + 3, 5000, 'polls while it is off the screen');
+  eq(await linesOf(page), 'AB', 'nothing is drawn');
+  await page.evaluate(() => { document.querySelector('main').style.display = ''; });
+  await until(async () => (await linesOf(page)) === 'AB CD', 5000, 'the new line');
+  eq(await page.$$eval('.rd-map .edge-word', (l) => l.map((x) => x.textContent).join()), 'built,designed', 'and the words of the borders');
+  // A start on the Plan, with the page off the screen.
+  const next = await open(b, fake, { view: 'plan', viewport: THUMB, touch: true, init: () => document.addEventListener('DOMContentLoaded', () => { document.querySelector('main').style.display = 'none'; }) });
+  await ready(next.page);
+  await until(async () => (await polls(next.page)) > 2, 5000, 'polls off the screen');
+  await next.page.evaluate(() => { document.querySelector('main').style.display = ''; });
+  await until(async () => (await next.page.$$('.rd-map .edge-word')).length === 2, 5000, 'the map after such a start');
+  errors.push(...next.errors);
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.x: a done issue stays on its line, also where the ID stands only in its text', async (b, fake) => {
   for (let n = 1; n <= 6; n += 1) onRoad(fake, n, 'Write part ' + n, 'none', { body: '---\nid: AB' + n + '\nestimate_min: 10\n---\n' });
   branch(fake, 'CD', 11, 4, 'none');
@@ -8087,6 +8111,61 @@ test('R5.x: each button of the Plan is 44 px or more, nothing scrolls to the sid
     await tap('.rd-sheet [aria-label="Close"]');
     await tap('#plan-all > summary');
     await look('All issues');
+    await ctx.close();
+  }
+});
+
+// The look (SPEC R5.d): every word of the page can be read, in light and dark, also on a button that is off. A word in the map stands on the
+// mark before it; while a line is picked, the marks of the others are dim, and that is how it shows.
+const faint = (page) => page.evaluate(() => {
+  const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const light = (c) => { const [r, gr, bl] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * gr + 0.0722 * bl; };
+  const up = (e) => { const l = []; for (let x = e; x; x = x.parentElement) l.push(getComputedStyle(x)); return l; };
+  const out = [];
+  let seen = 0;
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.closest('script, style, .picked .stop:not(.on)') || !e.checkVisibility({ visibilityProperty: true }) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())) continue;
+    seen += 1;
+    const mark = e.closest('.stop') && [...e.closest('.stop').querySelectorAll('rect, circle')].map((x) => getComputedStyle(x).fill).filter((f) => f !== 'none').pop();
+    const way = up(e), ground = way.map((c) => rgba(c.backgroundColor)).reverse().concat(mark ? [rgba(mark)] : []).reduce((b, a) => over(a, b), rgba('Canvas'));
+    const ink = rgba(e.closest('svg') ? way[0].fill : way[0].color);
+    ink[3] *= way.reduce((n, c) => n * c.opacity, 1);
+    const [x, y] = [light(over(ink, ground)), light(ground)].sort((a, b) => b - a), ratio = (x + 0.05) / (y + 0.05);
+    if (ratio < 4.5) out.push(e.tagName + ' "' + e.textContent.trim().slice(0, 30) + '" ' + ratio.toFixed(2));
+  }
+  return seen ? [...new Set(out)] : ['no word was measured'];
+});
+test('R5.d: each tab can be read in light and dark: the contrast of each word is 4.5 to 1 or more; the page asks no other host', async (b, fake) => {
+  seedTable(fake);
+  // An output that holds up many has its number on a filled mark.
+  for (let n = 30; n < 42; n += 1) fake.add({ number: n, title: 'MOD' + n + ' Behind', blockedBy: [2] });
+  inGit(fake, growing(6));
+  for (const scheme of ['light', 'dark']) {
+    const { page, ctx, outside } = await inTable(b, { ...fake, add: () => {} }, { viewport: { width: 360, height: 780 } });
+    await page.emulateMedia({ colorScheme: scheme });
+    const look = async (what) => { await drawn(page); eq((await faint(page)).join('; '), '', what + ', ' + scheme); };
+    await look('List');
+    await page.click('[data-item="2"] [data-act="comment"]');
+    await look('a comment');
+    await pickIn(page, 'group', 'ER1');
+    await menuShut(page);
+    await look('the filtered list');
+    await openItem(page, 2);
+    await look('an open issue');
+    for (const tab of ['mvp', 'plan', 'statistics']) {
+      await page.click('#tabs [data-tab="' + tab + '"]');
+      if (tab === 'mvp') await page.waitForSelector('#sw-body .ticket');
+      if (tab === 'plan') { await page.waitForSelector('.p-built text'); await look('the map'); await page.click('.rd-line', { position: { x: 20, y: 10 } }); await look('a line of the plan'); await page.click('.rd-sheet [aria-label="Close"]'); await page.click('#plan-all > summary'); }
+      if (tab === 'statistics') await updated(page);
+      await look(tab);
+    }
+    await page.click('#menu > summary');
+    await look('the menu');
+    await page.click('#menu [data-action="settings"]');
+    await look('the settings');
+    eq(outside.join(), '', 'no other host');
     await ctx.close();
   }
 });
