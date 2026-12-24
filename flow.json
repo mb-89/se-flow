@@ -1125,6 +1125,113 @@
         ]
       ]
     },
+    "alone": {
+      "nodes": [
+        {
+          "id": "started",
+          "label": "You are the one agent of a project that has no GitHub issues",
+          "kind": "end",
+          "new": true
+        },
+        {
+          "id": "asked",
+          "label": "Did the person ask for something that is no issue yet?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "put_in",
+          "label": "Put it in as an issue",
+          "new": true
+        },
+        {
+          "id": "next",
+          "label": "Ask for the next issue: is there one?",
+          "kind": "decision",
+          "new": true
+        },
+        {
+          "id": "nothing",
+          "label": "Tell the person that nothing is left for you, and what waits for them; then end",
+          "new": true
+        },
+        {
+          "id": "claim",
+          "label": "Claim it",
+          "new": true
+        },
+        {
+          "id": "work",
+          "label": "Work it: a design is text only, a build is commits and text",
+          "new": true
+        },
+        {
+          "id": "check",
+          "label": "Check the text",
+          "new": true
+        },
+        {
+          "id": "hand_in",
+          "label": "Hand it in, or give it back",
+          "new": true
+        },
+        {
+          "id": "tell",
+          "label": "Tell the person what waits for them now",
+          "new": true
+        }
+      ],
+      "edges": [
+        [
+          "started",
+          "asked"
+        ],
+        [
+          "asked",
+          "put_in",
+          "yes"
+        ],
+        [
+          "asked",
+          "next",
+          "no"
+        ],
+        [
+          "put_in",
+          "next"
+        ],
+        [
+          "next",
+          "nothing",
+          "no"
+        ],
+        [
+          "next",
+          "claim",
+          "yes"
+        ],
+        [
+          "claim",
+          "work"
+        ],
+        [
+          "work",
+          "check"
+        ],
+        [
+          "check",
+          "hand_in"
+        ],
+        [
+          "hand_in",
+          "tell"
+        ],
+        [
+          "tell",
+          "next"
+        ]
+      ]
+    },
     "integrator": {
       "nodes": [
         {

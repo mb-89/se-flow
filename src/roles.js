@@ -21,19 +21,21 @@ const session = (name) => `mcp__claude-code-remote__${name}`;
 const integrators = `${session('list_sessions')} with limit 100, and on with after_id while has_more, by the whole title integrator <owner>/<name> (capitals do not count). Dead: archived, failed, or in its row session_status running with connection_status disconnected. Any other lives, however old its updated_at`;
 
 // Each step of each procedure: (settings, the role that asks) -> the detail that goes after the label, or ''.
+// Whether a role calls the tools of the MCP server; else it types the commands.
+const byTool = (values, role) => !!STOPS[role] && values.connection !== 'none';
 const steps = {
   // The whole way of a card, for the drawing: no role follows it by itself, so its steps need no more words.
   overview: Object.fromEntries(def.procedures.overview.nodes.map((n) => [n.id, () => ''])),
   put: {
     s: () => '',
-    template: (v, role) => (STOPS[role] ? tool('template') : `${flow} template <kind>`),
-    fill: (v, role) => (STOPS[role] ? tool('new') : `${flow} new <kind> <file>`),
+    template: (v, role) => (byTool(v, role) ? tool('template') : `${flow} template <kind>`),
+    fill: (v, role) => (byTool(v, role) ? tool('new') : `${flow} new <kind> <file>`),
     fits: () => '',
     refuse: () => 'fix every field it names, then fill again',
     kind: () => '',
     milestone: () => `an issue labelled ${def.github.milestone}; its dependencies are what it waits for`,
     fits_open: () => 'an open card of its subject, which a worker will still start; the person\'s new work goes on with the template',
-    attach: (v, role) => (STOPS[role] ? `${tool('new')} with attach` : `${flow} new --attach <card> <file>`),
+    attach: (v, role) => (byTool(v, role) ? `${tool('new')} with attach` : `${flow} new --attach <card> <file>`),
     linked: () => 'a milestone or a card depends on it',
     trivial: () => 'design_trivial and implementation_trivial are true, and row O3 says why; the person\'s own card is none',
     backlog: () => `label ${def.states.find((s) => s.id === 'backlog').labels[0]}; only a person plans it out`,
@@ -55,6 +57,19 @@ const steps = {
     work: () => `${tool('template')} with kind worker says how you work it, and with kind work-item gives the format; ${tool('moves')} says where it stands; ${tool('check')} with your file and the card names everything the push would refuse; the answer of ${tool('claim')} has the text of the card, its comments, which keep the choices of an earlier hand-in, the chapters to deliver, and for a provisional build what that means: you decide its open points, and the person reviews them with the result; ${tool('pull')} with a card gives the same of any card later: ask GitHub for neither`,
     hand_in: () => `${tool('push')} with the file of the whole text: it checks it, and opens a build's pull request; a stop says why on the card and gives your claim up: ${tool('release')} with why`,
     report: () => `${session('send_message')} to the integrator's session`,
+  },
+  // The one agent of a project that has no connection to GitHub (SPEC R10.f): it types commands, and nobody starts or watches it.
+  alone: {
+    started: () => `each step is a command you type in the project. Its issues are files in a folder beside it: read and write them only with the tool. Push nothing to a remote, and ask no other service. The person answers on their page, which node flow.html local gives them, and never through you`,
+    asked: () => '',
+    put_in: () => 'follow the procedure put below. It is to be worked now: name a milestone with --plan <number>, and the issue is ready at once. None there? node flow.html new milestone <file> makes one. Without --plan it waits in the backlog',
+    next: () => `${flow} pull --as agent --json: "next" is the issue, or null`,
+    nothing: () => `${flow} waiting names what waits for them; ${flow} help <number> says what keeps an issue back`,
+    claim: () => `${flow} claim <number> --json: the answer has its text, its comments and the chapters to deliver, and for a build its branch: git switch <branch>`,
+    work: () => `${flow} template worker says how, and ${flow} template work-item gives the format; write the whole new text into a file outside the project`,
+    check: () => `${flow} check <file> --card <number>: fix each gap it names, and check again`,
+    hand_in: () => `${flow} push <number> <file>; a build is committed on its branch before. Then git switch back to the base branch (runner_base). You cannot go on? ${flow} release <number> --why "<why>"; a build that needs a word of the person: --asks "<question, then your proposal>"`,
+    tell: () => 'one or two sentences, with the ID and the number of the issue: what waits for them on the page',
   },
   integrator: {
     started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode. You work no card and use no shell. ${noShell}`,
@@ -163,9 +178,10 @@ const BY_HAND = {
 const OLD = { 'loop-runner': 'dispatcher' };
 
 // The procedures a role follows: the one named like the role, and `put` for the roles that create cards.
-function proceduresOf(role) {
+function proceduresOf(role, values = {}) {
   const out = [];
-  if (def.procedures[role]) out.push(role);
+  if (role === 'agent' && values.connection === 'none') out.push('alone');
+  else if (def.procedures[role]) out.push(role);
   const creators = new Set(def.transitions.filter((t) => t.act === 'create').flatMap((t) => t.by));
   if (creators.has(role) && !out.includes('put')) out.push('put');
   return out;
@@ -181,10 +197,12 @@ function how(role, values, repo = '<owner>/<name>') {
   if (!def.roles[role]) {
     throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: ${flow} how ${role === 'worker' ? 'agent, which is the name for a worker' : '<role>'}`);
   }
+  const alone = values.connection === 'none';
+  if (alone && !['agent', 'person'].includes(role)) throw new Error(`the ${role} works on GitHub, and this project has no connection to it (connection: none); expected the agent, for one works here; remedy: ${flow} how agent`);
   const fill = (t) => t.split('<owner>/<name>').join(repo);
-  const procedures = proceduresOf(role).map((name) => ({ name, steps: walk(name, values, role).map(fill) }));
+  const procedures = proceduresOf(role, values).map((name) => ({ name, steps: walk(name, values, role).map((t) => fill(withBase(t, values))) }));
   const queues = Object.entries(def.pull).filter(([, q]) => q.by.includes(role))
-    .map(([name, q]) => `${STOPS[role] ? tool('pull') : `${flow} pull --as ${role}`}${name === Object.keys(def.pull).find((n) => def.pull[n].by.includes(role)) ? '' : ' --queue ' + name}: ${q.takes || q.gives || name}`);
+    .map(([name, q]) => `${byTool(values, role) ? tool('pull') : `${flow} pull --as ${role}`}${name === Object.keys(def.pull).find((n) => def.pull[n].by.includes(role)) ? '' : ' --queue ' + name}: ${q.takes || q.gives || name}`);
   const moves = [];
   const seen = new Set();
   for (const t of def.transitions) {
@@ -197,19 +215,19 @@ function how(role, values, repo = '<owner>/<name>') {
   const word = role === 'agent' ? /\bworker/i : new RegExp('\\b' + role.replace('-', '[- ]'), 'i');
   const named = [];
   for (const [name, p] of Object.entries(def.procedures)) {
-    if (name === role) continue;
+    if (name === role || name === 'alone' || alone) continue;
     for (const n of p.nodes) if (word.test(n.label)) named.push(`${name}: ${n.label}`);
   }
   for (const t of def.transitions) if (t.git && word.test(t.git)) named.push(`${t.act} (${[].concat(t.from).join(', ')} -> ${t.to}): ${withBase(t.git, values)}`);
   const marks = Object.entries(def.marks).filter(([, m]) => m.by.includes(role)).map(([id, m]) => `${id} (${m.label}): ${m.means}`);
   const prompts = (PROMPTS_OF[role] || []).map(([title, id]) => ({ title, text: PROMPTS[id](repo) }));
-  const refused = (STOPS[role] || []).map(([what, then]) => `${what}: ${then}`);
-  return { role, means: def.roles[role], procedures, queues, moves, marks, named, prompts, refused };
+  const refused = (alone ? [] : STOPS[role] || []).map(([what, then]) => `${what}: ${then}`);
+  return { role, means: alone && role === 'agent' ? 'the one agent of this project: it works its issues one after the other, and the person blesses' : def.roles[role], procedures, queues, moves, marks, named, prompts, refused };
 }
 
 function text(h) {
   const out = [`${h.role}: ${h.means}.`];
-  if (STOPS[h.role]) out.push('', GOES_ON);
+  if (h.refused.length) out.push('', GOES_ON);
   for (const p of h.procedures) out.push('', `Procedure ${p.name}:`, ...p.steps.map((s) => '  ' + s));
   if (h.queues.length) out.push('', 'Pull:', ...h.queues.map((s) => '  ' + s));
   if (h.moves.length) out.push('', 'Moves you may make:', ...h.moves.map((s) => '  ' + s));
@@ -218,7 +236,7 @@ function text(h) {
   for (const p of h.prompts || []) out.push('', `${p.title}:`, '', ...p.text.split('\n').map((l) => '    ' + l));
   if (h.refused.length) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
   if ((h.commands || []).length) out.push('', 'The tools of these steps, as the commands people type:', ...h.commands.map((s) => '  ' + s));
-  else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} help <card>, ${flow} settings.`);
+  else if (!h.refused.length) out.push('', `Ask more: ${flow} moves <card>, ${flow} help <card>, ${flow} settings.`);
   return out.join('\n');
 }
 

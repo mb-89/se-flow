@@ -1,12 +1,10 @@
 // `local --check <command>` (SPEC R10.d, R10.f): the program of a project without GitHub issues. The issues are text files in a folder beside the project.
 // It gives the page the way to them, on this machine alone, and it checks and merges what has its yes. It runs until somebody ends it.
-const path = require('path');
 const act = require('../node/act.js');
-const project = require('../node/project.js');
 const store = require('../store/store.js');
 const { folder } = require('../node/local/folder.js');
 const { serve } = require('../node/local/program.js');
-const { none } = require('../node/local/none.js');
+const { here } = require('../node/local/here.js');
 const { flow } = require('../node/local/index.js');
 
 // Always the same address, for a browser keeps what belongs to a page by its address.
@@ -17,19 +15,20 @@ const AGAIN_MS = 5 * 60000;
 module.exports = {
   name: 'local',
   async run(args) {
-    const a = act.parse(args, { check: 'command', folder: 'folder', port: 'number', once: true });
+    const a = act.parse(args, { check: 'command', port: 'number', once: true });
     // Who has the address answers as the person, so no agent starts it.
-    act.roleOf({ as: 'person' });
+    const who = act.notAPerson(process.env);
+    if (who) throw new Error(`local: this runs in ${who}, and who has the address answers as the person; expected a person at their own terminal; remedy: ask the person to start it`);
     if (!a.check) throw new Error('local: no check is named, and nothing goes into the base unchecked; expected the command that tests the project; remedy: node flow.html local --check "npm test"');
     const port = a.port === undefined ? PORT : Number(a.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`local: --port is "${a.port}"; expected a number up to 65535; remedy: leave it out, or give one like ${PORT}`);
     // Git works in the folders that the tool names, and reaches no other machine.
     for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete process.env[k];
     process.env.GIT_ALLOW_PROTOCOL = 'file';
-    const { root, values } = project.effective();
-    // Beside the project, not in it: no commit takes the issues along, and no branch has other ones.
-    const at = path.resolve(a.folder || `${root}.issues`);
-    const connection = none({ dir: root, folder: at, check: a.check, base: values.runner_base });
+    const project = here();
+    if (!project) throw new Error('local: the settings of this project do not say that it works without GitHub issues; expected the line "connection: none"; remedy: write it into flow.yaml at the top of the project, and commit it');
+    const { folder: at, values } = project;
+    const connection = project.connection({ dir: project.root, folder: at, check: a.check, base: project.base });
     const own = store.open(folder(at), { from: 'program' });
     // Also where its window is closed: a check that runs goes with the program.
     const stopped = new Promise((ok) => { for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, ok); }).then(() => { connection.close(); });

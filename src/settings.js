@@ -41,12 +41,16 @@ const PROJECT = [
   { id: 'records', value: '', does: "The project's decision records: Markdown files, separated by spaces (SE: ch5/i2/records.md). A record is a heading ### DEC-<id> with a bullet Applies to. A design then names each record that applies to it, as kept or replaced. Empty: no design is asked." },
   { id: 'agent_setup', value: '', does: "A script the runner runs before the agent, as sh <checkout>/<script> <checkout> (SE: tools/cloud-setup.sh). Empty: nothing runs." },
 ];
+// What stands between the tool and the issues: only the project's file says it, no variable of a workflow.
+const CONNECTION = [
+  { id: 'connection', value: 'github', does: 'On trial. none: the project has no GitHub issues. Its issues are text files in a folder beside it, nothing leaves the machine, and node flow.html local checks and merges.' },
+];
 const PATHS = PROJECT.map((x) => x.id);
 // The paths of a setting that names several.
 const filesOf = (value) => String(value || '').split(/\s+/).filter(Boolean);
 
 // Every setting: flow.json's, the runner's and the project's, each { id, value, does }.
-const all = () => def.settings.concat(RUNNER, PROJECT);
+const all = () => def.settings.concat(RUNNER, PROJECT, CONNECTION);
 
 // The default weights: the `order` setting is "the weights in section 5", the terms of flow.json's work order. The order of
 // the person's queue has none (src/order.js).
@@ -94,6 +98,7 @@ function check(id, value, dflt) {
     throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected text like the default "${dflt}"; remedy: write text`);
   }
   if (SWITCHES.includes(id) && !['on', 'off'].includes(value)) throw new Error(`the setting ${id} is ${JSON.stringify(value)}; expected on or off; remedy: write one of the two`);
+  if (id === 'connection' && !['github', 'none'].includes(value)) throw new Error(`the setting connection is ${JSON.stringify(value)}; expected github or none; remedy: write one of the two`);
   if (NARROWED.includes(id) && !['on', 'off'].includes(value.trim())) {
     const slip = filesOf(value).find((p) => !/[/*.]|^!?group:./.test(p));
     if (slip) throw new Error(`the setting ${id} names ${JSON.stringify(slip)}; expected on, off, or paths and groups with spaces between them, like !src/api/ !group:ER1; remedy: write one of these; a folder ends with /`);
@@ -160,6 +165,8 @@ function fromFiles(files) {
   const s = section(se, files);
   const theirs = s.source.deadline === 'default' && deadlineOfSE(se);
   if (theirs) { s.values.deadline = theirs; s.source.deadline = 'se.yaml plan.deadline'; }
+  // Work ahead of the yes needs a shared branch, which only a project on GitHub has yet.
+  if (s.values.connection === 'none') { s.values.provisional = 'off'; s.source.provisional = 'connection: none'; }
   return s;
 }
 

@@ -42,7 +42,11 @@ function flow({ store, connection, settings }) {
     connection.sync(true);
     const request = fresh();
     // Work may come in while the look goes on: before it judges an issue, it takes the branches as they are now.
-    const ask = Object.assign(async (method, path, body) => { if (method === 'GET' && /\/issues\/\d+$/.test(path)) connection.sync(); return request(method, path, body); }, { text: (path) => request('GET', path) });
+    const ask = Object.assign(async (method, path, body) => { 
+      if (method === 'GET' && /\/issues\/\d+$/.test(path)) connection.sync();
+      // What git refuses here is no word of GitHub that the person could act on: the yes stands, and the program says it.
+      try { return await request(method, path, body); } catch (e) { if (/\/(merge|dispatches)$/.test(path) && e.status !== 409) delete e.status; throw e; }
+    }, { text: (path) => request('GET', path) });
     return merge.look({
       repo: repo.full, tree: connection.tree, gh: rest.door(repo.full, '', { api: ask }), request, say, between: (a, b) => `git log ${a}..${b}`,
       // It waits for the end of a check, and looks at the clock now and then.

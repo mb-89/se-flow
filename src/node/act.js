@@ -26,6 +26,7 @@ const github = require('./github-write.js');
 const { paged } = require('./github.js');
 const provisional = require('../provisional.js');
 const engine = require('../engine.js');
+const { here } = require('./local/here.js');
 const { fromComments, sortRefs } = require('../card.js');
 const R = require('../ref.js');
 
@@ -55,6 +56,11 @@ const inSession = (env) => !!(env.CLAUDE_CODE_SESSION_ID || env.CLAUDE_CODE_CHIL
 const notAPerson = (env) => (inSession(env) ? 'a Claude Code session' : env.GITHUB_ACTIONS === 'true' ? 'a GitHub Actions run' : null);
 
 function roleOf(a, env = process.env) {
+  // The person answers on the page: no environment tells their shell from that of an agent for sure.
+  if (here(undefined, env)) {
+    if (a.as && a.as !== 'agent') throw new Error(`this comes from a command, and a command is no ${a.as} here (connection: none); expected the agent; remedy: ${a.as === 'person' ? 'the person makes the move on the page' : 'leave --as out'}`);
+    return 'agent';
+  }
   const who = notAPerson(env);
   const role = a.as || (who ? 'agent' : 'person');
   if (!def.roles[role]) throw new Error(`no role "${role}"; expected one of ${Object.keys(def.roles).join(', ')}; remedy: --as <role>`);
@@ -69,7 +75,8 @@ function roleOf(a, env = process.env) {
 function ownerHere(env = process.env) {
   if (env.GITHUB_ACTIONS === 'true' && env.GITHUB_RUN_ID) return `run:${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT || 1}`;
   const id = String(env.CLAUDE_CODE_REMOTE_SESSION_ID || '').replace(/^cse_/, 'session_') || env.CLAUDE_CODE_SESSION_ID;
-  return id ? `session:${id}` : '';
+  // One agent works where there is no GitHub, and its program may give it no name.
+  return id ? `session:${id}` : here(undefined, env) ? 'session:local' : '';
 }
 
 function readFile(file) {
@@ -130,7 +137,9 @@ async function around(card, act, opts, notes, request, open) {
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.
 async function run(number, act, opts, how = {}) {
   if (['agent', 'person'].includes(opts.role)) mayGoOut(opts.title, opts.text, ...Object.values(opts.notes || {}));
-  const { request, repo } = io(how);
+  const { request, repo, send } = io(how);
+  // A hand-in says how the commits get to where it looks.
+  if (send && opts.built) opts = { ...opts, built: { ...opts.built, send } };
   const open = () => (how.shared || require('./provisional.js').here)(repo.full, opts);
   let card = null;
   let notes = [];

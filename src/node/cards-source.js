@@ -18,6 +18,7 @@ const { lastHour } = require('./calls.js');
 const tokens = require('./token.js');
 const { repoOf } = require('./github-write.js');
 const { ownerHere } = require('./act.js');
+const { here } = require('./local/here.js');
 const { waitingIn } = require('../pull.js');
 
 const FRESH_S = 60;
@@ -36,6 +37,8 @@ function open(opts) {
     return { repo: opts.repo || fixture.repo, api: github.fixtureApi(fixture) };
   }
   const repo = repoOf(opts.repo, process.env, opts.dir).full;
+  const at = here(opts.dir);
+  if (at) return { repo, api: at.client().request };
   const copy = cache.open(repo);
   const by = (copy.get(BY) || {}).data || {};
   const age = Date.now() - copy.at;
@@ -56,7 +59,8 @@ function open(opts) {
 async function cardsFor(opts, src = open(opts)) {
   const { copy } = src;
   const at = copy && copy.fresh ? copy.at : Date.now();
-  const out = await github.read(src.repo, src.api);
+  // Where the issues are at hand, all answers of one plan are of one moment.
+  const out = src.api.whole ? await src.api.whole((api) => github.read(src.repo, api)) : await github.read(src.repo, src.api);
   if (copy) copy.save(at);
   if (copy && !copy.fresh) cache.waiting(src.repo, at, waitingIn(out.plan).map((c) => ({ card: c.ref, state: c.state })));
   return Object.assign(out, { stats: src.stats, save: src.save, age: Math.round((Date.now() - at) / 1000), copied: !!copy && copy.fresh, spared: copy && copy.spared ? spare(copy.spared) : '' });

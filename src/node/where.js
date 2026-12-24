@@ -9,12 +9,13 @@ const B = require('../body.js');
 const { listOf } = require('../template/checks.js');
 const { placeOf } = require('../template/built.js');
 const { ofCheckout } = require('./github-write.js');
+const { here } = require('./local/here.js');
 
 const git = (env, ...args) => { try { return execFileSync('git', ['-C', env.FLOW_PROJECT || '.', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean); } catch (e) { return []; } };
 
 function whereGaps(body, repo, base, env = process.env) {
   if (!ofCheckout(repo, env)) return [];
-  const there = git(env, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', `refs/remotes/origin/${base}`);
+  const there = git(env, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', `${here(env.FLOW_PROJECT, env) ? 'refs/heads' : 'refs/remotes/origin'}/${base}`);
   if (!there.length) return [];
   const files = [...new Set([...there, ...git(env, 'ls-files', '-z', '--full-name', ':/')])];
   const home = repo.toLowerCase();

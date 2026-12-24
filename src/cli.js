@@ -10,8 +10,14 @@ async function main(argv) {
   template.useRecords(() => require('./node/project.js').records());
   // What a command prints names the file as it was run, so a printed command runs as it is printed.
   const { asRun } = require('./node/toolfile.js');
+  // One that cannot be read is the command's to refuse.
+  let none = true;
+  try { none = require('./node/local/here.js').here(); } catch (e) { /* said below */ }
+  const { said } = require('./node/local/words.js');
   for (const to of ['log', 'error']) {
-    const say = console[to];
+    const real = console[to];
+    // A refusal speaks of what the project has.
+    const say = none && to === 'error' ? (...a) => real(...a.map((x) => (typeof x === 'string' ? said(x) : x))) : real;
     console[to] = (...a) => say(...a.map((x) => (typeof x === 'string' ? asRun(x) : x)));
   }
   const [name = 'help', ...rest] = argv;

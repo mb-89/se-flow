@@ -206,6 +206,8 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     const q = new URLSearchParams(query), named = (re) => { const m = re.exec(p); return m && m.slice(1).map(decodeURIComponent); };
     if (!p) return { default_branch: base, allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: false };
     let m;
+    // The program of this machine looks at the outputs all the time, so no agent has work with their merge.
+    if (method === 'GET' && /^actions\/workflows\/[^/]+\/runs$/.test(p)) return { workflow_runs: [{ id: 0, status: 'in_progress', created_at: new Date().toISOString() }] };
     if (tree && /^actions\//.test(p)) { const a = checks(method, p, body); if (a !== undefined) return a; }
     if ((m = named(/^branches\/(.+)$/))) { const sha = commitOf(g, m[0]); if (!sha) throw missing(`the branch ${m[0]}`); return { name: m[0], commit: { sha } }; }
     if (method === 'GET' && (m = named(/^git\/ref\/heads\/(.+)$/))) { const sha = commitOf(g, m[0]); if (!sha) throw missing(`the branch ${m[0]}`); return { ref: `refs/heads/${m[0]}`, object: { sha } }; }

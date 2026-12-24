@@ -6,6 +6,7 @@ const { execFileSync } = require('child_process');
 const door = require('./door.js');
 const { repoAt } = require('./origin.js');
 const { need } = require('./token.js');
+const { here, needs } = require('./local/here.js');
 const { inCloudSession, pushDoor } = require('./push-door.js');
 
 // owner/name of a GitHub remote: the forms of GitHub, and the one of the Git proxy of a cloud session.
@@ -14,6 +15,11 @@ const named = (url) => (/github\.com[/:]([^/]+\/[^/]+?)(\.git)?\/?$/.exec(url) |
 // The repository (SPEC R8.e): --repo, else GITHUB_REPOSITORY, else the remote origin of the project's checkout (`dir`, else
 // FLOW_PROJECT, else the current folder).
 function repoOf(given, env = process.env, dir = env.FLOW_PROJECT || '.') {
+  const at = here(dir, env);
+  if (at) {
+    if (given && given.toLowerCase() !== at.repo.full.toLowerCase()) throw needs(`the repository ${given}`);
+    return at.repo;
+  }
   let r = given || env.GITHUB_REPOSITORY;
   if (!r) {
     try {
@@ -32,6 +38,8 @@ const ofCheckout = (full, env) => { try { return repoOf(null, { FLOW_PROJECT: en
 
 function client(opts = {}) {
   const env = opts.env || process.env;
+  const at = here(env.FLOW_PROJECT || process.env.FLOW_PROJECT, env);
+  if (at) { repoOf(opts.repo, env); return at.client(); }
   const repo = repoOf(opts.repo, env);
   const api = door.github({
     cache: opts.cache, root: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''), fetchImpl: opts.fetch, wait: opts.wait, env,

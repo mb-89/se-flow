@@ -1,0 +1,121 @@
+// The commands of the agent in a project with no connection to GitHub (SPEC R10.i): the whole loop as somebody types it in a plain shell, with the built file.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { tmp } = require('./tmp.js');
+const { command, within, DESIGN, bodyOf } = require('./local-world.js');
+const { WORDS } = require('../src/node/local/words.js');
+const index = require('../src/commands/index.js');
+const roles = require('../src/roles.js');
+const def = require('../flow.json');
+
+const FILE = 'connection: none\nvisible: README.md\n';
+// The agent of the test: a file for each text, and the answer of each command.
+function agentOf(w, env = { COPILOT_CLI: '1' }) {
+  const at = tmp();
+  let n = 0;
+  const run = (...args) => command(w.dir, args, env);
+  return {
+    run, file: (text) => { const f = path.join(at, `${n += 1}.md`); fs.writeFileSync(f, text); return f; },
+    async json(...args) { const r = await run(...args, '--json'); assert.strictEqual(r.code, 0, `${args.join(' ')}: ${r.out}`); return JSON.parse(r.out); },
+    async no(re, ...args) { const r = await run(...args); assert.strictEqual(r.code, 1, `${args.join(' ')}: ${r.out}`); assert.match(r.out, re); assert.match(r.out, /expected .*remedy: /s); },
+  };
+}
+
+test('R10.i: an agent in a plain shell does its whole loop with the commands: put in, claim, design, hand in, build, and again after a no', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  const short = (b) => b.replace(/^where: .*$/m, 'where: [README.md]');
+  const a = agentOf(w), design = short(DESIGN(bodyOf(1)));
+  const m = await a.json('new', 'milestone', a.file('---\ntemplate: milestone\n---\n# M1 First\n'));
+  assert.strictEqual((await a.json('new', 'work-item', a.file(design), '--plan', String(m.number))).number, 2);
+  const { next } = await a.json('pull', '--as', 'agent');
+  assert.deepStrictEqual([next.card.number, next.move.to], [2, 'design']);
+  const claimed = await a.json('claim', '2');
+  assert.deepStrictEqual([claimed.to, claimed.text, claimed.chapters], ['design', design, ['Overview', 'Design']]);
+  assert.strictEqual((await a.json('pull', '--as', 'agent', '--card', '2')).yours, true, 'it knows its own claim, though no variable names the session');
+  await a.json('check', a.file(design), '--card', '2');
+  assert.strictEqual((await a.json('push', '2', a.file(design))).to, 'wait-input');
+  assert.match((await a.run('waiting')).out, /ER1\.1 .*#2/);
+  assert.strictEqual((await a.json('pull', '--as', 'agent')).next, null);
+  await w.page.act(2, 'bless');
+  const build = await a.json('claim', '2');
+  assert.deepStrictEqual([build.to, build.branch], ['build', 'work/ER1.1']);
+  const text = await w.stamp(2, short(bodyOf(1)), 'Built');
+  await a.no(/the branch work\/ER1\.1 holds no work of this build; .*remedy: commit your work on the branch work\/ER1\.1, then push #2 again/s, 'push', '2', a.file(text));
+  w.work(1, { 'README.md': 'one\n' });
+  assert.strictEqual((await a.json('push', '2', a.file(text))).to, 'wait-output');
+  await w.page.act(2, 'send back', { text: 'Shorter.' });
+  assert.match(JSON.stringify((await a.json('claim', '2')).comments), /Shorter\./);
+  assert.strictEqual((await a.json('release', '2', '--why', 'It needs more time.')).to, 'sent-back');
+  await a.json('claim', '2');
+  await a.json('release', '2', '--asks', 'Is one word enough? I propose yes.');
+  assert.match((await w.store.read(2)).comments.pop().body, /Waits for you: Is one word enough\?/);
+}));
+
+test('R10.i: an agent answers a comment of the person, and what it may not do is refused with who may', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.page.request('POST', 'issues/1/comments', { body: 'Why this word?' });
+  const a = agentOf(w);
+  assert.strictEqual((await a.json('reply', '1')).comment, 'Why this word?');
+  assert.deepStrictEqual((await a.json('waiting')).work, { 'local/project': 1 }, 'the look says that a comment waits for an answer');
+  await a.json('reply', '1', '--text', 'It is the shortest one that says it.');
+  assert.deepStrictEqual((await a.json('waiting')).work, {});
+  const was = await w.store.read(1);
+  for (const c of ['bless', 'send-back', 'park', 'urgent']) await a.no(/is an act of the person, and this comes from a command.*the person does it on the page/s, c, '1', ...(c === 'send-back' ? ['--text', 'x'] : []));
+  for (const c of [['push', '1', 'x', '--as', 'person'], ['claim', '1', '--as', 'person'], ['new', 'work-item', 'x', '--as', 'tool']]) await a.no(/this comes from a command, and a command is no (person|tool) here/, ...c.map((x) => (x === 'x' ? a.file(bodyOf(1)) : x)));
+  // Also at a terminal that no variable tells from one of the person.
+  const bare = agentOf(w, {});
+  await bare.no(/an act of the person/, 'bless', '1');
+  assert.deepStrictEqual(await w.store.read(1), was);
+}));
+
+test('R10.i: what needs GitHub says so, starts no program, and asks for no token', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  // A token in the environment changes nothing.
+  const a = agentOf(w, { GH_TOKEN: 'a-token', GITHUB_REPOSITORY: 'o/r' });
+  const names = def.commands.map((c) => c.cmd.split(' ')[0]);
+  const github = names.filter((n) => !index.WITHOUT.includes(n) && !['bless', 'send-back', 'park', 'urgent'].includes(n));
+  assert.ok(github.length > 10);
+  for (let k = 0; k < github.length; k += 4) await Promise.all(github.slice(k, k + 4).map((c) => a.no(new RegExp(`${c} needs GitHub, and this project has no connection to it`), c, '1')));
+  await a.no(/the repository o\/other needs GitHub/, 'pull', '--as', 'agent', '--repo', 'o/other');
+  const { out } = await a.run('help');
+  assert.match(out, /An agent starts with: node \S+ how agent/);
+  for (const n of github) assert.doesNotMatch(out, new RegExp(`^  ${n}\\b`, 'm'));
+  for (const n of index.WITHOUT) assert.match(out, new RegExp(`^  ${n}\\b`, 'm'));
+}));
+
+test('R10.i: the texts for the agent of such a project send it nowhere else, and those of a project on GitHub are as they were', async () => {
+  const worker = require('../src/template/worker.js'), { said } = require('../src/node/local/words.js');
+  const none = { ...require('../src/settings.js').defaults(), connection: 'none' };
+  const how = said(roles.text(roles.how('agent', none, 'local/x')));
+  for (const [name, t] of [['worker', said(worker)], ['how', how]]) {
+    assert.doesNotMatch(t, /git push|pull request|the integrator|send_message|mcp__|mb-89|github\.com/i, name);
+    assert.deepStrictEqual(t.split('\n').filter((l) => /GitHub/.test(l) && !/no GitHub issues/.test(l)), [], name);
+  }
+  // Each text that is said in another way is still there to be said.
+  const { all } = { all: [worker, roles.text(roles.how('agent', none)), require('../src/live.js').gaps(bodyOf(1).replace('| M1 | Does a real session reach the new part, not only a test? | yes | |', '| M1 | Does a real session reach the new part, not only a test? | no | | needs a live session')).join('\n'), require('../src/blockers.js').LINK].join('\n') };
+  for (const [t] of WORDS) assert.ok(all.includes(t), t);
+  assert.throws(() => roles.how('integrator', none), /the integrator works on GitHub.*remedy: node flow\.html how agent/);
+  assert.match(roles.text(roles.how('agent', require('../src/settings.js').defaults())), /Started by the integrator/);
+});
+
+test('R10.f: the setting connection is github or none, and a settings file with a fault never opens the way to GitHub', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': 'connection: maybe\n' }, 'settings');
+  const a = agentOf(w);
+  await a.no(/the setting connection is "maybe"; expected github or none/, 'pull', '--as', 'agent');
+  fs.writeFileSync(path.join(w.dir, 'flow.yaml'), 'connection: none\nno_such: 1\n');
+  for (const c of [['pull', '--as', 'agent'], ['round'], ['claim', '1']]) await a.no(/names the setting "no_such"/, ...c);
+}));
+
+test('R10.h: a worker in another worktree of the project has the same issues', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  const other = path.join(tmp(), 'another-name');
+  w.git('worktree', 'add', '-q', '-b', 'side', other);
+  await w.agent.act(null, 'create', { body: DESIGN(bodyOf(1)) });
+  const r = await command(other, ['moves', '1', '--json'], {});
+  assert.strictEqual(JSON.parse(r.out).state, 'backlog', r.out);
+  assert.ok(!fs.existsSync(`${other}.issues`));
+}));

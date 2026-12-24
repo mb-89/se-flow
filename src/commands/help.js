@@ -8,11 +8,16 @@ function list() {
   const { version, build } = require('../version.js');
   const built = new Set(require('./index.js').map((c) => c.name));
   const lines = [`se-flow ${version}, build ${build}: node flow.html <command>`, ''];
+  const none = !!require('../node/local/here.js').here();
+  if (none) lines.push('This project has no GitHub issues (connection: none). An agent starts with: node flow.html how agent', '');
+  const { WITHOUT } = require('./index.js'), away = [];
   for (const c of def.commands) {
     const name = c.cmd.split(' ')[0];
+    if (none && !WITHOUT.includes(name)) { away.push(name); continue; }
     lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);
   }
-  lines.push('', 'Into the backlog: a person does it on GitHub, with a label and a comment; node flow.html how person says which.',
+  if (none) lines.push('', `Not here: the person blesses, sends back and marks on the page. These need GitHub: ${away.filter((n) => !['bless', 'send-back', 'park', 'urgent'].includes(n)).join(', ')}.`);
+  else lines.push('', 'Into the backlog: a person does it on GitHub, with a label and a comment; node flow.html how person says which.',
     'Into a project: node flow.html setup in its checkout lists each step; setup --write writes the workflows, the labels and the files of the agents.');
   console.log(lines.join('\n'));
   return 0;

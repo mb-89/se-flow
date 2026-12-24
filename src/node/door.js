@@ -144,6 +144,8 @@ const COMMENT = /\/issues\/\d+\/comments$/;
 const LOOK_BACK_MS = 300000;
 function github({ token, root = 'https://api.github.com', cache = null, fetchImpl = https.fetch, wait, say, env }) {
   const stats = { requests: 0, notModified: 0, ms: 0 };
+  // The last lock (SPEC R10.f): whatever command forgot to ask, nothing goes out from a project with no connection.
+  const mayAsk = () => { const { here, needs } = require('./local/here.js'); if (fetchImpl === https.fetch && here()) throw needs('this'); };
   const counted = async (u, i) => {
     stats.requests += 1;
     let r = null;
@@ -156,6 +158,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
     return good ? saved.data : null;
   }
   async function api(method, path, given, keep) {
+    mayAsk();
     const body = method === 'GET' ? given : await outgoing(method, path, given, () => api('GET', path));
     const t0 = Date.now();
     const known = method === 'GET' ? held(path, keep) : null;
@@ -190,6 +193,7 @@ function github({ token, root = 'https://api.github.com', cache = null, fetchImp
   // A text that GitHub keeps on another host, as the log of a job: GitHub answers with its address, which holds for a minute and
   // takes no token.
   api.text = async (path) => {
+    mayAsk();
     const name = `GitHub (GET ${path})`;
     let at = '';
     const first = async (u, i) => { const r = await counted(u, i); at = r.status === 302 ? r.headers.get('location') || '' : ''; return /^https:/.test(at) ? { status: 200, ok: true, headers: r.headers, text: async () => '' } : r; };

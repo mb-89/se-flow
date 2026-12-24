@@ -15,7 +15,9 @@ module.exports = {
   run(args) {
     const a = require('../node/act.js').parse(args, { json: true, worker: true });
     if (a.worker || a._[0] === 'worker') {
-      console.log(withBase(require('../template/worker.js'), project.effective(a.dir).values));
+      const { values } = project.effective(a.dir);
+      const text = withBase(require('../template/worker.js'), values);
+      console.log(values.connection === 'none' ? require('../node/local/words.js').said(text) : text);
       return 0;
     }
     const kind = a._[0];

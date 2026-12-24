@@ -28,6 +28,9 @@ function signIn(env = process.env) {
 
 let asked = null;
 function tokenOf(env = process.env) {
+  // A project with no connection asks for none, and starts no gh.
+  const { here, needs } = require('./local/here.js');
+  if (here(undefined, process.env)) throw needs('this');
   if (inEnv(env)) return inEnv(env);
   // Read before gh answers: a sign-in that changes in between counts as a change.
   const from = signIn(env);

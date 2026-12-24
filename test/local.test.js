@@ -4,84 +4,21 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const net = require('node:net');
 const path = require('node:path');
 const { tmp } = require('./tmp.js');
 const { sh } = require('./actions.js');
-const { DESIGN, bodyOf, start: github } = require('./provisional-world.js');
+const { start: github } = require('./provisional-world.js');
+const { STORES, VALUES, world, within, start, DESIGN, bodyOf } = require('./local-world.js');
 const act = require('../src/node/act.js');
 const reader = require('../src/node/github.js');
 const pull = require('../src/pull.js');
 const { cardOf } = require('../src/acts.js');
 const versions = require('../src/template/versions.js');
-const settings = require('../src/settings.js');
 const store = require('../src/store/store.js');
-const { memory } = require('../src/store/memory.js');
 const { remote } = require('../src/store/remote.js');
 const { folder } = require('../src/node/local/folder.js');
-const { serve } = require('../src/node/local/program.js');
 const { none } = require('../src/node/local/none.js');
 const { flow } = require('../src/node/local/index.js');
-
-// Nothing of a test leaves the machine: a connection to another one fails the test, and so does a program that would make one.
-const left = [];
-const connect = net.Socket.prototype.connect;
-net.Socket.prototype.connect = function (...a) {
-  const o = Array.isArray(a[0]) ? a[0][0] : a[0];
-  if (o && typeof o === 'object' && !o.path && !['127.0.0.1', 'localhost'].includes(o.host)) { left.push(`${o.host}:${o.port}`); throw new Error(`a connection to ${o.host}`); }
-  return connect.apply(this, a);
-};
-const bin = tmp(), asked = path.join(bin, 'asked');
-for (const p of ['gh', 'curl', 'ssh', 'leak']) fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho "${p} $*" >> ${asked}\nexit 1\n`, { mode: 0o755 });
-// Where git would ask GitHub, it starts `leak` instead, and it reaches nothing else but files.
-Object.assign(process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: 'file:ext' });
-for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_REPOSITORY']) delete process.env[k];
-test.afterEach(() => { assert.deepStrictEqual(left.splice(0), []); assert.ok(!fs.existsSync(asked), fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8') : ''); });
-
-const STORES = {
-  memory: async () => { const k = memory(); return { at: (from) => store.open(k, { from }), end: async () => {} }; },
-  folder: async (dir) => {
-    const at = (from) => store.open(folder(dir, { every: 30 }), { from });
-    const program = await serve(at('page'));
-    return { at: (from) => (from === 'page' ? remote(program.address) : at(from)), end: () => program.close() };
-  },
-};
-
-const VALUES = { ...settings.defaults(), visible: 'README.md' };
-// A project with a remote that nobody may ask, its base checked out, and the three doors to the store: the page, a command, the program.
-async function world(kind, { check = 'test ! -e bad.txt', values = VALUES } = {}) {
-  const home = tmp(), dir = path.join(home, 'project'), beside = path.join(home, 'project.issues');
-  sh(['init', '-q', '-b', 'main', dir]);
-  for (const [k, v] of [['user.name', 'p'], ['user.email', 'p@example.com'], ['remote.origin.url', 'https://github.com/o/r.git'], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], [`url.ext::${path.join(bin, 'leak')} .insteadOf`, 'https://github.com/']]) sh(['config', k, v], dir);
-  const w = { from: (from) => s.at(from), dir, beside, git: (...a) => sh(a, dir), said: [] };
-  w.commit = (files, message) => { for (const [f, t] of Object.entries(files)) { if (t == null) fs.rmSync(path.join(dir, f)); else fs.writeFileSync(path.join(dir, f), t); } w.git('add', '-A'); w.git('commit', '-q', '-m', message); };
-  w.commit({ 'README.md': 'the project\n' }, 'base');
-  const s = await STORES[kind](beside);
-  const merger = none({ dir, folder: beside, check });
-  const over = (from, connection) => flow({ store: s.at(from), connection, settings: values });
-  Object.assign(w, { store: s.at('command'), page: over('page', none({ dir })), agent: over('command', none({ dir })), program: over('program', merger) });
-  w.look = async () => { const out = await w.program.look((t) => w.said.push(t)); return { ...out, said: w.said.splice(0).join('\n') }; };
-  w.at = async (n) => { const i = await w.store.read(n); return i.state === 'closed' ? 'closed' : i.labels.filter((l) => l !== 'se:package').sort().join(' '); };
-  w.built = (n, text = bodyOf(n)) => ({ body: text });
-  // An agent works on the branch of its claim, in the project's own checkout, and leaves the base checked out.
-  w.work = (n, files) => { w.git('checkout', '-q', `work/ER1.${n}`); w.commit(files, `Build ${n}`); w.git('checkout', '-q', 'main'); };
-  w.stamp = async (n, text, event) => versions.stamp((await w.store.read(n)).body, text, { date: '2026-12-24', event, by: '', what: 'The work.' });
-  // Up to a build that waits for the person.
-  w.upTo = async (n, files) => {
-    await w.agent.act(null, 'create', { body: DESIGN(bodyOf(n)) });
-    await w.page.act(n, 'plan');
-    await w.agent.act(n, 'pull');
-    await w.agent.act(n, 'push', { body: DESIGN(bodyOf(n)) });
-    await w.page.act(n, 'bless');
-    await w.agent.act(n, 'pull');
-    w.work(n, files);
-    await w.agent.act(n, 'push', { body: await w.stamp(n, bodyOf(n), 'Built') });
-  };
-  w.issue = async (n) => { const i = await w.store.read(n); return { ...i, comments: i.comments.map((c) => c.body), from: i.comments.map((c) => c.from) }; };
-  w.end = async () => { merger.close(); await s.end(); };
-  return w;
-}
-const within = (kind, run, o) => async () => { const w = await world(kind, o); try { await run(w); } finally { await w.end(); } };
 
 // The same script on GitHub: the fake of the other tests, with the acts, the reader and the merge as a project there has them.
 async function onGitHub() {
@@ -499,23 +436,10 @@ test('R10.f: a project without the base branch is refused with the cause', withi
 
 // ---------- the command ----------
 
-// Runs the built file as a person does at their own terminal.
-const { spawn } = require('node:child_process');
-const BUILT = require('./built.js');
-function start(cwd, args, env = {}) {
-  const own = { ...process.env, ...env };
-  for (const k of Object.keys(own)) if (/^CLAUDE|^GITHUB_|^FLOW_|^NODE_TEST_CONTEXT$/.test(k) && !(k in env)) delete own[k];
-  const child = spawn(process.execPath, [BUILT, 'local', ...args], { cwd, env: own });
-  const p = { out: '', child, ended: new Promise((ok) => { child.on('close', ok); }) };
-  for (const x of [child.stdout, child.stderr]) x.on('data', (d) => { p.out += d; });
-  p.says = async (re) => { const end = Date.now() + 15000; while (!re.test(p.out)) { if (Date.now() > end) throw new Error(`it did not say ${re}: ${p.out}`); await new Promise((ok) => { setTimeout(ok, 20); }); } return re.exec(p.out); };
-  return p;
-}
-
 test('R10.d, R10.f: the command gives the page its address, and merges what the person blesses there', within('folder', async (w) => {
-  w.commit({ 'flow.yaml': 'visible: README.md\n' }, 'settings');
+  w.commit({ 'flow.yaml': 'connection: none\nvisible: README.md\n' }, 'settings');
   await w.upTo(1, { 'README.md': 'one\n' });
-  const p = start(w.dir, ['--check', 'test ! -e bad.txt', '--port', '0']);
+  const p = start(w.dir, ['local', '--check', 'test ! -e bad.txt', '--port', '0']);
   try {
     const [, address] = await p.says(/as you do: (http:\S+)/);
     const page = flow({ store: remote(address), connection: none({ dir: w.dir }), settings: VALUES });
@@ -529,10 +453,10 @@ test('R10.d, R10.f: the command gives the page its address, and merges what the 
 }));
 
 test('R10.d: the command starts neither without a check nor in the session of an agent', within('memory', async (w) => {
-  const none_ = start(w.dir, []);
+  const none_ = start(w.dir, ['local']);
   assert.strictEqual(await none_.ended, 1);
   assert.match(none_.out, /no check is named.*expected .*remedy: node \S*flow\.html local --check/);
-  const agent = start(w.dir, ['--check', 'true'], { CLAUDE_CODE_SESSION_ID: 'x' });
+  const agent = start(w.dir, ['local', '--check', 'true'], { CLAUDE_CODE_SESSION_ID: 'x' });
   assert.strictEqual(await agent.ended, 1);
   assert.match(agent.out, /this runs in a Claude Code session, and a person's acts are the person's/);
 }));
@@ -541,11 +465,11 @@ test('R10.d: Ctrl+C, or a window that closes, ends the program with its check', 
   for (const [signal, more] of [['SIGINT', []], ['SIGHUP', []], ['SIGTERM', ['--once']]]) {
     const w = await world('folder');
     try {
-      w.commit({ 'flow.yaml': 'visible: README.md\n' }, 'settings');
+      w.commit({ 'flow.yaml': 'connection: none\nvisible: README.md\n' }, 'settings');
       await w.upTo(1, { 'README.md': 'one\n' });
       await w.page.act(1, 'bless');
       const seen = path.join(w.beside, 'seen');
-      const p = start(w.dir, ['--check', `pwd > "${seen}.new"; mv "${seen}.new" "${seen}"; sleep 30`, '--port', '0', ...more]);
+      const p = start(w.dir, ['local', '--check', `pwd > "${seen}.new"; mv "${seen}.new" "${seen}"; sleep 30`, '--port', '0', ...more]);
       const until = Date.now() + 15000;
       while (!fs.existsSync(seen)) { if (Date.now() > until) throw new Error(p.out); await new Promise((ok) => { setTimeout(ok, 30); }); }
       p.child.kill(signal);
