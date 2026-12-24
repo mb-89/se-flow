@@ -178,11 +178,11 @@ async function runnerPart(v, inputs) {
   ctx.byItself = inputs.ask === ASK;
   if (v.step === 'claim') signedOrNot(ctx, event.hasSignIn(env), ctx.dryRun);
   if (v.step === 'claim') {
-    // The checkout holds every branch; the run starts from the integration branch the settings name.
+    // The checkout holds every branch; the run starts from the base branch the settings name.
     const base = ctx.settings.runner_base;
     if (base && fs.existsSync(path.join(tree, '.git'))) {
       const r = require('child_process').spawnSync('git', ['-C', tree, 'checkout', '-q', base], { encoding: 'utf8' });
-      if (r.status !== 0) throw new Error(`the checkout has no branch ${base} (${(r.stderr || '').trim()}); expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
+      if (r.status !== 0) throw new Error(`the checkout has no branch ${base} (${(r.stderr || '').trim()}); expected the base branch that runner_base names; remedy: fix runner_base in the project's section`);
     }
   } else if (!ctx.given && !fs.existsSync(path.join(ctx.work, 'claim.json'))) {
     ctx.say('No card was claimed: nothing to do.');

@@ -1,4 +1,4 @@
-// `claim <card>`: a worker session claims its card once it runs (SPEC R6.g): A3's act pull,
+// `claim <card>`: a worker session claims its card once it runs (SPEC R6.g): the act pull,
 // as the runner's claim makes it. The card's state moves to design or build; a build gets its branch work/<id>. The
 // integrator never claims for a worker; a worker that loses its claim ends.
 const act = require('../node/act.js');

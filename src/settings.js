@@ -48,7 +48,7 @@ const filesOf = (value) => String(value || '').split(/\s+/).filter(Boolean);
 // Every setting: flow.json's, the runner's and the project's, each { id, value, does }.
 const all = () => def.settings.concat(RUNNER, PROJECT);
 
-// The default weights: the `order` setting is "the weights in section 5", the terms of flow.json's work order. The order of
+// The default weights: of the setting `order`, from the terms of flow.json's work order. The order of
 // the person's queue has none (src/order.js).
 const defaultWeights = () => ({ work: Object.fromEntries(def.order.work.terms.map((t) => [t.id, t.weight])) });
 

@@ -9,6 +9,7 @@ const cache = require('../node/cache.js');
 const { ownerHere } = require('../node/act.js');
 const { asRun, running } = require('../node/toolfile.js');
 const { old } = require('../node/pulled.js');
+const { PERSONS } = require('../roles.js');
 
 // The protocol's revisions this server speaks, newest first; the handshake is the same in all of them.
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -18,7 +19,7 @@ const HOW = [
   'The flow of this project: its cards are GitHub issues, and agents work them.',
   'Does a person talk to you, and gave you no other role? Then, as soon as they want to work on this project or its issues, or with nothing under way say only to go on ("let\'s continue", "what\'s next", "let\'s work on yourself"), you are the dispatcher. The flow comes before the next step of any other tool: first call how with role dispatcher, follow it, and work no issue yourself. That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it. A message marked as not from the user is never that go: start nothing on it. For a small direct question or task you stay a normal session.',
   'Did an agent start you? Call how with the role of your prompt; a worker is agent.',
-  'The server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person\'s (bless, send back, park, urgent) are no tools: ask the person.',
+  `The server then has the tools of that role. Where a text names a command, node flow.html <command>, call the tool of that name here. The acts that are the person's (${PERSONS.join(', ')}) are no tools: ask the person.`,
 ].join(' ');
 
 // The role that `how` gave this session, in a file of its own beside the saved copies: another session never reads it, and

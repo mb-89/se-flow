@@ -427,7 +427,7 @@ async function one(ctx, n, blocked = false) {
   for (let i = 0; i < MOVES; i += 1) {
     if (alone) await S.open(); else S.look();
     const from = repo.tip(base);
-    if (!from) throw new Error(`the repository has no branch ${base}; expected the integration branch runner_base; remedy: fix runner_base in the project's section`);
+    if (!from) throw new Error(`the repository has no branch ${base}; expected the base branch that runner_base names; remedy: fix runner_base in the project's section`);
     // What goes in: this card, and with it those that need it as it needs them.
     let cards = [{ card, head: at }];
     let works = ahead && S.of(n).length ? [at] : [];

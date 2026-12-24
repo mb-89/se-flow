@@ -327,7 +327,7 @@ const ACTS = {
       const fresh = (r) => !!r.existing;
       steps.push({
         method: 'GET', path: `git/ref/heads/${base}`, save: 'base', unless: fresh, ok404: true,
-        stop: (r) => (r.base ? null : refuse(`the repository has no branch ${base}`, 'the integration branch that the setting runner_base names', 'name it in the project\'s settings file (runner_base: <branch>); nothing was written')),
+        stop: (r) => (r.base ? null : refuse(`the repository has no branch ${base}`, 'the base branch that the setting runner_base names', 'name it in the project\'s settings file (runner_base: <branch>); nothing was written')),
       });
       steps.push({ method: 'GET', path: 'git/commits/{base.object.sha}', save: 'head', unless: fresh });
       steps.push({ method: 'POST', path: 'git/commits', body: { message, tree: from('head.tree.sha'), parents: [from('base.object.sha')] }, save: 'first', unless: fresh });

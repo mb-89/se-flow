@@ -21,7 +21,7 @@ function file(text) {
   return f;
 }
 
-test('R3.f, R4.b: the claim and the push of a session take the project\'s integration branch; --base names another', async () => {
+test('R3.f, R4.b: the claim and the push of a session take the project\'s base branch; --base names another', async () => {
   const act = require('../src/node/act.js');
   const kept = { run: act.run, project: process.env.FLOW_PROJECT, log: console.log };
   const dir = tmp();

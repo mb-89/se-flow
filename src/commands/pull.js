@@ -96,7 +96,7 @@ function asks(x) {
 }
 
 function entry(x) {
-  // The model the card's phase starts on (se-flow #27): the runner runs it, the loop runner starts session workers on it.
+  // The model the card's phase starts on (se-flow #27): the runner runs it, and the integrator starts session workers on it.
   const model = x.move.act === 'pull' ? require('../model.js').modelFor(x.card, x.move.to) : null;
   return Object.assign({ card: brief(x.card), move: x.move, ...asks(x), chapters: chapters(x.card, x.move.to), model }, x.keys ? { keys: x.keys } : { tiers: x.tiers, terms: x.terms, size: x.size, score: x.score });
 }

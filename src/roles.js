@@ -6,6 +6,7 @@ const def = require('./definition.js');
 const { FILE, toolName: tool } = require('./manifest.js');
 const { DEV_URL } = require('./parts.js');
 const live = require('./live.js');
+const { INTEGRATOR } = require('./model.js');
 
 const flow = 'node flow.html';
 // How a session runs the flow (SPEC R8.d): its commands are tools, which the server of the project's .mcp.json serves. It pulls the
@@ -40,15 +41,15 @@ const steps = {
     ready: () => `label ${def.github.card}, no state label`,
   },
   dispatcher: {
-    started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
-    talk: () => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page; "with_you" in the answer of ${tool('waiting')} names the steps of the process that are done with them: name the first one, and when they say yes, claim it by its number with ${tool('claim')}, work it with them here as the text of the issue says, and hand it in with ${tool('push')}; ${tool('template')} with kind step gives the format, ${tool('check')} names what the push would refuse, and ${tool('release')} gives it back when they stop; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro`,
+    started: () => `${above}`,
+    talk: () => `${tool('new')} puts a card in, and ${tool('new')} with attach puts a find on an open card that it fits. ${tool('waiting')} lists what waits for the person: they answer it themselves, in the page. "with_you" in the answer of ${tool('waiting')} names the steps of the process that are done with them: name the first one. They say yes? Claim it by its number with ${tool('claim')}, work it with them here as the text of the issue says, and hand it in with ${tool('push')}. ${tool('template')} with kind step gives the format, ${tool('check')} names what the push would refuse, and ${tool('release')} gives it back when they stop. For their retro, ${tool('retro')} counts what went in by the rule and what they changed afterwards`,
     look: () => `${tool('waiting')}. They named other projects too? Give them in "repos"`,
-    work: () => `"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge. Empty means no: then start no integrator and wake none. Issues that wait for the person are no work for an agent. This session may not read the ones in "unseen", so for these the answer is yes: their integrators look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
-    wake: () => `${integrators}. Read on until one lives: ${session('send_message')} "There is work: do a round. Report to me from now on." None on any page? ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source, model opus, permission_mode auto, and the prompt below; for another repository its own name, as "work" writes it, stands in all of these. One that says that there is a newer tool than its own is done too: start a new one, which it replaces. Did the person say something else about its timer? Add it to the message or to the prompt, in their words`,
+    work: () => `"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge. Empty: start and wake no integrator. This session may not read the ones in "unseen", so for these the answer is yes: their integrators look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
+    wake: () => `${integrators}. Read on until one lives: ${session('send_message')} "There is work: do a round. Report to me from now on." None on any page? ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source, model ${INTEGRATOR}, permission_mode auto, and the prompt below; for another repository its own name, as "work" writes it, stands in all of these. One that says that there is a newer tool than its own is done too: start a new one, which it replaces. Did the person say something else about its timer? Add it to the message or to the prompt, in their words`,
     sleep: () => `your last message is this report itself, never a word that it comes; for example: "Started the integrator of <owner>/<name>: 2 issues are ready. 5 issues wait for you in the cockpit: ${DEV_URL}#repos=<owner>/<name>. First PG2.1 <title> (#12): <what it does>. Then PG1.4 <title> (#9): <what it does>.". Or: "Nothing to do for agents in <owner>/<name>. 5 issues wait for you ..." Their number and the first of them are "waiting" and "first" in the answer of ${tool('waiting')}; "says" there is what an issue does: put it in one plain sentence, for they may not know the title. One talk needs the address once: leave it out of your next answers unless asked. They ask what they would say yes to? ${tool('waiting')} with the card gives the text of any issue and its comments: tell its questions and choices from there. You replaced an integrator? Say that they can close the old one. Never wait in a turn for another agent. ${live.DISPATCHER}`,
   },
   agent: {
-    started: () => `the agent file .claude/agents/worker.md starts you, in Auto mode; start no session and make no scheduled task. ${withShell}`,
+    started: () => `start no session and make no scheduled task. ${withShell}`,
     claimed: () => `${tool('claim')}; a worker that loses its claim ends; one that is asked for a second look at designs claims nothing and does what its prompt says, with ${tool('look')}`,
     not_claimed: () => `${session('send_message')} to the integrator's session`,
     sign: () => `${session('send_message')} to the integrator's session: its start check waits for it`,
@@ -57,7 +58,7 @@ const steps = {
     report: () => `${session('send_message')} to the integrator's session`,
   },
   integrator: {
-    started: () => `the agent file .claude/agents/integrator.md starts you, on Opus, effort high, in Auto mode. You work no card and use no shell. ${noShell}`,
+    started: () => `You work no card and use no shell. ${noShell}`,
     twin: (v) => `${integrators}; integrators_per_repo is ${v.integrators_per_repo}. Your prompt names the dead one you replace, if there is one: then its workers are yours, the sessions titled worker <owner>/<name>#<n> that are not archived. Name each to the first round in started, as <n>=<session id>: the round says which of them are done`,
     end_twin: () => `the older ones stay; ${session('send_message')} to the dispatcher`,
     round: () => `${tool('round')}; with lift only when the person asks for more designs. Where the setting provisional is on, call ${tool('provisional')} before each round: it brings the shared branch of provisional work up to date, takes out what the person sent back, and gives each issue the decisions of its commit; tell what it names as in conflict. ${tool('watch')} says how one run goes, when somebody asks`,
@@ -165,6 +166,9 @@ const BY_HAND = {
   plan: () => `link the issue as a dependency of a milestone issue or of another issue, and take the label ${stateLabel('backlog')} away`,
 };
 
+// The acts that only a person does, in words.
+const PERSONS = def.commands.filter((c) => c.reserved).map((c) => c.cmd.split(' ')[0]).map((a) => (def.marks[a] ? `mark ${a}` : a.replace('-', ' ')));
+
 // Older names of roles, still answered.
 const OLD = { 'loop-runner': 'dispatcher' };
 
@@ -228,4 +232,4 @@ function text(h) {
   return out.join('\n');
 }
 
-module.exports = { withBase, steps, walk, how, text, proceduresOf, STOPS, workerPrompt: PROMPTS.worker, lookerPrompt: PROMPTS.looker, replierPrompt: PROMPTS.replier, joinerPrompt: PROMPTS.joiner };
+module.exports = { withBase, steps, walk, how, text, proceduresOf, STOPS, PERSONS, workerPrompt: PROMPTS.worker, lookerPrompt: PROMPTS.looker, replierPrompt: PROMPTS.replier, joinerPrompt: PROMPTS.joiner };

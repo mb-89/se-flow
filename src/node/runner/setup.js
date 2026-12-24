@@ -67,7 +67,7 @@ function checkStep(root, wf) {
   return says.length ? { status: 'todo', says } : { says: [`${rel}: it reads only, and the runner can start it.`] };
 }
 
-// The integration branch, `runner_base`. The project says it: setup asks GitHub once for the default branch, and writes the
+// The base branch, `runner_base`. The project says it: setup asks GitHub once for the default branch, and writes the
 // setting where that is not the one the tool takes by itself. No run and no session guesses it later.
 async function baseStep(s, { root, gh, write }) {
   const { values, source } = project.load(root);
@@ -91,7 +91,7 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   const step = (id, title) => { const s = { id, title, status: 'ok', says: [] }; steps.push(s); return s; };
 
   const file = step('file', 'The file');
-  file.says.push(`Each job of the workflows takes the newest tool from ${workflows.DEV_URL} when it starts, as the sessions do: a new version comes in by itself. Where the address cannot be read, the job stops.`);
+  file.says.push(`Each job of the workflows takes the newest tool from ${workflows.DEV_URL} when it starts, and a session once, when its server starts: a new version comes in by itself. Where the address cannot be read, the job stops.`);
   await baseStep(step('base', 'The base branch'), { root, gh, write });
   const values = valuesOf(root);
   for (const [id, name] of [['trace', values.trace], ['agent_setup', values.agent_setup], ...filesOf(values.records).map((f) => ['records', f])]) {
@@ -100,7 +100,7 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   const loaded = project.load(root);
   if ((loaded.retired || []).length) { file.status = 'todo'; file.says.push(`${loaded.from} names ${loaded.retired.join(', ')}, which the tool reads no more; remove them.`); }
 
-  Object.assign(step('tool', 'Where the tool is'), toolfile.look({ root, dev: workflows.DEV_URL }));
+  Object.assign(step('tool', 'Where the tool is'), toolfile.look({ root }));
 
   const wf = step('workflows', 'The workflows');
   for (const [rel, text] of Object.entries(files(values))) {
