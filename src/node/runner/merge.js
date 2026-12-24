@@ -109,6 +109,7 @@ async function check(ctx, branch, commit) {
 const byTheRule = (card) => (isStep(card.body) ? 'the step says that it needs no bless' : 'nothing visible changed');
 
 const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
+const waitsFor = async (ctx, n) => ((await ctx.gh.api('GET', `repos/${ctx.repo}/issues/${n}/dependencies/blocked_by?per_page=100`)) || []).filter((i) => i.state === 'open' && String(i.repository_url || '').toLowerCase().endsWith(`/${ctx.repo.toLowerCase()}`)).map((i) => i.number);
 // A result that goes back names what waits for it (src/travel.js).
 const act = async (ctx, card, name, o) => acts.perform(acts.steps(card, name, name === 'merge fails' ? { ...o, waiting: await travel.waiting(ctx.request, card) } : o).steps, ctx.request);
 
@@ -191,7 +192,7 @@ function meets(ctx, card, tip) {
 }
 
 // One card: true where something has changed on it.
-async function one(ctx, n) {
+async function one(ctx, n, blocked = false) {
   const { gh, settings, say } = ctx;
   const base = settings.runner_base;
   const repo = ctx.git;
@@ -260,6 +261,7 @@ async function one(ctx, n) {
   if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
+  if (blocked && yes.act !== 'bless-with-changes') return false;
 
   // A yes of the tool that goes on with one of the person is theirs, and Git names them.
   const said = (yes.stands && answers.records(card.comments).find((r) => r.c.id === yes.stands)) || yes;
@@ -338,6 +340,8 @@ async function one(ctx, n) {
 
   // The issues that this one turned out to be tied to, and why.
   const tied = new Set();
+  // What GitHub says that a blocked one of them waits for: its text may not name it.
+  const links = new Map();
   let why = 'its own work does not go alone';
   for (let i = 0; i < MOVES; i += 1) {
     if (alone) await S.open(); else S.look();
@@ -356,7 +360,7 @@ async function one(ctx, n) {
     else if (extra.length && repo.merge(S.tip, at, branch).conflicts) return failed('is not what the yes was for', `It does not fit on \`${S.branch}\` either. Merge \`origin/${S.branch}\` into \`${branch}\`, and solve what conflicts. ${differ(extra)}`);
     if (alone) {
       if (missing(n, at)) { say(`#${n}: ${missing(n, at)}; a later look says more.`); return false; }
-      const needs = (x) => S.first(x.number, [...needsOf(x), ...provisional.firstOf(x.comments), ...(x === card ? tied : [])]);
+      const needs = (x) => S.first(x.number, [...needsOf(x), ...provisional.firstOf(x.comments), ...(x === card ? tied : links.get(x.number) || [])]);
       const first = needs(card);
       if (first.loose.length) { say(`#${n}: it stands on the commit ${first.loose.map((x) => `${short(x.commit)} of ${S.branch} ("${plainer(x.subject)}")`).join(', ')}, which names no issue; ${REMEDY} --commit ${short(first.loose[0].commit)} --card <n>, with the issue it is the work of: that one is read once more`); return false; }
       if (!first.conflicts && first.issues.length) {
@@ -364,6 +368,7 @@ async function one(ctx, n) {
         const both = [];
         for (let next = first.issues; next.length;) {
           const need = await Promise.all(next.map(async (x) => ({ x, card: await read(ctx, x) })));
+          for (const { x } of need) if (ctx.blocked.has(x)) links.set(x, await waitsFor(ctx, x));
           const closed = need.filter((x) => !x.card.open).map((x) => `#${x.x}`);
           if (closed.length) { say(`#${n}: it stands on ${closed.join(', ')}, which is closed; ${REMEDY}`); return false; }
           both.push(...need.map((x) => ({ ...x, yes: yesOf(x.card), first: needs(x.card) })));
@@ -489,7 +494,12 @@ async function look(o) {
     const free = all.filter((i) => !isBlocked(i));
     ctx.blocked = new Set(open.filter(isBlocked).map((i) => i.number));
     if (!free.length) {
-      for (const i of all) { ctx.say(`#${i.number}: waits until what it depends on is merged.`); leave(i.number); }
+      for (const i of all) {
+        // Whether its yes stands is said at once: what it depends on may wait for that yes, where the two only go in together.
+        try { if (isDone(i) && await one(ctx, i.number, true)) { out.changed += 1; continue; } } catch (e) { out.failed += 1; ctx.say(`#${i.number}: left as it is, ${e.message}`); leave(i.number); continue; }
+        ctx.say(`#${i.number}: waits until what it depends on is merged.`);
+        leave(i.number);
+      }
       if (!seen.size && !all.length) ctx.say('No blessed output waits for its merge.');
       return out;
     }

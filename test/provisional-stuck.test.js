@@ -329,3 +329,47 @@ test('R5.z: a dropped issue goes out also where main has changed the lines of wo
   assert.match((await w.sync()).did.join('\n'), /#1 went out of provisional\/dev, for it was dropped\. With it went #3/);
   assert.deepStrictEqual([w.show(DEV, 'shared.txt'), w.show(DEV, 'g.txt')], ['one\ntwo\nthree', 'of main']);
 }));
+
+// #1 changes a line of #2, and #2 waits for #1: neither goes without the other.
+const ring = async (w, text = bodyOf(2)) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'shared.txt': 'one\ntwo 2\nthree\n' }, text);
+  await w.answer(1, 'send back', { text: 'And the second line.' });
+  await w.sync();
+  await w.build(1, { 'shared.txt': 'one\ntwo 2 1\nthree\n' });
+  await w.answer(1, 'bless'); await w.answer(2, 'bless');
+};
+const isIn = (w) => assert.deepStrictEqual([w.show('main', 'shared.txt'), w.at(1), w.at(2)], ['one\ntwo 2 1\nthree', 'closed', 'closed']);
+
+test('R5.z: the text of a blessed issue changed, and it waits for one that needs it: the person hears at once that its yes is gone', within([{ n: 1 }, { n: 2, text: DESIGN(AFTER), blockedBy: [1] }], async (w) => {
+  await ring(w, AFTER);
+  w.issues[2].body = w.issues[2].body.replace(/(## Implementation[\s\S]*?Bottom line:)[^\n]*/, '$1 another end.');
+  assert.match(await w.look(), /#2: waits for the person\. Read its output again and bless it: its text has changed since your yes\./);
+  assert.match(w.at(2), /se:wait-output/);
+  await w.answer(2, 'bless');
+  await w.look();
+  isIn(w);
+}));
+
+test('R5.z: a ring in which one link stands on GitHub alone, and in no text, goes in together', within(issues(2), async (w) => {
+  await ring(w);
+  w.issues[2].blockedBy = [1];
+  await w.look();
+  isIn(w);
+}));
+
+test('R5.z: a squash made the work of another issue part of a branch, and that work went out: no yes to the branch brings it into main', within(issues(2), async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.claim(2);
+  const m = w.clone('work/ER1.2');
+  sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m);
+  w.put(m, { 'b.txt': 'b\n' }, 'Build 2');
+  sh(['reset', '-q', '--soft', sh(['merge-base', 'origin/main', 'HEAD'], m).trim()], m);
+  sh(['commit', '-q', '-m', 'All of 2'], m);
+  w.send(m, '-f');
+  await w.answer(1, 'send back', { text: 'No.' });
+  await w.sync();
+  // Its branch takes the shared branch in, which holds the work of #1 and what took it out.
+  sh(['fetch', '-q', 'origin'], m); sh(['merge', '-q', '--no-edit', `origin/${DEV}`], m); w.send(m);
+  await assert.rejects(w.push(2, bodyOf(2)), /changes what no commit of it says: a\.txt "\+ (the file itself|a)" of #1/);
+}));

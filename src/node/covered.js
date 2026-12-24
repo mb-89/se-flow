@@ -109,7 +109,9 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     const others = new Set(foreign.flatMap(range));
     for (const j of foreign) for (const x of range(j)) if (all.has(x)) beneath.set(x, j.out ? 0 : j.number);
     const mine = new Set([...all].filter((x) => !others.has(x) && (its.some((j) => j.commit === x) || (!common.has(x) && (!shut.has(x) || its.some((j) => range(j).includes(x)))))));
-    const copied = [...others].filter((x) => !all.has(x) && c.by.get(x).parents.length < 2);
+    // Its branch may hold the commit as well, by a later merge: then those of its own that stand on it did not make it anew.
+    const alone = [...mine].filter((x) => c.by.get(x).parents.length < 2);
+    const copied = [...others].filter((x) => c.by.get(x).parents.length < 2 && (!all.has(x) || alone.some((y) => !c.inside(y).has(x))));
     // Where the branch holds nothing of others, git says the rest: its commit and the base, and no more.
     if (heads.length === 1 && !copied.length && [...all].every((x) => mine.has(x) || (line.has(x) && c.by.get(x).tool && !others.has(x)))) {
       const m = repo.merge(from, head, 'The base and the branch');
@@ -126,15 +128,18 @@ function uncovered(repo, { from, tip, base = from, more = [], shared, issues }) 
     // rebase keeps its words and the time of writing. Else both may have written the same: then the change may lack it no more than it may bring it alone.
     const files = new Set([...read.keys()].map(nameOf));
     for (const x of patches(within(copied, files))) {
+      const may = all.has(x.commit) ? each.filter((y) => alone.includes(y.commit) && !c.inside(y.commit).has(x.commit)) : each;
       const went = foreign.find((y) => c.inside(y.work).has(x.commit) && !c.inside(y.onto).has(x.commit)).out || Infinity;
       const before = new Map();
-      for (const y of each) if (y.written <= went) add(before, y.map);
-      const same = each.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map));
+      for (const y of may) if (y.written <= went) add(before, y.map);
+      const same = may.some((y) => y.written === x.written && y.message === x.message && holds(y.map, x.map));
       if (!same && !holds(before, x.map)) continue;
-      const theirs = new Map([...x.map].filter(([key, n]) => !each.some((y) => y.written > went && Math.sign(y.map.get(key) || 0) === Math.sign(n))));
-      add(own, theirs, -1);
+      const theirs = new Map([...x.map].filter(([key, n]) => !may.some((y) => y.written > went && Math.sign(y.map.get(key) || 0) === Math.sign(n))));
+      // A copy that it took back later is no word against their line.
+      const less = (into) => { for (const [key, n] of theirs) { const had = into.get(key) || 0; if (had * n > 0) into.set(key, Math.abs(n) >= Math.abs(had) ? 0 : had - n); } };
+      less(own);
       for (const key of theirs.keys()) last.delete(key);
-      if (same) add(read, theirs, -1);
+      if (same) less(read);
     }
   }
   const out = [];
