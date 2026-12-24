@@ -81,6 +81,7 @@ const UNSEEN = 'only the merge looks at what it changes';
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person or of the rule (`design` says whose: a session writes a yes to a design on a word of the person), each check of it is green, and nothing a person sees has changed;
 //           or it is a step of the process that says `bless: no`, and each check of it is green (`design`: 'step')
+//   same    it changes no file, and the base got its work since it was made (`stood`: the commit, in words): it is closed, and nobody is asked
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
 //   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
@@ -88,7 +89,7 @@ const UNSEEN = 'only the merge looks at what it changes';
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
 // `byRule`: why the setting by_rule leaves it to the person, or ''. `settings`: the project's, for who does a step.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', settings } = {}) {
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', settings, stood = '' } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
   const step = steps.isStep(card.body);
   if ((card.marks.withPerson && (step || marked !== 'tool')) || steps.withYou(card.body, settings)) return wait('it has the mark with-person');
@@ -116,6 +117,10 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (!step && !bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
+  const whose = step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person';
+  // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
+  if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
+  if (files && !files.length && !tries(card.comments)) return { to: 'back', why: 'it changes nothing, and the base has no newer commit in the files that it names, so nothing shows that its work is there', notes: [] };
   if (byRule) return wait(byRule);
   if (!step && !String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
   if (!files) return wait(UNSEEN);
@@ -123,7 +128,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   // The project said that the step decides nothing, so what it changes asks nobody, but for what runs with the rights of the tool.
   const seen = visible(files, step ? '!**' : setting);
   if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word), design: step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person' };
+  return { to: 'accept', why: '', notes: lines.map(word), design: whose };
 }
 
 // A card with two labels of a state, one of them that of an output: a move was cut short.

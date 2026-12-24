@@ -60,7 +60,7 @@ async function start(cards, { setting = 'on' } = {}) {
     sh(['add', '-A'], mine); sh(['commit', '-q', '-m', `Build ${n}, ${nth += 1}`], mine); sh(['push', '-q', 'origin', `work/ER1.${n}`], mine);
   };
   w.claim = (n) => act.run(n, 'pull', { ...opts, by: 'a worker session' }, how);
-  w.push = (n, text) => act.run(n, 'push', { ...opts, body: versions.stamp(issues[n].body, text, { date: '2026-12-23', event: 'Built', by: '', what: 'The work.' }), built: { nothing: false, local: () => '' } }, how);
+  w.push = (n, text, { nothing = false } = {}) => act.run(n, 'push', { ...opts, body: versions.stamp(issues[n].body, text, { date: '2026-12-23', event: 'Built', by: '', what: 'The work.' }), built: { nothing, local: () => '' } }, how);
   w.build = async (n, files, text) => { const r = await w.claim(n); w.write(n, files); await w.push(n, text || bodyOf(n)); return r; };
   w.request = request;
   w.sync = ({ tree: at, ...o } = {}) => sync(at ? shared(repository({ tree: at, repo: 'o/r' }), { base: 'main', branch: DEV }) : open(), { request, repo: 'o/r', ...o });
