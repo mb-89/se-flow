@@ -3,6 +3,7 @@
 // card and its blockers; the place of a card that nothing holds, and the depth, need the whole plan (pull.needsWhole).
 const def = require('../definition.js');
 const args = require('../node/cli-args.js');
+const { said } = require('../node/local/words.js');
 
 function list() {
   const { version, build } = require('../version.js');
@@ -16,7 +17,7 @@ function list() {
   for (const c of def.commands) {
     const name = c.cmd.split(' ')[0];
     if (none && !WITHOUT.includes(name)) { away.push(name); continue; }
-    lines.push(`  ${c.cmd.padEnd(22)} ${c.says}${built.has(name) ? '' : ' (not built yet)'}`);
+    lines.push(`  ${c.cmd.padEnd(22)} ${none ? said(c.says) : c.says}${built.has(name) ? '' : ' (not built yet)'}`);
   }
   if (none) lines.push('', `Not here: the person blesses, sends back and marks on the page. These need GitHub: ${away.filter((n) => !['bless', 'send-back', 'park', 'urgent'].includes(n)).join(', ')}.`);
   else lines.push('', 'Into the backlog: a person does it on GitHub, with a label and a comment; node flow.html how person says which.',

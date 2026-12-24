@@ -159,17 +159,19 @@ function deadlineOfSE(se) {
   return v == null ? '' : String(v);
 }
 
-// Whether settings files that cannot be read name another connection than GitHub, however it is written: then nothing may ask GitHub. A comment says
-// nothing, and neither does another part of se.yaml.
+// Whether settings files that `fromFiles` refused name another connection than GitHub, however it is written: then nothing may ask GitHub. A file that
+// can be read is read; one that cannot counts with each line outside a comment. Of se.yaml only what stands in a section flow is the tool's.
+const NAMES_IT = /\bconn?ection\b/i, IN_WORDS = /^\s*conn?ection\s*[:=]?\s*none\b/i;
 function namesOther(files) {
+  const other = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, x]) => (NAMES_IT.test(k) && x !== 'github') || other(x)) : IN_WORDS.test(v));
+  const flows = (v) => (v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(/\bflow\b/i.test(k) ? [x] : []), ...flows(x)]) : []);
   return Object.entries(files).some(([name, text]) => {
-    let lines = String(text).split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, ''));
-    if (name === 'se.yaml') {
-      const at = lines.findIndex((l) => /^\s*["']?flow["']?\s*:/.test(l)), deep = (l) => l.search(/\S/);
-      const end = at < 0 ? -1 : lines.findIndex((l, i) => i > at && l.trim() && deep(l) <= deep(lines[at]));
-      lines = at < 0 ? [] : lines.slice(at, end < 0 ? undefined : end);
+    let map;
+    try { map = yaml.parse(text); } catch (e) {
+      const lines = String(text).split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, ''));
+      return (name !== 'se.yaml' || lines.some((l) => /\bflow\b/i.test(l))) && lines.some((l) => NAMES_IT.test(l) && !/\bconnection["']?\s*:\s*["']?github\b/.test(l));
     }
-    return lines.some((l) => /\bconn?ection\b/i.test(l) && !/\bconnection["']?\s*:\s*["']?github\b/.test(l));
+    return name === 'se.yaml' ? flows(map).some(other) : other(map);
   });
 }
 

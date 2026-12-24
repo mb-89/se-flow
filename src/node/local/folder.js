@@ -53,7 +53,8 @@ function make(file, owner, id) {
   const own = `${file}.${id}.own`;
   fs.writeFileSync(own, owner, { mode: 0o600 });
   try { fs.linkSync(own, file); return true; } catch (e) {
-    if (e.code === 'EEXIST') return false;
+    // ENOENT: another one took the name away, whose clock says that it is old. The next try has a new one.
+    if (['EEXIST', 'ENOENT'].includes(e.code)) return false;
     if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL', 'EACCES', 'EMLINK'].includes(e.code)) throw e;
   } finally { fs.rmSync(own, { force: true }); }
   try { fs.writeFileSync(file, owner, { flag: 'wx', mode: 0o600 }); return true; } catch (e) {

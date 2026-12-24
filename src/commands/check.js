@@ -136,10 +136,10 @@ module.exports = {
       console.error('flow: check: ' + e.message);
       return 2;
     }
-    const one = hand || list.length === 1;
+    const one = hand || list.length === 1, none = here();
     const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
-      // A milestone has a form of its own, and is no issue with an estimate.
-      const milestone = issue.number == null && template.kindOf(issue.body) === 'milestone';
+      // A milestone has a form of its own, and is no issue with an estimate. (With GitHub this answer stays as it is until somebody changes it on purpose.)
+      const milestone = none && issue.number == null && template.kindOf(issue.body) === 'milestone';
       const out = (milestone ? template.gaps(issue.body, 'backlog', { kind: 'milestone' }) : C.problems(issue, comments, trace)).concat(more);
       // A new card: what `new` refuses beside.
       if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').roleOf({})), ...missing(issue.body, o));
@@ -148,7 +148,6 @@ module.exports = {
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');
       return { number: issue.number == null ? null : issue.number, title: issue.title || null, problems: out };
     });
-    const none = here();
     if (none) for (const r of results) r.problems = r.problems.map(said);
     if (o.json) console.log(JSON.stringify(one ? results[0] : results, null, 2));
     else {

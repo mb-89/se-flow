@@ -40,7 +40,7 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   const { next } = await a.json('pull', '--as', 'agent');
   assert.deepStrictEqual([next.card.number, next.move.to], [2, 'design']);
   const claimed = await a.json('claim', '2');
-  assert.match(claimed.then, /^Next: take the text of this answer .*Write the chapter Design\. This project asks for no tests in it\./);
+  assert.match(claimed.then, /^Next: take the text of the issue \("text" in the answer with --json\) .*Write the chapter Design\. This project asks for no tests in it\./);
   assert.deepStrictEqual([claimed.to, claimed.text, claimed.chapters], ['design', design, ['Overview', 'Design']]);
   assert.strictEqual((await a.json('pull', '--as', 'agent', '--card', '2')).yours, true, 'it knows its own claim, though no variable names the session');
   await a.json('check', a.file(design), '--card', '2');
@@ -74,6 +74,22 @@ test('R10.i: an agent in a plain shell does its whole loop with the commands: pu
   await w.look();
   assert.strictEqual(await w.at(2), 'closed');
   assert.match((await a.run('pull', '--as', 'agent')).out, /Merged: #2\. Nothing is left for you now: tell the person, and end\./);
+}));
+
+test('R10.i: a design that comes back is to change, and of a step only its result is to be written', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  const a = agentOf(w), step = '---\ntemplate: step\ntemplate_version: 1\nstep: gate-1\nwith_person:\nafter:\nbless:\nserves:\nblocked_by:\nrefs:\nestimate_min: 5\n---\n# S1 Read it\n\n## Versions\n\n| Version | Date | Event | By | What changed |\n| --- | --- | --- | --- | --- |\n| v1 | 2026-12-01 | Card |  | A new step |\n';
+  const design = DESIGN(bodyOf(1));
+  await w.agent.act(null, 'create', { body: design });
+  await w.page.act(1, 'plan');
+  await a.json('claim', '1');
+  await a.json('push', '1', a.file(design));
+  await w.page.act(1, 'send back', { text: 'Use another way.' });
+  const back = (await a.json('claim', '1')).then;
+  assert.match(back, /^The person sent it back: "Use another way\."\. Do that first, in the Design\. Next: /);
+  assert.doesNotMatch(back, /as it was blessed|Deviations/);
+  await a.json('new', 'step', a.file(step));
+  assert.match((await a.json('claim', '2')).then, /Fill the chapter Result, and keep the others\./);
 }));
 
 test('R10.i: an agent answers a comment of the person, and what it may not do is refused with who may', within('folder', async (w) => {
@@ -118,7 +134,7 @@ test('R10.i: the texts for the agent of such a project send it nowhere else, and
     assert.deepStrictEqual(t.split('\n').filter((l) => /GitHub/.test(l) && !/no GitHub issues/.test(l)), [], name);
   }
   // Each text that is said in another way is still there to be said.
-  const { all } = { all: [worker, roles.text(roles.how('agent', none)), require('../src/live.js').gaps(bodyOf(1).replace('| M1 | Does a real session reach the new part, not only a test? | yes | |', '| M1 | Does a real session reach the new part, not only a test? | no | | needs a live session')).join('\n'), require('../src/blockers.js').LINK].join('\n') };
+  const { all } = { all: [worker, roles.text(roles.how('agent', none)), require('../src/live.js').gaps(bodyOf(1).replace('| M1 | Does a real session reach the new part, not only a test? | yes | |', '| M1 | Does a real session reach the new part, not only a test? | no | | needs a live session')).join('\n'), require('../src/blockers.js').LINK, ...require('../src/definition.js').commands.map((c) => c.says)].join('\n') };
   for (const [t] of WORDS) assert.ok(all.includes(t), t);
   assert.throws(() => roles.how('integrator', none), /the integrator works on GitHub.*remedy: node flow\.html how agent/);
   assert.match(roles.text(roles.how('agent', require('../src/settings.js').defaults())), /Started by the integrator/);
@@ -126,7 +142,7 @@ test('R10.i: the texts for the agent of such a project send it nowhere else, and
 
 test('R10.f, R10.i: no slip in the settings, no older branch or worktree and no variable opens the way to GitHub', within('folder', async (w) => {
   const a = agentOf(w, { GH_TOKEN: 'a-token', GITHUB_REPOSITORY: 'o/r' });
-  const SLIPS = ['connection: maybe\n', 'Connection: none\n', 'connection none\n', 'conection: none\n', 'connection: None\n', 'connection: off\n', '"connection": none\nno_such: 1\n', 'connection : none\nno_such: 1\n', '{connection: none}\n', 'connection: none\nno_such: 1\n'];
+  const SLIPS = ['connection: maybe\n', 'Connection: none\n', 'connection none\n', 'conection: none\n', 'connection: None\n', 'connection: off\n', '"connection": none\nno_such: 1\n', 'connection : none\nno_such: 1\n', '{connection: none}\n', 'connection: none\nno_such: 1\n', 'flow:\n  connection: none\nno_such: 1\n'];
   for (const text of SLIPS) {
     fs.writeFileSync(path.join(w.dir, 'flow.yaml'), text);
     await Promise.all([['close', '1'], ['moves', '1']].map((c) => a.no(/setting|settings|connection/, ...c)));
@@ -181,7 +197,7 @@ test('R10.f: a link, a worktree, a submodule and a bare repository: each has its
 });
 
 test('R10.f: a project on GitHub stays one, whatever else its files say of a connection', () => {
-  const at = tmp(), github = { 'flow.yaml': ['connection: github\n', 'connection: github\nno_such: 1\n', '# our connection: slow\nno_such: 1\n', 'depth: 1 # connection none\nno_such: 1\n', 'tasks: |\n  x\n'],
+  const at = tmp(), github = { 'flow.yaml': ['connection: github\n', 'connection: github\nno_such: 1\n', '# our connection: slow\nno_such: 1\n', 'depth: 1 # connection none\nno_such: 1\n', 'runner_check: connection\nno_such: 1\n', 'tasks: |\n  x\n'],
     'se.yaml': ['components:\n  db:\n    connection: postgres://x\n  flow:\n    no_such: 1\n', 'components:\n  db:\n    connection: none\n'] };
   let n = 0;
   for (const [name, texts] of Object.entries(github)) for (const t of texts) assert.strictEqual(says(repo(path.join(at, `g${n += 1}`), { [name]: t })), null, t);
@@ -190,7 +206,9 @@ test('R10.f: a project on GitHub stays one, whatever else its files say of a con
   put(both, { 'flow.yaml': 'tasks: |\n  x\n' });
   assert.strictEqual(says(both), null);
   assert.strictEqual(require('../src/node/project.js').load(both).values.depth, 1);
-  assert.match(says(repo(path.join(at, 'slip'), { 'se.yaml': 'components:\n  flow:\n    connection: None\n' })), /connection/);
+  ['components:\n  flow:\n    connection: None\n', 'components: {flow: {connection: None}}\n', 'components:\n  se:\n    flow: on\n  flow:\n    connection: None\n',
+    'components:\n  se:\n    flow: on\n  flow:\n    connection: none\n    no_such: 1\n', 'components:\n  Flow:\n    connection: none\n   x: 1\n', 'components:\n  flow:\n    connection none\n',
+  ].forEach((t, k) => assert.match(says(repo(path.join(at, `slip${k}`), { 'se.yaml': t })), /connection|setting/, t));
   // A folder of that name with other things in it says nothing.
   put(path.join(at, 'g1.issues'), { 'notes.md': 'x' });
   assert.strictEqual(says(path.join(at, 'g1')), null);

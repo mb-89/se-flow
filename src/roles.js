@@ -68,7 +68,7 @@ const steps = {
       'you choose its id, letters and a number like W1, and its branch gets that name; kind is a word like bug or feature, element the part of the project it is about, guidance what its worker should know, estimate_min your guess',
       'design_trivial and implementation_trivial say what the form explains; you write a design in any case',
       `${flow} check <file>, then ${flow} new work-item <file> --plan <number of the milestone>`,
-      'a find of your own, for later: the same without --plan, and it waits in the backlog for the person'].map((t, k) => `\n     ${'abcdefg'[k]}. ${t}`).join(''),
+      'a find of your own, for later: the same without --plan; it waits in the backlog for the person, but for one whose design and implementation are both trivial, which is ready at once'].map((t, k) => `\n     ${'abcdefg'[k]}. ${t}`).join(''),
     next: () => `${flow} pull --as agent --json: "next" is the issue, or null`,
     nothing: () => `the answer of ${flow} pull --as agent says it, and how to wait for them; ${flow} waiting names what waits, with its questions`,
     claim: () => `${flow} claim <number> --json: the answer has its text, its comments and the chapters to deliver, and for a build its branch: git switch <branch>`,
