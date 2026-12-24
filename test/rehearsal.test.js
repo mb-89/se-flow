@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { tmp } = require('./tmp.js');
+const { CARD } = require('./told.js');
 const fs = require('node:fs');
 const path = require('node:path');
 const { github, runFlow, sh, names } = require('./actions.js');
@@ -28,7 +29,7 @@ const cardOf = (n, { blockedBy = [], plain = false, labels = [] } = {}) => ({
 // The agent hands its card back as it is; a build writes a file of its own, or the shared one. It resolves a conflict by keeping both,
 // and then does what `joins` says.
 const AGENT = (shared, joins) => `id=$(sed -n 's/^id: //p' .flow-runner/in/card.md)
-cp .flow-runner/in/card.md "$OUT/card.md"; echo "The work of $id is done." > "$OUT/report.md"
+${CARD}; echo "The work of $id is done." > "$OUT/report.md"
 case "$(git branch --show-current)" in work/*)
   if grep -q '<<<<<<<' shared.txt; then grep -v '^[<=>]\\{7\\}' shared.txt > s; mv s shared.txt; ${joins || ':'}
   elif [[ " ${shared.join(' ')} " == *" $id "* ]]; then echo "$id" > shared.txt

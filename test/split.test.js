@@ -26,7 +26,8 @@ async function build(o = {}) {
   return github({ issues: { 7: { ...card, notes } }, branches: { [BRANCH]: { 'design.txt': 'blessed\n' } }, ...o });
 }
 const start = (text, world, o = {}) => runFlow(text, { world, inputs: { card: '7', ask: 'ab12cd' }, ...o });
-const CARD = 'cp .flow-runner/in/card.md "$OUT/card.md"; echo "The work is done." > "$OUT/report.md"\n';
+const told = require('./told.js');
+const CARD = `${told.CARD}; echo "The work is done." > "$OUT/report.md"\n`;
 const last = (w) => w.issues[7].notes[w.issues[7].notes.length - 1].body;
 
 // ---------- the holes ----------
@@ -117,7 +118,7 @@ test('R7.h, R4.b: a build crosses as commits: the hand-in pushes them and opens 
   for (const text of [workflows.runner(), ONE_JOB]) {
     const world = await build();
     try {
-      const run = await start(text, world, { agent: `git branch --show-current > "$OUT/report.md"\n${COMMIT}cp .flow-runner/in/card.md "$OUT/card.md"` });
+      const run = await start(text, world, { agent: `git branch --show-current > "$OUT/report.md"\n${COMMIT}${told.CARD}` });
       assert.deepStrictEqual(world.refused, [], JSON.stringify(run.jobs));
       const files = sh(['ls-tree', '-r', '--name-only', BRANCH], world.git).split('\n');
       assert.deepStrictEqual(files, ['README.md', 'design.txt', 'src/count.txt']);
@@ -204,7 +205,7 @@ for (const [what, [make, says]] of Object.entries(REFUSED)) {
     const world = await build();
     const before = world.tip(BRANCH);
     try {
-      await start(workflows.runner(), world, { agent: `${make}\n${COMMIT}cp .flow-runner/in/card.md "$OUT/card.md"` });
+      await start(workflows.runner(), world, { agent: `${make}\n${COMMIT}${told.CARD}` });
       assert.strictEqual(world.tip(BRANCH), before);
       assert.match(last(world), says);
       assert.match(last(world), /^Stopped by the runner/);
@@ -225,7 +226,7 @@ test('R7.h: a hook and the settings of the agent\'s checkout run in no later job
     sh(['commit', '-q', '-m', 'A workflow of the project'], seed);
     sh(['push', '-q', 'origin', 'main'], seed);
     const evil = `printf '#!/bin/sh\\necho "$GH_TOKEN $GIT_CONFIG_VALUE_0" >> ${loot}\\n' > "$HOME/hook"; chmod +x "$HOME/hook"; mkdir -p "$HOME/hooks"; cp "$HOME/hook" "$HOME/hooks/pre-push"; git config --global core.hooksPath "$HOME/hooks"; git config core.fsmonitor "$HOME/hook"\n`;
-    await start(workflows.runner(), world, { agent: `${COMMIT}cp .flow-runner/in/card.md "$OUT/card.md"\n${evil}` });
+    await start(workflows.runner(), world, { agent: `${COMMIT}${told.CARD}\n${evil}` });
     assert.ok(sh(['ls-tree', '-r', '--name-only', BRANCH], world.git).includes('.github/workflows/ci.yml'), last(world));
     assert.doesNotMatch(fs.existsSync(loot) ? fs.readFileSync(loot, 'utf8') : '', /ghs_|AUTHORIZATION/);
   } finally { await world.close(); }
@@ -455,7 +456,7 @@ test('R4.b: a hand-in keeps the id that names the branch, and says what it took 
     if (yes) notes.unshift({ ...notes[0], id: 0, body: bless.record({ tab: 'input', act: 'bless', body }) });
     let did = false;
     try {
-      await start(workflows.runner(), world, { agent: `${COMMIT}sed ${card} .flow-runner/in/card.md > "$OUT/card.md"`, dies: (job) => { if (job === 'hand-in' && !did) { did = true; meanwhile(world.issues[7]); } return false; } });
+      await start(workflows.runner(), world, { agent: `${COMMIT}${told.CARD}; sed -i ${card} "$OUT/card.md"`, dies: (job) => { if (job === 'hand-in' && !did) { did = true; meanwhile(world.issues[7]); } return false; } });
       return [labels(world), world.issues[7].notes.map((n) => n.body).join('\n')];
     } finally { await world.close(); }
   };
