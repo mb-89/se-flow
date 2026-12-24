@@ -35,6 +35,7 @@ const tests = require('../../template/tests.js');
 const built = require('../../template/built.js');
 const { clean } = require('../../private.js');
 const drafts = require('../../draft.js');
+const { TEMPLATE } = require('../../template/checks.js');
 
 const PROC = def.procedures.runner;
 
@@ -388,8 +389,8 @@ async function handInCard(ctx) {
   const tail = `${where}${costLine(result)} Run: ${ctx.runUrl}`;
   // What the agent wrote of the text, where that is not the text it was given.
   const own = body && ![wrote, `${wrote}\n`].some((x) => sha256(x) === c.bodySha) ? clean(body) : '';
-  const left = own && drafts.put(own, c.phase);
-  const kept = left ? `\n\n${left}` : own ? `\n\nIts draft is too long for a comment: it is in the files of the run.` : '';
+  // GitHub takes 65,536 letters in a comment: the draft gets what the other words leave.
+  const kept = () => { const left = own && drafts.put(own, c.phase, 62000 - why.length - report.length); return left ? `\n\n${left}` : own ? '\n\nIts draft is too long for a comment: it is in the files of the run.' : ''; };
   if (how === 'done') {
     try {
       const check = (pushed || nothing) && ctx.gh ? await startCheck(ctx, c.branch) : '';
@@ -417,26 +418,26 @@ async function handInCard(ctx) {
   // A stronger model has the same budget and costs more, so it would come less far.
   const up = how === 'stopped' && kind !== 'budget' && !refusedPush ? higher(c.model) : null;
   if (up) {
-    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}${kept}\n\n${tail}` });
+    await giveBack({ addLabels: [modelLabel(up, c)], note: `${WORDS.escalated}: ${why}. The next run takes the card on the next stronger model (label \`${modelLabel(up, c)}\`).\n\n${report}${kept()}\n\n${tail}` });
     ctx.say(`#${c.number} escalated to ${up}: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `escalated to ${up}`, why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
   }
   if (how === 'released') {
     // Nothing the card caused: no step up, no mark with-person. An API that takes no work is said in its own words.
     const words = kind === API_CLOSED ? WORDS.apiClosed : `${WORDS.released}${kind ? ` (${kind})` : ''}`;
-    await giveBack({ note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.${said ? `\n\n${report}` : ''}${kept}\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
+    await giveBack({ note: `${words}: ${why}. The card is back in its queue, and a later run or a session takes it.${said ? `\n\n${report}` : ''}${kept()}\n\n${tail}${kind ? `\n\n${mark(kind)}` : ''}` });
     ctx.say(`#${c.number} released: ${why}. ${tail}`);
     return outcome(ctx, { number: c.number, outcome: `released${kind ? ` (${kind})` : ''}`, why, kind, state: STATE_OF_KIND[kind] || 'released' }, 0);
   }
-  await giveBack({ withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.${kind === 'budget' ? ` What the run had done: ${didBy({ work, pushed, own })}.` : ''}\n\n${report}${kept}\n\n${tail}` });
+  await giveBack({ withPerson: true, note: `${WORDS.stopped}: ${why}. The card is back in its queue with the mark with-person. The runner does not take it again; a session does.${kind === 'budget' ? ` What the run had done: ${didBy({ work, pushed, own })}.` : ''}\n\n${report}${kept()}\n\n${tail}` });
   ctx.say(`#${c.number} stopped: ${why}. ${tail}`);
   return outcome(ctx, { number: c.number, outcome: 'stopped, with-person', why, state: STATE_OF_KIND[kind] || 'stopped' }, 1);
 }
 
-// What a run had done when it was ended, in one line.
+// What a run had done when it was ended, in one line. The names of the chapters are of the template: a text of an agent holds others too.
 function didBy({ work, pushed, own }) {
-  const chapters = own ? B.chapters(own).filter((c) => /\S/.test(c.inner.replace(/<[^>\n]*>/g, ''))).map((c) => c.name) : [];
-  return [pushed && `its commits are on the branch, up to \`${pushed.slice(0, 7)}\``, !pushed && work.committed && 'it had commits, and they did not go out', chapters.length && `its text has the chapters ${chapters.join(', ')}`].filter(Boolean).join('; ') || 'nothing that can be kept';
+  const chapters = own ? TEMPLATE.chapters.map((c) => c.name).filter((name) => /\S/.test(((B.chapter(own, name) || {}).inner || '').replace(/<[^>\n]*>/g, ''))) : [];
+  return [pushed && `its commits are on the branch, up to \`${pushed.slice(0, 7)}\``, !pushed && work.committed && 'it had commits, and they did not go out', own && (chapters.length ? `its text has the chapters ${chapters.join(', ')}` : 'it had begun a text')].filter(Boolean).join('; ') || 'nothing that can be kept';
 }
 
 // The outcome of the hand-in: its sign, which `watch` reads; the card's comment is the lasting record.

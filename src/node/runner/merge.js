@@ -487,6 +487,9 @@ async function one(ctx, n, blocked = false) {
       }
       m = first.conflicts ? first : S.alone(cards.map((x) => x.card.number), cards.map((x) => x.head));
       works = m.works;
+      // The same change on the same base is the commit of the last look, but for its time: its check goes on.
+      const says = (x) => repo.run(['log', '-1', '--format=%P%n%T%n%B', x]);
+      if (!m.conflicts && says(m.commit) === says(tip)) m = { ...m, commit: tip };
       const bare = m.conflicts ? [] : bareOf(m.commit);
       // No other open issue brings the rest, so waiting helps nobody.
       if (bare.length) return failed('is not what the yes was for', differ(bare));

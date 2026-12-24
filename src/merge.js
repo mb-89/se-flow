@@ -14,6 +14,7 @@ const { partly: PARTLY, in_base: IN_BASE } = require('./template/work-item.js');
 const steps = require('./steps.js');
 const def = require('./definition.js');
 const { TESTS } = require('./test-files.js');
+const { toolsWords } = require('./draft.js');
 
 // How often the tool sends an output back by itself before the person is asked.
 const TRIES = 2;
@@ -66,7 +67,7 @@ function markedBy(card, events) {
   if (!last) return 'person';
   if (def.github.bots.includes((last.actor || {}).login)) return 'tool';
   const near = (c) => Math.abs(Date.parse(c.created_at) - Date.parse(last.created_at)) < 60000;
-  return (card.comments || []).some((c) => answers.trusted(c) && near(c) && /^(Stopped|Released) by the/.test(c.body || '') && c.body.includes('with-person')) ? 'tool' : 'person';
+  return (card.comments || []).some((c) => answers.trusted(c) && near(c) && /^(Stopped|Released) by the/.test(c.body || '') && toolsWords(c.body).includes('with-person')) ? 'tool' : 'person';
 }
 
 const asks = (l) => l.kind === 'point' && !['deviations', 'choices', 'records'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');

@@ -33,6 +33,25 @@ test('R5.z: the shared branch is gone, and the branch of a blessed issue is at t
   assert.deepStrictEqual([w.files('main'), w.at(1), w.at(2)], [['a.txt', 'b.txt', 'shared.txt'], 'closed', 'closed']);
 }));
 
+test('R5.o, R5.z: own work that goes in alone keeps its commit from look to look, so the check that began on it is taken up', within(issues(2), async (w) => {
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'b.txt': 'b\n' });
+  await w.answer(2, 'bless');
+  // The check of the first look goes on.
+  const real = w.dispatch;
+  let begun = 0, t = Date.now();
+  w.dispatch = (...x) => { begun += 1; return Object.assign(real(...x), { status: 'in_progress', conclusion: null }); };
+  const clock = { now: () => t, sleep: async (ms) => { t += ms; } };
+  await w.look({}, clock);
+  const tip = w.tip('work/ER1.2');
+  await new Promise((ok) => { setTimeout(ok, 1005 - (Date.now() % 1000)); });
+  await w.look({}, clock);
+  assert.deepStrictEqual([w.tip('work/ER1.2'), begun], [tip, 1]);
+  Object.assign(w.runs.find((r) => r.head_sha === tip), { status: 'completed', conclusion: 'success' });
+  await w.look();
+  assert.deepStrictEqual([w.at(2), begun], ['closed', 1]);
+}));
+
 test('R5.z: a dropped issue goes out also where another one stands between its two hand-ins: that one goes back to a worker, and stands on nothing closed', within(issues(3), async (w) => {
   await w.build(1, { 'shared.txt': 'one\ntwo A\nthree\n' });
   await w.build(2, { 'shared.txt': 'one\ntwo A B\nthree\n' });

@@ -5015,6 +5015,24 @@ test('R5.q: runs that the token may not read are said and never green, and the c
   eq(await count(page, 'buffer') >= 1, true, 'the cards are there');
 });
 
+test('R5.q, R5.i: a repository that is removed during its first read brings no error, and the other one is read', async (b, fake) => {
+  twoRepos(fake);
+  let go;
+  const held = new Promise((ok) => { go = ok; });
+  const asked = [];
+  fake.delayFn = (r) => { if (!/acme\/obs\/issues$/.test(r.path) || r.query.per_page !== '25') return 0; asked.push(r); return held; };
+  const { page, errors } = await open(b, fake, { storage: twoStore(['tok-a', 'tok-b']), hash: hashOf(fake) + '&poll=150&view=queues&repos=acme/proj,acme/obs' });
+  const banners = await page.evaluateHandle(() => { const all = []; new MutationObserver(() => all.push(document.querySelector('#banner').textContent)).observe(document.querySelector('#banner'), { childList: true, characterData: true, subtree: true }); return all; });
+  await until(() => asked.length, 5000, 'its list is on its way');
+  await page.click('#where > summary');
+  await page.click('#where [data-remove="acme/obs"]');
+  go();
+  await until(async () => (await page.getAttribute('body', 'data-ready')) === '1' && JSON.stringify(await items(page, 'waiting')) === '[1]', 8000, 'the other one');
+  await page.waitForTimeout(300);
+  eq((await banners.jsonValue()).filter(Boolean).join(), '', 'no word of an error');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.q: remove takes a repository off the list and keeps its token; the link does not bring it back, the plus does', async (b, fake) => {
   twoRepos(fake);
   const hash = hashOf(fake) + '&poll=150&view=queues&repos=acme/proj,acme/obs';

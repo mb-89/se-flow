@@ -121,6 +121,19 @@ test('R3.g, R6.g: a first read that is cut keeps the answers it has, so the next
   https.fetch = (...a) => { left -= 1; return left < 0 ? Promise.reject(new Error('cut')) : v.h.fetch(...a); };
   await assert.rejects(source.cardsFor({ repo: v.h.repo }));
   assert.strictEqual(cache.open(v.h.repo).at, 0);
+  // Over a copy of this minute: its lists are of two reads now, so it answers nothing alone until a read is whole.
+  const x = begin();
+  await source.cardsFor({ repo: x.h.repo });
+  const all = ready(x.h).map((i) => i.number);
+  for (const n of [9001, 9002, 9003]) x.h.issues.set(n, { ...ready(x.h)[0], number: n, node_id: `n${n}`, updated_at: new Date().toISOString(), created_at: new Date().toISOString() });
+  let list = 0;
+  https.fetch = (u, o) => (/issues\?state=open/.test(u) && (list += 1) > 1 ? Promise.reject(new Error('cut')) : x.h.fetch(u, o));
+  await assert.rejects(source.cardsFor({ repo: x.h.repo, now: true }));
+  https.fetch = x.h.fetch;
+  const got = await source.cardsFor({ repo: x.h.repo });
+  assert.strictEqual(got.copied, false);
+  assert.deepStrictEqual(all.filter((n) => !got.plan.card(n)), [], 'no open card is gone');
+  assert.strictEqual((await source.cardsFor({ repo: x.h.repo })).copied, true, 'a whole read makes it one again');
 });
 
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {

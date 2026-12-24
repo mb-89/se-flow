@@ -25,7 +25,7 @@ const TOO_MANY = `more than ${MOST} files`;
 // An entry may begin with its repository and end with a note: `owner/name: src/x.js (new)`. That note says that the build makes the file (`made`).
 function placeOf(text, home) {
   const [, repo, path, note] = /^(?:([\w.-]+\/[\w.-]+):\s+)?(.*?)(?:\s+\(([^()]*)\))?$/.exec(String(text).trim());
-  return { repo: repo ? repo.toLowerCase() : home, path: path.replace(/^\.\//, ''), ...(/^new\b/i.test(note || '') ? { made: true } : {}) };
+  return { repo: repo ? repo.toLowerCase() : home, path: path.replace(/^\.\//, ''), ...(/^new(?=$|[,:;])/i.test(note || '') ? { made: true } : {}) };
 }
 const placesOf = (card) => checks.listOf(B.front(card.body).fields.where || []).map((x) => placeOf(x, card.repo)).filter((p) => p.path);
 

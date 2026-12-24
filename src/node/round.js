@@ -166,7 +166,7 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
 }
 
 // The names today of the files that the builds name and that were moved since: a Map. One list of all files says which are not there. `kept`: what
-// an earlier round found, { tree, names: { path: [names] } }: with the same files nothing was moved since.
+// an earlier round found, { tree, names: { path: { since, now: [names] } } }: with the same files nothing was moved since.
 async function newNames({ gh, repo, ref, plan, kept }) {
   const out = new Map(), files = filesOf(plan);
   if (files.length < 2) return out;
@@ -175,10 +175,11 @@ async function newNames({ gh, repo, ref, plan, kept }) {
   const there = new Set(tree.map((f) => f.path));
   const request = (m, p) => gh.api(m, `repos/${repo}/${p}`);
   if (!sha || kept.tree !== sha) Object.assign(kept, { tree: sha, names: {} });
-  const gone = new Map(files.filter((f) => !there.has(f.path)).reverse().map((f) => [f.path, f.since]));
+  // Of two cards that name a file, the older one asks: it may have been moved between them.
+  const gone = new Map(files.filter((f) => !there.has(f.path)).sort((a, b) => (Date.parse(b.since) || 0) - (Date.parse(a.since) || 0)).map((f) => [f.path, f.since]));
   // Each answer is kept as it comes, so a round that is cut asks for the rest alone.
-  await github.pool([...gone].filter(([path]) => !kept.names[path]), github.POOL, async ([path, since]) => { kept.names[path] = await moved(request, [path], { base: ref, since, there: (f) => there.has(f) }); });
-  for (const path of gone.keys()) out.set(path, kept.names[path]);
+  await github.pool([...gone].filter(([path, since]) => !kept.names[path] || Date.parse(since) < Date.parse(kept.names[path].since)), github.POOL, async ([path, since]) => { kept.names[path] = { since, now: await moved(request, [path], { base: ref, since, there: (f) => there.has(f) }) }; });
+  for (const path of gone.keys()) out.set(path, kept.names[path].now);
   for (const [path, names] of out) { const now = names.filter((f) => there.has(f)); if (now.length) out.set(path, now); else out.delete(path); }
   return out;
 }

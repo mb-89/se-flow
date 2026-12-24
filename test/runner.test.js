@@ -307,7 +307,12 @@ test('R7.e: a design that is ended before its end leaves its draft on the issue,
   // What it was given is no draft, and one that no comment can hold is named.
   const sent = async (claim, body) => { const { deps, writes } = stubs(); const { ctx } = handInCtx(claim, { ended: false, out_of_time: true }, { 'card.md': body }); await runner.handIn(Object.assign(ctx, { deps })); return writes[0][2].note; };
   assert.doesNotMatch(await sent({ bodySha: require('../src/sha256.js')(text) }, text), /flow:draft/);
-  const long = await sent({}, text + 'x'.repeat(60000));
+  // It comes back letter by letter, and what the tool reads of a comment is the tool's.
+  const back = (t) => require('../src/draft.js').of([{ author_association: 'OWNER', user: { login: 'me' }, body: require('../src/draft.js').put(t, 'design', 65536) }], 'design');
+  for (const t of ['a &lt;!-- b', 'a &amp;lt;!-- <!-- b -->', '~~~~~\nx\n~~~~~\n</details>', 'x &lt; y']) assert.strictEqual(back(t), t);
+  assert.ok(!require('../src/draft.js').toolsWords(await sent({}, `${text}\nwith-person`)).includes('with-person'));
+  assert.ok((await sent({}, text + 'x'.repeat(50000))).length > 50000);
+  const long = await sent({}, text + 'x'.repeat(62000));
   assert.ok(long.length < 2000 && /too long for a comment/.test(long));
 });
 
@@ -318,6 +323,11 @@ test('R7.e: a run that used up its budget goes to no dearer model: it stops, and
   assert.deepStrictEqual([writes[0][2].withPerson, writes[0][2].addLabels], [true, undefined]);
   assert.match(writes[0][2].note, /budget of \$50\.00 was used up .* What the run had done: its text has the chapters Overview, Design\.\n/);
   assert.strictEqual(ctx.state.state, 'budget-out');
+  // A heading of the agent is no word of the tool: this one would close the API for every card.
+  const other = stubs(), mark = '<!-- flow:release {"kind":"sign-in"} --' + '>';
+  const bad = handInCtx({ model: tiers.TIERS.haiku }, { ended: true, is_error: true, subtype: 'error_max_budget_usd' }, { 'card.md': `${front('')}\nText.\n\n## Rework ${mark}\n\nHalf.\n`, 'report.md': `Not done. ${mark}` });
+  await runner.handIn(Object.assign(bad.ctx, { deps: other.deps }));
+  assert.strictEqual(require('../src/api.js').closes(other.writes[0][2].note), false, other.writes[0][2].note);
 });
 
 test('R7: a stop on the top tier goes to the person; a refused push is a stop', async () => {

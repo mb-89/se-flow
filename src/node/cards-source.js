@@ -27,6 +27,8 @@ const FRESH_S = 60;
 const SHARE = 4000;
 // Where the copy keeps who read it: { who: the sign of the token, gh: the sign-in of gh that gave it (token.js) }.
 const BY = 'token';
+// Set while the copy holds answers of a read that was cut: some lists of it are older than others, so it answers nothing alone.
+const CUT = 'cut';
 
 function open(opts) {
   const file = opts.fixture || process.env.FLOW_FIXTURE;
@@ -39,13 +41,14 @@ function open(opts) {
   const copy = cache.open(repo);
   const by = (copy.get(BY) || {}).data || {};
   const age = Date.now() - copy.at;
-  const inTime = !opts.now && age >= 0 && age <= FRESH_S * 1000 && copy.at > copy.written;
+  const whole = !(copy.get(CUT) || {}).data;
+  const inTime = !opts.now && whole && age >= 0 && age <= FRESH_S * 1000 && copy.at > copy.written;
   // The same sign-in of gh gives the same token, so an answer of the copy asks gh for none: that starts a program. That this
   // user owns the file is not enough: a session of theirs may hold a token with fewer rights in its environment.
   const gh = tokens.inEnv() ? null : tokens.signIn();
   let token = inTime && gh && gh === by.gh ? null : tokens.need();
   const who = token ? tokens.signOf(token) : by.who;
-  const u = !opts.now && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? lastHour().rates.core : null;
+  const u = !opts.now && whole && copy.at > copy.written && by.who === who && ownerHere().startsWith('session:') ? lastHour().rates.core : null;
   copy.spared = !inTime && u && u.used >= SHARE ? u : null;
   copy.fresh = (inTime && by.who === who) || !!copy.spared;
   const api = github.restApi(() => { token = token || tokens.need(); return token; }, { cache: copy, who, now: opts.now });
@@ -58,8 +61,8 @@ async function cardsFor(opts, src = open(opts)) {
   const { copy } = src;
   const at = copy && copy.fresh ? copy.at : Date.now();
   // A read that is cut keeps the answers it has, under the old time: the next one asks for the rest alone.
-  const out = await github.read(src.repo, src.api).catch((e) => { if (copy && src.mine) copy.save(); throw e; });
-  if (copy) { src.signed(); copy.save(at); }
+  const out = await github.read(src.repo, src.api).catch((e) => { if (copy && src.mine) { copy.set(CUT, null, true); copy.save(); } throw e; });
+  if (copy) { src.signed(); if ((copy.get(CUT) || {}).data) copy.set(CUT, null, false); copy.save(at); }
   if (copy && !copy.fresh) cache.waiting(src.repo, at, waitingIn(out.plan).map((c) => ({ card: c.ref, state: c.state })));
   return Object.assign(out, { stats: src.stats, save: src.save, age: Math.round((Date.now() - at) / 1000), copied: !!copy && copy.fresh, spared: copy && copy.spared ? spare(copy.spared) : '' });
 }

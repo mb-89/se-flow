@@ -15,6 +15,7 @@ const file = (filename, more) => ({ filename, additions: 1, deletions: 0, ...mor
 test('R4.f: a build changes only files inside `where`, whatever repository and note an entry names', () => {
   const c = card('["o/r: src/a.js (new)", "./src/b/", "x/y: lib/", test/, "O/R: c d.js"]');
   assert.deepStrictEqual(placesOf(c).map((p) => `${p.repo}:${p.path}`), ['o/r:src/a.js', 'o/r:src/b/', 'x/y:lib/', 'o/r:test/', 'o/r:c d.js']);
+  assert.deepStrictEqual(placesOf(card('["src/a.js (new)", "src/b.js (new: small)", "src/c.js (new routes)", "src/d.js"]')).map((p) => !!p.made), [true, true, false, false], 'a new part of a file is no new file');
   const say = (files, body = built()) => problemsOf(c, body, { files });
   assert.deepStrictEqual(say(['src/a.js', 'src/b/c.js', 'test/x', 'c d.js'].map((f) => file(f))), []);
   const got = say([file('src/a.jsx'), file('lib/z.js'), file('test/x', { previous_filename: 'old.js' })]);

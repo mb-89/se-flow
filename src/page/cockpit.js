@@ -464,7 +464,10 @@ function startCockpit() {
   // The first read has every page. What the page had from before, and no list named, is gone. Between two tries a card may have moved to a page
   // that was read already: then the whole list is asked once more, by the next poll.
   function firstDone(repo) {
-    const st = rs(repo), { seen, again } = st.first;
+    const st = rs(repo);
+    // The person removed the repository meanwhile.
+    if (!st.first || !repos().includes(repo)) return;
+    const { seen, again } = st.first;
     for (const [k, i] of [...issues]) if (i._repo === repo && !seen.has(k)) issues.delete(k);
     st.listAt = again ? 0 : Date.now();
     st.first = null;
@@ -490,6 +493,7 @@ function startCockpit() {
     // Open packages only: done work is out of sight (CP1.3).
     await Promise.all([LABEL['wait-input'], LABEL['wait-output']].map((l) => readList(repo, 'open', l)));
     await readList(repo, 'open');
+    if (!repos().includes(repo)) return;
     firstDone(repo);
     await readChanges(repo);
     await readCalibration(repo);

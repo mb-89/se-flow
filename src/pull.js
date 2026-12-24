@@ -10,6 +10,7 @@ const steps = require('./steps.js');
 const ORDER = require('./order.js');
 const R = require('./ref.js');
 const { trusted } = require('./answers.js');
+const { toolsWords } = require('./draft.js');
 const provisional = require('./provisional.js');
 
 // What the person's queue allows now (SPEC R6.b, R6.d): the one place that reads its two marks and the depth. The person
@@ -114,7 +115,7 @@ function freed(c, ctx) {
   const a = c.answer;
   if (ctx.settings.bless_frees !== 'on' || c.state !== 'input-blessed' || !a || a.tab !== 'input' || a.integrator || a.by === 'tool') return false;
   if (String(B.front(c.body).fields.implementation_api).trim().toLowerCase() !== 'true') return false;
-  return !(c.comments || []).slice(c.comments.indexOf(a.c) + 1).some((x) => trusted(x) && /with-person/.test(x.body || ''));
+  return !(c.comments || []).slice(c.comments.indexOf(a.c) + 1).some((x) => trusted(x) && /with-person/.test(toolsWords(x.body)));
 }
 
 // Why the high mark holds a design back, and the work there is instead.

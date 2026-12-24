@@ -705,9 +705,13 @@ test('R6.h: with the same files on the base no round asks again what was moved, 
   assert.deepStrictEqual([...asked].sort(), ['old1', 'old2', 'old3', 'old4', 'old5', 'old6'], 'each once');
   await h.go();
   assert.strictEqual(asked.length, 6);
+  // An older card may have been made before the move.
+  h.issues.get(12).created_at = '2026-01-01T00:00:00Z';
+  await h.go();
+  assert.strictEqual(asked.length, 12);
   tree = 'two';
   await h.go();
-  assert.strictEqual(asked.length, 12, 'other files on the base');
+  assert.strictEqual(asked.length, 18, 'other files on the base');
 });
 
 test('R6.g: a round that is cut keeps what it has read of GitHub', async () => {
