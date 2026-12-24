@@ -43,7 +43,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   let state = {};
   const store = { get: () => state, set: (s) => { state = JSON.parse(JSON.stringify(s)); } };
   const d = deps.make({ request, env: {}, mods: { ...deps.modules(), source: { cardsFor: read } } });
-  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', ...settings }, now: () => NOW, ...o });
+  const go = (o = {}) => round({ repo: 'o/r', deps: d, gh, store, me: 'session_boss', settings: { ...defaults, merge: 'off', design_look: 'off', ...settings }, now: () => NOW, ...o });
   return { go, gh, asked, writes, issues, notes };
 }
 const HARD = ['se:with-person'];
@@ -414,6 +414,28 @@ test('R5.aa, R6.g: a design that nobody would notice gets a second look on a sma
   const off = hub([[1, ['se:wait-input'], { comments: [...by] }]], { settings: { visible: 'README.md', by_rule: 'off' } });
   off.issues.get(1).body = body;
   assert.deepStrictEqual([(await off.go({ rule: ctx })).start, off.writes], [[], []]);
+});
+
+test('R5.aa: each new design that the person will read is read by a second agent before them, a few at a time; a gap goes back to a worker once, and the look holds up nobody', async () => {
+  const rule = require('../src/design-rule.js');
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const { TIERS } = require('../src/model.js');
+  const h = hub([...[1, 2, 3, 4].map((n) => [n, ['se:wait-input'], { min: 30 }]), [5, ['se:wait-input'], { min: 3 * 24 * 60 }], [6, ['se:wait-input', 'se:parked'], { min: 30 }]], { settings: { visible: 'README.md', design_look: 'on' } });
+  const first = await h.go();
+  assert.deepStrictEqual(first.start.map((x) => [x.card, x.title, x.model]), [[1, 'worker o/r#1 (second look)', TIERS.sonnet]]);
+  assert.match(first.start[0].why, /a second look at 3 design\(s\) before the person reads them: #1, #2, #3$/);
+  await h.go({ started: '1=session_l' });
+  const look = (n, found, evidence) => h.notes.get(n).push({ id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body: h.issues.get(n).body, found, evidence })), created_at: ago(10) });
+  look(1, 'fix', 'D2 names no limit: 100 or none.');
+  look(2, 'nothing', 'Each file is there.');
+  assert.match(h.notes.get(1)[0].body, /something overtook it, or it has a gap\.\n\nD2 names no limit/);
+  look(3, 'fix', 'D1 has no unit.');
+  h.notes.get(3).unshift({ id: 1, user: { login: 'github-actions[bot]' }, author_association: 'NONE', body: require('../src/template/bless.js').record({ tab: 'input', act: 'send-back', by: 'tool', body: 'x', text: 'a gap' }), created_at: ago(20) });
+  const next = await h.go();
+  assert.match(next.did.join('\n'), /^#1: its design goes back to a worker with the remark of the second look\.$/m);
+  assert.ok(!/#[23]: its design/.test(next.did.join('\n')), 'the second time the person decides, with the remark on the issue');
+  assert.deepStrictEqual([next.start.map((x) => x.why).join(), next.tell], ['a second look at 1 design(s) before the person reads them: #4', []]);
+  assert.deepStrictEqual((await hub([[1, ['se:wait-input'], { min: 30 }]], { settings: { visible: 'README.md' } }).go()).start, [], 'the setting switches it off');
 });
 
 test('R5.aa: a design that nobody would notice and that is weak goes back to a worker with the remark; the second time it is the integrator\'s, and the person hears of neither', async () => {

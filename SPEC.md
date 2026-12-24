@@ -401,10 +401,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   asks the person; it says itself what a person would notice, and says `noticed: nothing`; a second agent, not its author, looked for something and found
   nothing, and its word with its evidence stands on the card for this text; no file it names is a document, a page or a text of rules that
   a person sees (`visible`); and the person marked, parked or sent back neither the card nor one of its group (the first part of its id). The round
-  asks, and starts one session of a small model for the second looks. It answers two questions, apart: would the person notice it (in doubt, yes), and would
+  asks, and starts one session of a small model for the second looks. It answers its questions apart: would the person notice it (in doubt, yes), does it still fit what is there, is there a gap, and would
   the build be right? Something seen goes to the person. A design that is wrong or weak, and that nobody would notice, goes back to a worker with the remark, and
   the second time to the integrator; the person hears of neither. A design that says "nothing" and still waits is named with the reason. The build is judged
-  as every other (o): one that changes something a person sees waits for them. (UC4, UC5, UC7)
+  as every other (o): one that changes something a person sees waits for them.
+  Every other new design gets a second look too (the setting `design_look`; 24 Dec: ten real designs, nine with a gap that somebody would notice), for two things
+  alone: does it still fit what was decided and built since, and would a builder have to make something up? A gap goes back to a worker with the remark, once;
+  after that the remark stands on the issue, and the person decides. The look holds up nobody: they may answer before it. (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed afterwards (sent back, reopened, or
   corrected by a card that says so with `corrects`), with the kind of decision; and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off or narrows it by
   path or group, for designs and builds, from the next round on. (UC5)

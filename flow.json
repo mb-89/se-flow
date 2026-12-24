@@ -767,6 +767,12 @@
       "new": true
     },
     {
+      "id": "design_look",
+      "value": "on",
+      "does": "Whether a second agent reads each new design that goes to the person, before they answer: does it still fit what was decided and built since, and is there a number, a limit or an error case that a builder would make up? A gap goes back to a worker, once. It costs about 100,000 tokens for a design. off: only a design that says that nobody notices it gets a second look.",
+      "new": true
+    },
+    {
       "id": "provisional",
       "value": "off",
       "does": "Whether a session builds a design that still waits for the person, or a build on handed-in work that is not merged yet. It decides the open points itself, and the person reviews design, decisions and result together. off: nothing is built before its design has its yes; on; or paths and groups, as in by_rule. A design for a human (se:with-person) and a parked one always wait.",

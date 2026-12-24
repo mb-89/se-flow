@@ -62,7 +62,7 @@ function defaults() {
 const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
 // The settings that take one of two words, and those that take a word, or paths and groups (src/design-rule.js `narrowed`). A path has a
 // slash, a star or a dot: a bare word is a slip.
-const SWITCHES = ['merge', 'red_tests', 'batch', 'bless_frees'];
+const SWITCHES = ['merge', 'design_look', 'red_tests', 'batch', 'bless_frees'];
 const NARROWED = ['by_rule', 'provisional'];
 function check(id, value, dflt) {
   if (id === 'order') {

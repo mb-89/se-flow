@@ -53,7 +53,8 @@ const LISTED_MIN = 5;
 // So many sessions that end on a card with no claim are no accident: what stops them stops the next one too.
 const LOST = 2;
 // How many designs one second look takes, and how long it may take.
-const [LOOKS, LOOK_MIN] = [10, 30];
+// A design read for gaps costs about 100,000 tokens (ten of SE, 24 Dec), so one session takes few.
+const [LOOKS, GAPS, LOOK_MIN] = [10, 3, 30];
 
 // The sessions that hold no card: the second look at designs, and the answers to comments of the person.
 const HELPERS = ['looker', 'replier'];
@@ -112,19 +113,21 @@ async function settledRun(gh, { id }, until, { now = () => Date.now(), sleep = (
 // Its comments are read only where all else holds, so a queue of old designs costs nothing.
 // A design that the second agent found weak goes back to a worker with the remark, once by itself; then it is the integrator's (`weak`), who says
 // `again` for one more. The person hears of none.
-async function byTheRule({ repo, src, deps, settings, rule, did, again }) {
-  const out = { changed: 0, look: [], stay: [], weak: [] };
+async function byTheRule({ repo, src, deps, settings, rule, did, again, now }) {
+  const out = { changed: 0, look: [], gaps: new Set(), stay: [], weak: [] };
+  // Old designs that wait are not read all at once on the day that a project gets this: only what changed lately.
+  const each = (c) => settings.design_look === 'on' && (Date.parse(c.updatedAt) || 0) > now() - HEARD_DAYS * 24 * 60 * MIN;
   const own = src.cards.filter((c) => c.kind === 'card' && c.open && (!c.repo || c.repo === repo.toLowerCase()));
   // What the person did to a card counts for its group: they are looking at it.
   const theirs = (g) => { const c = g && own.find((x) => designRule.groupOf(x) === g && (x.marks.parked || x.marks.withPerson || (x.state === 'sent-back' && (x.answer || {}).act === 'send-back' && x.answer.by !== 'tool'))); return c ? `the person marked, parked or sent back #${c.number} of its group ${g}` : ''; };
-  const ctx = (c) => ({ visible: settings.visible, byRule: settings.by_rule, unserved: rule.unserved, hasCode: rule.hasCode, group: theirs(designRule.groupOf(c)) });
+  const ctx = (c) => ({ visible: settings.visible, byRule: settings.by_rule, unserved: rule.unserved, hasCode: rule.hasCode, each: each(c), group: theirs(designRule.groupOf(c)) });
   await github.pool(own.filter((c) => c.state === 'wait-input'), github.POOL, async (c) => {
     let got = designRule.judge({ ...c, comments: null }, ctx(c));
     if (got.to === 'look') {
       if (!c.comments && src.api) await github.comments(repo, src.api, c);
       got = designRule.judge({ ...c, comments: c.comments || [] }, ctx(c));
     }
-    if (got.to === 'look') out.look.push(c);
+    if (got.to === 'look') { out.look.push(c); if (got.gaps) out.gaps.add(c.number); }
     else if (got.to === 'wait' && got.says) out.stay.push([c.number, `its design waits for you, though it says that nobody notices it: ${got.why}`]);
     else if (got.to === 'pass') {
       const text = `Started by the rule: a person would notice nothing. It serves ${got.serves.join(', ')}, its checks are green, and it asks nothing. A second agent (${got.by.by}) looked for something and found nothing: ${got.by.evidence.replace(/\s+/g, ' ')}\n\nIts build waits for you if it changes anything you see. The setting by_rule switches this off.`;
@@ -134,7 +137,7 @@ async function byTheRule({ repo, src, deps, settings, rule, did, again }) {
     } else if (got.to === 'fix') {
       const remark = got.by.evidence.replace(/\s+/g, ' ');
       if (designRule.fixes(c) > 0 && !again.includes(c.number)) { out.weak.push({ card: c.number, why: `a second agent found its design weak once more, and nobody but you is asked: ${remark}` }); return; }
-      await deps.fix(repo, c.number, { text: `A person would notice nothing of it, so nobody asks them. The second agent (${got.by.by}) found it wrong or weak: ${remark}\n\nRepair the design, and hand it in again.`, bodySha: sha256(c.body) });
+      await deps.fix(repo, c.number, { text: `${got.gaps ? `A second agent (${got.by.by}) read it before the person, and found` : `A person would notice nothing of it, so nobody asks them. The second agent (${got.by.by}) found it wrong or weak`}: ${remark}\n\nRepair the design, and hand it in again.`, bodySha: sha256(c.body) });
       out.changed += 1;
       did.push(`#${c.number}: its design goes back to a worker with the remark of the second look.`);
     }
@@ -204,7 +207,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
 
   let src = await deps.read(repo);
   // The designs that start by the rule, before anything else, so their builds are work of this same round.
-  const designs = await byTheRule({ repo, src, deps, settings, rule, did, again: st.named });
+  const designs = await byTheRule({ repo, src, deps, settings, rule, did, again: st.named, now });
   if (designs.changed) src = await deps.read(repo);
   // The base has a newer tool than this session, which keeps the one of its checkout: it starts no worker, and hands over once
   // each session it started holds its card, for no other integrator knows of those.
@@ -354,13 +357,14 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   const free = { runs: shut ? 0 : Math.max(0, settings.max_workers - live(lists[0] || []) - Object.keys(st.asked).length), sessions: old ? 0 : Math.max(0, settings.max_workers - held) };
   // The second look comes first: it is short, and frees a build.
-  const wantLook = designs.look.filter((c) => (st.unlooked[c.number] || 0) < LOST).slice(0, LOOKS);
+  const toLook = designs.look.filter((c) => (st.unlooked[c.number] || 0) < LOST), quick = toLook.filter((c) => !designs.gaps.has(c.number));
+  const wantLook = quick.length ? quick.slice(0, LOOKS) : toLook.slice(0, GAPS);
   const looks = [];
   if (wantLook.length && !st.looker && free.sessions > 0) {
     free.sessions -= 1;
     const cards = wantLook.map((c) => c.number);
     st.looker = { cards, at: now(), id: null };
-    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: TIERS.haiku, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) that say a person would notice nothing: ${cards.map((n) => `#${n}`).join(', ')}` });
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
   const wantReply = comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS);
   if (wantReply.length && !st.replier && free.sessions > 0) {
@@ -451,7 +455,7 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
-    ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
+    ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
     ...gathered(still),
   ].filter(Boolean);
   // A yes that has no effect yet says so on its card, once.

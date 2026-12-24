@@ -1,4 +1,4 @@
-// `look <card>` (SPEC R5.aa): the second look at a design that says a person would notice nothing. Without --found it gives what to read:
+// `look <card>` (SPEC R5.aa): the second look at a design. Without --found it gives what to read:
 // the design, and what a person of this project sees. With --found it writes the word of this agent on the card, with its evidence.
 const act = require('../node/act.js');
 const acts = require('../acts.js');
@@ -9,10 +9,11 @@ const { CARD } = require('../node/cli-args.js');
 
 const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
 
-const ASK = `Two questions, apart.
-1. Would the owner notice it? Look for something of the result that a person of the project would see: a page, a text, a command, an output, a document, a rule, how something behaves for them. Think of what it leads to, not only of the files it names. They would, or you doubt it: seen.
-2. Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. Look for each number, limit, unit and error case that the builder would have to make up, and for a promise that the named functions cannot keep: fix, with the value that you would set. A matter of taste is no fix.
-Neither: nothing.`;
+const SEEN = 'Would the owner notice it? Look for something of the result that a person of the project would see: a page, a text, a command, an output, a document, a rule, how something behaves for them. Think of what it leads to, not only of the files it names. They would, or you doubt it: seen.';
+const FITS = 'Does it still fit? The text can be older than what was decided and built since. Look up each file, command, issue and number that it names, on the base branch: is it there, and is it as the text says? Is an issue that it waits for closed as not planned? Does a comment add or take away work that the text does not have? Then: fix, with the sentence and what overtook it.';
+const GAPS = 'Would a builder have to make something up? Look for each number, limit, unit, format, order and error case that they would choose, for two sentences that contradict, and for a promise that the named functions cannot keep. It counts only where the sources that the design names do not answer it, two careful builders could build different things, and somebody would notice. Then: fix, with the sentence, what two builders would do, and the value that you would set.';
+const RIGHT = 'Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. A matter of taste is no fix.';
+const asks = (body) => { const all = rule.claims(body) ? [SEEN, FITS, GAPS, RIGHT] : [FITS, GAPS]; return `${all.length} questions, apart.\n${all.map((q, i) => `${i + 1}. ${q}`).join('\n')}\nAt most three points, the heaviest first. Nothing found is a good answer: say so (nothing), and invent none.`; };
 
 module.exports = {
   name: 'look',
@@ -20,7 +21,7 @@ module.exports = {
     writes: 'with found, one comment on the card: what this second agent found, and its evidence',
     input: {
       card: CARD,
-      found: { type: 'string', enum: Object.keys(rule.FOUND), description: 'nothing: nobody would notice it, and it is right. seen: a person would notice something of it, or you doubt it. fix: nobody would notice it, and it is wrong or weak: a worker gets it back with your evidence. Leave it out to get the design and what to look for.' },
+      found: { type: 'string', enum: Object.keys(rule.FOUND), description: 'nothing: nobody would notice it, and it is right. seen, only for a design that says that nobody notices it: a person would notice something of it, or you doubt it. fix: it is wrong or weak, something overtook it, or it has a gap: a worker gets it back with your evidence. Leave it out to get the design and what to look for.' },
       evidence: { type: 'string', description: 'With found: what you looked at; for seen what they would notice; for fix what is wrong, and what would be right.' },
     },
     needs: ['card'],
@@ -34,11 +35,12 @@ module.exports = {
     if (card.state !== 'wait-input') throw refuse(`#${n} is ${card.state || 'closed'}`, 'a design that waits', 'leave it, and go on with the next card');
     const { visible } = project.load().values;
     if (!a.found) {
-      const out = { number: n, title: card.title, design: card.body, visible, ask: ASK, then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
+      const out = { number: n, title: card.title, design: card.body, visible, ask: asks(card.body), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
       console.log(a.json ? JSON.stringify(out, null, 2) : `#${n} ${card.title}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}`);
       return 0;
     }
     if (!rule.FOUND[a.found]) throw refuse(`--found is "${a.found}"`, `one of ${Object.keys(rule.FOUND).join(', ')}`, 'say one of them');
+    if (a.found === 'seen' && !rule.claims(card.body)) throw refuse(`#${n} goes to the person anyway, for it does not say that nobody would notice it`, 'nothing or fix', 'leave what they will see to them');
     if (String(a.evidence || '').trim().length < 20) throw refuse('the evidence is missing', 'one or two sentences: what you looked at, and why nobody notices it, or what they would', 'give it with --evidence');
     act.mayGoOut(a.evidence);
     const me = act.ownerHere();

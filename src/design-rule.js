@@ -20,14 +20,15 @@ const partOf = (body) => sha256(bless.blessedPart(body, 'input'));
 
 // The word of a second agent on a design: { by: its session, part: the hash of the text it read, found, evidence }. Two questions, apart:
 // would a person notice it, and would the build be right? The first is the person's, so in doubt it is seen; the second is a worker's.
+// Every other design goes to the person: it is read for what overtook it and for gaps alone, and has the second words (the setting design_look).
 const FOUND = {
-  nothing: 'a person would notice nothing, and it is right',
-  seen: 'a person would notice something',
-  fix: 'a person would notice nothing, and it is wrong or weak',
+  nothing: ['a person would notice nothing, and it is right', 'it fits what is there, and a builder has nothing to make up'],
+  seen: ['a person would notice something', ''],
+  fix: ['a person would notice nothing, and it is wrong or weak', 'something overtook it, or it has a gap'],
 };
 const MARK = 'flow:look';
 const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');
-const lookRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found]}.\n\n${unmarked(String(evidence).trim())}`;
+const lookRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found][claims(body) ? 0 : 1]}.\n\n${unmarked(String(evidence).trim())}`;
 function looks(card) {
   return (card.comments || []).filter(answers.trusted).flatMap((c) => {
     const m = LOOK.exec(String(c.body || ''));
@@ -51,6 +52,8 @@ function authorOf(card) {
 // ---------- what it names ----------
 
 const front = (card) => B.front(card.body).fields;
+// Whether a design says itself that a person would notice nothing of it.
+const claims = (body) => NOTHING.test(String(front({ body }).noticed || '').trim());
 const whereOf = (card) => checks.listOf(front(card).where || []).map(String);
 const serves = (card) => checks.listOf(front(card).serves || []).map(String).filter(Boolean);
 // The group of a card: the first part of its id, like ER1 of ER1.4; '' where it has none.
@@ -85,18 +88,28 @@ function documents(files, visible, hasCode) {
 
 // ---------- the rule ----------
 
-// { to, why, by }:
+// A design that the person will read anyway: a second agent reads it before them, once for each text, and a gap goes back to a worker the first time. Then it is
+// theirs, with the remark on it. It is no yes, so it hangs on nothing else.
+function forGaps(card, ctx) {
+  if (!ctx.each || card.marks.withPerson || card.marks.parked || !checks.isWorkItem(card.body) || checks.isStep(card.body)) return null;
+  const look = card.comments && lookAt(card);
+  if (!look) return card.comments && merge.waitsFor(card.comments) ? null : { to: 'look', why: 'no second agent has read it for gaps', gaps: true };
+  return look.found === 'fix' && look.by !== authorOf(card) && !fixes(card) ? { to: 'fix', why: 'a second agent found a gap in it', by: look, gaps: true } : null;
+}
+
+// { to, why, by, gaps }:
 //   pass   it starts by the rule; `by`: who looked, and what the look found
-//   look   all but the second look is there
+//   look   all but the second look is there; `gaps`: it is for the person all the same (forGaps)
 //   fix    a second agent found it wrong or weak, and nobody would notice: a worker gets it back with the remark, and no person is asked
 //   wait   the person decides, and why; `says`: the design says itself that nobody notices it, so the reason is worth a word
-// `ctx`: { visible, byRule, unserved(list) -> why the requirements are none or '', group: what the person did to its group or '', hasCode }.
+// `ctx`: { visible, byRule, unserved(list) -> why the requirements are none or '', group: what the person did to its group or '', hasCode, each: whether every design gets a look }.
 // A card whose comments are not read yet is judged without them, so most cost no read.
-function judge(card, ctx = {}) {
-  const claims = NOTHING.test(String(front(card).noticed || '').trim());
-  const wait = (why) => ({ to: 'wait', why, says: claims });
+const judge = (card, ctx = {}) => { const got = byRule(card, ctx); return (got.to === 'wait' && card.state === 'wait-input' && forGaps(card, ctx)) || got; };
+function byRule(card, ctx) {
+  const says = claims(card.body);
+  const wait = (why) => ({ to: 'wait', why, says });
   if (card.state !== 'wait-input') return wait('it is no design that waits');
-  if (!claims) return wait('it does not say that a person would notice nothing (noticed: nothing)');
+  if (!says) return wait('it does not say that a person would notice nothing (noticed: nothing)');
   const where = whereOf(card);
   const narrow = narrowed(ctx.byRule, where, groupOf(card));
   if (narrow) return wait(narrow);
@@ -128,4 +141,4 @@ function judge(card, ctx = {}) {
   return { to: 'pass', why: '', by: look, serves: to };
 }
 
-module.exports = { FOUND, fixes, judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };
+module.exports = { FOUND, claims, fixes, judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };

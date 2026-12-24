@@ -535,7 +535,8 @@ test('R4.a, R5.aa: the evidence of a second look holds no private data either', 
   https.fetch = async (url, init) => { asked.push(init.method); const x = /comments/.test(url) ? [] : issue(7, [L('wait-input')]); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(x) }; };
   Object.assign(process.env, { GH_TOKEN: 'x', FLOW_PROJECT: require('./tmp.js').tmp() });
   try {
-    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'seen', '--evidence', `The page shows ${MAIL} to each reader.`, '--repo', 'o/r']), /line 1 holds an email address.*remedy: /);
+    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'fix', '--evidence', `The page shows ${MAIL} to each reader.`, '--repo', 'o/r']), /line 1 holds an email address.*remedy: /);
+    await assert.rejects(require('../src/commands/look.js').run(['7', '--found', 'seen', '--evidence', 'The page shows a new word.', '--repo', 'o/r']), /goes to the person anyway.*expected nothing or fix/);
   } finally { https.fetch = real; process.env = env; }
   assert.ok(!asked.includes('POST'));
 });
