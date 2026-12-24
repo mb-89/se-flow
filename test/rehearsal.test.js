@@ -302,6 +302,68 @@ test('R5.o: a yes counts for commits that came after the hand-in, and one line s
   } finally { await w.close(); }
 });
 
+// A merge queue holds up every merge, so what comes after a yes can come in peace.
+const queued = async (w, during) => { w.branchRules = [{ type: 'merge_queue' }]; await w.settle(); await during(); w.branchRules = []; await merges(w); };
+const change = (w, n, a, b) => { const had = w.issues[n].body; w.issues[n].body = had.replace(a, b); assert.notStrictEqual(w.issues[n].body, had); w.issues[n].updated_at = new Date(Date.now() + 1000).toISOString(); };
+
+test('R5.o: what the tool accepted by the rule goes in as it was judged: a commit or a text that came after it asks the person', async () => {
+  const w = await rehearsal([cardOf(1, { plain: true }), cardOf(2, { plain: true })]);
+  try {
+    w.branchRules = [{ type: 'merge_queue' }];
+    await w.settle();
+    for (const n of [1, 2]) await w.answer(n, 'bless');
+    await queued(w, () => {
+      for (const n of [1, 2]) { assert.strictEqual(w.at(n), 'se:output-blessed', w.words(n)); assert.match(w.words(n), /Accepted by the rule/); }
+      add(w, 'work/ER1.1', 'README.md');
+      change(w, 2, '\n## Implementation\n', '\n## Implementation\n\nIt does more now.\n');
+    });
+    for (const n of [1, 2]) { assert.strictEqual(w.at(n), OUTPUT, w.words(n)); assert.match(w.words(n), /Waits for you: .*the tool accepted it by the rule, and/); assert.doesNotMatch(w.words(n), /Your yes stands/); }
+  } finally { await w.close(); }
+});
+
+test('R5.o: after a yes a row that turned red and a question that asks something else stop it, also where the page said yes to each line', async () => {
+  const w = await built({}, all(3));
+  try {
+    for (const n of [1, 2, 3]) await w.answer(n, 'bless', { lines: { M1: 'bless', OP3: 'bless' } });
+    await queued(w, () => {
+      change(w, 1, /(not only a test\? \|) \w+ \|/, '$1 no |');
+      change(w, 2, 'Offer the remedy as a command?', 'Delete the old store of every user?');
+      change(w, 3, 'done: 14 errors carry IDs', 'done: 13 errors carry IDs');
+    });
+    assert.deepStrictEqual([1, 2, 3].map(w.at), [OUTPUT, OUTPUT, 'closed']);
+    assert.match(w.words(1), /Waits for you: Read its output again and bless it: M1 is not green any more\./);
+    assert.match(w.words(2), /Waits for you: Read its output again and bless it: OP3: Delete the old store of every user\? asks you\./);
+  } finally { await w.close(); }
+});
+
+test('R5.o: the words of a yes with changes wait for the integrator also where the text has changed since', async () => {
+  const w = await built({}, [cardOf(1)]);
+  try {
+    await w.answer(1, 'bless', { text: 'Name the file after the part.' });
+    await queued(w, () => change(w, 1, 'done: 14 errors carry IDs', 'done: 13 errors carry IDs'));
+    assert.strictEqual(w.at(1), 'se:output-blessed', w.words(1));
+    assert.doesNotMatch(w.words(1), /Your yes stands/);
+    await says(w, 'words 1 --became "The file has that name already."');
+    await merges(w);
+    assert.strictEqual(w.at(1), 'closed', w.words(1));
+  } finally { await w.close(); }
+});
+
+test('R5.o: work of another issue on the branch asks the person only while that issue has no yes, also where its own branch went on since', async () => {
+  const takes = (w, a, b) => sh(['update-ref', `refs/heads/work/ER1.${a}`, sh(['commit-tree', `work/ER1.${a}^{tree}`, '-p', `work/ER1.${a}`, '-p', `work/ER1.${b}`, '-m', `Take ${b} in`], w.git)], w.git);
+  const w = await built({}, all(4));
+  try {
+    takes(w, 2, 1);
+    takes(w, 4, 3);
+    add(w, 'work/ER1.1', 'late.txt');
+    for (const n of [2, 3, 4]) await w.answer(n, 'bless');
+    await merges(w);
+    assert.deepStrictEqual([1, 2, 3, 4].map(w.at), [OUTPUT, OUTPUT, 'closed', 'closed'], w.log.join('\n'));
+    assert.match(w.words(2), /its branch holds the work of ER1\.1 Part 1 \(#1\) now/);
+    assert.doesNotMatch(w.words(4), /Waits for you/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: a blessed output with no branch is no question to the person: it keeps its yes, and the log names it for the integrator', async () => {
   const w = await built();
   try {

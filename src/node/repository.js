@@ -47,6 +47,8 @@ function repository(ctx) {
     fetch: () => remote(['fetch', '-q', '--prune', '--no-tags', ...(run(['rev-parse', '--is-shallow-repository']) === 'true' ? ['--unshallow'] : []), target, '+refs/heads/*:refs/remotes/origin/*']),
     tip: (branch) => at(`refs/remotes/origin/${branch}`),
     holds: (commit, inside) => { try { run(['merge-base', '--is-ancestor', inside, commit]); return true; } catch (e) { if (e.fault) throw e; return false; } },
+    // The newest commits that both hold.
+    common: (a, b) => { try { return run(['merge-base', '--all', a, b]).split('\n').filter(Boolean); } catch (e) { if (e.fault) throw e; return []; } },
     // `into` with `from` merged into it: { commit } or { conflicts: [files] }.
     merge: (into, from, message, favour) => { const t = trees([into, from], favour); return t.conflicts ? t : { commit: commit(t.tree, [into, from], message) }; },
     // `ours` with what changed from `base` to `theirs`: { tree } or { conflicts: [files] }.

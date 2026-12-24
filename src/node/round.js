@@ -475,7 +475,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   });
   const named = (map, most = MANY) => { const all = [...map].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`); return all.slice(0, most).join(', ') + (all.length > most ? ` and ${all.length - most} more` : ''); };
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
-  const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes(why))) ? '' : why; };
+  const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes([LACKS, `${HELD}: `, `${UNPROVEN}: `].reduce((x, p) => (x.startsWith(p) ? x.slice(p.length) : x), why)))) ? '' : why; };
   const [stay, unproven, still] = [[], [], []];
   // What the project lacks: one line for each, however many outputs wait for it.
   const lacks = new Set();

@@ -213,7 +213,8 @@ const wordsOf = (yes) => [yes.text, ...Object.entries(yes.notes || {}).map(([lin
 const ASKS = 'What the words of the person ask for: ';
 // The words of a yes with changes that nobody has settled, or ''. A version before sent the output back for them by itself.
 function openWords(card) {
-  const got = lastYes(card);
+  // The text may have changed since: the words stay words of the person.
+  const got = lastYes(card, card.state === 'done');
   if (got && got.back && card.comments.slice(card.comments.indexOf(got.back.c) + 1).some((c) => answers.trusted(c) && String(c.body || '').startsWith(ASKS))) return '';
   if (!got || got.settled || got.yes.act !== 'bless-with-changes' || !(card.state === 'done' || (card.state === 'sent-back' && got.back && got.back.text.startsWith(OLD_WORDS)))) return '';
   return wordsOf(got.yes);
@@ -253,7 +254,7 @@ function waitsFor(comments) {
 
 // The yes of the person that an output had when the tool sent it back for its merge, and that may still stand now that a worker
 // handed it in again: { yes: its comment, rows, head: the commit that had it }, or null. The merge looks (standing). Null too
-// where nothing could let it stand: a yes with changes, the mark with-person or provisional, a project that does not say what a person sees.
+// where nothing could let it stand: a yes with changes, the mark with-person or provisional.
 function yesBefore(card, settings) {
   if (card.state !== 'wait-output' || settings.merge !== 'on' || card.marks.withPerson || card.marks.provisional || answers.ahead(card.comments) || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
   const said = answers.records(card.comments).filter((r) => !r.bad);

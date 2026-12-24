@@ -33,7 +33,7 @@ module.exports = {
   name: 'changed',
   changed,
   tool: {
-    writes: 'with what, one open point, an entry of the inherited points or a comment on each open issue that rests on the change, and a blessed design waits for the person again; with wording, one row in the Versions of each',
+    writes: 'with what, one open point, an entry of the inherited points or a comment on each open issue that rests on the change, and a note on one that is blessed; with wording, one row in the Versions of each',
     input: {
       ids: { type: 'string', description: 'The IDs of what changed, separated by spaces, such as F12 D7.', sample: 'F12' },
       what: { type: 'string', description: 'What a changed requirement, decision, goal or test says now, in one sentence.' },

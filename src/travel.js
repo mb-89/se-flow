@@ -12,6 +12,7 @@ const R = require('./ref.js');
 const acts = require('./acts.js');
 const answers = require('./answers.js');
 const kept = require('./template/kept.js');
+const steps = require('./steps.js');
 const template = require('./template/index.js');
 const versions = require('./template/versions.js');
 const { pages, plain, withPoint, withInherited, inheritedOf } = require('./forward.js');
@@ -66,9 +67,10 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
   const cells = cellsOf(names, text);
   const has = (chapter) => !!B.chapter(card.body, chapter);
   // A yes of the person holds on, and nobody asks them again (the person, 24 Dec): whoever builds it decides, and says so on the issue.
-  const blessed = ['input-blessed', 'build', 'done'].includes(card.state);
+  const result = !steps.isStep(card.body) && (card.state === 'wait-output' || (card.state === 'sent-back' && has('Implementation')));
+  const blessed = result || ['input-blessed', 'build', 'done'].includes(card.state);
   const comment = async (chapter) => {
-    const note = answers.marked(blessed ? `${names} changed: ${text}. The person has blessed this issue, and is not asked again. ${card.state === 'done' ? 'Does the result not fit any more? Then that is a new issue.' : `Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names ${names}.`}`
+    const note = answers.marked(blessed ? `${names} changed: ${text}. This issue has its yes, and nobody asks the person again. ${['wait-output', 'done'].includes(card.state) ? 'Does the result not fit any more? Then that is a new issue.' : `Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names ${names}.`}`
       : kept.note(`${names} changed: ${text}. The point below came from that.`, chapter, ['OP1', ...cells]));
     if ((await pages(request, `issues/${n}/comments`)).some((c) => String(c.body || '').replace(/\r\n/g, '\n') === note)) return false;
     await write([{ method: 'POST', path: `issues/${n}/comments`, body: { body: note } }]);

@@ -75,16 +75,18 @@ test('R5.ae: a changed decision is one open point in each open issue that waits,
   const w = world({ 5: { state: 'input-blessed', comments: [answer(DESIGN)] }, 6: { state: 'wait-input' }, 7: { state: 'wait-output', body: LONG } });
   const had = points(DESIGN).length;
   const out = await w.tell({ what: WHAT });
-  assert.deepStrictEqual(out.map((x) => [x.number, x.did]), [[5, 'a note; it has its yes, so its worker decides'], [6, 'an open point of its Design'], [7, 'an open point of its Implementation']]);
+  assert.deepStrictEqual(out.map((x) => [x.number, x.did]), [[5, 'a note; it has its yes, so its worker decides'], [6, 'an open point of its Design'], [7, 'a note; it has its yes, so its worker decides']]);
   assert.deepStrictEqual([5, 6, 7].map(w.state), ['input-blessed', 'wait-input', 'wait-output']);
-  for (const [n, ch] of [[6, 'Design'], [7, 'Implementation']]) {
-    const all = points(w.store[n].body, ch), p = all[all.length - 1];
+  for (const n of [6]) {
+    const all = points(w.store[n].body, 'Design'), p = all[all.length - 1];
     assert.strictEqual(p.text, `Align with F12: ${WHAT}`);
     assert.ok(C.isQuestion(p), 'it asks the person');
     assert.deepStrictEqual(template.gaps(w.store[n].body, w.state(n)), [], `#${n} passes its check`);
   }
   assert.strictEqual(points(w.store[5].body).length, had, 'the text that they blessed stays');
-  assert.match(w.notes[5][1].body, /^F12 changed: .* The person has blessed this issue, and is not asked again\. Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names F12\./);
+  assert.match(w.notes[5][1].body, /^F12 changed: .* This issue has its yes, and nobody asks the person again\. Who builds it decides whether it still holds, and writes what they decide as a row of Choices that names F12\./);
+  assert.strictEqual(w.store[7].body, LONG);
+  assert.match(w.notes[7][0].body, /nobody asks the person again\. Does the result not fit any more\? Then that is a new issue\./);
   // The same call once more: one point, and no comment.
   const before = JSON.stringify([w.store, w.notes]);
   assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));

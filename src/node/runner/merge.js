@@ -183,13 +183,20 @@ function shown(ctx, card) {
 }
 const whereOf = (card) => checks.listOf(checks.workItem(card.body).front.where || []).map(String);
 
-// Why the branch holds work that came after the commit `had`, and that is of another open issue, or ''. The yes was not for that, and it may have none.
-function strangers(ctx, card, tip, had) {
+// Why the branch holds work that came after the commit `had`, and that is of another open issue with no yes to it, or ''.
+async function strangers(ctx, card, tip, had) {
   const { git: repo, others = [] } = ctx, base = repo.tip(ctx.settings.runner_base);
-  const theirs = others.filter((c) => c.number !== card.number).filter((c) => {
+  const mine = had && repo.at(had);
+  const theirs = [];
+  for (const c of others.filter((x) => x.number !== card.number)) {
     const at = repo.tip(acts.branchOf(c));
-    return at && repo.holds(tip, at) && !repo.holds(base, at) && !(had && repo.at(had) && repo.holds(had, at));
-  });
+    // Its branch may have gone on since: what both hold counts. But where it holds all of this one, it took this one in.
+    const both = at && (at === tip || !repo.holds(at, tip)) ? repo.common(tip, at).filter((x) => !repo.holds(base, x) && !(mine && repo.holds(mine, x))) : [];
+    if (!both.length) continue;
+    const head = c.state === 'done' && yesOf(await read(ctx, c.number)).head;
+    const blessed = head && repo.at(head);
+    if (!blessed || !both.every((x) => repo.holds(blessed, x))) theirs.push(c);
+  }
   return theirs.length ? `its branch holds the work of ${theirs.map(called).join(', ')} now` : '';
 }
 
@@ -208,7 +215,7 @@ async function overJoin(ctx, card, branch) {
   S.look();
   const beside = S.of(n).length > 0 || S.stands(tip);
   const byHand = !beside && head && tip.startsWith(head) && before.head ? repo.byHand(before.head, tip, repo.tip(base)) : null;
-  const got = merge.standing(card, before, byHand, { visible: settings.visible, base, others: beside ? 'its branch stands beside provisional work' : strangers(ctx, card, tip, before.head) });
+  const got = merge.standing(card, before, byHand, { visible: settings.visible, base, others: beside ? 'its branch stands beside provisional work' : await strangers(ctx, card, tip, before.head) });
   ctx.say(`#${n}: ${ctx.dryRun ? 'a real look would say: ' : ''}${got.text}`);
   if (!ctx.dryRun) await (got.asks ? act(ctx, card, 'merge waits', { text: got.text, head: tip }) : act(ctx, card, 'pass', { text: got.text, stands: before.yes.id }));
   return got.asks ? 'asks' : 'stands';
@@ -313,17 +320,18 @@ async function one(ctx, n, blocked = false) {
     await act(ctx, card, 'yes stands', { comments: card.comments, stands: said.c.id, text: `${text}${merge.headMark(more.head)}`, over: more.over });
     return one(ctx, n, blocked);
   };
+  // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
+  if (merge.openWords(card)) { say(`#${n}: blessed with changes: it goes on when the integrator says what became of the words of the person.`); return false; }
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) {
+    const now = bless.rowsOf(card.body);
     const stop = yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || provisional.is(card) ? 'its text has changed since your yes'
-      // A line that they answered with their yes asks nothing more.
-      : merge.stops(card, (l) => !(said.lines || {})[l.id]);
+      : said.by === 'tool' ? 'the tool accepted it by the rule, and its text has changed since'
+      // A line that reads as it did when they said yes asks nothing more.
+      : merge.stops(card, (l) => !said.rows || said.rows[l.id] !== now[l.id]);
     if (stop) return waits(`Read its output again and bless it: ${stop}.`);
     return goesOn('Your yes stands. The text of this issue has changed since; its edits show how.', { over: true });
   }
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
-
-  // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
-  if (merge.openWords(card)) { say(`#${n}: blessed with changes: it goes on when the integrator says what became of the words of the person.`); return false; }
   const was = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
   const S = shared(repo, { base, branch: settings.provisional_branch });
@@ -351,7 +359,7 @@ async function one(ctx, n, blocked = false) {
     const had = head || (merge.handedBy(card.comments, Number(repo.run(['log', '-1', '--format=%ct', start])) * 1000) ? start : '');
     const there = `https://github.com/${ctx.repo}/compare/${head || base}...${start}`;
     // Beside the work of others nobody can say whose the new commits are.
-    const others = provisional.is(card) || S.of(n).length || S.stands(start) ? 'commits came to it after the hand-in you blessed, beside provisional work' : strangers(ctx, card, start, had);
+    const others = provisional.is(card) || S.of(n).length || S.stands(start) ? 'commits came to it after the hand-in you blessed, beside provisional work' : said.by === 'tool' ? 'the tool accepted it by the rule, and commits came to it since' : await strangers(ctx, card, start, had);
     if (others) return waits(`Look at its branch and bless it once more: ${others}.`, { detail: `The branch \`${branch}\` is at \`${short(start)}\`: ${there}`, head: start });
     const files = !had ? null : had === start ? [] : repo.byHand(had, start, repo.tip(base));
     return goesOn(`${merge.later(files)}${files && !files.length ? '' : ` ${there}`}`, { head: start });

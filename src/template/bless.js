@@ -57,7 +57,9 @@ function record(a) {
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
-  if (a.rows) rec.rows = a.rows;
+  // A yes to a result keeps what it was for, row by row: a row that turns red or asks something else later is no part of it.
+  const rows = a.rows || (a.tab === 'output' && /^bless/.test(a.act) && a.by !== 'tool' && kindOf(a.body) ? rowsOf(a.body) : null);
+  if (rows) rec.rows = rows;
   if (a.conflict) rec.conflict = true;
   if (a.stands) rec.stands = a.stands;
   if (a.forwards && a.forwards.length) rec.forwards = a.forwards;

@@ -32,7 +32,8 @@ module.exports = {
     const card = { ...acts.cardOf(await request('GET', `issues/${n}`)), comments: await act.comments(request, n) };
     const words = merge.openWords(card);
     if (!words) throw refuse(`no words of the person wait on #${n}`, 'a yes with changes to its result, with the same text and nothing of a person since', `node flow.html moves ${n} says where it stands`);
-    const { yes } = merge.lastYes(card);
+    const over = card.state === 'done';
+    const { yes } = merge.lastYes(card, over);
     if (card.state !== 'done' && a.work) {
       if (!a['dry-run']) await request('POST', `issues/${n}/comments`, { body: answers.marked(`${merge.ASKS}${became}\n\nThey wrote: "${words}"`) });
       return act.report({ number: n, to: null, dry: !!a['dry-run'], steps: [`POST issues/${n}/comments`] }, a.json, 'Said to the next worker');
@@ -44,7 +45,7 @@ module.exports = {
     const quoted = `The person blessed it with the words: "${words}"`;
     const out = a.work
       ? await act.run(n, 'merge fails', { text: `${quoted}\n\nWhat is to do: ${became}`, dry: a['dry-run'] }, { repoName: a.repo })
-      : await act.run(n, 'yes stands', { text: `Your yes stands. It came with the words: "${words}"\n\nWhat became of them: ${became}`, stands: yes.c.id, dry: a['dry-run'] }, { repoName: a.repo });
+      : await act.run(n, 'yes stands', { text: `Your yes stands. It came with the words: "${words}"\n\nWhat became of them: ${became}`, stands: yes.c.id, over, dry: a['dry-run'] }, { repoName: a.repo });
     return act.report(out, a.json, a.work ? 'Sent back' : 'Settled');
   },
 };
