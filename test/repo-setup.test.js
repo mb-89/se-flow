@@ -39,6 +39,12 @@ test('R5.r: what is missing is named: workflows, the tool, labels; a rule is no 
   assert.ok(s.files.copy.includes(parts.DEV_URL));
 });
 
+test('R5.r, R9.h: a project that names the tool is as complete as one that holds it; half of that form is not', async () => {
+  const tool = async (...all) => missing((await of({ '/contents/.flow': all.map((name) => ({ name })) })).f);
+  assert.deepStrictEqual(await tool('setup.json', 'take.cjs', '.gitignore'), []);
+  for (const half of [['setup.json'], ['take.cjs']]) assert.deepStrictEqual(await tool(...half), ['the file .flow/flow.html']);
+});
+
 test('R5.r: a project with more than a hundred labels is read to the end', async () => {
   const many = Array.from({ length: 100 }, (_, i) => ({ name: 'own ' + i }));
   const { f } = await of({ '/labels?per_page=100': many, '/labels?per_page=100&page=2': parts.labelsOf() });

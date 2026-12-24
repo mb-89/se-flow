@@ -1756,7 +1756,7 @@
     {
       "cmd": "setup",
       "who": "person",
-      "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names; --sign-in yes or no says whether the project has a Claude sign-in, where setup cannot read it.",
+      "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names; --sign-in yes or no says whether the project has a Claude sign-in, where setup cannot read it. --pin <address> names the tool with its SHA-256 in place of a copy in the project, and --pin off takes the copy again.",
       "json": true
     },
     {

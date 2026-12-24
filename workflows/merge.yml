@@ -43,7 +43,7 @@ jobs:
       - name: Take the project's flow.html
         run: |
           mkdir -p "$(dirname "$FLOW")"
-          cp "$FLOW_PROJECT/.flow/flow.html" "$FLOW" || { echo "::error::.flow/flow.html is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }
+          if [ -f "$FLOW_PROJECT/.flow/take.cjs" ]; then node "$FLOW_PROJECT/.flow/take.cjs" --to "$FLOW"; else cp "$FLOW_PROJECT/.flow/flow.html" "$FLOW" || { echo "::error::.flow/flow.html is not in the default branch; remedy: node flow.html setup --write, and commit the file"; exit 1; }; fi
           node "$FLOW" help > /dev/null
       - name: Merge
         env:

@@ -4,7 +4,7 @@
 'use strict';
 const def = require('../definition.js');
 const parts = require('../parts.js');
-const { FILE } = require('../manifest.js');
+const { FILE, RECORD, TAKE } = require('../manifest.js');
 
 const FILES = Object.values(parts.WORKFLOWS).map((w) => w.file);
 const TOKENS_URL = 'https://github.com/settings/personal-access-tokens';
@@ -24,7 +24,8 @@ async function look(ask, waits = () => false) {
   return {
     found: true, hidden: !!repo.private, issues: repo.has_issues !== false, base: repo.default_branch,
     files: flows && FILES.filter((f) => !names(flows).includes(f)),
-    tool: tool && names(tool).includes(FILE.split('/')[1]),
+    // The tool itself, or what gets it from the address that the project names.
+    tool: tool && [[FILE], [RECORD, TAKE]].some((form) => form.every((f) => names(tool).includes(f.split('/')[1]))),
     // The mark of provisional work is missing nowhere: GitHub makes a label at its first use, and most projects never use this one.
     labels: have && parts.labelsOf().filter((l) => !have.includes(l.name.toLowerCase()) && l.name !== def.marks.provisional.label),
     rules: rules && rules.map((r) => r.type),
@@ -52,6 +53,7 @@ const forAgent = (repo) => `Set up se-flow in the repository ${repo}, in one pul
 1. Take the tool, outside the project: curl -fsSL -o /tmp/flow.html ${parts.DEV_URL}
 2. In a checkout of ${repo}, run: node /tmp/flow.html setup --write --repo ${repo}
    It writes the workflows ${FILES.join(', ')}, the tool at ${FILE}, and the files of the sessions: .mcp.json, .claude/agents, the rules in .claude/settings.json, and a draft of my work model. Name the rules in the pull request.
+   Does the project refuse a file of 2 MB? Then take the flow.html of a release of se-flow in step 1, and add --pin <its address>: the project then names the tool and holds no copy.
 3. Run setup again without --write. Do each step it still names that a file of the project settles.
 4. Ask me whether the project has a Claude sign-in for its runs, and write it down: setup --write --sign-in yes, or no.
 5. Open the pull request. Tell me what is left that only I can do: secrets and settings of the repository, and the work model, which I read and correct myself.
@@ -77,7 +79,7 @@ function steps(repo, f, know = {}) {
         'Else make a new one. Its page opens filled in. Choose "Only select repositories" and ' + repo + '; the rights are ' + right + '. Then paste it here.'],
       links: reached ? [] : [{ text: 'Your tokens', href: TOKENS_URL }, { text: 'A new token, filled in', href: tokenUrl(repo, on ? f.hidden : true) }], act: reached ? null : 'token' },
     { id: 'files', title: 'The files of the flow', done: !on || !f.files || f.tool === null ? null : !f.files.length && f.tool,
-      says: [on && f.files && (f.files.length || !f.tool) ? 'Missing: ' + f.files.concat(f.tool ? [] : FILE).join(', ') + '.' : on && f.files ? 'The ' + FILES.length + ' workflows and ' + FILE + ' are there.' : 'The page cannot see them' + (on ? ': the token may not read the files.' : '.'),
+      says: [on && f.files && (f.files.length || !f.tool) ? 'Missing: ' + f.files.concat(f.tool ? [] : FILE).join(', ') + '.' : on && f.files ? 'The ' + FILES.length + ' workflows and the tool are there.' : 'The page cannot see them' + (on ? ': the token may not read the files.' : '.'),
         'An agent does this step. Copy the text and give it to a session with this repository.'],
       links: [{ text: 'Its workflows', href: at + '/actions' }], copy: forAgent(repo) },
     { id: 'labels', title: 'The labels', done: open(f.labels), act: on && f.labels && f.labels.length ? 'labels' : null,

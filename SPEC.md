@@ -579,7 +579,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   them from the current folder up to the top of the Git tree. (UC9)
 - d. `setup` walks the person through GitHub (labels, the workflow) and the Claude sign-in for the runner, and
   checks each step. (UC9)
-- e. A session downloads no tool. `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
+- e. A session downloads no tool, but in a project that names it (h). `setup --write` puts the file that runs into the project, at `.flow/flow.html`, and the
   integrator and the workers run it there. The jobs of the workflows run the same file, from the default branch: a pull request that
   changes it changes no job before it is merged, and such a change always waits for the person. `setup` says when the project's file is older than the one that runs: by its
   version, then by the commit it was built from. It never puts an older file over a newer one. (UC6, UC9)
@@ -589,6 +589,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   the wildcard rules it once asked for and Auto mode drops. A file it cannot read or did not write it leaves, and says so. (UC9)
 - g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of its own,
   never into `CLAUDE.md`: it counts once the person has read it, corrected it and put it there. (UC9)
+- h. A project need not hold the tool: `setup --write --pin <address>` writes the address and the SHA-256 of the file into `.flow/setup.json`, beside it a small script,
+  `.flow/take.cjs`, and leaves the tool out of Git. The script gets the file, checks it, and runs it. A session keeps its copy, and a job takes one for itself. A download that
+  fails, or a file with another hash, is a refusal, and no such file runs. Setup writes the address only where it gives the file that runs. A new version comes in
+  as a new pin. The page takes either form as complete, and the workflows are the same for both. `--pin off` goes back to the file. (UC6, UC9)
 
 ## 4. Out of scope for the first version
 

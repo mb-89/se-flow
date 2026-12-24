@@ -22,6 +22,7 @@ module.exports = {
         repo: { type: 'string' },
         write: { type: 'boolean', default: false },
         'sign-in': { type: 'string' },
+        pin: { type: 'string' },
         json: { type: 'boolean', default: false },
       },
     });
@@ -32,7 +33,7 @@ module.exports = {
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
     const gh = repo && token ? rest.door(repo, token) : null;
     const tool = path.resolve(process.argv[1] || '');
-    const steps = await setup.walk({ root, repo, gh, write: v.write, signedIn: v['sign-in'] === undefined ? null : v['sign-in'] === 'yes', tool: tool.endsWith('.html') ? tool : null });
+    const steps = await setup.walk({ root, repo, gh, write: v.write, pin: v.pin, signedIn: v['sign-in'] === undefined ? null : v['sign-in'] === 'yes', tool: tool.endsWith('.html') ? tool : null });
     if (v.json) console.log(JSON.stringify({ root, repo, write: v.write, steps }, null, 2));
     else {
       console.log(`Setup of se-flow in ${root} (${repo || 'no GitHub repository found'}).${v.write ? '' : ' Nothing is written: setup --write writes what it names.'}\n`);
