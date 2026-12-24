@@ -288,11 +288,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     rebase). The job runs no agent and no code of the project. `runner_check_jobs` names the jobs that decide. So the
     rules of the base hold for the tool too. The tool merges the branch of the hand-in by its pull request, and opens
     that where there is none. Commits that came to the branch after the hand-in go in under the same yes, and so does
-    a text that changed: one line on the issue says what came after the yes. It asks the person again only for a red
-    row, for an open point that asks them, or where the branch holds the work of another issue that has no yes. Where
-    GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks for every merge
-    (no check, no way of merging, no right to open a pull request) is said once by `round`, never on each issue, and
-    each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not merged frees no
+    a text that changed: one line on the issue says what came after the yes. It asks the person again only for a row
+    that turned red, for an open point that asks something new, or where the branch holds the work of another issue
+    that has no yes. What the tool accepted by the rule has no yes of the person, so a later change of it asks them.
+    Where GitHub refuses this one merge, it waits for the person with one sentence. What the project lacks for every
+    merge (no check, no way of merging, no right to open a pull request) is said once by `round`, never on each issue,
+    and each yes stays. Where the base moves meanwhile, it starts again. A blessed output that is not merged frees no
     build. A blessed output with no branch keeps its yes, and `round` names it for the integrator. The comment of a
     merge names each other output that changes a file of this one too, but for the files of `shared_files`.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
