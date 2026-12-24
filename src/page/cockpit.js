@@ -1999,7 +1999,7 @@ function startCockpit() {
     if (!d || !i) return;
     if (d.dataset.inQueue !== 'waiting') { fillInfo(i, d); return; }
     const p = $('.panel', d);
-    if (p.dataset.loaded === '1' && (opened.get(k) || {}).etag) { if (p.dataset.replies !== repliesMark(k)) drawPanel(k); return; }
+    if (p.dataset.loaded === '1' && (opened.get(k) || {}).etag) { if (p.dataset.replies !== repliesMark(k) || drawn.get(p) !== opened.get(k)) drawPanel(k); return; }
     // While GitHub cannot be asked, the text that is here already; opened again later, the row reads it in full.
     const atHand = () => mute() && (opened.get(k) || asListed(i));
     let o = atHand();
@@ -2014,6 +2014,7 @@ function startCockpit() {
     if (o) { opened.set(k, o); drawPanel(k); }
   }
   const repliesMark = (k) => String((notes.get(k) || []).length);
+  const drawn = new WeakMap();     // panel -> the copy of the card it shows
   function drawPanel(k, note, text) {
     const d = itemEls.get(k);
     const o = opened.get(k);
@@ -2033,6 +2034,7 @@ function startCockpit() {
     // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
     d.dataset.noSummary = wi || box ? '' : '1';
     p.dataset.loaded = '1';
+    drawn.set(p, o);
     drawActs(d, true);
     p.append(replies || '', sum);
     const msg = $('.msg', d);
@@ -2192,6 +2194,10 @@ function startCockpit() {
     if (block) { msg.textContent = block; return; }
     const d0 = itemEls.get(k);
     const text = ta.value.trim();
+    // The answer is for the text on the screen, also where the page has read a newer one since.
+    const panel = d0 && d0.open && $('.panel', d0);
+    const shown = ui ? swNow.o : panel && panel.dataset.loaded === '1' && drawn.get(panel);
+    if (shown) opened.set(k, shown);
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
     const ls = linesOf(k, (opened.get(k) || { issue: issues.get(k) }).issue || {});
     const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
@@ -2301,6 +2307,7 @@ function startCockpit() {
   const SHOW_MS = pollFloorMs < 2000 && hash.has('show') ? Number(hash.get('show')) : 1500;
   let swFrom = Infinity;           // from when on a start shows a card, though it does not know the whole order yet
   let swDrawn = '';                // what the card shows, so a poll does not draw it again
+  let swRaw = false;               // it shows the text as it is written
   let swReadFor = '';              // the keys read last
   let swMissed = false;            // that read failed
   const swTexts = new Map();       // key -> the comment typed on a card that is not on screen
@@ -2352,11 +2359,16 @@ function startCockpit() {
     const wi = SEChecks.isWorkItem((o ? o.issue : i).body);
     // A work item is drawn from its text: the same text, read in full after the one of the list, does not move the page, and no more do comments that are none.
     const sig = [swTop, o ? (wi ? tab + o.issue.body : o.etag) + o.issue.updated_at : '-', cc && cc.comments.length ? cc.updated : '-', parked].join('|');
-    if (!stays && sig !== swDrawn) {
+    const put = (at, text) => { if ($(at).textContent !== text) $(at).textContent = text; };
+    put('#sw-meta', i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : ''));
+    put('#sw-title', i.title);
+    // GitHub's drawing takes the place of the text as written, but not of a chapter that the person has open.
+    const drawnNow = sig === swDrawn && swRaw && !!o.etag && !$('details[open]:not(.bottom-line)', swEl.body) && !swEl.body.contains(document.activeElement);
+    if (!stays && (sig !== swDrawn || drawnNow)) {
       swDrawn = sig;
+      swRaw = !!o && !o.etag;
+      const top = () => ($('.bottom-line', swEl.body) || swEl.body).getBoundingClientRect().top, was = drawnNow && top();
       const d = itemEls.get(swTop);
-      $('#sw-meta').textContent = i._repo + ' #' + i.number + ' · ' + (wi ? (tab === 'output' ? 'Implementation: bless the result' : 'Design: bless the plan') : (tab === 'output' ? 'Design output: bless the result' : 'Design input: bless the plan')) + (forHuman(labelsOf(i)) ? ' · ' + HUMAN_WORDS : '') + (parked ? ' · parked' : '');
-      $('#sw-title').textContent = i.title;
       swEl.body.textContent = '';
       // A new card starts at the top of the page.
       if (swShown !== swTop) { swShown = swTop; window.scrollTo(0, 0); }
@@ -2367,6 +2379,8 @@ function startCockpit() {
         swEl.body.append(wi ? buildWorkItem(swTop, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments));
         if (!wi && !extractSummary(o.issue.body_html, tab)) swEl.body.prepend(el('p', { class: 'none summary', text: 'No summary: send it back.' }));
       }
+      // The lines stay under the eyes.
+      if (drawnNow) window.scrollBy(0, top() - was);
     }
     swActs();
     // Until the first read is done the next one still changes, and each change would cost a read.
@@ -2569,9 +2583,13 @@ function startCockpit() {
     const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
     if (Date.now() < pausedUntil) return { wait: true };
     const back = (note, more) => Object.assign({ ok: false, note }, more);
+    let unsure = !!e.words && !e.sent; // the reply to its record got lost
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json' });
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
+      // GitHub may have taken the record, and then the card has one comment more.
+      if (unsure && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
+      unsure = false;
       const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
       if (!here || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
@@ -2584,9 +2602,7 @@ function startCockpit() {
       for (const s of ACTS.steps(ACTS.cardOf(issue), p.act, Object.assign({ role: 'person' }, p.opts)).steps) {
         const record = s.path.endsWith('/comments');
         if (record && e.sent) continue;
-        // Its reply got lost before: GitHub may have taken it, and then the card has one comment more.
-        if (record && now.comments > e.had && await isWritten(path, e.seen, s.body.body)) { outbox.note(e, { sent: true }); continue; }
-        outbox.note(e, record ? { had: now.comments, seen: now.updated_at } : { sent: true });
+        outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
         await ACTS.perform([s], async (method, to, body) => (await gh(repoPath(e.repo) + '/' + to, { method, body })).data);
       }
       mayWrite(e.repo, true);
@@ -2600,6 +2616,7 @@ function startCockpit() {
         return { later: true };
       }
       handleError(x);
+      if (unsure && x.status >= 500) return { later: true };
       return back('Not written: ' + x.message + '.');
     }
     function done() {
