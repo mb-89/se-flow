@@ -213,7 +213,7 @@ module.exports = {
     // The dispatcher's look.
     if (o.as === 'person') {
       if (first.length) answer.merge_first = first.map((c) => ({ ref: c.ref, title: c.title }));
-      answer.first = r.order.slice(0, 3).map(({ card }) => ({ ref: card.ref, title: card.title, says: outcome(card.body) }));
+      answer.first = r.order.slice(0, 3).map(({ card }) => { const says = outcome(card.body); return { ref: card.ref, title: card.title, ...(says ? { says } : {}) }; });
       // The steps to do with the person: no agent starts one by itself.
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
       if (you.length) answer.with_you = you;

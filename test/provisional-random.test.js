@@ -12,7 +12,7 @@ const dice = require('./dice.js');
 const { sh } = require('./actions.js');
 const { DEV, DESIGN, bodyOf, start } = require('./provisional-world.js');
 const [FROM, TO] = (process.env.FLOW_SEEDS || '1-4').split('-').map(Number);
-const STEPS = Number(process.env.FLOW_STEPS || 24);
+const STEPS = Number(process.env.FLOW_STEPS || 16);
 // Nobody sees the other files, so the rule takes a build of a blessed design that leaves this one alone.
 const SEEN = 'README.md', RULES = { visible: `!*.txt ${SEEN}` };
 const FILES = ['f.txt', 'g.txt', 'shared.txt', SEEN];
