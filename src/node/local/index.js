@@ -39,6 +39,7 @@ function flow({ store, connection, settings }) {
   async function look(say = () => {}) {
     if (store.from !== 'program') throw new Error(`the merge is the program's, and this store is open from the ${store.from}; expected one from the program; remedy: node flow.html local runs it`);
     for (const b of (await store.list()).broken) say(`#${b.number}: cannot be read, and what waits for it waits on: ${b.why}`);
+    connection.sync(true);
     const request = fresh();
     // Work may come in while the look goes on: before it judges an issue, it takes the branches as they are now.
     const ask = Object.assign(async (method, path, body) => { if (method === 'GET' && /\/issues\/\d+$/.test(path)) connection.sync(); return request(method, path, body); }, { text: (path) => request('GET', path) });

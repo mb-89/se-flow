@@ -371,6 +371,83 @@ test('R10.f: work that is handed in or blessed while the check of another issue 
   assert.strictEqual(w.git('show', 'main:a.txt'), 'two, again');
 }));
 
+// What somebody does with git in the project while the check of #1 runs: `during` once, in the first check. Answers a look.
+function during(w, does) {
+  const own = none({ dir: w.dir, folder: w.beside, check: 'true' }), request = own.request;
+  let once = does;
+  own.request = async (m, p, b) => { const r = await request(m, p, b); if (/dispatches$/.test(p) && once) { const f = once; once = null; f(); } return r; };
+  const program = flow({ store: w.from('program'), connection: own, settings: VALUES });
+  return { look: async () => { const said = []; await program.look((t) => said.push(t)); return said.join('\n'); }, end: () => own.close() };
+}
+const DURING = {
+  'takes a commit out of the base': { start: (w) => w.commit({ 'dropped.txt': 'x\n' }, 'To drop'), does: (w) => w.git('reset', '-q', '--hard', 'HEAD~1'), then: (w) => assert.throws(() => w.git('show', 'main:dropped.txt')) },
+  'puts a commit on the work branch': { does: (w) => { w.work(1, { 'a.txt': 'late\n' }); }, stays: 'se:wait-output', then: () => {} },
+  'takes the work branch away': { does: (w) => w.git('branch', '-q', '-m', 'work/ER1.1', 'kept'), back: (w) => w.git('branch', '-q', '-m', 'kept', 'work/ER1.1'), then: () => {} },
+};
+for (const [name, c] of Object.entries(DURING)) {
+  test(`R10.f: while a check runs, somebody ${name}: nothing goes in that was not checked, and the yes is not lost`, within('memory', async (w) => {
+    await w.upTo(1, { 'README.md': 'one\n' });
+    if (c.start) c.start(w);
+    await w.page.act(1, 'bless');
+    const main = () => w.git('log', '--format=%s', 'main');
+    const d = during(w, () => c.does(w));
+    try {
+      const said = await d.look();
+      assert.strictEqual(await w.at(1), 'se:output-blessed', said);
+      assert.doesNotMatch(main(), /Merge/);
+      if (c.back) c.back(w);
+      const again = await d.look();
+      assert.strictEqual(await w.at(1), c.stays || 'closed', again);
+      c.then(w);
+    } finally { d.end(); }
+  }));
+}
+
+test('R10.f: a merge that the person takes back holds up no later one, and a base that was repaired lets the same work in', within('memory', async (w) => {
+  await w.upTo(1, { 'README.md': 'one\n' });
+  await w.upTo(2, { 'a.txt': 'two\n' });
+  await w.page.act(1, 'bless');
+  await w.look();
+  w.git('reset', '-q', '--hard', 'main~1');
+  await w.page.act(2, 'bless');
+  assert.strictEqual(await w.at(2), 'se:output-blessed');
+  const { said } = await w.look();
+  assert.strictEqual(await w.at(2), 'closed', said);
+  assert.strictEqual(w.git('show', 'main:README.md'), 'the project');
+  // Red by a fault of the base; the worker changes nothing.
+  w.commit({ 'bad.txt': 'x\n' }, 'A fault');
+  await w.upTo(3, { 'f.js': 'let a = 1;\n' });
+  await w.look();
+  assert.strictEqual(await w.at(3), 'se:sent-back');
+  w.commit({ 'bad.txt': null }, 'Repaired');
+  await w.agent.act(3, 'pull');
+  await w.agent.act(3, 'push', { body: await w.stamp(3, bodyOf(3), 'Rebuilt'), built: { nothing: true } });
+  const last = await w.look();
+  assert.strictEqual(await w.at(3), 'closed', last.said);
+}));
+
+test('R10.f: a work branch may get a name below that of one that is gone', within('memory', async (w) => {
+  const c = none({ dir: w.dir, folder: w.beside, check: 'true' });
+  try {
+    w.git('branch', 'work/x');
+    c.sync();
+    w.git('branch', '-D', 'work/x');
+    w.git('branch', 'work/x/y');
+    c.sync();
+    assert.strictEqual((await c.request('GET', 'branches/work/x/y')).commit.sha, w.git('rev-parse', 'main'));
+    await assert.rejects(c.request('GET', 'branches/work/x'), /is not there/);
+  } finally { c.close(); }
+}));
+
+test('R10.f: a project with only its newest commits is refused with the cause', within('memory', async (w) => {
+  w.commit({ 'a.txt': 'x\n' }, 'More');
+  const dir = path.join(tmp(), 'short');
+  sh(['clone', '-q', '--depth', '1', `file://${w.dir}`, dir]);
+  const c = none({ dir, folder: `${dir}.issues`, check: 'true' });
+  assert.throws(() => c.sync(), /only the newest commits; expected .*; remedy: git fetch --unshallow/);
+  c.close();
+}));
+
 test('R10.f: a check that leaves a program behind ends all the same, and one that is stopped with the program judges nothing', within('memory', async (w) => {
   await w.upTo(1, { 'README.md': 'one\n' });
   await w.page.act(1, 'bless');

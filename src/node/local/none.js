@@ -116,15 +116,18 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
     }
     g = Object.assign(gitIn(tree), { dir: tree });
   }
-  // Takes over each branch that changed in the project since the last time. One that did not change there keeps what the merge joined into it.
-  function sync() {
+  // Takes over the branches of the project as they are now: the base always, and a work branch where it changed there since the last time, so that what
+  // the merge joined into it lives as long as its look. With `all` each of them, at the start of a look.
+  function sync(all = false) {
     if (!project.at(`refs/heads/${base}`)) throw refuse(`the project has no branch ${base}`, 'the branch that the work goes into', 'make it, or name another one as runner_base in the project\'s settings');
-    const refs = () => new Map(g.run('for-each-ref', '--format=%(refname) %(objectname)', 'refs/project').split('\n').filter(Boolean).map((l) => l.split(' ')));
-    const was = refs();
-    g.run('fetch', '-q', '--prune', '--no-tags', '--no-write-fetch-head', '--update-shallow', top, `+refs/heads/${base}:refs/project/${base}`, '+refs/heads/work/*:refs/project/work/*');
-    const now = refs(), own = (r) => r.replace('refs/project/', 'refs/heads/');
-    for (const [r, sha] of now) if (was.get(r) !== sha || !g.at(own(r))) g.run('update-ref', own(r), sha);
-    for (const r of was.keys()) if (!now.has(r)) g.run('update-ref', '-d', own(r));
+    if (project.run('rev-parse', '--is-shallow-repository') === 'true') throw refuse('the project holds only the newest commits', 'its whole history, for a merge needs the point where two branches parted', 'git fetch --unshallow in the project');
+    const refs = (under) => new Map(g.run('for-each-ref', '--format=%(refname) %(objectname)', under).split('\n').filter(Boolean).map((l) => l.split(' ')).map(([r, sha]) => [r.slice(under.length + 1), sha]));
+    const was = refs('refs/project');
+    g.run('fetch', '-q', '--prune', '--no-tags', '--no-write-fetch-head', top, `+refs/heads/${base}:refs/project/${base}`, '+refs/heads/work/*:refs/project/work/*');
+    const now = refs('refs/project'), own = refs('refs/heads');
+    // What is gone goes first: git has no branch beside one whose name goes on with it.
+    for (const b of own.keys()) if (!now.has(b)) g.run('update-ref', '-d', `refs/heads/${b}`);
+    for (const [b, sha] of now) if (all || b === base || was.get(b) !== sha || !own.has(b)) g.run('update-ref', `refs/heads/${b}`, sha);
   }
 
   const runs = new Map(), stops = new Set(), waits = new Set();
@@ -146,12 +149,12 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
       if (method !== 'POST' || !/\/dispatches$/.test(p)) return undefined;
       const head = commitOf(g, body.ref);
       if (!head) throw missing(`the branch ${body.ref}`);
-      // The same commit, and it was green: such as where only a file of the person held up the merge.
-      const had = [...runs.values()].find((r) => r.head_sha === head && r.conclusion === 'success');
-      if (had) return { workflow_run_id: had.id };
+      // The same files from the same commits, and they were green: such as where only a file of the person held up the merge.
+      const what = g.run('rev-parse', `${head}^{tree}`, `${head}^@`), had = [...runs.values()].find((r) => r.what === what && r.conclusion === 'success');
+      if (had) { had.head_sha = head; return { workflow_run_id: had.id }; }
       fs.mkdirSync(logs, { recursive: true });
       const n = Math.max(0, ...fs.readdirSync(logs).map((f) => parseInt(f, 10) || 0), ...runs.keys()) + 1;
-      const run = { id: n, head_sha: head, run_attempt: 1, html_url: `checks/${n}.log` };
+      const run = { id: n, what, head_sha: head, run_attempt: 1, html_url: `checks/${n}.log` };
       runs.set(n, run);
       start(run);
       return { workflow_run_id: n };
@@ -167,10 +170,12 @@ function none({ dir, name, folder = '', check = '', base = 'main' }) {
   // The merge: one commit on the base with the branch as its second parent, made only from the commit that was checked.
   function merge(branch, body) {
     const head = commitOf(g, branch), at = commitOf(g, base);
-    if (!head) throw missing(`the branch ${branch}`);
-    if (body.sha !== head) throw refuse(`${branch} is at another commit than the one that was checked`, 'the checked one', 'the next look tries again', 409);
+    // None of these has a status: it is no answer to the merge, so the yes stands and the next look judges what is there then.
+    if (body.sha !== head) throw refuse(`${branch} ${head ? 'changed' : 'went away'} while the check ran`, 'the commit that was checked', 'the next look tries again');
     if (project.at(`refs/heads/${base}`) !== at) { sync(); throw refuse(`${base} has moved while the check ran`, 'the base that was checked', 'the next look tries again', 409); }
     if (g.quiet('merge-base', at, head) !== at) throw refuse(`${branch} does not hold the newest ${base}`, 'one that does, for only that was checked', 'the next look tries again', 409);
+    // The checked commit may hold what was in the base then and was taken out since.
+    if (g.run('rev-list', '--no-merges', '-1', head, '--not', at, `refs/project/${branch}`)) throw refuse(`${base} lost a commit while the check ran`, 'the base that was checked', 'the next look tries again');
     const sha = g.run('commit-tree', `${head}^{tree}`, '-p', at, '-p', head, '-m', `${body.commit_title}\n\n${body.commit_message}`);
     try { forward(project, g, base, sha, at); } catch (e) { if (e.status === 409) sync(); throw e; }
     g.run('update-ref', `refs/heads/${base}`, sha);
