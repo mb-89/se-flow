@@ -45,7 +45,7 @@ const all = [
 ];
 
 // The commands that work in a project with no connection to GitHub (SPEC R10.f), and those that are the person's, who answers on the page there.
-const WITHOUT = ['help', 'flow', 'pull', 'waiting', 'claim', 'release', 'reply', 'moves', 'how', 'settings', 'check', 'template', 'new', 'red', 'push', 'manifest', 'serve', 'local'];
+const WITHOUT = ['help', 'flow', 'pull', 'waiting', 'claim', 'release', 'reply', 'moves', 'how', 'settings', 'check', 'template', 'new', 'red', 'push', 'manifest', 'serve', 'local', 'setup'];
 const PERSONS = ['bless', 'send-back', 'park', 'urgent'];
 const guarded = (cmd) => ({
   ...cmd,

@@ -180,3 +180,37 @@ test('R10.h: a worker in another worktree of the project has the same issues', w
   assert.strictEqual(JSON.parse(r.out).state, 'backlog', r.out);
   assert.ok(!fs.existsSync(`${other}.issues`));
 }));
+
+test('R10.j: setup shows a person the file for an agent, writes it only when told, and never over one that is there', within('folder', async (w) => {
+  w.commit({ 'flow.yaml': FILE }, 'settings');
+  const at = path.join(w.dir, '.github', 'copilot-instructions.md'), setup = (...a) => command(w.dir, ['setup', ...a], {});
+  const shown = await setup();
+  assert.strictEqual(shown.code, 0, shown.out);
+  assert.ok(!fs.existsSync(at), 'shown is not written');
+  for (const env of [{ COPILOT_CLI: '1' }, { CLAUDE_CODE_SESSION_ID: 'x' }]) {
+    const r = await command(w.dir, ['setup', '--write'], env);
+    assert.strictEqual(r.code, 1);
+    assert.match(r.out, /what a project tells its agents is the person's to say; expected .*remedy: /);
+  }
+  assert.ok(!fs.existsSync(at));
+  const done = await setup('--write');
+  const text = fs.readFileSync(at, 'utf8');
+  assert.ok(shown.out.includes(text) && done.out.includes(text), 'the person reads what is written');
+  assert.strictEqual(text.trim().split(/(?<=\.) (?=[A-Z])/).length, 2);
+  // An agent that does what it says gets its steps.
+  const [, run] = /run `node (.+?) how agent`/.exec(text);
+  assert.match(require('node:child_process').execFileSync('sh', ['-c', `node ${run} how agent`], { cwd: w.dir, encoding: 'utf8' }), /Procedure alone:/);
+  assert.deepStrictEqual(w.git('status', '--porcelain', '-uall').split('\n'), ['?? .github/copilot-instructions.md'], 'and nothing else');
+  fs.writeFileSync(at, 'My own words.\n');
+  assert.match((await setup('--write')).out, /is there already and stays as it is/);
+  assert.strictEqual(fs.readFileSync(at, 'utf8'), 'My own words.\n');
+}));
+
+test('R10.j: the file names the tool by a path that holds no name of a user', () => {
+  const { instructions } = require('../src/node/local/instructions.js');
+  const said = (root, tool, home) => /tool `node (.+?) <command>`/.exec(instructions(root, tool, false, home).text)[1];
+  const root = path.join(tmp(), 'ann', 'work', 'project'), home = path.dirname(path.dirname(root));
+  assert.strictEqual(said(root, path.join(root, 'tools', 'flow.html'), home), 'tools/flow.html');
+  assert.strictEqual(said(root, path.join(root, '..', 'flow.html'), home), '../flow.html');
+  assert.strictEqual(said(root, path.join(home, '.cache', 'se-flow', 'flow.html'), home), '~/.cache/se-flow/flow.html');
+});

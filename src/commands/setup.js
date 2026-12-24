@@ -6,6 +6,9 @@ const { spawnSync } = require('child_process');
 const setup = require('../node/runner/setup.js');
 const rest = require('../node/runner/rest.js');
 const { repoOf } = require('../node/github-write.js');
+const { here } = require('../node/local/here.js');
+const { byPerson } = require('../node/local/person.js');
+const { instructions } = require('../node/local/instructions.js');
 
 function gitOut(args, cwd) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -27,6 +30,15 @@ module.exports = {
     });
     if (v['sign-in'] !== undefined && !['yes', 'no'].includes(v['sign-in'])) throw new Error(`--sign-in is "${v['sign-in']}"; expected yes or no; remedy: say whether the project has a Claude sign-in for its runs, or leave it out`);
     const root = path.resolve(v.root || gitOut(['rev-parse', '--show-toplevel'], process.cwd()) || process.cwd());
+    const alone = here(root);
+    if (alone) {
+      byPerson('what a project tells its agents is the person\'s to say');
+      const s = instructions(alone.root, process.argv[1], v.write);
+      if (v.json) { console.log(JSON.stringify({ root: alone.root, repo: alone.repo.full, write: v.write, steps: [s] }, null, 2)); return 0; }
+      const says = { there: `${s.file} is there already and stays as it is. For an agent to find the flow, it says something like this:`, 'to write': `setup --write writes ${s.file} with this text, and nothing else:`, written: `Written: ${s.file}, with this text. Commit it, so that each branch has it.` }[s.status];
+      console.log(`Setup of se-flow in ${alone.root}, a project with no GitHub issues (connection: none).\n\n${says}\n\n${s.text}\nThen start the program of your page: node flow.html local --check "<the command that tests the project>"`);
+      return 0;
+    }
     let repo = '';
     try { repo = repoOf(v.repo, process.env, root).full; } catch (e) { if (v.repo) throw e; }
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';

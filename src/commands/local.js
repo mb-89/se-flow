@@ -5,10 +5,9 @@ const store = require('../store/store.js');
 const { folder } = require('../node/local/folder.js');
 const { serve } = require('../node/local/program.js');
 const { here } = require('../node/local/here.js');
+const { byPerson } = require('../node/local/person.js');
 const { flow } = require('../node/local/index.js');
 
-// The variables by which other agents than Claude Code show themselves. It is a hurdle and no lock: whoever starts programs as the person can start this one.
-const AGENTS = ['COPILOT_CLI', 'COPILOT_AGENT_SESSION_ID', 'AI_AGENT'];
 // Always the same address, for a browser keeps what belongs to a page by its address.
 const PORT = 4747;
 // A merge that something of the person held up, such as a change that is not committed, is tried again after this long.
@@ -19,8 +18,7 @@ module.exports = {
   async run(args) {
     const a = act.parse(args, { check: 'command', port: 'number', once: true });
     // Who has the address answers as the person, so no agent starts it.
-    const who = act.notAPerson(process.env) || (AGENTS.some((k) => process.env[k]) ? 'the shell of an agent' : null);
-    if (who) throw new Error(`this runs in ${who}, and who has the address answers as the person; expected a person at their own terminal; remedy: ask the person to start it`);
+    byPerson('who has the address answers as the person');
     if (!a.check) throw new Error('no check is named, and nothing goes into the base unchecked; expected the command that tests the project; remedy: node flow.html local --check "npm test"');
     const port = a.port === undefined ? PORT : Number(a.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port is "${a.port}"; expected a number up to 65535; remedy: leave it out, or give one like ${PORT}`);

@@ -635,9 +635,11 @@ issues, and the connection outward. No rule, act or order asks which one it is.
   test: without the program an issue there comes as far as an output that waits. (UC4, UC5)
 - i. The setting `connection: none` in the project's file says that it has no connection, and one place reads it. There an agent has the commands of its
   loop: `how`, `template`, `check`, `red`, `new`, `pull`, `waiting`, `claim`, `push`, `release`, `reply`, `moves`, `help` and `settings`; `flow`, `manifest`
-  and `serve` answer as before, and `local` is the person's. Every other one says that it needs GitHub, asks no token and starts no program. A branch or
+  and `serve` answer as before, and `local` and `setup` are the person's. Every other one says that it needs GitHub, asks no token and starts no program. A branch or
   a worktree that is older than the setting, and a settings file with a fault, never open the way to GitHub: the command refuses. A command is the agent there, whatever its shell; an act of the person names the
   page. No text for the agent sends it to a remote. (UC6, UC8)
+- j. `setup` shows two sentences for an agent such as Copilot, which tool runs the project and how it begins, and with `--write` a person has them written
+  into `.github/copilot-instructions.md`. It writes nothing else, and never over a file that is there. (UC9)
 - g. An issue that goes the whole way has the same result over each store. (UC5, UC6)
 - h. The folder lies beside the project, not in it: no commit takes the issues along, and no branch has other ones. (UC9)
 
