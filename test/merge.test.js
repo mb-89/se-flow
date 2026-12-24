@@ -311,6 +311,11 @@ test('R5.o: after a join the yes stands where the worker changed nothing by hand
   assert.match(says(look52(PLAIN.replace('| yes | | Met:', '| partly | | Met:'), [])), /M1 is not green any more/);
   assert.match(says(look52(PLAIN.replace(/^serves: .*$/m, 'serves: [R9.a]'), [])), /its Design is not the one that you blessed/);
   assert.strictEqual(look52(PLAIN.replace(/(\| M1 \|.*?)Met:/, '$1Ran after the join. Met:'), []).asks, false);
+  // What the person read first is theirs too (R4.j). A yes to a text without it says nothing of one that came since.
+  const untold = PLAIN.replace(/^## Story\n[^]*?(?=^## )/m, '');
+  assert.match(says(look52(PLAIN.replace('gives the cause and the repair', 'deletes them all'), [])), /its Story is not the one that you blessed/);
+  assert.match(says(look52(untold, [])), /its Story is not the one/);
+  assert.strictEqual(look52(PLAIN, [], { back: failed(untold, 4) }).asks, false);
 });
 
 test('R5.o: a yes with changes, a mark with-person, a send back that holds no rows and a project with no word on what is seen ask as before', () => {

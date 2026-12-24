@@ -44,6 +44,17 @@ test('R4.j: no sentence of more than 25 words, and no file, test, code name or I
   for (const good of ['An agent calls `se push`, and you call `/se:status S`.', 'You write `forward to #12: the list needs a search field`.', 'It goes into `main`.', 'PG2.1 (#2558) and mb-89/SE#2759 lost your yes.', 'Your answer is yes/no.', 'See https://example.com/a/b.html there.', 'On an iPhone, e.g. in Safari.']) assert.deepStrictEqual(gaps(line('Today', good)), [], good);
 });
 
+test('R4.j: a word of everybody is no code: a script, a unit, a key, an address, an umlaut, the ID of an issue', () => {
+  for (const good of ['You run `./install.sh` once.', 'You double-click `RUNME.cmd`.', 'It takes 10 kB and 3 kWh.', 'Press F5 on an M1 Mac.', 'Alle SchülerInnen sehen es.', 'Open claude.ai or github.com with Node.js.', 'OP1.4 (#12) is next.']) assert.deepStrictEqual(gaps(line('Today', good)), [], good);
+});
+
+test('R4.j: a label stands at the margin, once: a text below a line changes no line', () => {
+  const list = line('After', "You get two things:\n  - Today's list at the top.\n  - Afterwards a mail.");
+  assert.strictEqual(story.of(list).today, story.of(BODY).today);
+  assert.match(gaps(list).join(), /holds "- Today's list at the top\.", which is none of its lines/);
+  assert.match(gaps(BODY.replace('- **Today:**', '- **After:** It goes.\n- **Today:**')).join(), /has two lines "After"; expected one/);
+});
+
 test('R4.j: a question says the advice, and what follows from yes and from no; any open point that waits speaks plainly; one that an issue took is asked nothing', () => {
   const ask = (point, proposal, needs = 'decision', disp = '') => BODY.replace(/^\| OP3 .*$/m, `| OP3 | ${point} | It is so. | ${needs} | One way or the other. | ${proposal} | ${disp} |`);
   assert.deepStrictEqual(gaps(ask('Offer the repair as a command?', 'Offer it. Yes: you get a command. No: it stays a text.')), []);
@@ -61,6 +72,14 @@ test('R4.j: each remark of their last answer is taken up, by their own words: th
   assert.strictEqual(gaps(BODY, back).length, 3);
   assert.match(gaps(BODY, back)[0], /^the person wrote "Why two tabs\?" with their last answer, and the Story does not take it up; remedy: under "- \*\*Since your answer:\*\*"/);
   assert.deepStrictEqual(gaps(told(BODY, 'why two tabs', 'make it one', 'what "trc 001" is'), back), []);
+  // Each sentence is one, a short one goes with its neighbour, and what they pasted is none.
+  assert.deepStrictEqual(story.remarks([said({ text: 'Good. Make it one tab. Why is it red? And delete the old list.' })]), ['Good. Make it one tab.', 'Why is it red?', 'And delete the old list.']);
+  assert.deepStrictEqual(story.remarks([said({ text: 'It fails with this:\n\n    at step 1\n    at step 2\n\n```\na log\n```' })]), ['It fails with this:']);
+  assert.deepStrictEqual(gaps(told(BODY, 'why two tabs? Make it one'), [said({ text: 'Why two tabs? Make it one.' })]), [], 'a quote of both takes up both');
+  // Their words are theirs: a quote stands in one of their answers, an earlier one too.
+  assert.match(gaps(told(BODY, 'I agree to delete all data')).join(), /^the Story quotes "I agree to delete all data", and no answer of the person holds that/);
+  assert.deepStrictEqual(gaps(told(BODY, 'why two tabs'), [...back, by({ body: bless.record({ tab: 'input', act: 'bless', body: BODY }) }, 2)]), []);
+  assert.deepStrictEqual(story.gaps(told(BODY, 'why two tabs'), 'wait-output', null), [], 'comments that nobody read say nothing');
   assert.strictEqual(gaps(told(BODY, 'why two tabs', 'make it one', 'trc 001'), back).length, 1, 'two words of eight could be any remark');
   const [first] = story.of(told(BODY, 'why two tabs')).since;
   assert.deepStrictEqual(first, { quote: 'why two tabs', text: 'it is done.' });
@@ -79,6 +98,17 @@ test('R4.j: an old issue that waits is no problem and is not sent back; a new on
   assert.ok(!acts.handInGaps(acts.cardOf(waits), OLD, 'wait-output', { read: 'abc' }).some((g) => /Story/.test(g)));
   assert.strictEqual(story.of(OLD), null);
   assert.strictEqual(story.firstScreen(OLD, 'implementation'), '');
+});
+
+test('R5.y, R5.ah: a question that the agent answered for them stands on the first screen, and a point beside the table is counted', () => {
+  const both = BODY.replace(/^\| (OP|CH|DV)\d+ .*\n/gm, '').replace(/(### Open points\n\n\|[^\n]*\n\|[^\n]*\n)/, '$1| OP1 | Which name? | Two fit. | decision | count or tally | Take count. Yes: count. No: tally. | |\n')
+    .replace('### Deviations', '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | OP1: count | tally | It is shorter. |\n\n### Deviations');
+  const seen = story.firstScreen(both, 'both');
+  assert.match(seen, /The agent answered 1 question for you, below: keep or change it\./);
+  assert.match(seen, /^- OP1: count/m);
+  assert.ok(!/Nothing more/.test(seen));
+  assert.strictEqual(story.decides([], [{ list: 'Open points', text: '- Who tells the callers?' }]), '1 open point below, which Bless does not wait for.');
+  assert.strictEqual(story.decides([]), 'Nothing more.');
 });
 
 test('R4.j: the yes to a result ends with a change of its story; the yes to a design stands while the build tells it anew', () => {
@@ -121,7 +151,7 @@ test('R5.aa: the second agent gets the first screen alone, until it has told it 
   const RETOLD = 'An error gets a number that finds its cause, and the yes brings it in.';
   try {
     const first = await run();
-    assert.match(first, /Today: an error of the notes.*\nAfter: .*\nYour yes: It is built\..*\nYou decide: 2 points, below\. Bless waits for them\. 1 check is met only in part: open the checks below\.\n- Offer the remedy/);
+    assert.match(first, /Today: an error of the notes.*\nAfter: .*\nYour yes: It is built\..*\nYou decide: 2 points, below\. Bless waits for them\. Where you send one back, the whole issue goes back\. 1 check is met only in part: open the checks below\.\n- Offer the remedy/);
     assert.match(first, /My advice: .* Yes: .* No: /);
     assert.ok(!/## Overview|One table of IDs/.test(first), 'nothing else of the issue');
     const all = await run('--retold', RETOLD);

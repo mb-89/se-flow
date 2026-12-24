@@ -240,3 +240,12 @@ test('R4.d, R5.ad: a hand-in that drops a forwarded fix, or a design that does n
   const held = acts.cardOf(issue(12, [L('design')], { body: design(OPS + '| OP1 | a search field | Found at the bless of #31. | design | #31 is done; the fix belongs to this design. | Take the fix into this design. | |\n') }));
   assert.match(kept.gaps(held, design('')).join('\n'), /point OP1 \("a search field"\) was on the card and is gone/);
 });
+
+test('R4.j, R4.d: an open point may be said in other words where its problem and why the agent did not decide it stay; it stays a question', () => {
+  const row = (q, problem = 'It is a contract.', needs = 'decision') => design(`${OPS}| OP1 | ${q} | ${problem} | ${needs} | Rename it now or keep it. | Rename it. | |\n`);
+  const before = { state: 'design', body: row('Change the check in `nodes.go`?') };
+  const of = (body) => kept.gaps(before, body);
+  assert.deepStrictEqual(of(row('Does the check get a new name?')), []);
+  assert.match(of(row('Does the check get a new name?', 'Something else.')).join(), /point OP1 .* says something else now/);
+  assert.match(of(row('Does the check get a new name?', 'It is a contract.', 'design')).join(), /point OP1/);
+});

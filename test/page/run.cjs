@@ -8063,7 +8063,7 @@ test('R5.ah: an issue with a story opens on it, in MVP and in the list: what cha
     eq(JSON.stringify(await onScreen(page, at)), JSON.stringify(['effect|You find the cause of an error by its number.',
       'today|Today: an error of the notes says what went wrong, and nothing leads you to the cause.',
       'after|After: each such error has a number, and a search for it gives the cause and the repair.',
-      'yes|Your yes: It is built. It goes into the project as soon as its tests pass.', 'decide|You decide: 2 points, below. Bless waits for them. 1 check is met only in part: open the checks below.']), 'the four lines');
+      'yes|Your yes: It is built. It goes into the project as soon as its tests pass.', 'decide|You decide: 2 points, below. Bless waits for them. Where you send one back, the whole issue goes back. 1 check is met only in part: open the checks below.']), 'the four lines');
     eq(await page.$eval(at + ' .ticket', (t) => t.firstElementChild.className), 'story', 'nothing stands above it');
     if (at !== '#sw-body') eq(await page.$eval(at, (d) => !!(d.querySelector('.panel').compareDocumentPosition(d.querySelector('.attrs')) & 4)), true, 'its attributes stand below');
     eq(JSON.stringify(await page.$$eval(at + ' .story details.ln', (l) => l.map((x) => x.dataset.line + ' ' + x.open))), '["OP3 true","F6 false"]', 'what Bless waits for, and nothing else; a question is open');
@@ -8091,8 +8091,37 @@ test('R5.ah: what became of their last answer stands there with their own words;
   await page.waitForSelector('#sw-body .story');
   const lines = await onScreen(page, '#sw-body');
   eq(lines[3], 'yes|Your yes: An agent builds it. The result comes to you once more. Only where nothing that you see has changed does it go in by itself.', 'the yes');
-  eq(lines[4], 'decide|You decide: 1 point, below. Bless waits for it.', 'the marked fact');
+  eq(lines[4], 'decide|You decide: 1 point, below. Bless waits for it. Where you send it back, the whole issue goes back.', 'the marked fact');
   eq(lines[5], 'since|Since your answer:\u201cWhat is \'trc 001\'?\u201dit is done.', 'the remark and what became of it');
+});
+
+test('R5.ah, R5.y: a question that the agent answered for them stands on the first screen, with Keep and Change', async (b, fake) => {
+  const body = require('../told.js')(WI_BODY).replace('| partly | | Met:', '| yes | | Met:').replace('| ! | In SE:', '| | In SE:').replace('| no | ! |', '| no | |').replace(/^\| (DV|OP|CH)\d+ .*\n/gm, '')
+    .replace(/(### Open points\n\n\|[^\n]*\n\|[^\n]*\n)/, '$1| OP1 | Which name does it get? | Two fit. | decision | count or tally | count | |\n')
+    .replace('### Deviations', '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | OP1: count | tally | It is shorter. |\n| CH2 | A small table | a list | It is shorter. |\n\n### Deviations');
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output', 'se:provisional'], body });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await page.waitForSelector('#sw-body .story');
+  eq((await onScreen(page, '#sw-body')).find((x) => x.startsWith('decide')), 'decide|You decide: The agent answered 1 question for you, below: keep or change it. The agent decided 1 detail.', 'it is said');
+  eq(JSON.stringify(await page.$$eval('#sw-body .ln', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.dataset.line))), '["CH1"]', 'the answer to their question is in sight, the detail one tap away');
+});
+
+test('R5.ah: a line that they sent back, or wrote on, stays in sight when they come back; a point beside the table is no "Nothing more"', async (b, fake) => {
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: STORY_BODY });
+  const { page } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await page.waitForSelector('#sw-body .story');
+  await page.click('#sw-body details.bottom-line > summary');
+  await page.click('#sw-body details.ln[data-line="OP2"] .fold-btn');
+  await page.click('#sw-body details.ln[data-line="OP2"] [data-act="send-back"]');
+  await page.click('#tabs [data-tab="queues"]');
+  await page.click('#tabs [data-tab="mvp"]');
+  await page.waitForSelector('#sw-body .story');
+  eq(await page.isVisible('#sw-body details.ln[data-line="OP2"]'), true, 'Bless waits for it, and it is in sight');
+  const beside = STORY_BODY.replace(/^\| OP3 .*\n/m, '').replace('| ! | In SE:', '| | In SE:').replace(/(## Implementation[^]*?)(\nBottom line:)/, '$1\n- Who tells the callers?\n$2');
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: beside });
+  const two = (await open(b, fake, { poll: 60000, view: 'mvp' })).page;
+  await two.waitForSelector('#sw-body .story');
+  eq((await onScreen(two, '#sw-body')).find((x) => x.startsWith('decide')), 'decide|You decide: 1 open point below, which Bless does not wait for. 1 check is met only in part: open the checks below.', 'it is counted');
 });
 
 test('R5.ah: an issue without a story shows as before: the versions, then the Bottom line, open', async (b, fake) => {

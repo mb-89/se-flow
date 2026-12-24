@@ -45,10 +45,12 @@ const PART = { input: 'design input', output: 'design output', both: 'design, it
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
 const TOOL = { bless: 'Passed by the tool', 'send-back': 'Sent back by the tool' };
 
-// What a text says, as short hashes: each row and point by its ID, and under `design` the part that a bless of the input covers.
+// What a text says, as short hashes: each row and point by its ID, and under `design` the part that a bless of the input covers,
+// and under `story` the section that the person read first, where the text has one.
 // A later text is compared with it, for GitHub gives no old text of an issue.
 const short = (t) => sha256(t).slice(0, 16);
-const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...Object.fromEntries(Object.entries(sayings(body)).filter(([id]) => /^\w+$/.test(id)).map(([id, t]) => [id, short(t)])) });
+const storyOf = (body) => { const c = B.chapter(B.withoutFooter(String(body || '')), TEMPLATE.story.name); return c ? { story: short(c.text.trimEnd()) } : {}; };
+const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...storyOf(body), ...Object.fromEntries(Object.entries(sayings(body)).filter(([id]) => /^\w+$/.test(id)).map(([id, t]) => [id, short(t)])) });
 
 // The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands?, both?, built? }. `by`: 'tool' for the
 // tool's own. `both`: the yes to a provisional output is one to its design too. `built`: the issues that stand on work that is sent back.

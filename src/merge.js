@@ -282,6 +282,8 @@ function standing(card, before, byHand, { visible: setting, base, narrow = () =>
   if (!byHand) return ask('the tool cannot say what changed since, for its branch is not at the commit of the hand-in, or does not hold the one that you blessed, or it stands beside provisional work');
   const now = bless.rowsOf(card.body);
   if (now.design !== before.rows.design) return ask('its Design is not the one that you blessed');
+  // A yes from before the story, or to a text without one, says nothing of it.
+  if (before.rows.story && now.story !== before.rows.story) return ask('its Story is not the one that you blessed');
   const w = checks.workItem(card.body);
   const { lines } = checks.bottomLine(w, 'implementation');
   const points = Object.values(w.chapters).flatMap((c) => c.points).filter((p) => now[p.id] !== before.rows[p.id]);

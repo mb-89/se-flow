@@ -1398,7 +1398,7 @@ function startCockpit() {
   // ---------- The open points a card holds as text ----------
   // An older card has no table of open points: it lists them under a heading "Open", "Open points" or "Open questions",
   // folded far below. They stand at the top too, in the order of the Bottom line: red, or yellow where an issue took it.
-  const OPEN_HEAD = /^open( points| questions)?$/;
+  const { OPEN_HEAD } = STORY;
   // What a text starts with: its words in bold, else its first sentence.
   function leadOf(node) {
     const strong = node.nodeType === 1 && node.querySelector('strong');
@@ -1605,7 +1605,7 @@ function startCockpit() {
     return el('section', { class: 'story', 'data-section': 'Story' },
       el('p', { class: 'story-effect', 'data-line-of': 'effect' }, ...said(s.effect)),
       line('today', 'Today', ...said(s.today)), line('after', 'After', ...said(s.after)),
-      line('yes', 'Your yes', STORY.YES[review]), line('decide', 'You decide', STORY.decides(b.lines).says),
+      line('yes', 'Your yes', STORY.YES[review]), line('decide', 'You decide', STORY.decides(b.lines, b.loose)),
       ...(s.since.length ? [el('div', { 'data-line-of': 'since' }, el('p', {}, el('b', { text: 'Since your answer:' })),
         el('dl', {}, ...s.since.flatMap((x) => [el('dt', { text: '\u201c' + x.quote + '\u201d' }), el('dd', {}, ...said(x.text))])))] : []));
   }
@@ -1651,12 +1651,15 @@ function startCockpit() {
     const shown = b.lines.filter((l) => l.colour === 'y' || l.colour === 'r');
     const rest = b.lines.filter((l) => !shown.includes(l));
     // An open point the worker wrote beside the table is one too.
-    const asked = story ? shown.filter((l) => l.colour === 'r') : [];
-    const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
+    const asked = story ? shown.filter(STORY.forThem) : [];
+    const beside = openRows(STORY.beside(b.loose).map((t) => document.createTextNode(t)));
     const rowsOf = (list) => list.map((l) => lineRow(k, d, l, last[l.id], issue));
     // What Bless waits for stands in sight, below "You decide"; all else is one tap away.
     if (asked.length || (story && beside.length)) told.querySelector('[data-line-of="decide"]').after(el('div', { class: 'lines' }, ...rowsOf(asked), ...beside));
     const below = shown.filter((l) => !asked.includes(l));
+    // What the person sent back or wrote on is no line to look for.
+    const { ans, notes } = linesOf(k, issue);
+    if (below.some((l) => ans[l.id] || notes[l.id])) top.parentElement.open = true;
     if (below.length || (beside.length && !story)) top.append(el('div', { class: 'lines' }, ...rowsOf(below), ...(story ? [] : beside)));
     else if (!story) top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
     if (rest.length) {

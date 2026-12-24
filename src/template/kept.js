@@ -39,6 +39,11 @@ function answered(now, id, shape) {
 const words = (t) => t.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [];
 const says = (x, p) => { const all = words(x.cells.join(' ')); return words(p.text).every((w) => all.includes(w)); };
 
+// An open point whose words the person cannot read is said anew (R4.j): it is the same one where its problem
+// and why the agent did not decide it stay.
+const WHY = [2, 4];
+const anew = (x, p) => p.shape === 'open points' && WHY.some((i) => !NONE.test(p.cells[i] || '')) && WHY.every((i) => same(x.cells[i] || '', p.cells[i] || ''));
+
 // The points of `before` that `now` neither holds nor answers. A point is the same by its text, else by its ID with its
 // words, and a question is still one; each row of `now` stands for one point.
 function gone(before, now) {
@@ -46,7 +51,7 @@ function gone(before, now) {
   const take = (f) => { const i = left.findIndex(f); if (i >= 0) left.splice(i, 1); return i >= 0; };
   const like = (x, p) => x.shape === p.shape && (C.isQuestion(x) || !C.isQuestion(p));
   return before.filter((p) => !take((x) => like(x, p) && same(x.text, p.text)))
-    .filter((p) => !take((x) => like(x, p) && x.id === p.id && says(x, p)))
+    .filter((p) => !take((x) => like(x, p) && x.id === p.id && (says(x, p) || anew(x, p))))
     .filter((p) => !answered(now, p.id, p.shape));
 }
 

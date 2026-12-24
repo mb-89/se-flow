@@ -186,11 +186,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - Refused, all at once: a missing line; a sentence of more than 25 words; a file, a test, a code name or the ID of a
     row (a command that they type may stand in backticks); a question without the advice and what follows from yes and
     from no (`<advice>. Yes: ... No: ...`); and a remark of their last answer that no line under `Since your answer`
-    takes up. Such a line quotes three words of the remark or more, and says what became of it.
+    takes up. Such a line quotes three words of the remark or more, and says what became of it. Each sentence is a
+    remark, a pasted log is none, and a quote that no answer of theirs holds is refused.
   - The words of each open point that waits for them hold to the same. Yes to a question takes the advice. No program
-    sees that, or whether the story is true: the second look tells it again (R5.aa).
+    sees that, or whether the story is true: the second look tells it again (R5.aa). An open point may be said in
+    other words (R4.d) where its problem and why the agent did not decide it stay.
   - A new issue may leave the section out, one that waits without it is not sent back, and a step (R2.e) has none. The
-    yes to a result covers its story; the yes to a design does not freeze it. (UC4, UC5)
+    yes to a result covers its story, and a join that changes the story ends it; the yes to a design does not
+    freeze it. (UC4, UC5)
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
@@ -479,7 +482,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - ah. An issue with a story (R4.j) opens on it, in MVP and in the list: the effect, Today, After, Your yes, You
   decide, Since your answer. The tool writes "Your yes" from the state, and "You decide" from the points that Bless
   waits for. Each such point stands below it, a question open, with what follows from Bless and from Send back. "You
-  decide" also counts the checks that are met only in part. All else is closed, one tap away: the shares, the choices
+  decide" also counts the checks that are met only in part. A question that the agent answered for them (y) stands
+  there too, and an open point beside the table. All else is closed, one tap away: the shares, the choices
   of the agent, what an issue took, the rows, the versions. An issue without a story shows as before. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
