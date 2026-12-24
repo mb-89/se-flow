@@ -18,6 +18,7 @@ const bless = require('../../template/bless.js');
 const { fromIssue, unmarked } = require('../../card.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
+const { chapter: textOf } = require('../../body.js');
 const checks = require('../../template/checks.js');
 const { isStep } = require('../../steps.js');
 const { in_way: IN_WAY } = require('../../template/work-item.js');
@@ -157,7 +158,12 @@ async function inBase(ctx, card, branch, commit) {
 }
 // A sentence of git's words: no mark and no line of its own.
 const plainer = (x) => x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ').slice(0, 300);
-const sinceMade = (ctx, card) => held.since(ctx.git.run, ctx.git.tip(ctx.settings.runner_base), { where: whereOf(card), made: card.createdAt });
+// For a hand-in that changes no file: the commit of the base that has its work, as its worker names it and git confirms, or null.
+function shown(ctx, card) {
+  const [{ run }, base, id, where] = [ctx.git, ctx.git.tip(ctx.settings.runner_base), acts.idOf(card), whereOf(card)];
+  if ((held.named(run, base, { number: card.number, id: /[a-z]/i.test(id) ? id : '', where }) || {}).out) return null;
+  return held.told(run, base, { number: card.number, where, made: card.createdAt, text: (textOf(card.body, 'Implementation') || { inner: '' }).inner });
+}
 const whereOf = (card) => checks.listOf(checks.workItem(card.body).front.where || []).map(String);
 
 // An output that comes back after a yes of the person: 'stands' where that yes holds over the join, 'asks' where the person hears
@@ -221,8 +227,8 @@ async function one(ctx, n, blocked = false) {
     const marked = card.marks.withPerson ? merge.markedBy(card, await events(ctx, n)) : '';
     const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
     const there = await inBase(ctx, card, branch, tip || head);
-    const stood = files && !files.length && !(there && there.out) ? sinceMade(ctx, card) : '';
-    const got = merge.judge(card, { files, stood, settings, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, files ? files.map((f) => f.file) : [], groupOf(card)) });
+    const stood = files && !files.length && !(there && there.out) ? shown(ctx, card) : null;
+    const got = merge.judge(card, { files, stood: stood ? stood.why : '', settings, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, stood ? stood.files : files && !files.length ? whereOf(card) : (files || []).map((f) => f.file), groupOf(card)) });
     if (got.to === 'held') { say(`#${n}: ${merge.HELD}: ${got.why}`); return false; }
     // Nothing proves it, and something speaks for it: that is no reason to build it again.
     if (there && got.to !== 'same' && (!tip || (files && !files.length) || ['back', 'ask'].includes(got.to))) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
@@ -243,16 +249,16 @@ async function one(ctx, n, blocked = false) {
       return !ctx.dryRun;
     }
     const WHOSE = { rule: 'Its design started by the rule', session: 'A session let its design start, and says there on what word of the person' };
+    const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
+    const mine = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
     if (got.to === 'same') {
       say(`#${n}: ${ctx.dryRun ? 'would be closed' : 'closed'} by the rule: it changes nothing, and ${plainer(got.why)}.`);
       if (ctx.dryRun) return false;
-      await act(ctx, card, 'pass', { ...o, text: `Accepted by the rule: it changes nothing, so there is nothing to read. ${WHOSE[got.design] || 'The person blessed its design'}, and its checks are green.` });
-      await act(ctx, await read(ctx, n), 'merge', { text: `Its work is in \`${base}\` already: since this issue was made, ${plainer(got.why)}. The hand-in changes no file.` });
+      await act(ctx, card, 'pass', { ...o, text: `Accepted by the rule: it changes nothing, so there is nothing to read. ${WHOSE[got.design] || 'The person blessed its design'}, and its checks are green.${mine}` });
+      await act(ctx, await read(ctx, n), 'merge', { text: `Its work is in \`${base}\` already: ${plainer(got.why)}. The hand-in changes no file.` });
       return true;
     }
     const names = files.map((f) => `- \`${plain(f.file)}\``);
-    const some = (all) => all.slice(0, 50).join('\n') + (all.length > 50 ? `\n- and ${all.length - 50} more` : '');
-    const mine = got.notes.length ? `\n\nWhat the worker did on its own, to read later:\n\n${some(got.notes.map((l) => `- ${unmarked(l)}`))}` : '';
     const why = byTheRule(card);
     const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${WHOSE[got.design] || 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
     if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
@@ -329,8 +335,10 @@ async function one(ctx, n, blocked = false) {
     return false;
   }
   // No pull request can hold a change that is none.
-  const stood = !there && start === was && !repo.difference(repo.tip(base), start).length && sinceMade(ctx, card);
-  if (stood) return close(`It changes no file, and its work is in \`${base}\` already: since this issue was made, ${plainer(stood)}.`);
+  if (start === was && !(there && there.out) && !repo.difference(repo.tip(base), start).length) {
+    const stood = shown(ctx, card);
+    if (stood || !there) return close(`It changes no file, ${stood ? `and its work is in \`${base}\` already: ${plainer(stood.why)}` : 'so there is nothing to merge'}.`);
+  }
   if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
   const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
   if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });

@@ -4,8 +4,8 @@
 //   landed(run, base, sha, number)   by the commit that brought it into the base, as a merged pull request names it
 //   named(run, base, card)           by the words of commits: the weakest one, so only a commit that changes files of the card's `where` counts,
 //                                    and what the card's own commits added is in the base still, or a commit took it out on purpose
-//   since(run, base, card)           for a hand-in that changes nothing: the newest commit of the base's own line that changed a file of the card's `where`
-//                                    after the card was made, in words, or ''
+//   told(run, base, card)            for a hand-in that changes nothing: the commit that its Implementation names, where the base holds it, it is newer
+//                                    than the card, changed a file of the card's `where`, and is not taken out again. { why, files } or null
 // Each answers null, or { held: why } or { look: why }: something speaks for it, and nothing proves it.
 'use strict';
 const checks = require('../../template/checks.js');
@@ -149,16 +149,18 @@ function lost(run, base, { work, proof, names }) {
   return `the base lacks what the card added: ${some(missing.map((x) => x.f))}${sha ? ` (${plain ? 'taken out by' : 'left out by the merge'} ${short(sha)}: "${says.slice(0, 60)}")` : ''}`;
 }
 
-// `card`: { where, made: when the card was made }.
-function since(run, base, { where, made }) {
-  if (!where.length || !made) return '';
-  const all = run(['log', '--first-parent', '-m', '--no-renames', `--since=${made}`, '--name-only', '--format=%x1e%h%x1f%s', base]).split('\x1e').filter(Boolean);
-  for (const x of all) {
-    const [head, ...files] = lines(x), [sha, says = ''] = head.split('\x1f');
-    const its = files.filter((f) => checks.inWhere(f, where));
-    if (its.length) return `commit ${sha} ("${says.slice(0, 70)}") changed ${some(its)}`;
+// `card`: { number, where, made: when the card was made, text: its Implementation }.
+function told(run, base, { number, where, made, text }) {
+  for (const sha of new Set(text.match(/\b(?=[a-f]*[0-9])[0-9a-f]{7,40}\b/g))) {
+    const c = at(run, sha), before = c && at(run, `${c}^1`);
+    if (!before || !yes(run, ['merge-base', '--is-ancestor', c, base])) continue;
+    const [when, says] = run(['log', '-1', '--format=%ct%x1f%s', c]).split('\x1f');
+    const files = changed(run, before, c).filter((f) => checks.inWhere(f, where));
+    if (!files.length || files.length > MOST || !(Number(when) * 1000 >= Date.parse(made)) || takenOut(run, base, before, files, [c], number)) continue;
+    // Its words go into a comment: no name is called there, and no issue is linked.
+    return { why: `commit ${short(c)} ("${says.replace(/[@#!\[\]()]+/g, ' ').slice(0, 70).trim()}") changed ${some(files)}`, files };
   }
-  return '';
+  return null;
 }
 
-module.exports = { branch, landed, named, since };
+module.exports = { branch, landed, named, told };

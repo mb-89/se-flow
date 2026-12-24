@@ -74,7 +74,8 @@ which guidance you follow (\`guidance\`).
    Does the Design bring tests? Then \`node flow.html red <file>\` runs them on the base, as the push does: a design before you
    hand it in, a build before you begin. A test that was never red there needs a deviation that names its file.
 7. A build: commit, then \`git push origin HEAD:work/<id>\`. What is not on GitHub is lost, and the hand-in refuses it.
-   Where nothing had to change, hand in with \`--nothing-changed\` instead.
+   Where nothing had to change, hand in with \`--nothing-changed\` instead. The Implementation then
+   names the commit of the base that has the work: the tool checks it.
 8. Hand in: \`node flow.html push <number> <file>\` with the whole new body. The push checks the chapters of the next
    state and refuses with every gap at once: fix each, and push again. A build's push opens its pull request.
 
