@@ -652,6 +652,12 @@ test('R5.o: the words of a yes that an older tool sent back for are settled the 
     for (const n of [1, 2, 3, 4]) said.push(await says(w, `words ${n} --became "A talk."`));
     assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), ['se:output-blessed', 'se:sent-back', 'se:sent-back', 'se:sent-back'], said.join('\n'));
     assert.match(said[2], /the branch of #3 has changed since the yes/);
+    // Its words wait until they are settled, and a worker gets it with what they ask for.
+    const start = async () => { const t = await says(w, 'round --json'); return JSON.parse(t.slice(t.indexOf('\n{\n') + 1)); };
+    assert.deepStrictEqual((await start()).words.map((x) => [x.card, x.words]), [[3, 'Let us talk.']]);
+    await says(w, 'words 3 --became "Take the late file out." --work');
+    assert.match(w.words(3), /What the words of the person ask for: Take the late file out\.\n\nThey wrote: "Let us talk\."/);
+    assert.deepStrictEqual((await start()).words, []);
     const log = await merges(w);
     assert.strictEqual(w.at(1), 'closed', log + w.words(1));
   } finally { await w.close(); }
@@ -677,13 +683,14 @@ test('R5.o: the tool takes its send-back for a red check back where the same run
     await merges(w);
     assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n)), Array(4).fill('se:sent-back'), w.words(1));
     assert.match(w.words(1), /is red: \S+, also after its failed jobs ran once more/);
-    // Somebody started the failed jobs again. 1: all is as it was. 2: its text has changed. 3: its branch has. 4: still red.
+    // Somebody started the failed jobs again. 1: all is as it was. 2: its text has changed. 3: its branch has. 4: the person keeps it.
     const runOf = (n) => w.runs.find((r) => w.words(n).includes(r.html_url));
-    for (const n of [1, 2, 3]) Object.assign(runOf(n), { run_attempt: 3, conclusion: 'success' });
+    w.issues[4].labels.push({ name: 'se:with-person' });
+    for (const n of [1, 2, 3, 4]) Object.assign(runOf(n), { run_attempt: 3, conclusion: 'success' });
     w.issues[2].body = w.issues[2].body.replace('done: 14 errors', 'done: 13 errors');
     add(w, 'work/ER1.3', 'late.txt');
     const said = await says(w, 'round --json');
-    assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n) === 'se:output-blessed'), [true, false, false, false], said);
+    assert.deepStrictEqual([1, 2, 3, 4].map((n) => w.at(n).includes('se:output-blessed')), [true, false, false, false], said);
     assert.match(w.words(1), /Your yes stands\. The check of the merge was red once, and is green now on the same commit/);
     w.check = () => 'success';
     await merges(w);

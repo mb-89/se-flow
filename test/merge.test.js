@@ -344,3 +344,11 @@ test('R5.p: `stands` asks for no second yes before the merge has looked, and the
   assert.strictEqual(merge.moves(joined(), S52), true);
   assert.strictEqual(stands(joined(PLAIN, { more: [{ ...BOT, ...at(6), body: `${merge.WAITS}Bless it again: x.` }] }), S52), 'Bless it again: x.');
 });
+
+test('R5.o: the words of a yes with changes are its text and the note on each line', () => {
+  const said = (o) => ({ id: 1, body: bless.record({ tab: 'output', act: 'bless-with-changes', body: PLAIN, ...o }), author_association: 'OWNER', user: { login: 'alice' }, created_at: '2026-12-24T10:00:00Z' });
+  const words = (o) => merge.openWords({ body: PLAIN, state: 'done', comments: [said(o)] });
+  assert.strictEqual(words({ notes: { M1: 'Make it 13.' } }), 'M1: Make it 13.');
+  assert.strictEqual(words({ text: 'Good.', notes: { M1: 'Make it 13.', CH2: 'No.' } }), 'Good. M1: Make it 13. CH2: No.');
+  assert.strictEqual(merge.openWords({ body: PLAIN, state: 'done', comments: [{ ...said({ text: 'x' }), author_association: 'NONE' }] }), '');
+});
