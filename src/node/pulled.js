@@ -14,14 +14,15 @@ const { DEV_URL } = require('../parts.js');
 const { send } = require('./door.js');
 
 const at = (env = process.env) => { try { return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'se-flow', 'flow.html'); } catch (e) { return ''; } };
-// What each flow.html holds, and no page of an error does.
+// What each flow.html holds, and no page of an error does. A file with it that does not start replaces no copy either.
 const MARK = 'id="flow-manifest"';
 // Claude Code gives a server 30 s to start. It fills in a dollar sign with braces, so the line has none.
 const START = "const fs=require('fs'),path=require('path'),os=require('os');"
   + "const at=path.join(process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'se-flow','flow.html'),part=at+'.'+process.pid;let why='';"
   + `try{fs.mkdirSync(path.dirname(at),{recursive:true});const r=require('child_process').spawnSync('curl',['-fsSL','--proto','=https','--max-time','20','-o',part,'${DEV_URL}'],{encoding:'utf8'});`
   + "if(r.error)throw r.error;if(r.status!==0)throw new Error(r.stderr.trim()||'curl ended with '+(r.signal||r.status));"
-  + `if(!fs.readFileSync(part,'utf8').includes('${MARK}'))throw new Error('it gave no flow.html');fs.renameSync(part,at)}`
+  + `if(!fs.readFileSync(part,'utf8').includes('${MARK}'))throw new Error('it gave no flow.html');`
+  + "if(require('child_process').spawnSync(process.execPath,[part,'manifest']).status!==0)throw new Error('the tool there does not start');fs.renameSync(part,at)}"
   + "catch(e){why=e.message;try{fs.rmSync(part,{force:true})}catch(x){}}"
   + "if(why){process.env.FLOW_OLD=why;"
   + `if(!fs.existsSync(at)){console.error('flow: ${DEV_URL} could not be read into '+at+' ('+why+'), and this machine has no copy of the tool; expected the tool of se-flow; remedy: let this machine reach that address (a cloud session: the network access of its environment) and write that file, then start the session again');process.exit(1)}}`

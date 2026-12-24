@@ -56,7 +56,9 @@ test('R9.e: with no network, or another page at the address, the session runs th
   fs.utimesSync(p.at, new Date('2026-12-20T10:00:00Z'), new Date('2026-12-20T10:00:00Z'));
   const page = path.join(tmp(), 'page');
   fs.writeFileSync(page, ERROR);
-  for (const [gives, why] of [[null, 'curl: (6) Could not resolve host'], [page, 'it gave no flow.html'], ['dies', 'curl ended with SIGKILL'], ['silent', 'curl ended with 28']]) {
+  const broken = path.join(tmp(), 'broken');
+  fs.writeFileSync(broken, `// ${pull.MARK}\nthrow new Error('a fault of the build');`);
+  for (const [gives, why] of [[broken, 'the tool there does not start'], [null, 'curl: (6) Could not resolve host'], [page, 'it gave no flow.html'], ['dies', 'curl ended with SIGKILL'], ['silent', 'curl ended with 28']]) {
     p.net.gives = gives;
     const r = p.start([['how', { role: 'agent' }]]);
     const says = `The tool could not be pulled from ${DEV_URL} (${why}), so this session runs the copy of 2026-12-20 10:00 UTC.`;
