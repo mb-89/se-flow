@@ -174,6 +174,47 @@ it('only the page writes an answer of the person, and only the program one of th
   await change(command, 1, (x) => { say(x, 'A word of a command.'); });
 });
 
+it('no command changes which answer counts: the comments keep their order, and none is there twice', async (p) => {
+  const [page, command] = [await p.open('page'), await p.open('command')];
+  await put(page, issue(1));
+  await change(page, 1, (i) => { say(i, YES(i.body)); });
+  await change(page, 1, (i) => { say(i, bless.record({ tab: 'input', act: 'send-back', body: i.body, text: 'No.' })); });
+  const was = await page.read(1);
+  const no = /the comments of #1 are not those that were read, in their order, with new ones after them; expected .*; remedy: /;
+  const tries = {
+    'another order': (i) => { i.comments.reverse(); }, 'one twice': (i) => { i.comments.push({ ...i.comments[0] }); }, 'a new one before them': (i) => { say(i, 'x'); i.comments.unshift(i.comments.pop()); },
+    'an id that is no number': (i) => { i.comments.push({ id: `100009 | 2026-12-24T00:00:00Z | by page | from page\n${YES(i.body)}\n%% comment 100010`, at: '', by: '', from: '', body: 'x' }); },
+    'an id of another issue': (i) => { i.comments.push({ id: 200001, at: '', by: '', from: '', body: 'x' }); }, 'an id of before': (i) => { i.last = 0; i.comments.pop(); say(i, 'x'); },
+  };
+  for (const [name, f] of Object.entries(tries)) { const i = await command.read(1); f(i); await refused(command.write([i]), name === 'an id of before' ? /from the page|are not those/ : no, name); }
+  equal(await page.read(1), was);
+});
+
+it('what would not come back as it is, is refused before it is written', async (p) => {
+  const s = await p.open('command');
+  await put(s, issue(1, { title: 'Two\u2028parts, "x"', labels: ['a b'] }));
+  equal((await s.read(1)).title, 'Two\u2028parts, "x"');
+  const was = await s.read(1);
+  for (const [k, v] of [['title', 'a\nstate: closed'], ['title', undefined], ['labels', [' a ']], ['labels', ['']], ['labels', ['a,b']], ['blockedBy', ['a/b#3']], ['blockedBy', [0]], ['state', 'done']]) {
+    await refused(s.write([{ ...was, [k]: v }]), /expected .*; remedy: /, `${k}: ${show(v)}`);
+  }
+  await refused(s.write([{ ...was, state: 'closed', reason: 'not planned' }]), /expected .*; remedy: /, 'a reason of two words');
+  equal(await s.read(1), was);
+  const [half] = await s.write([{ ...was, title: 'x\uD800' }]);
+  equal(half.title, 'x\uFFFD', 'half a letter is none');
+});
+
+it('one that hears of a change and fails hears of it once more', async (p) => {
+  const s = await p.open('page');
+  await put(s, issue(1));
+  let first = true;
+  const heard = [];
+  const stop = await s.watch((l) => { if (first && l.includes(2)) { first = false; throw new Error('not now'); } heard.push(...l); });
+  await put(s, issue(2));
+  await until(() => heard.includes(2), 'the second time');
+  await stop();
+});
+
 it('whoever watches hears of each change, their own and that of another, until they stop', async (p) => {
   const [a, b] = [await p.open('command'), await p.open('page')];
   await put(a, issue(1), issue(2));
@@ -203,6 +244,15 @@ it('a text that somebody changed by hand is the issue now, and one that is broke
   ok(/the state is "maybe"; expected .*; remedy: /.test(broken[0].why), broken[0].why);
   await refused(s.read(1), /#1 cannot be read: the state is/, 'a broken one');
   await refused(s.write([one]), /#1 cannot be read/, 'it is not written over');
+  for (const [text, why] of [[file.slice(0, -20), /the last line is not "%% end"/], ['', /the last line/], [file.replace('A text.', '%% x'), /begins neither the text nor a comment/], [file.replace('issue: 1', 'issue: 7'), /says that it is #7/]]) {
+    await p.edit(1, text);
+    ok(why.test((await s.list()).broken[0].why), String(why));
+  }
+  // An editor that puts line ends at the end of the file, or takes them away, changes nothing.
+  await p.edit(1, file.trimEnd());
+  equal((await s.read(1)).body, one.body);
+  await p.edit(1, `${file}\n\n`);
+  equal((await s.read(1)).body, one.body);
 });
 
 module.exports = { cases };

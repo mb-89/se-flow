@@ -145,6 +145,11 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       else Object.assign(i, body);
       return [200, {}];
     }
+    if (method === 'POST' && p === 'issues') {
+      const number = Math.max(0, ...Object.keys(issues).map(Number)) + 1;
+      issues[number] = { id: 9000 + number, number, title: body.title, body: body.body, state: 'open', labels: body.labels.map((name) => ({ name })), user: { login: 'person' }, author_association: 'OWNER', created_at: now(), updated_at: now(), notes: [] };
+      return [201, seen(issues[number])];
+    }
     if (/^issues\?/.test(p)) {
       const q = new URLSearchParams(p.slice(7));
       const [want, size, page] = [q.get('labels').split(','), Number(q.get('per_page') || 30), Number(q.get('page') || 1)];

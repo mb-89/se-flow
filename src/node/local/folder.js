@@ -15,17 +15,16 @@ const FILE = /^([1-9]\d*)\.md$/;
 const LOCK_MS = 10000;
 const LOOK_MS = 400;
 
-const HOST = os.hostname().replace(/\s/g, '-');
 const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const textOf = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 
 // Windows refuses a new name for a moment while another program has the file open.
-function put(file, text) {
+function put(file, text, rename = fs.renameSync) {
   const next = `${file}.${process.pid}.new`;
   const fd = fs.openSync(next, 'w', 0o600);
   try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   for (let n = 1; ; n += 1) {
-    try { return fs.renameSync(next, file); } catch (e) {
+    try { return rename(next, file); } catch (e) {
       if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || n === 50) { fs.rmSync(next, { force: true }); throw e; }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
@@ -34,36 +33,56 @@ function put(file, text) {
 
 // ---------- the lock ----------
 
+// A process number says something only on its own machine, and there only among the processes that see each other: a container has numbers of its own.
+const HOST = [os.hostname().replace(/\s/g, '-'), process.platform, (() => { try { return fs.readlinkSync('/proc/self/ns/pid'); } catch (e) { return ''; } })()].filter(Boolean).join('/');
+// When a process began, where the system says it: a number is given again to another one.
+const began = (pid) => { try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[19]; } catch (e) { return '-'; } };
 const mine = new Set();
 // Whether the owner that a lock names has died. Of another machine nobody can say it.
 function dead(owner) {
-  const [host, pid, id] = String(owner).split(' ');
-  if (host !== HOST || !id) return false;
+  const [host, pid, id, since] = String(owner).split(' ');
+  if (host !== HOST || !since) return false;
   // This process, and none of its locks: one that had the same number before.
   if (Number(pid) === process.pid) return !mine.has(id);
-  try { process.kill(Number(pid), 0); return false; } catch (e) { return e.code === 'ESRCH'; }
+  try { process.kill(Number(pid), 0); } catch (e) { return e.code === 'ESRCH'; }
+  return since !== '-' && began(pid) !== '-' && began(pid) !== since;
 }
+
+// Makes the lock with its owner in it, in one step; false where it is there. Some disks know no second name for a file: there it takes two.
+function make(file, owner, id) {
+  const own = `${file}.${id}.own`;
+  fs.writeFileSync(own, owner, { mode: 0o600 });
+  try { fs.linkSync(own, file); return true; } catch (e) {
+    if (e.code === 'EEXIST') return false;
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL', 'EACCES', 'EMLINK'].includes(e.code)) throw e;
+  } finally { fs.rmSync(own, { force: true }); }
+  try { fs.writeFileSync(file, owner, { flag: 'wx', mode: 0o600 }); return true; } catch (e) {
+    // Windows says EPERM of a file that is just going away.
+    if (['EEXIST', 'EPERM', 'EBUSY'].includes(e.code)) return false;
+    throw e;
+  }
+}
+const reads = (file) => { try { return textOf(file); } catch (e) { return null; } };
 
 // Takes the lock, and gives the function that ends it; null while somebody has it.
 function take(file) {
   const id = crypto.randomUUID();
-  const owner = `${HOST} ${process.pid} ${id}`;
   mine.add(id);
-  try {
-    fs.writeFileSync(file, owner, { flag: 'wx', mode: 0o600 });
-    return () => { fs.rmSync(file, { force: true }); mine.delete(id); };
-  } catch (e) {
-    mine.delete(id);
-    // Windows says EPERM of a file that is just going away.
-    if (!['EEXIST', 'EPERM', 'EBUSY'].includes(e.code)) throw e;
-  }
-  const held = textOf(file);
+  let got = false;
+  try { got = make(file, `${HOST} ${process.pid} ${id} ${began(process.pid)}`, id); } finally { if (!got) mine.delete(id); }
+  // Where the file does not go, its owner is no longer one of this process, so the next one takes it away.
+  if (got) return () => { mine.delete(id); fs.rmSync(file, { force: true }); };
+  const held = reads(file);
   if (held && dead(held)) {
     // Two may see the same dead owner. Only one of them takes its lock away, and only while it is still that one's.
     const end = take(`${file}.${held.split(' ')[2]}`);
-    if (end) try { if (textOf(file) === held) fs.rmSync(file, { force: true }); } finally { end(); }
+    if (end) try { if (reads(file) === held) { if (path.basename(file) === 'lock') sweep(path.dirname(file)); fs.rmSync(file, { force: true }); } } finally { end(); }
   }
   return null;
+}
+// What the dead one left: nobody else writes while its lock stands.
+function sweep(dir) {
+  for (const f of fs.readdirSync(dir)) if (/\.new$/.test(f) || (/^lock\./.test(f) && dead(reads(path.join(dir, f))))) fs.rmSync(path.join(dir, f), { force: true });
 }
 
 // ---------- the keeper ----------
@@ -85,25 +104,34 @@ function folder(dir, { wait = LOCK_MS, every = LOOK_MS } = {}) {
           return f();
         } finally { end(); }
       }
-      if (Date.now() > until) throw new Error(`the folder of the issues is in use since ${Math.round(wait / 1000)} s (${textOf(lock) || 'nobody is named'}); expected it free within moments; remedy: end that program, and where none runs, delete the file ${lock}`);
+      if (Date.now() > until) throw new Error(`the folder of the issues is in use since ${Math.round(wait / 1000)} s (its lock names ${reads(lock) || 'it names nobody'}); expected it free within moments; remedy: see whether a flow program still runs, here or on that machine, and where none does, delete the file ${lock}`);
       await sleep(5 + Math.random() * 20);
     }
   }
   function finish(list) {
-    for (const { n, text } of list) put(at(n), text);
+    for (const { n, was, text } of list) {
+      const now = read(n);
+      // Somebody changed the file by hand after the program died: their words stay beside it.
+      if (now !== was && now !== text && now != null) put(path.join(dir, `${n}.by-hand-${Date.now()}.txt`), now);
+      put(at(n), text);
+    }
     fs.rmSync(begun, { force: true });
   }
+  // A folder with the name of an issue has no text: the store names it as broken.
+  const read = (n) => { try { return textOf(at(n)); } catch (e) { if (e.code === 'EISDIR') return ''; throw e; } };
   const numbers = () => fs.readdirSync(dir).map((f) => FILE.exec(f)).filter(Boolean).map((m) => Number(m[1]));
   // What a look sees without reading a text: the names, the times and the sizes.
   const sign = () => numbers().map((n) => { try { const s = fs.statSync(at(n)); return `${n} ${s.mtimeMs} ${s.size} ${s.ino}`; } catch (e) { return `${n}`; } }).sort().join('\n');
 
   return {
-    all: () => alone(() => numbers().map((n) => [n, textOf(at(n))]).filter(([, t]) => t != null)),
-    one: (n) => alone(() => textOf(at(n))),
+    all: () => alone(() => numbers().map((n) => [n, read(n)]).filter(([, t]) => t != null)),
+    one: (n) => alone(() => read(n)),
     swap: (list) => alone(() => {
-      if (list.some(({ n, was }) => textOf(at(n)) !== was)) return false;
-      if (list.length > 1) put(begun, JSON.stringify(list.map(({ n, text }) => ({ n, text }))));
-      finish(list);
+      if (list.some(({ n, was }) => read(n) !== was)) return false;
+      if (list.length === 1) { put(at(list[0].n), list[0].text); return true; }
+      put(begun, JSON.stringify(list));
+      // From here on the write counts: what a disk refuses now, the next one that reads here ends.
+      try { finish(list); } catch (e) { /* write.json stands */ }
       return true;
     }),
     // A look at the names, for no system tells of every change in a folder.

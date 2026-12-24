@@ -33,14 +33,14 @@ function flow({ store, connection, settings }) {
       try { return await run(n, name, opts); } catch (e) { if (!e.changed || n != null || k === 10) throw e; }
     }
   }
-  const api = (request) => (method, path, body) => request(method, path, body);
-  const plan = () => github.read(repo.full, api(fresh()));
+  // All questions of one plan are answered from one read of the store.
+  const plan = () => fresh().whole((request) => github.read(repo.full, request));
 
   async function look(say = () => {}) {
     if (store.from !== 'program') throw new Error(`the merge is the program's, and this store is open from the ${store.from}; expected one from the program; remedy: node flow.html local runs it`);
     connection.sync();
     const request = fresh();
-    const ask = Object.assign(api(request), { text: (path) => request('GET', path) });
+    const ask = Object.assign((method, path, body) => request(method, path, body), { text: (path) => request('GET', path) });
     return merge.look({
       repo: repo.full, tree: connection.tree, gh: rest.door(repo.full, '', { api: ask }), request, say,
       // It waits for the end of a check, and looks at the clock now and then.

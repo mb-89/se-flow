@@ -79,7 +79,7 @@ if (!chromium) {
         await page.evaluate(async (k) => {
           const call = async (...a) => { const r = await window.beside(...a); if (r.error) throw Object.assign(new Error(r.error), { changed: r.changed }); return r.got; };
           const open = async (from) => {
-            if (from === 'page') return load('src/store/remote.js').remote(location.href);
+            if (from === 'page') return load('src/store/remote.js').remote(location.href, { every: 30 });
             const o = await call(0, 'open', from);
             return {
               from, list: () => call(o, 'list'), read: (i) => call(o, 'read', i), write: (l) => call(o, 'write', l),

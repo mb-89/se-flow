@@ -8,7 +8,11 @@ const net = require('node:net');
 const path = require('node:path');
 const { tmp } = require('./tmp.js');
 const { sh } = require('./actions.js');
-const { DESIGN, bodyOf } = require('./provisional-world.js');
+const { DESIGN, bodyOf, start: github } = require('./provisional-world.js');
+const act = require('../src/node/act.js');
+const reader = require('../src/node/github.js');
+const pull = require('../src/pull.js');
+const { cardOf } = require('../src/acts.js');
 const versions = require('../src/template/versions.js');
 const settings = require('../src/settings.js');
 const store = require('../src/store/store.js');
@@ -73,15 +77,31 @@ async function world(kind, { check = 'test ! -e bad.txt', values = VALUES } = {}
     w.work(n, files);
     await w.agent.act(n, 'push', { body: await w.stamp(n, bodyOf(n), 'Built') });
   };
+  w.issue = async (n) => { const i = await w.store.read(n); return { ...i, comments: i.comments.map((c) => c.body), from: i.comments.map((c) => c.from) }; };
   w.end = async () => { merger.close(); await s.end(); };
   return w;
 }
 const within = (kind, run, o) => async () => { const w = await world(kind, o); try { await run(w); } finally { await w.end(); } };
 
-// The same words with the same name for each commit and each time, in the order in which they come.
-function plain(x) {
-  const names = new Map();
-  return JSON.parse(JSON.stringify(x).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TIME').replace(/\b[0-9a-f]{40}\b|`[0-9a-f]{7}`/g, (m) => { const k = m.replace(/`/g, '').slice(0, 7); if (!names.has(k)) names.set(k, `commit ${names.size + 1}`); return names.get(k); }));
+// The same script on GitHub: the fake of the other tests, with the acts, the reader and the merge as a project there has them.
+async function onGitHub() {
+  const g = await github([], { setting: 'off' });
+  const how = { request: g.request, repo: { owner: 'o', name: 'r', full: 'o/r' }, env: {} };
+  const as = (role) => {
+    const run = async (n, name, o = {}) => {
+      const out = await act.run(n, name, { role, base: 'main', provisional: 'off', ...(name === 'push' ? { built: { nothing: false, local: () => '' } } : {}), ...o }, how);
+      // The person writes with their own sign-in.
+      if (role === 'person') for (const c of g.issues[n].notes.filter((x) => /^<!-- se:answer/.test(x.body) && !/"by":/.test(x.body))) Object.assign(c, { author_association: 'OWNER', user: { login: 'person' } });
+      return out;
+    };
+    return { act: run, next: async () => pull.pull({ role, settings: VALUES, plan: (await reader.read('o/r', (m, p, b) => g.request(m, p.replace(/^repos\/o\/r\//, ''), b))).plan }) };
+  };
+  return {
+    agent: as('agent'), page: as('person'), end: () => g.close(), at: async (n) => g.at(n), git: (...a) => sh(a, g.git), work: (n, files) => g.write(n, files),
+    stamp: async (n, text, event) => versions.stamp(g.issues[n].body, text, { date: '2026-12-24', event, by: '', what: 'The work.' }),
+    look: async () => ({ said: await g.look({ provisional: 'off' }) }),
+    issue: async (n) => { const i = g.issues[n]; return { number: n, title: i.title, body: i.body, state: i.state, reason: i.state_reason || null, labels: cardOf(i).labels, blockedBy: i.blockedBy || [], comments: i.notes.map((c) => c.body) }; },
+  };
 }
 
 // ---------- the whole way ----------
@@ -105,42 +125,58 @@ async function wholeWay(w) {
   assert.strictEqual((await w.page.next()).next.card.number, 1, 'it waits for the person');
   await w.page.act(1, 'bless');
   await seen('blessed');
-  const second = (await w.agent.next()).next;
-  assert.deepStrictEqual([second.card.number, second.move.to], [1, 'build']);
-  const claimed = await w.agent.act(1, 'pull', { by: 'a worker' });
-  assert.strictEqual(claimed.branch, 'work/ER1.1');
-  await seen('claimed');
-  w.work(1, { 'README.md': 'the project, with more words\n' });
-  await w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Built') });
-  await seen('built');
-  const early = await w.look();
-  assert.strictEqual(w.git('log', '--format=%s', 'main'), 'base', `nothing goes in before the yes: ${early.said}`);
+  const build = async (text) => {
+    const { next } = await w.agent.next();
+    assert.deepStrictEqual([next.card.number, next.move.to], [1, 'build']);
+    assert.strictEqual((await w.agent.act(1, 'pull', { by: 'a worker' })).branch, 'work/ER1.1');
+    await seen('claimed');
+    w.work(1, { 'README.md': text });
+    await w.agent.act(1, 'push', { body: await w.stamp(1, bodyOf(1), 'Built') });
+    await seen('built');
+    const early = await w.look();
+    assert.strictEqual(w.git('log', '--format=%s', 'main'), 'base', `nothing goes in before the yes: ${early.said}`);
+  };
+  await build('the project, with too many words\n');
+  await w.page.act(1, 'send back', { text: 'Say it shorter.' });
+  await seen('sent back');
+  await build('the project, shorter\n');
   assert.strictEqual((await w.page.next()).next.card.number, 1);
   await w.page.act(1, 'bless');
   await seen('blessed');
-  const merged = await w.look();
-  assert.strictEqual(merged.changed, 1, merged.said);
+  const { said } = await w.look();
+  assert.strictEqual(await w.at(1), 'closed', said);
   await seen('merged');
-  return { states, issue: await w.store.read(1), log: w.git('log', '--first-parent', '--format=%s%n%b', 'main'), files: w.git('ls-tree', '-r', 'main'), text: fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), status: w.git('status', '--porcelain'), remote: w.git('for-each-ref', 'refs/remotes') };
+  return { states, issue: await w.issue(1), log: w.git('log', '--first-parent', '--format=%s%n%b', 'main'), text: w.git('show', 'main:README.md') };
 }
 
 const results = {};
 for (const kind of Object.keys(STORES)) {
-  test(`R10.g: ${kind}: one issue goes the whole way, from its text to the merge`, within(kind, async (w) => {
+  test(`R10.g: ${kind}: one issue goes the whole way, from its text over a send-back to the merge`, within(kind, async (w) => {
     const r = results[kind] = await wholeWay(w);
-    assert.deepStrictEqual(r.states, ['put in: se:backlog', 'planned: ', 'claimed: se:design', 'designed: se:wait-input', 'blessed: se:input-blessed', 'claimed: se:build', 'built: se:wait-output', 'blessed: se:output-blessed', 'merged: closed']);
-    assert.strictEqual(r.text, 'the project, with more words\n', 'the files of the checkout moved with the base');
-    assert.strictEqual(r.status, '');
-    assert.strictEqual(r.remote, '', 'and no branch of the remote is there');
+    assert.deepStrictEqual(r.states, ['put in: se:backlog', 'planned: ', 'claimed: se:design', 'designed: se:wait-input', 'blessed: se:input-blessed', 'claimed: se:build', 'built: se:wait-output', 'sent back: se:sent-back', 'claimed: se:build', 'built: se:wait-output', 'blessed: se:output-blessed', 'merged: closed']);
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'README.md'), 'utf8'), 'the project, shorter\n', 'the files of the checkout moved with the base');
+    assert.strictEqual(w.git('status', '--porcelain'), '');
+    assert.strictEqual(w.git('for-each-ref', 'refs/remotes'), '', 'no branch of the remote is there');
+    assert.strictEqual(w.git('config', 'remote.origin.url'), 'https://github.com/o/r.git');
     assert.match(r.log, /^Merge work\/ER1\.1: .*\n[\s\S]*blessed by the person/);
-    const yes = r.issue.comments.filter((c) => /se:answer/.test(c.body));
-    assert.deepStrictEqual(yes.map((c) => c.from), ['page', 'page'], 'each yes says where it came from');
+    const { comments, from } = r.issue;
+    assert.deepStrictEqual(from.filter((x, k) => /se:answer/.test(comments[k])), ['page', 'page', 'page'], 'each answer says where it came from');
+    delete r.issue.from;
   }));
 }
-test('R10.g: the results are the same over both stores', () => {
-  const [a, b] = Object.values(results).map(plain);
-  for (const x of [a, b]) delete x.issue.version;
-  assert.deepStrictEqual(a, b);
+test('R10.g: GitHub: the same script goes the same way', async () => { const w = await onGitHub(); try { results.GitHub = await wholeWay(w); } finally { await w.end(); } });
+
+// The same words with the same name for each commit, time and check, in the order in which they come. Who has the issues names the project and the check.
+function plain(x) {
+  const names = new Map();
+  return JSON.parse(JSON.stringify(x).replace(/\d{4}-\d\d-\d\d(T[\d:.]+Z)?/g, 'TIME').replace(/https:\/\/github\.com\/o\/r\/actions\/runs\/\d+|checks\/\d+\.log/g, 'CHECK').replace(/\blocal\/project#|\bo\/r#/g, 'PROJECT#')
+    .replace(/\b[0-9a-f]{40}\b|`[0-9a-f]{7}`/g, (m) => { const k = m.replace(/`/g, '').slice(0, 7); if (!names.has(k)) names.set(k, `commit ${names.size + 1}`); return names.get(k); }));
+}
+test('R10.g: the issue, its labels, its comments and the base are the same over each store and on GitHub', () => {
+  const FIELDS = ['number', 'title', 'body', 'state', 'reason', 'labels', 'blockedBy', 'comments'];
+  const [first, ...others] = ['GitHub', 'memory', 'folder'].map((k) => plain({ ...results[k], issue: Object.fromEntries(FIELDS.map((f) => [f, results[k].issue[f]])) }));
+  assert.ok(first.issue.comments.length > 8);
+  for (const o of others) assert.deepStrictEqual(o, first);
 });
 
 // ---------- the yes ----------

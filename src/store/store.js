@@ -20,7 +20,8 @@ const format = require('./format.js');
 const sha256 = require('../sha256.js');
 const answers = require('../answers.js');
 
-const FROM = ['page', 'command', 'program'];
+// The doors, each with the name that it writes where nobody gives one.
+const FROM = { page: 'person', command: 'agent', program: 'se-flow' };
 // The id of a comment names its issue, so it is the only one with it, also after a restart.
 const PER_ISSUE = 100000;
 
@@ -46,9 +47,23 @@ function mayAnswer(body, from) {
 
 const after = (time, last) => new Date(Math.max(time, last ? Date.parse(last) + 1 : 0)).toISOString();
 
+// As UTF-8 has it: half a character is none, and a file could not hold it.
+const utf8 = (x) => (typeof x === 'string' ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(new TextEncoder().encode(x)) : x);
+
+// The comments that were read stand as they stood, and new ones after them: the newest answer counts, so the order says which one that is.
+function inOrder(issue, was) {
+  const old = was ? was.comments.map((c) => c.id) : [], ids = issue.comments.map((c) => c.id);
+  const kept = ids.filter((id) => old.includes(id)), fresh = ids.slice(kept.length), top = was ? was.last : 0;
+  const good = new Set(ids).size === ids.length && String(old.filter((id) => ids.includes(id))) === String(kept) && String(ids.slice(0, kept.length)) === String(kept)
+    && fresh.every((id, k) => Number.isInteger(id) && Math.floor(id / PER_ISSUE) === issue.number && id % PER_ISSUE > (k ? fresh[k - 1] % PER_ISSUE : top));
+  if (!good) throw new Error(`the comments of #${issue.number} are not those that were read, in their order, with new ones after them; expected that; remedy: add a comment with \`say\``);
+  return Math.max(top, ...fresh.map((id) => id % PER_ISSUE));
+}
+
 // The issue as it goes in: what is there already keeps its times and its writers, and what is new gets those of this door.
 function stamped(issue, was, { from, by, now }) {
-  const t = now(), out = copy(issue), old = new Map((was ? was.comments : []).map((c) => [c.id, c]));
+  const highest = inOrder(issue, was);
+  const t = now(), out = JSON.parse(JSON.stringify(copy(issue)), (k, v) => utf8(v)), old = new Map((was ? was.comments : []).map((c) => [c.id, c]));
   let last = null;
   out.comments = out.comments.map((c) => {
     const before = old.get(c.id);
@@ -60,15 +75,25 @@ function stamped(issue, was, { from, by, now }) {
     return { id: c.id, at: last, by, from, body: c.body };
   });
   for (const c of old.values()) if (answers.parse(c) && !out.comments.some((x) => x.id === c.id)) mayAnswer(c.body, from);
+  out.last = highest;
   out.created = was ? was.created : new Date(t).toISOString();
   out.updated = after(t, was && was.updated);
   out.closed = out.state !== 'closed' ? null : (was && was.closed) || out.updated;
-  if (out.state !== 'closed') out.reason = null;
+  out.reason = out.state === 'closed' ? out.reason || 'completed' : null;
   return out;
 }
 
-function open(keeper, { from, by = from, now = Date.now } = {}) {
-  if (!FROM.includes(from)) throw new Error(`the store is opened from "${from}"; expected one of ${FROM.join(', ')}; remedy: name the door that writes`);
+// The text of an issue that says all of it again: one that would not is refused before it is written.
+const FIELDS = ['number', 'title', 'state', 'reason', 'labels', 'blockedBy', 'created', 'updated', 'closed', 'last', 'body', 'comments'];
+function textOf(issue) {
+  const text = format.text(issue), back = format.parse(text);
+  const lost = FIELDS.find((k) => JSON.stringify(back[k]) !== JSON.stringify(issue[k]));
+  if (lost) throw new Error(`the ${lost} of #${issue.number} cannot be kept as it is (${String(JSON.stringify(issue[lost])).slice(0, 80)}); expected one line for a title, a name or a label, with no space around it, and numbers of this project's issues; remedy: write it so`);
+  return text;
+}
+
+function open(keeper, { from, by = FROM[from], now = Date.now } = {}) {
+  if (!Object.hasOwn(FROM, String(from))) throw new Error(`the store is opened from "${from}"; expected one of ${Object.keys(FROM).join(', ')}; remedy: name the door that writes`);
   // The last text of each issue with what it says: most of them are the same at the next read.
   const known = new Map();
   const issueOf = (n, text) => {
@@ -101,30 +126,32 @@ function open(keeper, { from, by = from, now = Date.now } = {}) {
       const was = await keeper.one(x.number);
       const before = given(x.number, was);
       if ((before && before.version) !== (x.version || null)) throw changed(x.number);
-      swaps.push({ n: x.number, was, text: format.text(stamped(x, before, { from, by, now })) });
+      swaps.push({ n: x.number, was, text: textOf(stamped(x, before, { from, by, now })) });
     }
     if (swaps.length && !(await keeper.swap(swaps))) throw changed(swaps.map((s) => s.n).join(', #'));
     return swaps.map((s) => issueOf(s.n, s.text));
   }
   async function watch(f) {
-    let seen = null, going = null, more = false;
+    let seen = null, going = null, more = false, ended = false;
     const look = async () => {
       const now = new Map(await keeper.all());
       const numbers = [...new Set([...seen.keys(), ...now.keys()])].filter((n) => seen.get(n) !== now.get(n)).sort((a, b) => a - b);
-      seen = now;
       if (numbers.length) await f(numbers);
+      // Only now: where f failed, it hears of them once more.
+      if (seen) seen = now;
     };
     // One look at a time; a change that comes in the middle of one gets its own.
     const tick = () => {
+      if (ended) return;
       if (!seen || going) { more = true; return; }
-      going = look().catch(() => { more = true; }).then(() => { going = null; if (more) { more = false; setTimeout(tick, 100); } });
+      going = look().catch(() => { more = true; }).then(() => { going = null; if (more) { more = false; setTimeout(tick, 200); } });
     };
     const stop = await keeper.watch(tick);
     seen = new Map(await keeper.all());
     if (more) { more = false; tick(); }
-    return () => { seen = null; more = false; return stop(); };
+    return () => { ended = true; more = false; return stop(); };
   }
   return { from, list, read, write, watch };
 }
 
-module.exports = { open, say, changed, FROM };
+module.exports = { open, say };

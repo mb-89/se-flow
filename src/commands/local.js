@@ -31,7 +31,7 @@ module.exports = {
     const { look } = flow({ store: own, connection, settings: values });
     const said = new Map();
     // A look that says the same again says nothing new.
-    const say = (t) => { const k = (/^#\d+/.exec(t) || [''])[0]; if (said.get(k) !== t) console.log(t); said.set(k, t); };
+    const say = (t) => { const k = t.split(':')[0]; if (said.get(k) !== t) console.log(t); said.set(k, t); };
     if (a.once) { try { await look(say); } finally { connection.close(); } return 0; }
 
     const program = await serve(store.open(folder(at), { from: 'page' }), { port });
