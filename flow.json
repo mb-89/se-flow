@@ -2,11 +2,11 @@
   "version": 2,
   "roles": {
     "person": "a person, in the page or with node",
-    "agent": "a worker: an agent in a session the integrator starts, given one issue; it claims it, works it, hands it in and reports to the integrator; it clones, branches and opens the pull request in the issue's repository",
-    "dispatcher": "the one agent the person starts and talks to, always free for them: when they speak to it, it looks which repositories have work, and starts or wakes their integrators, each a session of its own that the person sees; it works no issue itself, but a step of the process that is done with the person",
+    "agent": "a worker: a session that the integrator starts for one issue. It claims the issue, works it in the issue's repository, hands it in, and reports to the integrator",
+    "dispatcher": "the one agent that the person talks to, always free for them. It starts and wakes the integrators, and works no issue but a step of the process that is done with the person",
     "loop-runner": "the older name of the dispatcher",
-    "integrator": "one session per repository, in the cloud, on opus, titled integrator <owner>/<name>: the dispatcher starts it, wakes it where there is work, and replaces a dead one; when it is woken it does its rounds until only sessions, runs or the person are waited for, looks by a timer of its own between them, and closes down after some looks with no work and no worker: the round picks the work and decides the box of each issue, a run or a session; it works no issue itself",
-    "runner": "the runner workflow on GitHub Actions: the integrator's round, or a person, starts it for one issue of the repository it runs in",
+    "integrator": "one cloud session for each repository, titled integrator <owner>/<name>. It does the rounds and starts the workers, and works no issue itself",
+    "runner": "the workflow on GitHub Actions that works one issue in one run",
     "tool": "the flow tool itself"
   },
   "states": [
@@ -473,6 +473,19 @@
     {
       "from": [
         "done",
+        "sent-back"
+      ],
+      "to": "done",
+      "act": "yes stands",
+      "by": [
+        "tool"
+      ],
+      "guard": "only the tool answered since the yes",
+      "new": true
+    },
+    {
+      "from": [
+        "done",
         "wait-output"
       ],
       "to": "wait-output",
@@ -734,13 +747,13 @@
   "settings": [
     {
       "id": "order",
-      "value": "the weights in section 5",
+      "value": "the weights of order.work.terms",
       "does": "A project sets its own weights for the work order. The terms and the tiers are code; a new term is a change to the tool."
     },
     {
       "id": "price_urgent_behind",
       "value": 5,
-      "does": "For the price only: an issue with this many open issues behind it goes on the standard API at once, not in a batch. It does not change the order."
+      "does": "An issue with this many open issues behind it goes on the standard API at once, not in a batch. It does not change the order."
     },
     {
       "id": "depth",
@@ -828,7 +841,7 @@
     {
       "id": "sent_back_limit",
       "value": 2,
-      "does": "An issue the person sent back this often in one phase goes no more to the runner: a session or the integrator takes it."
+      "does": "An issue that the person sent back this often in one phase goes no more to the runner: a session on the next stronger model takes it."
     },
     {
       "id": "batch",
@@ -1562,7 +1575,7 @@
     {
       "cmd": "claim <issue>",
       "who": "agent",
-      "says": "A worker session claims its issue once it runs: the act pull, as the runner's claim makes it. One that loses its claim ends.",
+      "says": "Claims your issue. Another one has it? Then end.",
       "json": true,
       "new": true
     },
@@ -1597,14 +1610,14 @@
     {
       "cmd": "provisional",
       "who": "integrator",
-      "says": "For the integrator: brings the shared branch of provisional work up to date. The base comes in, work that waits for the person joins, what they sent back goes out, and the decisions in a merge commit made by hand go to its issue. It names what must go into the base first.",
+      "says": "Brings the shared branch of provisional work up to date, and names what must go into the base first.",
       "json": true,
       "new": true
     },
     {
       "cmd": "round",
       "who": "integrator",
-      "says": "One round of the integrator: ends the claims of runs and sessions that have ended, starts the merge of blessed outputs, decides for each ready issue between a run, the batch and a session, starts the runs, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
+      "says": "One round of the integrator: does what the tool can do, and answers with what only a session can do: the workers to start, the sessions to look at, and what to tell the person.",
       "json": true,
       "new": true
     },
@@ -1618,7 +1631,7 @@
     {
       "cmd": "propose",
       "who": "integrator",
-      "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow. Above review_ceiling it holds the new designs back, says so in review.why, and names what to do instead; --lift leaves the mark out for one run, when the person asks for it.",
+      "says": "What to start now: for each issue a worker may pull, a session (it may need a person), the batch (a design that is not urgent) or either box, and the starts that follow.",
       "json": true,
       "new": true
     },
@@ -1633,6 +1646,13 @@
       "cmd": "close <issue>",
       "who": "integrator",
       "says": "Closes an issue that has the person's yes and whose work the base holds already, with the proof: a commit of the base and its files. A yes with changes counts too: --changes says what became of their words.",
+      "json": true,
+      "new": true
+    },
+    {
+      "cmd": "words <issue>",
+      "who": "integrator",
+      "says": "Says what became of the words that the person wrote with their yes to a result: --became for each of them, such as a new issue or a talk; the merge then goes on. With --work they ask for work on this result, and it goes back to a worker.",
       "json": true,
       "new": true
     },
@@ -1744,7 +1764,7 @@
     {
       "cmd": "run",
       "who": "runner",
-      "says": "One run of the runner for one issue (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the issue and writes nothing. --stage watchdog ends the claims whose owner has ended, and names the ones it cannot judge.",
+      "says": "One run of the runner for one issue (--card): the claim, the sign-in, the agent's acknowledgement, the work, the hand-in. --dry-run says whether it would take the issue and writes nothing.",
       "json": true
     },
     {
@@ -1756,7 +1776,7 @@
     {
       "cmd": "setup",
       "who": "person",
-      "says": "Walks you through putting the runner into a project: the workflows, the labels, the Claude sign-in, the switch. --write writes what it names; --sign-in yes or no says whether the project has a Claude sign-in, where setup cannot read it.",
+      "says": "Puts the flow into a project, step by step, and says what is left. --write writes what it names; --sign-in yes or no says whether the project has a Claude sign-in, where setup cannot read it.",
       "json": true
     },
     {
@@ -1808,6 +1828,7 @@
       "provisional",
       "waiting",
       "close",
+      "words",
       "watch",
       "settings"
     ],

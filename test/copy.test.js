@@ -94,9 +94,9 @@ test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at
   put(out.number, said1(out));
   put(design, [by(1, 'person', 'An old word.'), by(2, 'person', 'Handed in (wait-input).\n\n<!-- flow:tool -->'), by(3, 'person', 'A find for this card, by the agent:\n\nThe sensor needs 24 V.'), by(4, 'person', 'Which sensor?')]);
   const seen = await w.run(['waiting', '--all', '--now']);
-  assert.match(seen, new RegExp(`^The merge looks at these first, and they go in without you where nothing that you see has changed: #${out.number}\\.$`, 'm'));
-  assert.doesNotMatch(seen, new RegExp(`\\d\\. #${out.number} `), 'and it stands in no order');
-  assert.match(seen, new RegExp(`\\d\\. #${design} [^\\n]*\\n     New since its hand-in: a find: The sensor needs 24 V\\.\\n     New since its hand-in: Which sensor\\?`));
+  assert.match(seen, new RegExp(`^The merge looks at these first, and they go in without you where nothing that you see has changed: [^\\n]*\\(#${out.number}\\)\\.$`, 'm'));
+  assert.doesNotMatch(seen, new RegExp(`\\d\\. [^\\n]*\\(#${out.number}\\)`), 'and it stands in no order');
+  assert.match(seen, new RegExp(`\\d\\. [^\\n]*\\(#${design}\\)[^\\n]*\\n     New since its hand-in: a find: The sensor needs 24 V\\.\\n     New since its hand-in: Which sensor\\?`));
   assert.doesNotMatch(seen, /An old word/);
   const said = await w.run([...COMMANDS.waiting, '--now']);
   assert.deepStrictEqual(said.merge_first.map((x) => x.ref), [out.ref]);

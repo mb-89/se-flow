@@ -64,15 +64,13 @@ const WORK_MODEL = `Draft. Written by se-flow for the owner of this project. It 
 
 ${HEADING}
 
-I start one agent, the dispatcher. That is the one I talk to, and it always stays free. For every repository with work it
-starts one integrator, as a session of its own, so I see it. The integrator keeps the loop running over its repository.
-The work of the loop is done by worker agents, which the integrator starts.
+I start one agent, the dispatcher, and talk to it.
 
-- The dispatcher, by itself: starts one integrator for each repository with work, wakes it where there is work,
-  when I say that I want to work on the project or that it shall look, and asks me nothing before it, replaces a dead one, puts in the cards I ask for, and tells me what waits for me. It works no card.
-- The integrator, by itself: starts workers and runs for the cards the flow tool names, ends dead claims, and has the tool merge the
-  outputs that have my yes, or that the rule accepts, once their checks are green. It looks
-  again by a timer, for work and at its workers, and closes itself after ${def.settings.find((s) => s.id === 'idle_looks').value} looks with no work and no worker. I may tell it another way.
+- The dispatcher, by itself: looks for work when I speak to it, starts, wakes or replaces one integrator for each repository
+  with work, puts in the cards I ask for, and tells me what waits for me.
+- The integrator, by itself: starts workers and runs for the cards that the flow tool names, ends dead claims, and
+  has the tool merge what has my yes or what the rule accepts, once its checks are green. It closes itself when there is no
+  work for some hours.
 - A worker, by itself: claims its one card, pushes its branch \`work/<id>\`, hands the card in and opens its pull request.
 - Nothing else runs by itself: once the integrator has closed itself, the work goes on when I tell the dispatcher.
 - Only I bless, send back, park, mark urgent, plan a card out of the backlog, and answer the questions on a card. No agent

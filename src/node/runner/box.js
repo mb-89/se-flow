@@ -1,6 +1,6 @@
 // The price (SPEC R7.d): an urgent card goes at once at the full price; `propose` sends a design that is not urgent
 // to the batch at half the price. "Urgent" for the price is the urgent mark, the urgent tier (on the path to an urgent
-// card), or at least `price_urgent_behind` open cards behind it. An entry is what pull gives per card (card A2):
+// card), or at least `price_urgent_behind` open cards behind it. An entry is what pull gives per card:
 // `{ card, tier?, tiers?, terms? }`.
 
 function urgentPrice(entry, settings) {

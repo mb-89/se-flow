@@ -12,11 +12,11 @@ const RUNNER = [
   { id: 'runner_budget_usd', value: 50, does: 'The most one run may spend, in US dollars: a ceiling against a run that does not end. No agent is told it.' },
   { id: 'batch_budget_usd', value: 50, does: "The most one batch may spend, in US dollars: the sweep adds cards while the batch's estimate stays within it; the rest wait for the next sweep. No agent is told it." },
   { id: 'runner_effort', value: '', does: "The agent's effort; empty: the model's own." },
-  { id: 'runner_base', value: 'main', does: 'The integration branch.' },
+  { id: 'runner_base', value: 'main', does: 'The base branch: work starts from it and goes back into it.' },
   { id: 'runner_check', value: 'check.yml', does: "The workflow the base branch requires of a pull request. The workflows of a pull request that a workflow's token opens wait for a person's approval, so the runner starts it on the branch." },
   { id: 'runner_check_jobs', value: '', does: 'The jobs of runner_check that must be green, by their names: a list, like [check, "real (ubuntu-latest, 22)"], or a text with commas between them. Another job that is red holds up no merge, and the comment of the merge names it. Empty: the whole run must be green.' },
   { id: 'work_minutes', value: 300, does: "The minutes after which the tool ends the agent, so that the hand-in still has time: GitHub ends each job after 360 minutes. It is no failure of the card: a later run or a session goes on." },
-  { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a worker it started runs, or what is wrong: the worker signs in, claims, and acknowledges (watch).' },
+  { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a run works its issue, or why not (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
@@ -134,7 +134,7 @@ function resolve(section, from) {
 // the tool holds no settings, so it hides no flow.yaml.
 const PIN = ['source', 'channel', 'version', 'sha256'];
 function section(se, files) {
-  // SE names the tool in the same section (PLAN.md, B2): the pin is no setting.
+  // SE names the tool in the same section: the pin is no setting.
   const own = Object.assign({}, se && se.components && se.components.flow);
   for (const k of PIN) delete own[k];
   if (Object.keys(own).length) {

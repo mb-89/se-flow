@@ -1,4 +1,4 @@
-// The release's version step (PLAN.md "Versions", "Contracts between repositories" point 5; card B1). A tag vX.Y.Z
+// The release's version step (PLAN.md "Versions", "Contracts between repositories" point 5). A tag vX.Y.Z
 // must name package.json's version, and its step from the last release must be at least the step the contract asks:
 //   major: a command of the last release is gone or answers JSON no more, or an example of the last release fails
 //          against this build or its answer no longer fits the last release's flow.cue (the contract accepts less);

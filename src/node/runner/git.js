@@ -1,5 +1,5 @@
 // The runner's git (SPEC R4.b, R7.h). A design needs no branch. A build works on `work/<id>`: the branch the claim made
-// (card A3), with the base merged in (`prepare`). The agent commits; its commits leave its checkout as one bundle
+//, with the base merged in (`prepare`). The agent commits; its commits leave its checkout as one bundle
 // (`pack`). The hand-in reads the bundle as data (`take`): into a bare repository of its own, with no hook, no setting and no
 // file of the agent's checkout, and never checked out. It pushes from there.
 const fs = require('fs');

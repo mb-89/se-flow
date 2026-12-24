@@ -34,11 +34,11 @@ test('R5.y, R5.z: a design that waits is built on the shared branch, its worker 
     assert.match(sh(['log', '-1', '--format=%b', DEV], w.git), /Provisional decisions:\n- OP1: `count`; instead of `tally`; why: It is the shorter word/);
 
     const two = await w.claim(2);
-    assert.match(two.provisional, /it stands on #1, handed in and not merged yet/);
+    assert.match(two.provisional, /it stands on ER1\.1 \(#1\), handed in and not merged yet/);
     assert.ok(w.files('work/ER1.2').includes('a.txt'), 'the work it stands on is there');
     w.write(2, { 'a.txt': 'a\nb\n' });
     await w.push(2, bodyOf(2));
-    assert.match(w.words(2), /cannot go into main alone\. Bless it together with #1, which must go in first/);
+    assert.match(w.words(2), /cannot go into main alone\. Bless it together with ER1\.1 \(#1\), which must go in first/);
     assert.deepStrictEqual(provisional.firstOf(w.issues[2].notes), [1]);
     await w.build(3, { 'c.txt': 'c\n' });
     assert.deepStrictEqual(provisional.firstOf(w.issues[3].notes), []);
@@ -77,7 +77,7 @@ test('R5.z: a no takes the work out of the shared branch and names what stands o
     assert.match(w.words(1), /built on it, so look at them too: #2/);
     assert.strictEqual(w.at(1), 'se:provisional se:sent-back');
     const out = await w.sync();
-    assert.match(out.did.join('\n'), /#1 went out of provisional\/dev, for it was sent back\. Look at what stands on it: #2\./);
+    assert.match(out.did.join('\n'), /ER1\.1 \(#1\) went out of provisional\/dev, for it was sent back\. Look at what stands on it: ER1\.2 \(#2\)\./);
     assert.deepStrictEqual(w.files(DEV), ['b.txt', 'shared.txt']);
     assert.strictEqual(w.show(DEV, 'shared.txt'), 'one\ntwo\nTHREE');
     assert.deepStrictEqual((await w.sync()).did, [], 'a second run changes nothing');
@@ -177,7 +177,7 @@ test('R5.z: work that a later issue changed stays when it is sent back, and its 
     await w.build(1, { 'a.txt': 'a\n' });
     await w.build(2, { 'a.txt': 'ab\n' });
     await w.answer(1, 'send back', { text: 'Shorter.' });
-    assert.match((await w.sync()).did.join('\n'), /#1 was sent back and stays on provisional\/dev: #2 changed the same lines \(a\.txt\)/);
+    assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) was sent back and stays on provisional\/dev: ER1\.2 \(#2\) changed the same lines \(a\.txt\)/);
     await w.claim(1);
     assert.strictEqual(w.show('work/ER1.1', 'a.txt'), 'ab');
     w.write(1, { 'a.txt': 'ab!\n' });
@@ -200,7 +200,7 @@ test('R5.z: work whose check is red without the others waits for them as one gro
     const checks = w.checks.length;
     await w.merge();
     assert.strictEqual(w.checks.length, checks);
-    assert.strictEqual(w.words(2).match(/Bless it together with #1/g).length, 1);
+    assert.strictEqual(w.words(2).match(/Bless it together with ER1\.1 \(#1\)/g).length, 1);
     await w.answer(1, 'bless');
     await w.merge();
     await w.merge();
@@ -225,7 +225,7 @@ test('R5.z: work that somebody merged there by hand goes to its issue: its decis
     by(1, 'a.txt', 'Provisional ER1.1 #1\n\nWhat the owner sees: nothing.\n\nProvisional decisions:\n- The word is `count`; instead of `tally`; why: it is shorter; if no: one line changes.\n- The table stays. Instead of: a list | or text.\n  Why: "one form". With a no: it goes.\n');
     sh(['push', '-q', 'origin', DEV], mine);
     const r = await w.sync();
-    assert.match(r.did.join('\n'), /#1 waits for the person, provisional, with 2 decisions from 1 commit/);
+    assert.match(r.did.join('\n'), /ER1\.1 \(#1\) waits for the person, provisional, with 2 decisions from 1 commit/);
     assert.strictEqual(w.at(1), 'se:provisional se:wait-output');
     const text = w.issues[1].body;
     assert.deepStrictEqual(template.gaps(text, 'wait-output', { trace: null }), []);
@@ -244,7 +244,7 @@ test('R5.z: a handed-in build with a blessed design joins too, so that others go
     sh(['branch', 'work/ER1.1', 'main'], w.git);
     w.write(1, { 'a.txt': 'a\n' });
     await assert.rejects(w.claim(2), /#2 waits for #1, handed in and not on provisional\/dev.*node flow\.html provisional/);
-    assert.match((await w.sync()).did.join('\n'), /#1 joined provisional\/dev/);
+    assert.match((await w.sync()).did.join('\n'), /ER1\.1 \(#1\) joined provisional\/dev/);
     await w.claim(2);
     assert.deepStrictEqual(w.files('work/ER1.2'), ['a.txt', 'shared.txt']);
     const mine = tmp();

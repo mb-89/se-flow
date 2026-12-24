@@ -1,52 +1,11 @@
-# se-flow: the plan
+# se-flow: hosting, versions and contracts
 
-se-flow is an extraction. Its code exists today, spread over SE: the cockpit, the card tools and the runner. It
-moves here, takes the shape of `SPEC.md` and `flow.json`, and then leaves SE. The goal is that the flow runs SE's
-work by itself over Christmas, with the person looking at the phone from time to time.
+What the tool does stands in `SPEC.md`. This file has what stands around it, and why.
 
-Draft of 21 Dec 2026.
-
-## What moves
-
-| From SE | Lines | To se-flow | Card |
-|---|---|---|---|
-| `tools/cockpit/cockpit.html` (the page, its cache, its swipe mode) | 3761 | `src/page/` | A1 |
-| the cockpit's item checks, `tools/cockpit/check.cjs` | 77 | `src/template/` (shared by page and node), `check` | A1 |
-| `tools/card_runner.py`: `candidates`, leases, watchdog, sent-back limits | part of 1405 | `src/engine.js`, `src/pull.js`, `pull`, `moves`, `help` | A2 |
-| reading issues, comments and dependencies | | `src/card.js`, `src/node/github.js` | A2 |
-| `se/process/templates/work-item/` (the template, the worker's text) | 312 | `src/template/`, `template` | A3 |
-| `tools/card_write.py`, `tools/card_gate.py` (the one write path, the gate) | 211 | `new`, `push`, the gate workflow | A3 |
-| `tools/card_runner.py`: claim, hand-in, the bless records | part of 1405 | `src/node/act.js`, `push`, `bless`, `send-back` | A3 |
-| `tools/card_runner.py`: the agent run, tiers | part of 1405 | `src/node/runner/` | A4 |
-| `tools/card_batch.py`, `tools/card_sweep.py` | 1020 | `src/node/runner/batch.js`, `sweep` | A4 |
-| `.github/workflows/card-runner.yml`, `card-sweep.yml`, `card-gate.yml` | 475 | `workflows/` (installed by `setup`) | A3, A4 |
-| new: the plan, milestones, urgent along the path | | `src/plan.js` | A2 |
-| new: `how <role>`, the loop runner, the integrator | | `src/roles.js`, `how` | A2 |
-| new: the diagrams page, from `flow.json` | | `src/page/docs/` | A1 |
-
-## The cards
-
-Four agents work at once, each on its own files. The skeleton (`build.js`, `src/cli.js`, the smoke test, CI) is in.
-
-| Card | Owns | Waits for |
-|---|---|---|
-| A1 The page | `src/page/**`, `src/template/checks.js`, `src/vendor/**`, command `check` | none. Its first pull request is `src/template/checks.js` alone, so A3 can build on it |
-| A2 The engine and pull | `flow.json` (the state labels), `src/card.js`, `src/engine.js`, `src/pull.js`, `src/plan.js`, `src/roles.js`, `src/node/github.js`, commands `pull`, `moves`, `help`, `how`, `settings` | none |
-| A3 Put in, push back, act | `src/template/**` but `checks.js`, `src/node/act.js`, `src/node/github-write.js`, `workflows/gate.yml`, commands `template`, `new`, `push`, `bless`, `send-back`, `park`, `urgent` | A1's checks for `new` and `push` |
-| A4 The runner | `src/node/runner/**`, `workflows/runner.yml`, `workflows/sweep.yml`, commands `run`, `sweep`, `setup` | A2's `pull` and A3's claim for the end-to-end test; until then, against their interfaces |
-
-Then:
-
-| Card | What | Waits for |
-|---|---|---|
-| B1 Release and contract | Tags `vX.Y.Z`, a release with `flow.html`, the Pages workflow for `dev/` and `release/` (see "Hosting"), `contract/` (below), the contract check in CI, the command `serve` and the manifest block of the loader contract | A1 to A4 |
-| B2 SE switches over | SE's link uses se-flow's dev file; its runner and its sessions run that file too; SE's own rules come in as settings (below) | B1 |
-| C1 Removal from SE | Everything in "What moves" leaves SE; SE's cards for it close | B2 has run SE's work for a day without a fault |
-
-## How SE switches over (B2)
+## How SE switches over
 
 1. SE's link uses se-flow's dev file (see "Hosting"). SE's sessions and the jobs of its workflows take that file too when they start,
-   and SE holds no copy (24 Dec). The copy that SE has goes on to work until `setup --write` has run there; `setup` says that it can go. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
+   and SE holds no copy. The copy that SE has goes on to work until `setup --write` has run there; `setup` says that it can go. `se.yaml` gets `components.flow: { source: github:mb-89/se-flow, channel: dev }`.
 2. SE's rules that are not the flow's become settings in SE's section: the trace check of TR1 (a card serves facets
    that exist in `ch6/i2/trace65.json`) is a check by query (SE's F67.b): se-flow runs the query SE names and
    refuses a card the query refuses.
@@ -55,7 +14,7 @@ Then:
 4. SE's link to the cockpit is `https://mb-89.github.io/se-flow/dev/#repos=mb-89/SE`. The old address in SE's Pages
    forwards there. The token and the saved cards stay: all of `mb-89.github.io` is one origin.
 5. For one day both run: the old runner is off, the new one is on, and the old page stays at its address for
-   comparison. Then C1.
+   comparison. Then the code that moved here leaves SE, and SE's issues for it close.
 
 ## How SE takes the file in: the loader
 
@@ -70,42 +29,12 @@ file. SE takes it in through one dependency list, with no second mechanism:
   stdin and stdout, and the loader turns each command of the file's manifest into a hub request. Running the bundle
   inside SE's own process, with an embedded JavaScript engine, is a later option that would drop the need for node.
 - The loader contract is SE's expectation of every tool file: the manifest block, the polyglot shape, `serve`, and
-  `--json` answers. se-flow states that it provides it (`contract/`, B1), and se-flow's check proves it on each
+  `--json` answers. se-flow states that it provides it (`contract/`), and se-flow's check proves it on each
   change of se-flow (point 3 below). That is the first contract between two repositories.
 
-## How the work runs: the integrator and its workers (the person, 21 Dec, 18:25 and 22:00)
+## What only a real run shows
 
-One design for every repository and every way of paying (subscription or API credits). It replaces the runner that
-picked its own card and chained itself, the standby integrator of se-flow #27 and the doorbell workflow.
-
-1. **The dispatcher and the integrator** (the person, 22 and 23 Dec). The person starts one agent, the dispatcher, and
-   talks to it. When they do, the dispatcher looks which repositories have work and wakes or starts their integrators. An integrator is
-   always a cloud session, one per repository, titled `integrator <owner>/<name>`, on opus, with the repository as its only
-   source. It does one round when it is woken, looks by a timer of its own between them, and closes itself after some looks with no work and no worker (SPEC R6.e, R6.g). Steps: `node flow.html how dispatcher`, `how integrator`, `how agent`.
-2. **Every session runs in Auto mode**, the workers too (the person, 21 Dec, 21:35; SE #2957). In Accept edits,
-   `create_session` always asks (`server_policy_ask_only`). In Auto mode a child session started sessions without a question
-   (21 Dec, 21:33). Auto mode drops broad interpreter rules such as `Bash(node:*)`, and in a cloud session no allow rule of
-   the repository counts (22 Dec), so agents call the flow's tools by MCP (SPEC R8.d, R8.f), not by the shell.
-3. **The round picks the work and decides the box of each card**, by the rules of `flow.json` (a person sees the same with
-   `node flow.html propose`), and starts the runs:
-   - a card that needs no person, alone: one API workflow for it (`flow-runner`, `workflow_dispatch` with
-     `card=N`);
-   - the cards to batch: one sweep with their list (`flow-sweep`, `workflow_dispatch` with `cards`);
-   - a card that may need a person: a cloud session, told which card to claim.
-   "May need a person" is the tool's rule: the runner's box filter (`box_may_take`) holds the card. That covers the mark
-   with-person, a card a run stopped on, a card sent back `sent_back_limit` times in its phase, a build of a
-   workflow file, and a card of another repository. The hand-in sets with-person for the next phase by SE's rule
-   (any red line, or more than a third of the lines not green, or the agent's own word).
-4. **The worker claims**, once it runs (a session or a workflow); the integrator does not. A worker that loses its
-   claim ends. The integrator gives a workflow its cards as `workflow_dispatch` inputs, as it tells a session which
-   card to claim.
-5. **Nothing else rings, and no workflow starts another.** No workflow has a schedule or asks for work at its end. A run reports on
-   the card's issue and its pull request, and the next round reads them.
-6. **The repository keeps four thin files**, `flow-runner.yml`, `flow-sweep.yml`, `flow-merge.yml`, which a round or a person
-   starts, and `flow-gate.yml`, which judges a card when it changes. Each takes dev's `flow.html` and hands it the event;
-   every rule lives in the tool, so `setup` never has to run again after an update. `flow-doorbell.yml` and `flow-next.yml` go.
-
-**What only a real run shows.** The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
+The rehearsal (`test/rehearsal.test.js`) runs the workflow texts, the built file and git
 against a GitHub on this machine. Only GitHub itself shows:
 - that a rule of `main` takes the status the tool reports for its check (the page says that a check started by
   `workflow_dispatch` does not count there, and names a status as the way);
@@ -114,7 +43,10 @@ against a GitHub on this machine. Only GitHub itself shows:
 - that the runs GitHub holds for approval, after that push, do not hold up the merge;
 - how long the queue is between a bless and its merge.
 
-**Limits of today: why no workflow rings a session** (tested 21 Dec):
+## Limits of today: why no workflow rings a session
+
+Tried on 21 Dec 2026:
+
 - A routine's API fire, or a run by hand, always creates a new session: "Each successful request creates a new
   session"; the body takes only `text` (https://platform.claude.com/docs/en/api/claude-code/routines-fire).
 - That session has no `list_sessions`, `create_session` or `send_message`. No routine setting adds them; the docs name
@@ -128,48 +60,35 @@ against a GitHub on this machine. Only GitHub itself shows:
   host would need `claude auth login` again every 30 days
   (https://code.claude.com/docs/en/self-hosted-environments-testing.md, "Authenticate from CI").
 - So the wake paths are: the dispatcher's message to an integrator, a worker's report, and the integrator's own timer.
-- A rule for every credential `setup` names: write down when it ends and who renews it, and `setup` warns before it
-  ends. A doorbell that comes back on a 30-day login falls under it.
 
-7. **The definition in CUE** (the person, 21 Dec). Processes, steps and their order are written in CUE where
-   possible, not in prose or in code. `flow.cue` becomes the one definition of the flow: the states and moves, the
-   roles, the settings, and each step as SIPOC (supplier, input, process, output, customer). CUE validates it, so
-   se-flow writes no validator of its own; for example, every input of a step is the output of an earlier step, and
-   every move has one owner. From it come, generated and never written by hand: `flow.json`, which the tool reads;
-   the thin workflow files; and the diagram of the flow, drawn from its export. CUE describes and checks;
-   behaviour stays in `flow.html`. `contract/flow.cue` stays the contract toward the projects and takes its types
-   from the same definition.
+## Not done yet
 
-The steps, each its own pull request: this plan; the tool's proposal (3); the worker's claim (4); the thin files (5, 6);
-the integrator's and the worker's procedures and `how` (1, 2); the definition in CUE (7).
-
-Beyond se-flow, for SE after iteration 1 (the person decides; not decided yet): parse SE's Markdown into CUE,
-validate it with CUE and render diagrams from it. It touches SE's rule "Markdown first".
+- The definition of the flow in CUE: `flow.json`, the workflow files and the drawing of the flow come out of it, and CUE checks it.
+- `setup` says when each credential it names ends, and warns before.
 
 ## Hosting
 
-se-flow's GitHub Pages hosts the page twice (the person, 21 Dec):
+se-flow's GitHub Pages hosts the page twice:
 
 - `…/se-flow/dev/`: the build of `main`, replaced at each merge. Every user looks at this one; it is a dev tool.
 - `…/se-flow/release/`: the latest release, for a user who wants to stand still.
 
-Beside each stands one more file, `sw.js` (the person, 22 Dec), and nothing else is hosted. A browser keeps a page for a
+Beside each stands one more file, `sw.js`, and nothing else is hosted. A browser keeps a page for a
 time with no network only through such a file of its own; the page works without it, so R9.a stands.
 
 The link names the repositories: `#repos=owner/name,owner/name`. The part after `#` never leaves the browser. A
 link with `#repos=` adds them to the list on the person's device, but not one that the person removed. The token stays in
-the browser: one fine-grained GitHub token that lists the repositories it may touch, with "Issues: Read and write".
+the browser: one fine-grained GitHub token that lists the repositories it may touch; the page says which rights it needs.
 GitHub enforces which repositories it reaches, and the page says so for one it does not.
-The token for the cockpit needs only "Issues: Read and write"; give it no more.
 
 All Pages sites of `mb-89` share the origin `mb-89.github.io`, so any page there can read the token. That holds
 while they are all the person's own. Because the dev file runs each merge with that token at once, no merge to
 `main` skips the check, and the check runs the consumers' examples (below).
 
 Each repository links to its own issues: SE's link is `…/se-flow/dev/#repos=mb-89/SE`, OBS's is
-`…/se-flow/dev/#repos=mb-89/obs` (the person, 21 Dec). The person blesses each repository's cards from its own link;
+`…/se-flow/dev/#repos=mb-89/obs`. The person blesses each repository's cards from its own link;
 the integrators and workers follow blockers into other repositories by themselves. `setup` writes the repository's
-link at the bottom of its README (the person, 21 Dec), so every repository gets the same schema without a hand edit.
+link at the bottom of its README, so every repository gets the same schema without a hand edit.
 
 ## Versions
 
@@ -202,12 +121,3 @@ mechanism carries over:
    issue, and that unblocks the card.
 5. **Versions follow the contract.** A release whose contract no longer accepts what the last release accepted is a
    major one. A change that breaks a consumer's examples needs a change in the consumer first, through point 4.
-
-For SE this is new design input: a requirement on contracts between repositories, next to its module contracts.
-se-flow starts with points 1 and 2 in B1 and B2, so the mechanism is tried on a real pair before SE writes it down.
-
-## Christmas
-
-- 21–22 Dec: A1 to A4 in parallel. The person can watch the pull requests; nothing waits for their bless.
-- 23 Dec: B1 and B2. SE's runner and page run from se-flow.
-- From 24 Dec: the loop runs SE's work. The person blesses from the phone. C1 follows after one clean day.

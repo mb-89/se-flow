@@ -54,7 +54,7 @@ const ahead = (c, ctx, move) => move.to === 'build' && (move.from === 'wait-inpu
 // Each filter of flow.json's pull.work.filters: (card, ctx, move) -> null when it lets the card through, else why.
 const filters = {
   trusted_author: (c) => (c.trusted ? null : 'it was written by someone who is neither the owner nor a member; remedy: an owner or member writes the card again'),
-  no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}; remedy: wait for its owner, or node flow.html run --stage watchdog, which ends the claims of runs that have ended` : null),
+  no_lease: (c) => (c.claimed ? `it holds the claim label ${def.github.claim}; remedy: wait for its owner, or node flow.html end-dead-claims, which ends the claims of runs that have ended` : null),
   // A build needs everything it depends on done, or handed in where the setting provisional lets it build on that. A design may run
   // ahead: within_depth holds it.
   no_blocker: (c, ctx, move) => {
@@ -103,7 +103,7 @@ function forSession(c, to, settings) {
   if (c.marks.withPerson && !freed(c, { settings })) return `it is marked ${def.marks['with-person'].label}: a session or the person takes it`;
   if (c.stopped) return 'a run stopped on it before: a session takes it';
   const tab = to === 'build' ? 'output' : 'input';
-  if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= settings.sent_back_limit) return `it was sent back ${c.sentBack[tab]} times in its ${to}; a session or the integrator takes it`;
+  if (c.state === 'sent-back' && c.sentBack && c.sentBack[tab] >= settings.sent_back_limit) return `it was sent back ${c.sentBack[tab]} times in its ${to}; a session on a stronger model takes it`;
   if (to === 'build' && /\.github\/workflows/.test(fields.where || '')) return 'it is a build of a workflow file, which the runner may not push; a session takes it';
   return null;
 }

@@ -1,4 +1,4 @@
-// The tool's proposal (PLAN.md "How the work runs", step 3): for each card a worker may pull now, the box and the
+// The tool's proposal (SPEC R6.g): for each card a worker may pull now, the box and the
 // batch, so the integrator only starts what the tool proposes. The order is pull's (`pull --as agent`).
 //   - a card that may need a person: a cloud session, told which card to claim. "May need a person" is the
 //     runner's box filter (box_may_take): the mark with-person, a run that stopped on it, sent back

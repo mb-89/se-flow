@@ -1,4 +1,5 @@
 // `changed <id>...` (SPEC R5.ae): after a change is written in, tells each open issue that rests on what changed (src/travel.js).
+const { called } = require('../named.js');
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const travel = require('../travel.js');
@@ -52,7 +53,7 @@ module.exports = {
     const { request } = client({ repo: a.repo });
     const out = await changed(request, { ids: a._, what: a.what, wording: a.wording, by, dry: a['dry-run'] });
     if (a.json) console.log(JSON.stringify({ ids: a._, issues: out, dry: !!a['dry-run'] }, null, 2));
-    else console.log([`${out.length} open issue(s) rest on ${a._.join(', ')}${a['dry-run'] ? ' (--dry-run: nothing written)' : ''}.`, ...out.map((x) => `  #${x.number} ${x.title} (${x.state}, ${x.uses.join(', ')})${x.did ? ': ' + x.did : ''}`)].join('\n'));
+    else console.log([`${out.length} open issue(s) rest on ${a._.join(', ')}${a['dry-run'] ? ' (--dry-run: nothing written)' : ''}.`, ...out.map((x) => `  ${called(x)} (${x.state}, ${x.uses.join(', ')})${x.did ? ': ' + x.did : ''}`)].join('\n'));
     return 0;
   },
 };

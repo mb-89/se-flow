@@ -1,5 +1,5 @@
 // The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues
-// (card A3's gate), and the merge. They are thin and stable (the person, 21 Dec: an
+//, and the merge. They are thin and stable (the person, 21 Dec: an
 // update of se-flow needs no change in the repositories): each takes flow.html from se-flow and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the

@@ -1,6 +1,6 @@
 // Node runs an act (SPEC R4, R5): reads the card and its comments, asks src/acts.js for the writes, and makes them
 // with src/node/github-write.js. The commands new, push, bless, send-back, park and urgent use it, and so do
-// card A2's pull (the claim) and card A4's runner.
+// `pull` (the claim) and the runner.
 //
 //   run(number, act, opts, io) -> { number, from, to, steps, results, dry }
 //   parse(args, flags)          -> { _: [positional], <flag>: value }
@@ -9,6 +9,7 @@
 //   gate(event, io)             -> the gate's problems for one issue event (workflows/gate.yml)
 'use strict';
 const fs = require('fs');
+const { byId } = require('../named.js');
 const def = require('../definition.js');
 const answers = require('../answers.js');
 const { trusted } = answers;
@@ -123,7 +124,7 @@ async function around(card, act, opts, notes, request, open) {
   // It starts from the shared branch, with all provisional work that is there.
   const S = open();
   const { on, note } = await require('./provisional.js').start(S, card, waits, opts.dry);
-  return { on: on.map(name), branch: S.branch, startsWith: note };
+  return { on: on.map((c) => byId(name(c), [c])), branch: S.branch, startsWith: note };
 }
 
 // Runs one act on card `number` (null for create). opts are the act's (src/acts.js), plus dry.

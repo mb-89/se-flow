@@ -14,7 +14,7 @@ const WORKFLOWS = {
   merge: { file: 'flow-merge.yml', name: 'flow-merge' },
 };
 
-// The labels of the flow, from flow.json (card A2): each state's labels, each mark's label, and the card, milestone,
+// The labels of the flow, from flow.json: each state's labels, each mark's label, and the card, milestone,
 // claim and suspect labels of its github section.
 function labelsOf(d = def) {
   const out = new Map();

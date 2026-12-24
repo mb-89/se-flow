@@ -1,4 +1,4 @@
-// The runner (card A4): run, the box and the price, the chain, the tiers, the hand-in, the batch
+// The runner: run, the box and the price, the chain, the tiers, the hand-in, the batch
 // engine, the sweep, the workflows and setup. Cases ported from SE's test_card_runner.py and test_card_batch.py.
 // Nothing here calls the Claude API or writes to GitHub: every door is a stub.
 const test = require('node:test');
@@ -848,7 +848,7 @@ const deps = require('../src/node/runner/deps.js');
 const { fake, issue, body: CARD } = require('./fixtures/acts/github.js');
 const acts = require('../src/acts.js');
 
-// flow.json's github section is card A2's; until it lands the test gives SE's labels, as A2 names them.
+// The labels of SE.
 if (!def.github) require('../src/definition.js').github = { claim: 'se:runner', suspect: 'se:suspect', trusted: ['OWNER', 'MEMBER', 'COLLABORATOR'], bots: ['github-actions[bot]'] };
 const GH = require('../src/definition.js').github;
 const L = (id) => ((def.marks[id] || {}).label) || acts.labelOf(id);
@@ -928,7 +928,7 @@ test('R3.f: a release puts the card back in its queue, with the mark with-person
   assert.match(w[4].body.body, /^Stopped by the runner: x\.\n\n<!-- flow:tool -->$/);
 });
 
-test('R3.a: without card A2\'s modules the door refuses with the remedy', async () => {
+test('R3.a: without its modules the door refuses with the remedy', async () => {
   const d = deps.make({ mods: { ...deps.modules(), source: null, pull: null } });
-  await assert.rejects(d.readCards('o/r'), /remedy: use a flow.html with card A2 in it/);
+  await assert.rejects(d.readCards('o/r'), /is not in this flow\.html; .*remedy: node build\.js/);
 });

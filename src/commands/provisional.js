@@ -1,4 +1,5 @@
 // `provisional` (SPEC R5.z): the integrator's one command for the shared branch of provisional work (src/node/provisional.js).
+const { called, byId } = require('../named.js');
 const act = require('../node/act.js');
 const project = require('../node/project.js');
 const { client } = require('../node/github-write.js');
@@ -24,7 +25,7 @@ module.exports = {
     const r = await sync(here(repo.full, { base, provisional_branch }), { request, repo: repo.full, name: a.commit ? { commit: a.commit, card: Number(a.card) } : null, dry: !!a['dry-run'], on: provisional !== 'off' });
     if (a.json) { console.log(JSON.stringify(r, null, 2)); return 0; }
     console.log([a['dry-run'] ? 'Nothing written (--dry-run).' : '', ...r.did, r.live.length ? `On ${provisional_branch}, and not in ${base}:` : `Nothing on ${provisional_branch} waits for ${base}.`,
-      ...r.live.map((x) => `  #${x.card} ${x.title} (${x.state})${x.first == null ? `: conflicts with ${base}` : x.first.length ? `: bless it together with ${x.first.map((n) => `#${n}`).join(', ')}` : ''}`),
+      ...r.live.map((x) => `  ${called({ ...x, number: x.card })} (${x.state})${x.first == null ? `: conflicts with ${base}` : x.first.length ? `: bless it together with ${byId(x.first.map((n) => `#${n}`).join(', '), r.live.map((c) => ({ ...c, number: c.card })))}` : ''}`),
       ...(r.loose.length ? ['It names no issue, so nobody reviews it and nothing on it goes further; say whose it is with --commit <commit> --card <n>:', ...r.loose.map((x) => `  ${x.commit.slice(0, 7)} ${x.subject} (${x.files.join(', ')})`)] : [])].filter(Boolean).join('\n'));
     return 0;
   },

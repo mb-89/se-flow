@@ -1,4 +1,4 @@
-// The commands of card A3 through flow.html itself, and the acts with the real checks of card A1
+// The commands that write, through flow.html itself, and the acts with the real checks
 // (src/template/checks.js). No test here reaches GitHub: each refuses or passes before the first request.
 'use strict';
 const test = require('node:test');
@@ -11,7 +11,7 @@ const BUILT = require('./built.js');
 
 const root = path.join(__dirname, '..');
 const hasChecks = fs.existsSync(path.join(root, 'src', 'template', 'checks.js'));
-const needsChecks = hasChecks ? {} : { skip: 'src/template/checks.js (card A1) is not in yet' };
+const needsChecks = hasChecks ? {} : { skip: 'src/template/checks.js is not in yet' };
 const BODY = fs.readFileSync(path.join(__dirname, 'fixtures', 'acts', 'card.md'), 'utf8');
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'GITHUB_ACTIONS', 'GH_TOKEN', 'GITHUB_TOKEN'].includes(k)));
 const flow = (args, env = {}) => spawnSync(process.execPath, [BUILT, ...args], { encoding: 'utf8', env: Object.assign({}, clean, env) });

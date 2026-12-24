@@ -1,12 +1,13 @@
 // The engine (SPEC R1.a–c): every act looks up its transition in flow.json. A move the definition does not list is
 // refused, and the refusal names the moves that are listed. Each guard flow.json names is one function in `guards`.
-// Shared: runs in node and in the browser. The engine decides; writers (card A3) and the runner (A4) apply.
+// Shared: runs in node and in the browser. The engine decides; writers and the runner (A4) apply.
 const def = require('./definition.js');
 const card = require('./card.js');
 const B = require('./body.js');
 const bless = require('./template/bless.js');
 const merge = require('./merge.js');
 const steps = require('./steps.js');
+const answers = require('./answers.js');
 const trivial = require('./template/trivial.js');
 const provisional = require('./provisional.js');
 
@@ -30,7 +31,7 @@ const sentBack = (c) => !!c.answer && c.answer.act === 'send-back' && (c.state !
 const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
 
 // A check a writer gives: (card, target) -> [problems]. `fits` defaults to the template's gaps of the target state
-// (card A3's src/template/index.js, on card A1's checks).
+// (src/template/index.js, on src/template/checks.js).
 function checked(ctx, name, c, target) {
   let fn = ctx && ctx[name];
   if (typeof fn !== 'function' && name === 'fits') fn = (x, to) => require('./template/index.js').gaps(x.body, to, { comments: x.comments || null });
@@ -73,11 +74,12 @@ const guards = {
   'needs no person': (c) => (c.comments ? merge.judge(c).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'nobody would notice it, and it serves something': (c, ctx) => (c.comments ? require('./design-rule.js').judge(c, ctx || {}).why || null : 'its comments are not read; remedy: read the card with its comments'),
   'a second agent found it weak': (c, ctx) => (c.comments && require('./design-rule.js').judge(c, ctx || {}).to === 'fix' ? null : 'no second agent found it wrong or weak'),
+  'only the tool answered since the yes': (c) => (merge.lastYes(c) ? null : 'no yes to the output covers its text, or a person or a hand-in came since'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
   // Only who makes the change knows it (src/travel.js); the card alone does not say.
   'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
-  // Without ctx.checks, card A1's checks of the card in its state.
+  // Without ctx.checks, the checks of the card in its state.
   'its own checks fail': (c, ctx) => {
     const fn = (ctx && ctx.checks) || ((x) => require('./template/checks.js').problems(x, x.comments || null));
     return (fn(c) || []).length ? null : 'its own checks pass';
@@ -158,9 +160,20 @@ function cutMoves(c) {
   const both = def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).map((s) => s.id);
   return transitions.filter((t) => t.from !== t.to && both.includes(t.from) && both.includes(t.to) && !t.by.every((r) => r === 'tool'));
 }
+// The cut move of a card that the person's own answer proves, or null (SPEC R5.l): they wrote it, no session and no tool; it
+// is of the text as it stands; and nobody whose word counts has written since, but for a find. `events`: the label events of the card. The old
+// label is older than the answer, and the new one came with it: else somebody set a label by hand, and that speaks against it.
+function provenMove(c, events) {
+  const a = c.open && c.kind === 'card' && !c.state ? answers.newest(c.comments) : null;
+  if (!a || a.by || a.integrator || a.c.performed_via_github_app || (a.c.user || {}).type === 'Bot' || !bless.fits(c.body, a)) return null;
+  if (c.comments.slice(c.comments.indexOf(a.c) + 1).some((x) => answers.trusted(x) && !answers.isFind(x))) return null;
+  if (def.states.filter((s) => s.labels.some((l) => c.labels.includes(l))).length !== 2) return null;
+  const t = cutMoves(c).find((x) => x.by.includes('person') && bless.TAB[x.from] === a.tab && x.act === { bless: 'bless', 'bless-with-changes': 'bless', 'send-back': 'send back' }[a.act]);
+  return t && card.setAt(events, t.from) <= a.c.created_at && card.setAt(events, t.to) >= a.c.created_at ? { ...t, answer: a } : null;
+}
 const cutText = (c) => {
   const acts = [...new Set(cutMoves(c).map((t) => t.act))];
   return `${acts.length ? `run it again (${acts.join(' or ')}), or ` : ''}take one of the labels off on GitHub`;
 };
 
-module.exports = { refuse, transitions, guards, moves, act, cutMoves, cutText, held, silent, sentBack, phaseOf, reworkPhase, claimedStates, claimedLabels };
+module.exports = { refuse, transitions, guards, moves, act, cutMoves, provenMove, cutText, held, silent, sentBack, phaseOf, reworkPhase, claimedStates, claimedLabels };

@@ -8,6 +8,7 @@ module.exports = [
   require('./claim.js'),
   require('./release.js'),
   require('./close.js'),
+  require('./words.js'),
   require('./look.js'),
   require('./reply.js'),
   require('./retro.js'),

@@ -79,7 +79,7 @@ test('R6.g, R7.d: a round decides the box of each card: a run, the batch or a se
   assert.strictEqual(r.started[0].inputs.ask, ASK);
   assert.deepStrictEqual([runs.length, r.sessions.length], [2, 3], 'the cards of either box are split evenly; card 7 needs a session');
   assert.deepStrictEqual([...runs.map(Number), ...r.sessions.map((x) => x[0])].sort(), [1, 2, 3, 4, 7], 'each card once');
-  assert.match(text, /Started a run for #\d \(run \d+\)\./);
+  assert.match(text, /Started a run for AB1\.2 \(#\d\) \(run \d+\)\./);
   await r.look();
   assert.strictEqual(new Set(r.numbers()).size, r.started.length, 'no second run for a card, and no second sweep');
   assert.ok(r.started.filter((s) => s.inputs.card).length <= 3);
@@ -89,13 +89,13 @@ test('R6.g: a start that GitHub refuses holds back no other start, and the round
   const r = repository([[5, []], [6, []], build(1), build(2)]);
   const { dispatch } = r.gh;
   r.gh.dispatch = async (file, ...a) => { if (file === 'flow-sweep.yml') throw new Error('GitHub refuses it (403): the workflow is disabled'); return dispatch(file, ...a); };
-  assert.match(await r.look(), /one sweep of #5, #6 did not start: GitHub refuses it \(403\): the workflow is disabled/);
+  assert.match(await r.look(), /one sweep of AB1\.2 \(#5\), AB1\.2 \(#6\) did not start: GitHub refuses it \(403\): the workflow is disabled/);
   assert.deepStrictEqual([r.numbers(), r.sessions.map((x) => x[0])], [['1'], [2]]);
 });
 
 test('R6.g, R7.d: with no sign-in, with no workflows, or with the API closed, every card goes to a session', async () => {
   const unsigned = repository([build(1), [2, []]]);
-  assert.match(await unsigned.look({ signedIn: async () => false }), /The API box is closed, and sessions take its cards: it has no sign-in/);
+  assert.match(await unsigned.look({ signedIn: async () => false }), /No run starts now, and sessions take the issues: it has no sign-in/);
   const none = repository([build(1), [2, []]]);
   await none.look({ runs: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); } });
   for (const r of [unsigned, none]) assert.deepStrictEqual([r.started.length, r.looks, r.sessions.map((x) => x[0]).sort()], [0, 1, [1, 2]]);
@@ -376,7 +376,7 @@ test('R5.o, R7.g: a look starts one merge where a yes waits, and no second one w
 test('R7.i: a day that cost day_budget_usd starts no more runs: sessions take the cards, and the person hears it', async () => {
   const r = repository([build(1), build(2)], { day_budget_usd: 100 });
   r.costs = [cost(30, T0 - 25 * HOUR), cost(60, T0 - 23 * HOUR), cost(45, T0 - 2 * HOUR), { ...cost(500, T0 - HOUR), ...person('Cost: $500.00 of API credits', T0 - HOUR) }];
-  assert.match(await r.look(), /The API box is closed, and sessions take its cards: the runs of the last 24 hours cost \$105\.00, and the ceiling is \$100\.00 \(day_budget_usd\); it opens again at 2026-12-21 11:00 UTC/);
+  assert.match(await r.look(), /No run starts now, and sessions take the issues: the runs of the last 24 hours cost \$105\.00, and the ceiling is \$100\.00 \(day_budget_usd\); it opens again at 2026-12-21 11:00 UTC/);
   assert.deepStrictEqual([r.started.length, r.sessions.map((x) => x[0]).sort()], [0, [1, 2]]);
   r.now += 61 * MIN;
   await r.look();
