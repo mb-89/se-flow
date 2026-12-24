@@ -752,3 +752,12 @@ test('R5.af, R6.e: the last round of an integrator says on the issue that the pe
   assert.deepStrictEqual(busy.writes, []);
   assert.doesNotMatch(b.then, /Close down/);
 });
+
+test('R5.af: a note with a yes is answered also where the merge took the issue before any round saw the yes', async () => {
+  const h = hub([[5, ['se:wait-output'], { comments: [] }]], { lists: true });
+  await h.go();
+  const b = h.issues.get(5).body;
+  h.notes.get(5).push({ ...OWNER, id: 60, created_at: ago(1), body: bless.record({ tab: 'output', act: 'bless', body: b, notes: { M1: 'Write a ticket.' } }) });
+  h.issues.get(5).state = 'closed';
+  assert.deepStrictEqual((await h.go()).start.filter((x) => /answer/.test(x.title)).map((x) => x.card), [5]);
+});

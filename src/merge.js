@@ -198,12 +198,12 @@ function toolSays(comments) {
 // What a send-back for a red check says before the address of the run, and what one for the words of a yes with changes said before the integrator settled them.
 const RED = 'merged in is red: ';
 const OLD_WORDS = 'The person blessed this output with changes. Make them,';
-// The newest yes to the output that still covers its text, where only the tool answered since and no hand-in came: { yes, back, settled }, or null. `back`:
+// The newest yes to the output that still covers its text and, where a session wrote it, holds the words of the person, where only the tool answered since and no hand-in came: { yes, back, settled }, or null. `back`:
 // the tool's send-back, where that is the newest answer. `settled`: whether the tool says that this yes stands, so its words ask for nothing more.
 function lastYes(card) {
   const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad);
   const i = said.findLastIndex((r) => !byTool(r) || (saysYes(r) && !r.stands)), yes = said[i];
-  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
+  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !answers.heard(yes, card.number) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
   const last = said[said.length - 1];
   return { yes, back: last !== yes && last.act === 'send-back' ? last : null, settled: said.slice(i + 1).some((r) => r.stands === yes.c.id) };
 }
@@ -232,7 +232,7 @@ function tries(comments) {
     const r = answers.parse(c);
     if (isAsked(c)) asked = c.body.includes(ONCE_MORE);
     // A send-back that the tool took back counts for nothing.
-    if (r && byTool(r) && r.stands) n -= back || (last && last.conflict) ? 1 : 0;
+    if (r && byTool(r) && r.stands) n = Math.max(0, n - (back || (last && last.conflict) ? 1 : 0));
     else if (r && byTool(r) && r.act === 'send-back' && r.tab === 'output') { n += 1; last = r; }
     else if (r && ofPerson(r)) { n = r.act !== 'bless' ? 0 : asked ? Math.min(n, TRIES - 1) : n; asked = false; }
     if (r) back = byTool(r) && r.act === 'send-back' && r.tab === 'output';

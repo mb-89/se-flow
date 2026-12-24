@@ -352,3 +352,13 @@ test('R5.o: the words of a yes with changes are its text and the note on each li
   assert.strictEqual(words({ text: 'Good.', notes: { M1: 'Make it 13.', CH2: 'No.' } }), 'Good. M1: Make it 13. CH2: No.');
   assert.strictEqual(merge.openWords({ body: PLAIN, state: 'done', comments: [{ ...said({ text: 'x' }), author_association: 'NONE' }] }), '');
 });
+
+test('R5.o, R5.a: the words of a yes that a session wrote without the words of the person settle nothing; and no count of reworks goes below none', () => {
+  const said = (text) => ({ id: 1, body: bless.record({ tab: 'output', act: 'bless-with-changes', by: 'session', body: PLAIN, text }), author_association: 'OWNER', user: { login: 'alice' }, created_at: '2026-12-24T10:00:00Z' });
+  const card = (text) => ({ number: 7, body: PLAIN, state: 'done', comments: [said(text)] });
+  assert.strictEqual(merge.openWords(card('Shorter.')), '');
+  assert.strictEqual(merge.lastYes(card('Shorter.')), null);
+  assert.strictEqual(merge.openWords(card('They said "yes, #7, but shorter".')), 'They said "yes, #7, but shorter".');
+  const stood = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: PLAIN, stands: 6 }) });
+  assert.strictEqual(merge.tries([yes('output', PLAIN, 3), failed(PLAIN, 4), head('b'.repeat(40), 5), { ...yes('output', PLAIN, 6), body: bless.record({ tab: 'output', act: 'bless-with-changes', body: PLAIN, text: 'x' }) }, stood(7)]), 0);
+});

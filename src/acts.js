@@ -466,7 +466,7 @@ const ACTS = {
   },
   merge(card, o) {
     const t = transition(card.state, 'merge', 'tool');
-    if (provisional.unblessed(asked(card, o), answers.newest(asked(card, o).comments))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
+    if (provisional.unblessed(asked(card, o), answers.behind(asked(card, o).comments, answers.newest(asked(card, o).comments)))) throw refuse(`#${card.number} is provisional`, 'the yes of the person to its design and its result: nothing closes it before', 'nothing: it waits for them');
     return { from: card.state, to: t.to, steps: [comment(card.number, o.text), { method: 'PATCH', path: `issues/${card.number}`, body: { state: 'closed', state_reason: 'completed' } }] };
   },
   // A second agent found a design wrong or weak, and nobody would notice it: a worker's, with the remark.

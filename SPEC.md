@@ -247,7 +247,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     counts. A call with no reply ends after 20 seconds, and counts as no network.
   - The page goes on with what is left at its next start, when the network is back, when it comes into sight, and with
     each poll. Until then the row of the card says that the answer is kept.
-  - An old answer never answers a card that was put back to the person since, also with the same text.
+  - An answer is for the question it was given on: where the card was put back to the person since, by GitHub's own
+    times, it goes back to them too, also with the same text.
   - Where the page never comes back, the round ends the move: it takes the old label off, and nothing else, where the
     person's own answer proves the new state. That answer is of the text as it stands, the new label came with it, and
     nobody has set a label or written a word since, but for a find.
