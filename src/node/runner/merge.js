@@ -292,15 +292,15 @@ async function one(ctx, n, blocked = false) {
   };
   const yes = answers.newest(card.comments);
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
-  if (provisional.unblessed(card, yes)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
+  // A yes of the tool that goes on with one of the person is theirs, and Git names them.
+  const said = answers.behind(card.comments, yes);
+  if (provisional.unblessed(card, said)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
   if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
 
   // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
   if (merge.openWords(card)) { say(`#${n}: blessed with changes: it goes on when the integrator says what became of the words of the person.`); return false; }
-  // A yes of the tool that goes on with one of the person is theirs, and Git names them.
-  const said = (yes.stands && answers.records(card.comments).find((r) => r.c.id === yes.stands)) || yes;
   const was = repo.tip(branch);
   const head = merge.blessedHead(card.comments);
   const S = shared(repo, { base, branch: settings.provisional_branch });
@@ -469,7 +469,7 @@ async function one(ctx, n, blocked = false) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
         const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip), yes: k ? answers.newest(x.card.comments) : said, issue: `${ctx.repo}#${x.card.number}`, steps: k ? [] : repo.steps(from, tip), squash: way === 'squash' })).reverse().filter(Boolean).join('\n');
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${yes.by === 'tool' && !yes.stands ? `accepted by the rule: ${byTheRule(card)}` : said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${said.by === 'tool' ? `accepted by the rule: ${byTheRule(card)}` : said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;
@@ -524,7 +524,7 @@ async function takeBack({ gh, repo, settings, cards, stand, say }) {
       if (!run || run.status !== 'completed' || !(run.run_attempt > 1) || !(await judged({ gh, settings }, run, run.head_sha)).green) continue;
       const at = await gh.api('GET', `repos/${repo}/git/ref/heads/${acts.branchOf(c)}`).catch(none);
       if (!at || at.object.sha !== run.head_sha) continue;
-      await stand(c.number, { stands: got.yes.c.id, text: `Your yes stands. The check of the merge was red once, and is green now on the same commit: ${run.html_url}. Neither the text of this issue nor its branch has changed since your yes, so the merge goes on.` });
+      await stand(c.number, { stands: got.yes.c.id, text: `${got.yes.by === 'tool' ? 'It stays accepted by the rule' : 'Your yes stands'}. The check of the merge was red once, and is green now on the same commit: ${run.html_url}. Neither the text of this issue nor its branch has changed since, so the merge goes on.` });
       say(`#${c.number}: the yes stands, for the check that sent it back is green now on the same commit.`);
       out.push(c.number);
     } catch (e) { say(`#${c.number}: whether its yes stands is not known (${e.message}); the next round asks again.`); }
