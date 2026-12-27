@@ -18,6 +18,7 @@ const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
+const READER = require('../template/reader.js');
 const { statistics } = require('./statistics.js');
 const { roadMap } = require('./road.js');
 const { planDone } = require('./plan-done.js');
@@ -1480,7 +1481,7 @@ function startCockpit() {
     if (ls.body !== issue.body) {
       const says = SEChecks.sayings(issue.body);
       for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
-      Object.assign(ls, { body: issue.body, says });
+      Object.assign(ls, { body: issue.body, says, asked: false });
     }
     return ls;
   }
@@ -1508,7 +1509,8 @@ function startCockpit() {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
     return [el('p', { class: 'parts-head', text: head.replace(/^\S+ /, '') }), el('ul', { class: 'parts record' }, ...rest.map((x) => el('li', { text: x.replace(/^- /, '') })))];
   }
-  function lineDetail(l, repo) {
+  // `plain`: in a text that opens for the person, a question says only what they need to answer it.
+  function lineDetail(l, repo, plain) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
@@ -1521,6 +1523,9 @@ function startCockpit() {
         for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), el('p', { text: p.text }), el('p', { text: p.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'open points' && plain && l.needs === 'decision') {
+        if (l.problem) box.append(el('p', { text: l.problem }));
+        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), el('p', { text: (text || '').replace(/`/g, '') }));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
         if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
@@ -1541,7 +1546,7 @@ function startCockpit() {
     }
     return box;
   }
-  function lineRow(k, d, l, last, issue) {
+  function lineRow(k, d, l, last, issue, plain) {
     const st = linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
@@ -1594,21 +1599,23 @@ function startCockpit() {
       if (e.target.closest('.fold-btn')) ln.open = !ln.open;
     });
     ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); if (ln.open) st.open.add(l.id); else st.open.delete(l.id); });
-    const det = lineDetail(l, d.dataset.repo);
+    const det = lineDetail(l, d.dataset.repo, plain);
     det.id = 'ln-' + id;
     ln.append(sm, det);
     return ln;
   }
-  // What stands in the Overview (of a result: in the Implementation, where it opens so too) before its line Outcome, its table or a heading.
-  function openingNodes(all, w) {
-    const { opening } = w.template;
-    const of = (name) => {
-      const sec = all.find((x) => x.level === 2 && x.title === name), out = [];
-      for (const n of (sec && sec.nodes) || []) { if (headingOf(n) || n.tagName === 'TABLE' || (n.querySelector && n.querySelector('table')) || /^(outcome|bottom line):/i.test((n.textContent || '').trim())) break; if (n.nodeType === 1) out.push(n); }
-      return opening && out.some((n) => n.textContent.trim().startsWith(opening[0])) ? out : [];
-    };
-    const result = of('implementation');
-    return result.length ? result : of('overview');
+  // How the chapter in question opens for the person (src/template/reader.js): the Overview of a design, the Implementation of a result. What
+  // stands before its line Outcome, its table or a heading; nothing where it does not open so.
+  function openingOf(all, issue, name) {
+    const text = READER.openOf(issue.body, name);
+    if (!text.includes('**' + READER.IS + '**')) return [];
+    if (issue.body_html == null) return [el('pre', { text })];
+    const sec = all.find((x) => x.level === 2 && x.title === name.toLowerCase()), out = [];
+    for (const n of (sec && sec.nodes) || []) {
+      if (headingOf(n) || (n.nodeType === 1 && (n.tagName === 'TABLE' || n.querySelector('table'))) || /^(outcome|bottom line):/i.test((n.textContent || '').trim())) break;
+      out.push(n);
+    }
+    return out.map((n) => clean(inert(n.cloneNode(true))));
   }
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
@@ -1621,11 +1628,11 @@ function startCockpit() {
     const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
     const whole = el('div', { class: 'ticket work-item' });
     // Where the text opens for the person (src/template/reader.js), only that, the questions and the choices stand open; all the rest waits behind one line.
-    const opens = openingNodes(all, w);
-    const rest0 = opens.length && el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' }));
-    const ticket = rest0 || whole;
-    if (rest0) whole.append(el('section', { class: 'opening', 'data-section': 'Opening' }, ...opens.map((n) => clean(inert(n.cloneNode(true))))));
-    const asked = (l) => rest0 && l.kind === 'point' && (l.shape === 'choices' || l.colour === 'r' || (l.shape === 'open points' && l.needs === 'decision'));
+    const opening = w.template.opening ? openingOf(all, issue, review === 'design' ? 'Overview' : 'Implementation') : [];
+    const folded = opening.length ? el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' })) : null;
+    const ticket = folded || whole;
+    if (folded) whole.append(el('section', { class: 'opening', 'data-section': 'Opening' }, ...opening));
+    const asked = (l) => folded && l.kind === 'point' && (l.shape === 'choices' || l.colour === 'r' || (l.shape === 'open points' && l.needs === 'decision'));
     const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
     if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
     const base = 'wi-' + d.dataset.key.replace(/[^\w-]/g, '_') + '-';
@@ -1649,12 +1656,18 @@ function startCockpit() {
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
-    const mine = b.lines.filter((l) => asked(l) || (rest0 && l.colour === 'r'));
-    if (mine.length) whole.append(el('div', { class: 'lines' }, ...mine.map((l) => lineRow(k, d, l, last[l.id], issue))));
+    const mine = b.lines.filter((l) => asked(l) || (folded && l.colour === 'r'));
     const shown = b.lines.filter((l) => !mine.includes(l) && (l.colour === 'y' || l.colour === 'r'));
     const rest = b.lines.filter((l) => !shown.includes(l) && !mine.includes(l));
     // An open point the worker wrote beside the table is one too.
     const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
+    if (folded && mine.length + beside.length) {
+      // A question stands open once, for its options are part of what they read.
+      const st = linesOf(k, issue);
+      if (!st.asked) for (const l of mine) if (SEChecks.isQuestion(l)) st.open.add(l.id);
+      st.asked = true;
+      whole.append(el('div', { class: 'lines' }, ...mine.map((l) => lineRow(k, d, l, last[l.id], issue, true)), ...beside.splice(0)));
+    }
     if (shown.length || beside.length) {
       const box = el('div', { class: 'lines' });
       for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
@@ -1719,7 +1732,7 @@ function startCockpit() {
         (tests ? tests.lastChild : body).append(clean(inert(n)));
       }
     }
-    if (rest0) whole.append(rest0);
+    if (folded) whole.append(folded);
     return whole;
   }
 

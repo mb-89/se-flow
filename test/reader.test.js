@@ -22,6 +22,7 @@ test('R4.a: a text that opens for the person has no warning, and one without the
   assert.deepStrictEqual(reader.warnings(design('')), []);
   assert.match(reader.warnings(design('', ''))[0], /^the opening of Overview lacks "\*\*What it is\.\*\*"/);
   assert.match(reader.warnings(design('', `${GOOD}\n\n${'Ten short words stand here so that the count goes up. '.repeat(12)}`))[0], /^the person reads 1\d\d words of it.*one screen of a phone holds 120; remedy: cut it/);
+  assert.strictEqual(reader.openOf(`## Overview\n\n<!-- a mark --\x3e\n${GOOD}\n\nOutcome: x\n`, 'Overview'), GOOD, 'a hidden mark is no word of it');
   assert.deepStrictEqual(reader.warnings('# A note\n\nNo work item.\n'), []);
 });
 

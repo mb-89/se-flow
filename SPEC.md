@@ -237,7 +237,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it
   blocks the bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its
   impact and likelihood, stands by that, the highest first; then what the person decides; then the order of the card.
-  A point written beside the table, and the open points of an older card with no table, show there too. `waiting` uses
+  A point written beside the table, and the open points of an older card with no table, show there too. A card whose
+  Overview (of a result: whose Implementation) opens for the person (R4.a) shows that opening first, then what they must
+  answer, a question with its options in sight. All the rest is folded behind one line. `waiting` uses
   the same order. It names first each deviation from what the person blessed, which the page keeps behind the count of
   its grey lines, then the questions, then each choice the worker made. (UC5)
 - k. When GitHub refuses the token, one short dialog asks for a new one, and the
