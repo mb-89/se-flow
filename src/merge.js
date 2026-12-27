@@ -161,16 +161,23 @@ const HEAD = new RegExp(`<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} --` + '>');
 // The runner's report names the branch and the start of the commit, after the words of the agent.
 const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 
-// The commit the newest yes to the output was for, or its first letters; '' where nothing names it.
+// Whether a comment may say which commit waits: a hand-in, or a word of the bot of GitHub, such as the question that names where the branch is now, each as it was written. A session writes
+// with the person's token, and may change each comment, the bot's too. So its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
+const changed = (c) => !!c.updated_at && c.updated_at !== c.created_at;
+const saysHead = (c) => answers.trusted(c) && !changed(c) && (byBot(c) || answers.handedIn(c));
+
+// The commit the newest yes to the output was for, or its first letters; '' where nothing names it. A yes of the tool that a session wrote, and that names an earlier one, is for the
+// commit of that one: it only says that it stands. One that the bot wrote may go on over a join.
 function blessedHead(comments) {
-  const all = (comments || []).filter(answers.trusted);
-  const yes = answers.records(all).filter((r) => r.tab === 'output' && saysYes(r)).pop();
+  const all = (comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => r.tab === 'output' && saysYes(r));
+  let yes = said.pop();
+  while (yes && byTool(yes) && yes.stands && !byBot(yes.c)) { const { stands } = yes; while (said.length && said[said.length - 1].c.id !== stands) said.pop(); yes = said.pop(); }
   return yes ? handedHead(all.slice(0, all.indexOf(yes.c) + 1)) : '';
 }
 
 // The commit the newest hand-in names, the same way.
 function handedHead(comments) {
-  const before = (comments || []).filter(answers.trusted).map((c) => String(c.body || '')).reverse();
+  const before = (comments || []).filter(saysHead).map((c) => String(c.body || '')).reverse();
   const marked = before.map((t) => HEAD.exec(t)).find(Boolean);
   if (marked) return marked[1];
   // A hand-in of an earlier version has no mark.
@@ -250,7 +257,7 @@ const OLD_WORDS = 'The person blessed this output with changes. Make them,';
 function lastYes(card) {
   const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad);
   const i = said.findLastIndex((r) => !byTool(r) || (saysYes(r) && !r.stands)), yes = said[i];
-  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !answers.heard(yes, card.number) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
+  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !answers.heard(yes, card.number) || answers.groundless(all, yes, card.number) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
   const last = said[said.length - 1];
   return { yes, back: last !== yes && last.act === 'send-back' ? last : null, settled: said.slice(i + 1).some((r) => r.stands === yes.c.id) };
 }
