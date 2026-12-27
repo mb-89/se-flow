@@ -6,6 +6,10 @@
 // click before had, each file with its number of lines; and the texts of the tests of the newest day that were not counted yet, for only a
 // text tells how many tests it has. REST gives the runs of the check on the main branch and the jobs of its newest green one. Only numbers are kept. GraphQL answers many objects at once, in ten seconds or not at all, and at times in
 // part: what does not come is asked again in smaller parts.
+//
+// The issues come first, and the burn-down needs nothing else: it is drawn and saved before the next question. Each later part is saved
+// when it ends. What is saved says of each part how far that one was read (`since` of the issues, `last` of the lines, `check.at` of the
+// runs), so a click that was cut off leaves the others to the next one.
 'use strict';
 const N = require('../statistics.js');
 const STORE = require('./store.js');
@@ -15,6 +19,7 @@ const { PACKAGE, LABEL } = require('./labels.js');
 const SHAPE = 7;                  // of what is kept
 const ANEW_MS = 3 * 86400000;     // after so long the issues are read as a whole again
 const WAIT_MS = 60000;            // for one answer
+const NO_ANSWER = 'GitHub gave no answer in a minute';
 const DAYS = 40;                  // the most days that one click counts
 const PAGES = 200;                // the most pages of 100 commits
 const AT_ONCE = { folders: 60, texts: 100 }; // the most objects of one question
@@ -51,16 +56,31 @@ function statistics(p) {
     if (!kept.has(keyOf(r))) kept.set(keyOf(r), was && was.shape === SHAPE ? was : null);
   }
 
-  // The cause of a failure in words; right: the permission that a 403 lacks.
-  const because = (e, right) => String(e && e.status === 403 && !/rate limit/i.test(e.message) ? `the token may not read ${right}` : (e && e.message) || e).replace(/\.+$/, '') + '.';
+  // The cause of a failure in plain words, with GitHub's own behind them. what: what was asked; right: the permission that a 403 lacks.
+  function because(e, what, right) {
+    const said = String((e && e.message) || (e && e.status) || e).replace(/\.+$/, ''), its = (text) => `${text} (${said}).`;
+    if (!e || !e.status) return said + '.'; // the page's own words
+    if (e.status === -1) return /no answer$/.test(said) ? NO_ANSWER + '.' : 'the connection broke off.';
+    if (e.status === 429 || /rate limit/i.test(said)) return its('GitHub takes no more questions for now');
+    if (e.status === 403) return `the token may not read ${right}.`;
+    if (e.status === 401) return its('GitHub lets no token in');
+    return its(`GitHub ${tooMuch(e) ? 'could not answer' : 'refused'} the question about ${e.what || what}`);
+  }
+  // Which numbers are old, and why: [[names, cause]]. Those with one cause stand together.
+  function oldOnes(broken) {
+    const by = new Map();
+    for (const [names, cause] of broken) by.set(cause, (by.get(cause) || []).concat(names));
+    return [...by].map(([cause, names]) => { const all = names.join(', ').replace(/, ([^,]*)$/, ' and $1'); return `${all[0].toUpperCase()}${all.slice(1)} not updated: ${cause}`; }).join(' ');
+  }
 
   // ---------- The read ----------
-  async function read(r, was) {
+  // save(state): draws and keeps what is there so far.
+  async function read(r, was, save) {
     const said = going;
     const ask = async (path, o, most = CALLS) => {
       if (said.done >= most) throw new Error(`this click asked ${CALLS} questions, and there are more`);
       let timer = null;
-      const late = new Promise((ok, no) => { timer = setTimeout(() => no(new Error('GitHub gave no answer in a minute')), WAIT_MS); });
+      const late = new Promise((ok, no) => { timer = setTimeout(() => no(new Error(NO_ANSWER)), WAIT_MS); });
       try { return await Promise.race([gh(path, o), late]); } finally { clearTimeout(timer); said.done += 1; tell(); }
     };
     const more = (n) => { said.all += n; tell(); };
@@ -68,7 +88,7 @@ function statistics(p) {
     // One question: the answer's repository, with null for each object that did not come, and {} for one of another kind.
     const graph = async (what, inner, whole) => {
       const good = (x) => { if (!(x && x.data && x.data.repository)) throw refusal((x && x.errors) || [{ message: 'an answer without data' }]); };
-      try { const x = (await ask('/graphql', { method: 'POST', body: { query: `query{repository(owner:${owner},name:${name}){${inner}}}` }, any: true, of: r, good })).data; if (whole && x.errors) throw refusal(x.errors); return x.data.repository; } catch (e) { e.message = `GraphQL, ${what}: ${e.message}`; throw e; }
+      try { const x = (await ask('/graphql', { method: 'POST', body: { query: `query{repository(owner:${owner},name:${name}){${inner}}}` }, any: true, of: r, good })).data; if (whole && x.errors) throw refusal(x.errors); return x.data.repository; } catch (e) { e.what = what; throw e; }
     };
     // A list by its pages: inner(the arguments) is the question, listOf(repository) its list or null for none. take(nodes, all) says true when it has enough.
     const list = async (what, inner, listOf, take) => {
@@ -76,7 +96,7 @@ function statistics(p) {
         more(1);
         let x;
         try { x = listOf(await graph(what, inner(`first:${first}${after && `,after:${JSON.stringify(after)}`}`), true)); } catch (e) { if (!tooMuch(e) || first < 20) throw e; first = Math.floor(first / 2); continue; }
-        if (x && (x.nodes || [null]).includes(null)) throw new Error(`GraphQL, ${what}: one came empty`);
+        if (x && (x.nodes || [null]).includes(null)) throw new Error(`one of ${what} came empty`);
         if (!x || take(x.nodes) || !x.pageInfo.hasNextPage) return;
         after = x.pageInfo.endCursor;
       }
@@ -93,7 +113,7 @@ function statistics(p) {
       const out = start();
       let since = '';
       await list('the issues', (args) => `${since ? '' : 'diskUsage last:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} '}issues(${args},orderBy:{field:CREATED_AT,direction:ASC},filterBy:{${fresh ? `labels:[${flow}]` : `since:${JSON.stringify(out.since)}`}}){pageInfo{hasNextPage endCursor} nodes{number createdAt closedAt stateReason labels(first:100){nodes{name}}}}`,
-        (x) => { if (x.diskUsage != null) size = x.diskUsage; if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; return x.issues; },
+        (x) => { if (x.diskUsage != null) size = x.diskUsage; if (x.last) since = ((x.last.nodes || [])[0] || {}).updatedAt || out.since; if (!x.issues) throw new Error('GitHub gave no list of the issues'); return x.issues; },
         (nodes) => { for (const i of nodes) put(out, i.number, ((i.labels || {}).nodes || []).filter(Boolean).map((l) => l.name), i.createdAt, i.closedAt, i.stateReason); });
       return { ...out, since };
     };
@@ -108,24 +128,36 @@ function statistics(p) {
         }
         path = p.nextLink(a.link);
       }
-      more(1);
-      size = await ask(at, { any: true }).then((a) => a.data.size, () => null);
       return out;
     };
     // Nobody has seen GraphQL give the issues to this page: until then REST, which sends them whole, stands behind it.
     let long = null;
     const got = await byGraph().catch((e) => { long = e; return byRest(); });
-    // Each other part may fail alone: its old numbers stay, and the parts after it are asked.
+    const anew = fresh ? Date.now() : was.anew;
     const code = { points: [], folders: {}, tests: {}, last: undefined, extra: null, big: null };
-    const today = N.dayOf(Date.now()), sizes = ((was && was.sizes) || []).filter((x) => size == null || x.day !== today).concat(size == null ? [] : [{ day: today, size: size * 1024 }]);
     if (was) for (const k of Object.keys(code)) code[k] = was[k];
     code.tests = { ...code.tests };
     const check = { ...(was && was.check) }, broken = [];
-    let ends = false;
-    try { await count(code, check, { ask, more, graph, list, at }); } catch (e) { ends = true; broken.push(['Lines and tests', because(e, 'Contents')]); }
-    try { await runs(check, { ask, more, at, of: r }); } catch (e) { broken.push(['Check time', because(e, 'Actions')]); }
-    const why = broken.length > 1 ? `Lines, tests and check time not updated: ${broken[0][1]}` : broken.length ? `${broken[0][0]} not updated: ${broken[0][1]}` : long ? `Issues read whole: ${because(long, 'Issues')}` : '';
-    return { shape: SHAPE, at: Date.now(), ...got, anew: fresh ? Date.now() : was.anew, ...code, check, sizes, heavy: (was && was.heavy) || null, ends, why, turn: p.turn(r) || (was && was.turn) || null };
+    // What is not read yet, and old where the page closes now. GraphQL gives the size with the issues.
+    let left = [...(long ? ['size'] : []), 'lines', 'tests', 'check time'], ends = true;
+    const state = () => {
+      const today = N.dayOf(Date.now()), sizes = ((was && was.sizes) || []).filter((x) => size == null || x.day !== today).concat(size == null ? [] : [{ day: today, size: size * 1024 }]);
+      const why = oldOnes(left.length ? [...broken, [left, 'the last update did not end.']] : broken) || (long ? `All is updated, but the issues came the slow way: ${because(long, 'the issues', 'Issues')}` : '');
+      // The list of the largest files may have come during this click.
+      return { shape: SHAPE, at: Date.now(), ...got, anew, ...code, tests: { ...code.tests }, check: { ...check }, sizes, heavy: (kept.get(keyOf(r)) || {}).heavy || null, ends, why, turn: p.turn(r) || (was && was.turn) || null };
+    };
+    // Each part after the issues may fail alone: its old numbers stay, and the parts after it are asked.
+    const part = async (names, what, right, f) => {
+      let whole = true;
+      try { await f(); } catch (e) { whole = false; broken.push([names, because(e, what, right)]); }
+      left = left.filter((x) => !names.includes(x));
+      if (names.includes('lines')) ends = !whole;
+      await save(state());
+    };
+    await save(state());
+    if (long) await part(['size'], 'the size', 'Metadata', async () => { more(1); size = (await ask(at, { any: true })).data.size; });
+    await part(['lines', 'tests'], 'the lines', 'Contents', () => count(code, check, { ask, more, graph, list, at }));
+    await part(['check time'], 'the check', 'Actions', () => runs(check, { ask, more, at, of: r }));
   }
 
   // The runs of the check into `check`: { branch, workflow, at: when they were read, runs: [N.runOf], jobs: { run, list: [[name, minutes, link]] } }.
@@ -216,7 +248,7 @@ function statistics(p) {
       if (!x.defaultBranchRef) return null;
       if (x.defaultBranchRef.name && x.defaultBranchRef.name !== check.branch) { for (const k of Object.keys(check)) delete check[k]; check.branch = x.defaultBranchRef.name; }
       const h = (x.defaultBranchRef.target || {}).history;
-      if (!h) throw new Error('GraphQL, the commits: the main branch came without its history');
+      if (!h) throw new Error('the main branch came without its history');
       return h;
     }, (nodes) => {
       commits.push(...nodes.map((c) => ({ sha: c.oid, date: c.committedDate, parent: (c.parents.nodes[0] || {}).oid })));
@@ -236,7 +268,7 @@ function statistics(p) {
     const entries = new Map(), ENTRIES = 'oid entries{name type oid lineCount}';
     const come = async (what, wanted, fields, of) => {
       const lost = await objects(what, wanted, AT_ONCE.folders, fields, () => 0, (o, x) => { const tree = of(o); if (!tree || !tree.entries) return false; x.top = tree.oid; entries.set(tree.oid, tree.entries); return true; });
-      if (lost.length) throw lost.why || new Error(`GraphQL, ${what}: ${lost.length} of the folders did not come`);
+      if (lost.length) throw lost.why || new Error(`${lost.length} of the folders did not come`);
     };
     await come('the lines', days, `... on Commit{tree{${ENTRIES}}}`, (o) => o.tree);
     const newest = days[days.length - 1], seenAt = new Set();
@@ -263,7 +295,7 @@ function statistics(p) {
       });
       // A text that is too big for GraphQL comes by itself.
       for (const f of odd.concat(lost)) {
-        if (single >= SINGLE) throw new Error(`GraphQL, the texts: more than ${SINGLE} did not come; the next click goes on`);
+        if (single >= SINGLE) throw new Error(`more than ${SINGLE} of the texts did not come; the next click goes on`);
         single += 1; more(1);
         take((await ask(`${at}/git/blobs/${f.sha}`, { raw: true, any: true })).data, f);
       }
@@ -288,18 +320,20 @@ function statistics(p) {
     going = { repo: r, done: 0, all: 0 };
     failed.delete(k);
     tell();
+    const save = async (now) => {
+      // "Forget tokens" or "Clear cache" came in between: nothing comes back.
+      if (time !== times) return;
+      kept.set(k, now);
+      if (repo === r && !root.hidden) draw();
+      try { await db.stateDo('readwrite', (st) => st.put(now, k)); } catch (e) { /* full or blocked: the numbers stand until the page closes */ }
+      if (time !== times) await forget();
+    };
     try {
       await load(r);
-      const now = await read(r, kept.get(k));
-      // "Forget tokens" or "Clear cache" came in between: nothing comes back.
-      if (time === times) {
-        kept.set(k, now);
-        try { await db.stateDo('readwrite', (st) => st.put(now, k)); } catch (e) { /* full or blocked: the numbers stand until the page closes */ }
-        if (time !== times) await forget();
-      }
-    } catch (e) { if (time === times) failed.set(k, 'Not updated: ' + because(e, 'Issues')); }
+      await read(r, kept.get(k), save);
+    } catch (e) { if (time === times) failed.set(k, 'No chart updated: ' + because(e, 'the issues', 'Issues')); }
     going = null;
-    draw();
+    tell();
   }
 
   // ---------- What the tab shows ----------

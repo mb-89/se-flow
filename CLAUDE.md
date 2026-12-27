@@ -7,7 +7,8 @@ hosting, the versions and the contracts.
 ## Build and test
 
 - `npm test` builds `flow.html` and runs the tests that your change is proven to reach (SPEC R10), no others; the log names each
-  one that did not run, and why. A change of `src/page/` also runs the small set of `test/page/set.json` (SPEC R10.d). Node 22, no dependencies. CI runs the same on each pull request.
+  one that did not run, and why. A change of `src/page/` also runs the small set of `test/page/set.json` (SPEC R10.d). Node 22, no dependencies. GitHub runs no test: `check.yml` is
+  always green, so run them before each push. `battery.yml` runs all of them, for a release only.
   `npm test -- test/x.test.js` asks for one. Every test runs only in a release, which only the person asks for. Do not go
   round it with `node --test` or `node test/page/run.cjs`. A test takes its folders from `test/tmp.js`: one that is left behind fails the run.
 - `node build.js` makes `flow.html` from `src/` and `flow.json`. Nobody edits `flow.html` by hand, and it is not
@@ -56,7 +57,7 @@ is a later card. Where SE's code and `SPEC.md` or `flow.json` differ, the spec h
 
 ## Git and pull requests
 
-- One branch per card, one pull request into `main`. CI must pass. Keep each pull request to your card's files; a
+- One branch per card, one pull request into `main`. The tests your change touches must pass before the push. Keep each pull request to your card's files; a
   shared file (`src/commands/index.js`, `flow.json`) gets only the lines your card needs.
 - Never commit a handover, a chat transcript, or a secret. Handover notes stay local.
 - End each commit message with `Co-Authored-By: Claude <noreply@anthropic.com>`.

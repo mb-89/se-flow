@@ -1,0 +1,123 @@
+# The full battery of se-flow: every test, the contract and the start on Windows. It runs for a release only: on a push to the
+# branch release, where run-tests.js takes the ask for every test (SPEC R10.b; the person, 27 December 2026). release.yml refuses a tag whose commit has no green battery.
+name: battery
+on:
+  push:
+    branches: [release]
+permissions:
+  contents: read
+jobs:
+  # The page's browser tests need Playwright's Chromium. It is installed for CI only, outside the repository: se-flow itself
+  # has no dependencies.
+  page:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT: 1.49.1 # as in release.yml
+      NODE_PATH: ${{ github.workspace }}/../pw/node_modules
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock --prefix ../pw "playwright@$PLAYWRIGHT"
+      - name: Take the browser from the cache
+        id: browser
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT }}
+      - name: Download the browser
+        if: steps.browser.outputs.cache-hit != 'true'
+        run: '"$NODE_PATH/.bin/playwright" install --only-shell chromium'
+      # Kept before the tests run, so a red run keeps it too.
+      - name: Keep the browser
+        if: steps.browser.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT }}
+      - name: Install system packages, only where the browser does not start without them
+        run: |
+          starts() { node -e "require('playwright').chromium.launch().then(async (b) => { await b.newPage(); await b.close(); })"; }
+          starts || { "$NODE_PATH/.bin/playwright" install-deps chromium && starts; }
+      - run: node build.js && node run-tests.js --every test/page/run.cjs
+        env:
+          # Without Playwright the page tests fail here instead of skipping.
+          FLOW_PAGE_TESTS: required
+  # Every other test: without Playwright, npm test skips those of the page.
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # CUE vets the contract's answers (contract/flow.cue). It is a tool of the check only: se-flow has no dependencies.
+      - name: Install CUE for the contract
+        run: |
+          curl -fsSL https://github.com/cue-lang/cue/releases/download/v0.11.1/cue_v0.11.1_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" cue
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: npm test -- --every
+        env:
+          FLOW_CUE: required
+      # The contract (PLAN.md "Contracts between repositories"): its examples against the build, each answer vetted.
+      - name: The contract's examples
+        run: node contract/run.js --cue required
+      # Each consumer's expectation unifies with the contract, and its examples pass against the build.
+      - name: The consumers' expectations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node contract/consumers.js --cue required
+  # The start on Windows as a person makes it: RUNME.cmd in cmd and in PowerShell, from a folder with a space in its name.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: my tools/se-flow
+      - name: "cmd: the first start builds, the second one installs nothing, a wrong word gives its exit code"
+        shell: cmd
+        working-directory: my tools\se-flow
+        run: |
+          call .\RUNME.cmd help >..\help.txt || exit /b 1
+          findstr /b se-flow ..\help.txt || exit /b 1
+          call .\RUNME.cmd help >..\help.txt 2>..\second.txt || exit /b 1
+          type ..\second.txt
+          findstr installing ..\second.txt && exit /b 1
+          call .\RUNME.cmd no-such-word
+          if not %errorlevel%==2 exit /b 1
+          exit /b 0
+      - name: "PowerShell: writes a card's template from another folder"
+        shell: powershell
+        working-directory: my tools
+        run: |
+          .\se-flow\RUNME.cmd template work-item | Set-Content 'a card.md'
+          if ($LASTEXITCODE -or -not (Select-String 'template: work-item' 'a card.md')) { exit 1 }
+          .\se-flow\RUNME.cmd no-such-word
+          if ($LASTEXITCODE -ne 2) { exit 1 }
+          exit 0
+      # Each start builds, so one start replaces flow.html while another reads it. Windows refuses that for an open file.
+      - name: Starts at the same time, each time after a change
+        shell: bash
+        working-directory: my tools/se-flow
+        run: |
+          node --test test/build.test.js
+          for change in 1 2 3 4 5; do
+            echo "// $change" >>src/main.js
+            starts=
+            for start in 1 2 3 4; do sh RUNME.cmd help >/dev/null & starts="$starts $!"; done
+            for start in $starts; do wait $start; done
+          done
+          test "$(ls | grep -c '^flow\.html')" = 1
+  # Green only when all are. A job that is left out would count as green, so this one always runs.
+  battery:
+    needs: [page, tests, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$PAGE $TESTS $WINDOWS" = "success success success"
+        env:
+          PAGE: ${{ needs.page.result }}
+          TESTS: ${{ needs.tests.result }}
+          WINDOWS: ${{ needs.windows.result }}

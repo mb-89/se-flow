@@ -180,6 +180,7 @@ test('R10.b: every test runs only in a release, on its branch or its tag; elsewh
   refused('another tag');
   sh(root, 'checkout', '-q', '-b', 'release');
   assert.deepStrictEqual(start(root, ['--every']).ran, every, 'the branch release');
+  assert.deepStrictEqual(start(root, ['--every', 'test/a.test.js']).ran, ['a'], 'one job of the battery asks for its own file, touched or not');
 });
 
 test('R10.a: the change is what differs from the merge base with main, or with the base that is named; without one it refuses', () => {

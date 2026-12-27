@@ -369,18 +369,26 @@ test('R7.h: setup asks that the check of a branch names its rights, writes nothi
   }
 });
 
+test('R8.a: the check keeps its name and its starts, and runs no test on GitHub', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'check.yml'), 'utf8');
+  assert.match(text, /^name: check\non:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}workflow_dispatch:/m);
+  assert.deepStrictEqual(text.match(/^ {2}\w+:$/gm).slice(-1), ['  check:']);
+  assert.deepStrictEqual(text.match(/^ +- .*$/gm).map((x) => x.trim().slice(0, 11)), ['- run: echo']);
+});
+
 test('R7.h: the check of this repository reads only', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'check.yml'), 'utf8');
   assert.match(text, /^permissions:\n {2}contents: read$/m);
 });
 
-test('R8.a, R10.a: the check runs the tests in two jobs and the start on Windows, and the job a rule asks for is green only when all are', () => {
+test('R8.a: the battery runs every test in two jobs and the start on Windows, only for the branch release, and is green only when all are; a release asks for it', () => {
   const at = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
-  const [, page, rest, windows, all] = at('check.yml').split(/^ {2}(?:page|tests|windows|check):$/m);
-  assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
-  assert.match(rest, /run: npm test$/m);
-  for (const job of [page, rest, windows]) assert.match(job, /fetch-depth: 0/, 'the change is known only with the history');
-  assert.match(at('release.yml'), /branches: \[release\]\n {4}tags: \['v\*\.\*\.\*'\]$[\s\S]*run: npm test -- --every$/m);
+  const [, page, rest, windows, all] = at('battery.yml').split(/^ {2}(?:page|tests|windows|battery):$/m);
+  assert.match(at('battery.yml'), /^on:\n {2}push:\n {4}branches: \[release\]\npermissions:/m);
+  assert.match(at('release.yml'), /workflows\/battery\.yml\/runs\?head_sha=\$\{\{ github\.sha \}\}&status=success/);
+  assert.match(page, /run-tests\.js --every test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
+  assert.match(rest, /run: npm test -- --every$/m);
+  assert.match(at('release.yml'), /^ {2}push:\n {4}tags: \['v\*\.\*\.\*'\]$[\s\S]*run: npm test -- --every$/m);
   assert.match(windows, /runs-on: windows-latest$[\s\S]*\\RUNME\.cmd help/m);
   assert.match(all, /needs: \[page, tests, windows\]\n {4}if: always\(\)/);
   assert.match(all, /"\$PAGE \$TESTS \$WINDOWS" = "success success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result[\s\S]*needs\.windows\.result/);

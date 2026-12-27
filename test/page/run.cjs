@@ -6067,7 +6067,7 @@ test('R5.e: a click asks no more than 50 texts one by one, says so also after a 
   fake.graph = { part: (oid, n, kind) => kind !== 'Blob' };
   await updated(page);
   const blobs = (from) => ofStatistics(fake, from).filter((x) => x === 'blobs').length;
-  const why = 'Lines and tests not updated: GraphQL, the texts: more than 50 did not come; the next click goes on.';
+  const why = 'Lines and tests not updated: more than 50 of the texts did not come; the next click goes on.';
   eq(await whenOf(page) + blobs(0), why + 50, 'it stops');
   assert(ofStatistics(fake).filter((x) => x === 'texts').length < 65, 'and asks GraphQL no more either');
   await page.reload();
@@ -6098,7 +6098,7 @@ test('R5.e: a click that sees no text does not guess how GitHub counts; one that
   fake.graph = { part: (oid, n) => n === 1 };
   const n0 = fake.log.length;
   await updated(page);
-  eq(await whenOf(page) + ofStatistics(fake, n0).length, 'Lines and tests not updated: GraphQL, the texts: this click asked 400 questions, and there are more.401', 'it ends, and the check is asked still');
+  eq(await whenOf(page) + ofStatistics(fake, n0).length, 'Lines and tests not updated: this click asked 400 questions, and there are more.401', 'it ends, and the check is asked still');
   await updated(page);
   assert(/^Last updated /.test(await whenOf(page)), 'the next click goes on: ' + await whenOf(page));
   eq((await chartsOf(page)).pop(), 'Tests: 500', 'to the end');
@@ -6113,22 +6113,22 @@ test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old
   const says = (type, message, on = /./) => ({ says: (r) => (on.test(r.query.graphql) ? { data: { repository: null }, errors: [{ type, message }] } : null) });
   await why(says('FORBIDDEN', 'Resource not accessible by personal access token'), 'the token may not read Contents.');
   eq((await chartsOf(page)).slice(1).join(), 'Lines of code: –,Tests: –', 'nothing was counted');
-  await why(says('RATE_LIMITED', 'API rate limit exceeded'), 'GraphQL, the commits: API rate limit exceeded.');
-  await why(says('SOMETHING_NEW', "Field 'lineCount' doesn't exist on type 'TreeEntry'", /on Tree/), "GraphQL, the lines: Field 'lineCount' doesn't exist on type 'TreeEntry'.");
-  await why({ says: (r) => (/history/.test(r.query.graphql) ? { data: { repository: { defaultBranchRef: { target: null } } } } : null) }, 'GraphQL, the commits: the main branch came without its history.');
+  await why(says('RATE_LIMITED', 'API rate limit exceeded'), 'GitHub takes no more questions for now (API rate limit exceeded).');
+  await why(says('SOMETHING_NEW', "Field 'lineCount' doesn't exist on type 'TreeEntry'", /on Tree/), "GitHub refused the question about the lines (Field 'lineCount' doesn't exist on type 'TreeEntry').");
+  await why({ says: (r) => (/history/.test(r.query.graphql) ? { data: { repository: { defaultBranchRef: { target: null } } } } : null) }, 'the main branch came without its history.');
   fake.graph = { count: (oid, n) => n * 3 };
   await updated(page);
   assert(/^Lines and tests not updated: GitHub counts lines in another way \(\d.* more than there are\)\.$/.test(await whenOf(page)), await whenOf(page));
   const n0 = fake.log.length;
   fake.graph = { says: (r) => (/history/.test(r.query.graphql) ? null : { data: null, errors: [{ message: 'Something went wrong while executing your query.' }] }) };
   await updated(page);
-  assert(/^Lines and tests not updated: GraphQL, the (lines|texts): Something went wrong while executing your query\.$/.test(await whenOf(page)), await whenOf(page));
+  assert(/^Lines and tests not updated: GitHub could not answer the question about the (lines|texts) \(Something went wrong while executing your query\)\.$/.test(await whenOf(page)), await whenOf(page));
   assert(ofStatistics(fake, n0).length < 25, 'it does not ask for ever: ' + ofStatistics(fake, n0).length);
   // What was read stays read.
   fake.graph = {};
   fake.failFn = (r) => (r.path === '/graphql' ? { status: 401, body: { message: 'Bad credentials..' } } : null);
   await updated(page);
-  eq(await whenOf(page), 'Lines and tests not updated: GraphQL, the commits: Bad credentials.', 'one full stop');
+  eq(await whenOf(page), 'Lines and tests not updated: GitHub lets no token in (Bad credentials).', 'one full stop');
   fake.failFn = null;
   await updated(page);
   eq((await chartsOf(page))[1], 'Lines of code: Code 81Tests 3' + DAY(), 'then all is there');
@@ -6143,16 +6143,16 @@ test('R5.e: when GraphQL fails, the burn-down stands, one line says why, the old
   assert((await chartsOf(page))[0].includes('Open' + (at - 1) + ' '), 'one less than ' + at + ': ' + (await chartsOf(page))[0]);
   fake.graph = { says: (r) => (/issues\(/.test(r.query.graphql) ? { data: { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [null] } } } } : null) };
   await updated(page);
-  eq(await whenOf(page), 'Issues read whole: GraphQL, the issues: one came empty.', 'in words');
+  eq(await whenOf(page), 'All is updated, but the issues came the slow way: one of the issues came empty.', 'in words');
   // While GraphQL does not give the issues, REST does.
   fake.graph = says('SOMETHING_NEW', 'no issues', /issues\(/);
   fake.change(2, (i) => { i.labels = ['other']; });
   await updated(page);
-  eq(await whenOf(page), 'Issues read whole: GraphQL, the issues: no issues.', 'and the page says so');
+  eq(await whenOf(page), 'All is updated, but the issues came the slow way: GitHub refused the question about the issues (no issues).', 'and the page says so');
   assert((await chartsOf(page))[0].includes('Open' + (at - 2) + ' '), 'the numbers are right: ' + (await chartsOf(page))[0]);
   fake.failFn = (r) => (r.query.sort === 'created' ? { status: 502, body: { message: 'boom' } } : null);
   await updated(page);
-  eq(await whenOf(page), 'Not updated: boom.', 'the issues');
+  eq(await whenOf(page), 'No chart updated: GitHub could not answer the question about the issues (boom).', 'the issues');
 });
 
 test('R5.e: a history that was written anew is counted from its start; a repository with no commit has no lines', async (b, fake) => {
@@ -6264,6 +6264,25 @@ test('R5.e: each repository has its own numbers; a finger on a chart shows its d
 });
 
 const saved = (page) => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('se-flow-statistics', 1); r.onsuccess = () => { const q = r.result.transaction('state').objectStore('state').get('acme/proj'); q.onsuccess = () => ok(q.result || null); }; }));
+// Git with folders in folders: put({ path: text }) gives the ID of the folder at the top; the rest is what fake.git asks.
+function nested() {
+  const texts = new Map(), folders = new Map();
+  const put = (files) => {
+    const kids = new Map(), below = new Map();
+    for (const [p, s] of Object.entries(files)) {
+      const at = p.indexOf('/'), name = at < 0 ? p : p.slice(0, at);
+      if (at >= 0) { if (!below.has(name)) below.set(name, {}); below.get(name)[p.slice(at + 1)] = s; continue; }
+      const oid = s === '' ? STATS.EMPTY : idOf('text ' + s);
+      if (!texts.has(oid)) texts.set(oid, Buffer.from(s));
+      kids.set(name, { name, oid, text: texts.get(oid) });
+    }
+    for (const [name, inner] of below) kids.set(name, { name, oid: put(inner), text: null });
+    const all = [...kids.values()], oid = idOf('tree ' + JSON.stringify(all.map((x) => [x.name, x.oid]).sort()));
+    folders.set(oid, all);
+    return oid;
+  };
+  return { put, folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
+}
 // The files of a repository change at random, and clicks fall in between: each day counts as the texts do. RANDOM_HISTORIES: how many.
 test('R5.e: random histories, with clicks in between, count as the texts do', async (b, fake) => {
   seedStates(fake);
@@ -6283,20 +6302,7 @@ test('R5.e: random histories, with clicks in between, count as the texts do', as
     }
     return sum;
   };
-  const texts = new Map(), folders = new Map();
-  const put = (files, under = '') => {
-    const kids = new Map();
-    for (const [p, s] of Object.entries(files)) if (p.startsWith(under)) {
-      const [name, ...more] = p.slice(under.length).split('/');
-      if (more.length) { if (!kids.has(name)) kids.set(name, { name, oid: put(files, under + name + '/'), text: null }); continue; }
-      const oid = s === '' ? STATS.EMPTY : idOf('text ' + s);
-      texts.set(oid, Buffer.from(s));
-      kids.set(name, { name, oid, text: Buffer.from(s) });
-    }
-    const all = [...kids.values()], oid = idOf('tree ' + JSON.stringify(all.map((x) => [x.name, x.oid]).sort()));
-    folders.set(oid, all);
-    return oid;
-  };
+  const { put, folder, text } = nested();
   const { page } = await open(b, fake, { poll: 60000, view: 'statistics' });
   await ready(page);
   const wrong = [], DAYS = 6;
@@ -6316,7 +6322,7 @@ test('R5.e: random histories, with clicks in between, count as the texts do', as
       commits.unshift({ sha: idOf(h + ' ' + commits.length + JSON.stringify(files)), top: put(files), date, parents: commits.length ? [commits[0].sha] : [] });
       want[STATS.dayOf(date)] = countOf(files);
       if (rnd(3) !== 0 && d < DAYS - 1) continue;
-      fake.git = { commits: commits.slice(), folder: (oid) => folders.get(oid) || null, text: (oid) => texts.get(oid) || null };
+      fake.git = { commits: commits.slice(), folder, text };
       await updated(page);
       const { points } = await saved(page);
       for (const p of points) {
@@ -6474,11 +6480,11 @@ test('R5.e, R5.a: a token that may not read Actions keeps its place and all othe
   await updated(page);
   assert((await rowsOf(page)).includes('Check time 4 min'), await rowsOf(page));
   eq(await page.$('#statistics .due'), null, 'nothing is due, and nothing says so');
-  // Everything fails but the issues: one line, the first cause, and the numbers of before.
+  // Everything fails but the issues: one line, each cause with what it holds up, and the numbers of before.
   fake.failFn = (r) => (/actions|\/repos\/acme\/proj$/.test(r.path) ? { status: 502, body: { message: 'boom' } } : null);
   fake.graph = { says: (r) => (/history/.test(r.query.graphql) ? { data: { repository: null }, errors: [{ type: 'FORBIDDEN', message: 'x' }] } : null) };
   await updated(page);
-  eq(await whenOf(page), 'Lines, tests and check time not updated: the token may not read Contents.', 'one line');
+  eq(await whenOf(page), 'Lines and tests not updated: the token may not read Contents. Check time not updated: GitHub could not answer the question about the check (boom).', 'one line');
   assert((await rowsOf(page)).includes('Check time 4 min; Lines of code 2'), await rowsOf(page));
   // The workflow is gone: the one that took its place is found. It has no green run yet.
   fake.failFn = null;
@@ -6512,6 +6518,177 @@ test('R5.e: Statistics fits a phone of 320 px with each row open, in light and d
   assert(await page.$eval('.arrive', (x) => !x.classList.contains('old')), 'fresh');
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 8 * 86400000; document.querySelector('#tabs [data-tab="plan"]').click(); document.querySelector('#tabs [data-tab="statistics"]').click(); });
   await until(() => page.$eval('.arrive', (x) => x.classList.contains('old')), 5000, 'older than a week');
+});
+
+// A repository of SE's size on 27 December 2026: 435 issues in the plan, 144 of them open; 1240 commits on main on 16 days; 249 folders, 1510
+// files, of them 600 tests with 4.9 MB, one of these 1.3 MB; and pictures, which have no number of lines.
+const PICTURE = 'P\0NG';
+let seGit = null;
+function seedSE(fake) {
+  for (let i = 0; i < 435; i += 1) {
+    const shut = i < 291, time = (ago) => new Date(Date.parse(daysAgo(ago)) + 3600000 + i * 1000).toISOString();
+    fake.add({ number: i + 1, title: 'AA' + (i + 1) + ' One', state: shut ? 'closed' : 'open', labels: ['se:package', shut ? 'se:output-blessed' : 'se:build'], created_at: time(16 - (i % 5)), closed_at: shut ? time(1 + (i % 10)) : null, state_reason: shut ? 'completed' : null });
+  }
+  seGit = seGit || (() => {
+    const git = nested(), files = {}, commits = [], line = "test('x', f);\n";
+    const dirs = Array.from({ length: 248 }, (_, i) => (i < 8 ? (i < 4 ? 'src/m' : 'test/m') + i : (i % 2 ? 'src/m' : 'test/m') + (i % 2 ? i % 4 : 4 + (i % 4)) + '/d' + i));
+    const of = (kind) => dirs.filter((d) => d.startsWith(kind));
+    for (let i = 0; i < 599; i += 1) files[of('test')[i % of('test').length] + '/t' + i + '.js'] = '// ' + i + '\n' + line.repeat(430);
+    files['test/m4/big.js'] = line.repeat(Math.ceil(1.3e6 / line.length));
+    for (let i = 0; i < 890; i += 1) files[of('src')[i % of('src').length] + '/a' + i + '.js'] = 'x' + i + '\n'.repeat(1 + (i % 90));
+    for (let i = 0; i < 20; i += 1) files['src/m0/p' + i + '.png'] = PICTURE + i;
+    for (let d = 0; d < 16; d += 1) {
+      files['src/m1/a1.js'] = 'day\n'.repeat(d + 1);
+      const top = git.put(files);
+      for (let k = 0; k < (d < 15 ? 77 : 85); k += 1) commits.unshift({ sha: idOf(d + ' commit ' + k), top, date: new Date(Date.parse(daysAgo(15 - d)) + k * 1000).toISOString(), parents: commits.length ? [commits[0].sha] : [] });
+    }
+    const tests = Object.entries(files).filter(([p]) => STATS.hasTests(p)), count = (oid) => { const l = git.folder(oid); return l.filter((x) => x.text == null).reduce((n, x) => n + count(x.oid), 1); };
+    eq([commits.length, Object.keys(files).length, tests.length, count(commits[0].top), Math.round(tests.reduce((n, [, s]) => n + s.length, 0) / 1e5) / 10].join(), '1240,1510,600,251,4.9', 'the size of SE, with src and test');
+    return { commits, folder: git.folder, text: git.text, disk: 90000 };
+  })();
+  fake.git = { ...seGit };
+}
+const noLines = (oid, n) => (seGit.text(oid).includes(0) ? null : n);
+// The burn-down stands on the screen and in the store, while the click still reads.
+async function burnStands(page, open_, what) {
+  await until(async () => (await chartsOf(page))[0].startsWith('Burn-down: Open' + open_ + ' '), 8000, what + ': on the screen');
+  const s = await until(async () => { const x = await saved(page); return x && STATS.burnDown(x.issues, STATS.dayOf(x.at)).pop().open === open_ && x; }, 5000, what + ': in the store');
+  assert(/^Reading \d+ of \d+$/.test(await whenOf(page)), what + ': the click still reads: ' + await whenOf(page));
+  return s;
+}
+const plain = (text) => assert(!/GraphQL|network|undefined|null/.test(text), 'in plain words: ' + text);
+const held = () => { let go; const until_ = new Promise((ok) => { go = ok; }); return { until: until_, go }; };
+
+for (const [name, graph, slow, last] of [
+  ['refuses every question', { says: () => ({ data: null, errors: [{ message: 'Something went wrong while executing your query.' }] }) }, (r) => r.path === '/repos/acme/proj' || /actions/.test(r.path), /^Lines and tests not updated: GitHub could not answer the question about the commits \(Something went wrong while executing your query\)\.$/],
+  ['answers in part', { part: (oid, n, kind) => kind === 'Commit' || n <= 8 }, (r) => /git\/blobs/.test(r.path), /^Last updated /],
+]) {
+  test('R5.e: a repository of the size of SE, and a GraphQL that ' + name + ': the burn-down is on the screen and in the store before the parts after the issues, and a page that closes keeps it', async (b, fake) => {
+    seedSE(fake);
+    fake.graph = { ...graph, count: noLines };
+    fake.runs = runsOf([[0, 4], [1, 3]]);
+    let wait = held();
+    fake.delayFn = (r) => (slow(r) ? wait.until : 0);
+    const { page, errors } = await open(b, fake, { poll: 600000, view: 'statistics' });
+    await ready(page);
+    await page.click(UPDATE);
+    const first = await burnStands(page, 144, 'the first click');
+    eq(first.last + ' ' + first.points.length + ' ' + first.check.at, 'undefined 0 undefined', 'and what is not read is not said to be');
+    // The page closes in the middle.
+    await page.reload();
+    await ready(page);
+    await until(async () => (await chartsOf(page))[0].startsWith('Burn-down: Open144 '), 5000, 'after a restart');
+    assert(/ines, tests and check time not updated: the last update did not end\.$/.test(await whenOf(page)), 'and why the others are not there: ' + await whenOf(page));
+    wait.go();
+    wait = { until: 0 };
+    fake.change(435, (i) => { i.state = 'closed'; i.closed_at = new Date().toISOString(); i.state_reason = 'completed'; });
+    await page.click(UPDATE);
+    await page.waitForSelector(UPDATE + ':not([disabled])', { timeout: 30000 });
+    assert(last.test(await whenOf(page)), 'at the end: ' + await whenOf(page));
+    plain(await whenOf(page));
+    await page.setViewportSize({ width: 320, height: 740 });
+    await drawn(page);
+    eq(JSON.stringify(await sideways(page)) + (await page.$eval(UPDATE, (x) => x.getBoundingClientRect().height) < 45), '[]true', 'a long line leaves the button whole');
+    assert((await chartsOf(page))[0].startsWith('Burn-down: Open143 '), 'the next click reads what changed');
+    const s = await saved(page);
+    eq(s.points.length + ' ' + s.check.runs.length, (name === 'answers in part' ? 16 : 0) + ' 2', 'and all that was left out');
+    if (name === 'answers in part') eq(s.points[15].tests + ' ' + s.last, 599 * 430 + Math.ceil(1.3e6 / 14) + ' ' + fake.git.commits[0].sha, 'each test, to the newest commit');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+  });
+}
+
+test('R5.e: a repository of the size of SE, and a GraphQL that never answers: the burn-down is on the screen and in the store, also where it does not even give the issues', async (b, fake) => {
+  seedSE(fake);
+  fake.runs = runsOf([[0, 4], [1, 3]]);
+  const never = held();
+  for (const all of [false, true]) {
+    fake.graph = { says: (r) => (all || askedBy(r) !== 'issues' ? never.until : null) };
+    // The minute that the page waits lasts until the test ends it.
+    const { page, ctx } = await open(b, fake, { poll: 600000, view: 'statistics', init: () => { const { setTimeout } = window; window.late = []; window.setTimeout = (fn, ms, ...x) => (ms === 60000 ? (window.late.push(fn), setTimeout(() => {}, 0)) : setTimeout(fn, ms, ...x)); } });
+    const minute = () => page.evaluate(() => window.late.splice(0).forEach((f) => f()));
+    await ready(page);
+    const asked = (what) => until(() => ofStatistics(fake, n0).includes(what), 5000, what);
+    const n0 = fake.log.length;
+    await page.click(UPDATE);
+    if (all) { await asked('issues'); await minute(); }
+    await asked('commits');
+    await burnStands(page, 144, all ? 'by REST' : 'by GraphQL');
+    await minute();
+    await page.waitForSelector(UPDATE + ':not([disabled])');
+    eq(await whenOf(page), 'Lines and tests not updated: GitHub gave no answer in a minute.', 'what is old, and why');
+    assert((await chartsOf(page))[0].startsWith('Burn-down: Open144 ') && (await rowsOf(page)).includes('Check time 4 min'), 'the burn-down and the check stand');
+    await ctx.close();
+  }
+  never.go();
+});
+
+test('R5.e: a click that is cut off after the issues changes no other number, and the next one reads on from the last whole one', async (b, fake) => {
+  seedPace(fake);
+  inGit(fake, growing(3), 1);
+  fake.runs = runsOf([[1, 4], [2, 3]]);
+  const { page } = await open(b, fake, { poll: 600000, view: 'statistics' });
+  await ready(page);
+  await updated(page);
+  const was = await saved(page), old = fake.git;
+  inGit(fake, [...growing(3), growing(4)[3]]);
+  fake.git.commits.slice(1).forEach((c, i) => { c.sha = old.commits[i].sha; c.parents = old.commits[i].parents; });
+  fake.git.commits[0].parents = [old.commits[0].sha];
+  fake.add({ number: 300, title: 'AA300 New', created_at: new Date().toISOString() });
+  let wait = held();
+  fake.graph = { says: (r) => (askedBy(r) === 'commits' ? wait.until : null) };
+  await page.click(UPDATE);
+  const mid = await burnStands(page, 17, 'the second click');
+  const of = (s) => JSON.stringify([s.points, s.last, s.folders, s.tests, s.check, s.anew]);
+  eq(of(mid), of(was), 'the lines, the tests, the check and the day of the whole read are as they were');
+  assert(mid.since > was.since, 'the issues are newer');
+  // The list of Size comes while the click reads: it stays.
+  await page.click('#statistics summary:has-text("Size")');
+  await until(async () => (await saved(page)).heavy, 5000, 'the list of the files');
+  wait.go();
+  await page.waitForSelector(UPDATE + ':not([disabled])');
+  eq((await saved(page)).points.length, 4, 'the new day');
+  // The check never ends: the lines are kept, too.
+  wait = held();
+  fake.graph = {};
+  fake.delayFn = (r) => (/actions/.test(r.path) ? wait.until : 0);
+  fake.change(300, (i) => { i.labels = ['other']; });
+  await page.click(UPDATE);
+  await burnStands(page, 16, 'the third click');
+  await until(() => ofStatistics(fake).filter((x) => x === 'runs').length > 3, 5000, 'the runs are asked');
+  await page.reload();
+  await ready(page);
+  await until(async () => (await whenOf(page)) === 'Check time not updated: the last update did not end.', 5000, 'the check alone is old');
+  const s = await saved(page);
+  eq(s.points.length + ' ' + !!s.heavy, '4 true', 'the lines and the list stand');
+  wait.go();
+});
+
+test('R5.e: Clear cache after the burn-down stands takes it away for good; another repository that is looked at meanwhile keeps its own state', async (b, fake) => {
+  fake.add({ repo: 'acme/obs', number: 5, title: 'AA5 Theirs' });
+  fake.add({ number: 1, title: 'AA1 Mine' });
+  inGit(fake, growing(3));
+  const { page } = await open(b, fake, { poll: 600000, view: 'statistics', storage: { 'se-flow.repo': 'acme/proj\nacme/obs' } });
+  await ready(page);
+  for (const clear of [false, true]) {
+    const issues = held(), rest_ = held(), n0 = fake.log.length;
+    fake.graph = { says: (r) => (askedBy(r) === 'issues' ? issues.until : rest_.until) };
+    await page.click(UPDATE);
+    await until(() => ofStatistics(fake, n0).includes('issues'), 5000, 'on its way');
+    await page.click('#statistics .names button:nth-child(2)');
+    issues.go();
+    await until(() => ofStatistics(fake, n0).includes('commits'), 5000, 'the issues are there');
+    eq((await chartsOf(page)).length + ' ' + await whenOf(page), '0 Not updated yet', 'the other one shows nothing of it');
+    await page.click('#statistics .names button:nth-child(1)');
+    await burnStands(page, 1, 'back at the first one');
+    if (clear) {
+      await page.evaluate(() => document.getElementById('s-clear').click());
+      await until(async () => !(await page.$('#statistics .charts > *')), 5000, 'gone');
+    }
+    rest_.go();
+    await page.waitForSelector(UPDATE + ':not([disabled])');
+    if (!clear) { eq((await chartsOf(page)).length, 3, 'all is there'); continue; }
+    eq((await chartsOf(page)).length + ' ' + await whenOf(page) + ' ' + JSON.stringify(await saved(page)), '0 Not updated yet null', 'nothing came back, on the screen or in the store');
+  }
 });
 
 // Every place on the page that needs a sideways scroll, or that is cut or lies outside at the side.

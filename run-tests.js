@@ -66,7 +66,7 @@ async function main(args) {
     const release = releaseOf(root);
     if (!release) throw new Error('tests: every test was asked for outside a release; expected the branch `release`, or a checkout of the tag vX.Y.Z of a release; remedy: node run-tests.js runs the tests that your change reaches. A release starts only when the person asks');
     console.log(`Every test runs, for the release ${release}.`);
-    return run([]);
+    return run(ask); // of the named files, or of all
   }
   const change = changeOf(root, process.env.FLOW_TESTS_BASE);
   const chosen = select(root, change, ask);

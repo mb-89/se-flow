@@ -1,10 +1,9 @@
-# A release of se-flow (PLAN.md "Versions"), in two steps. A push to the branch `release` runs every test (SPEC R10.b), before there is
+# A release of se-flow (PLAN.md "Versions"), in two steps. A push to the branch `release` runs every test (battery.yml, SPEC R10.b), before there is
 # a tag. Then a tag vX.Y.Z on that commit builds flow.html, runs every test once more, checks it against the contract, refuses a tag whose version step is smaller than the contract's change asks
 # (contract/step.js), and attaches flow.html to the release. Then Pages hosts it under release/.
 name: release
 on:
   push:
-    branches: [release]
     tags: ['v*.*.*']
 permissions:
   contents: write # the release
@@ -19,6 +18,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # The Windows start and the consumers run only there; the green of check.yml says nothing.
+      - name: The full battery was green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh api "repos/${{ github.repository }}/actions/workflows/battery.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq .total_count)
+          if [ "$ok" = 0 ]; then echo "no green battery on ${{ github.sha }}; expected one; remedy: push this commit to the branch release, wait for battery.yml, and run this job again" >&2; exit 1; fi
       - name: Install Playwright for the page tests, and CUE for the contract
         run: |
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
@@ -34,10 +40,8 @@ jobs:
       - name: The contract's examples
         run: node contract/run.js --cue required
       - name: The step the contract asks
-        if: github.ref_type == 'tag'
         run: node contract/step.js --tag "${{ github.ref_name }}"
       - name: The release, with flow.html
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

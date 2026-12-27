@@ -203,8 +203,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     person's yes; a dropped issue counts in no pace.
   - "Clean up" shows when the check takes over 10 minutes on two days, or over 5 for a week, until a day has 5 or
     less.
-  - The numbers stay on the device. A part that GitHub does not give keeps its old numbers with their day, and one
-    line says why. (UC5)
+  - The burn-down shows, and is kept, as soon as the issues are read: nothing that is read after them holds it up or
+    takes it away.
+  - The numbers stay on the device. A part that GitHub does not give, or that a closed page cut off, keeps its old
+    numbers with their day; one line says in plain words which numbers are old, and why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what
   changed. The person's own answers stand among them as "Your action", each above the version that waited when it was
   given, by the times of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to
