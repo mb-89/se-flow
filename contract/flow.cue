@@ -144,6 +144,8 @@ package flow
 	with_you?: [...{ref: #Ref, title: string}]
 	// For the person's queue: a line for each workflow that is red on main, with its reason, what only the owner can repair, and the link.
 	red?: [...string]
+	// For the person's queue: one line that names the blessed outputs that an integrator has yet to test (the setting merge_test).
+	tests?: string
 	order?: [...#Entry]
 	// What the read of the cards cost; `age`: how many seconds ago GitHub was asked.
 	read?: {requests: int, notModified: int, age: int, seconds: number}
