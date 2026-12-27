@@ -1599,6 +1599,17 @@ function startCockpit() {
     ln.append(sm, det);
     return ln;
   }
+  // What stands in the Overview (of a result: in the Implementation, where it opens so too) before its line Outcome, its table or a heading.
+  function openingNodes(all, w) {
+    const { opening } = w.template;
+    const of = (name) => {
+      const sec = all.find((x) => x.level === 2 && x.title === name), out = [];
+      for (const n of (sec && sec.nodes) || []) { if (headingOf(n) || n.tagName === 'TABLE' || (n.querySelector && n.querySelector('table')) || /^(outcome|bottom line):/i.test((n.textContent || '').trim())) break; if (n.nodeType === 1) out.push(n); }
+      return opening && out.some((n) => n.textContent.trim().startsWith(opening[0])) ? out : [];
+    };
+    const result = of('implementation');
+    return result.length ? result : of('overview');
+  }
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
@@ -1608,7 +1619,13 @@ function startCockpit() {
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     // The list brings the text as it is written, and GitHub draws it only for the card itself: then a chapter shows it as written.
     const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
-    const ticket = el('div', { class: 'ticket work-item' });
+    const whole = el('div', { class: 'ticket work-item' });
+    // Where the text opens for the person (src/template/reader.js), only that, the questions and the choices stand open; all the rest waits behind one line.
+    const opens = openingNodes(all, w);
+    const rest0 = opens.length && el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' }));
+    const ticket = rest0 || whole;
+    if (rest0) whole.append(el('section', { class: 'opening', 'data-section': 'Opening' }, ...opens.map((n) => clean(inert(n.cloneNode(true))))));
+    const asked = (l) => rest0 && l.kind === 'point' && (l.shape === 'choices' || l.colour === 'r' || (l.shape === 'open points' && l.needs === 'decision'));
     const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
     if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
     const base = 'wi-' + d.dataset.key.replace(/[^\w-]/g, '_') + '-';
@@ -1632,8 +1649,10 @@ function startCockpit() {
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
-    const shown = b.lines.filter((l) => l.colour === 'y' || l.colour === 'r');
-    const rest = b.lines.filter((l) => !shown.includes(l));
+    const mine = b.lines.filter((l) => asked(l) || (rest0 && l.colour === 'r'));
+    if (mine.length) whole.append(el('div', { class: 'lines' }, ...mine.map((l) => lineRow(k, d, l, last[l.id], issue))));
+    const shown = b.lines.filter((l) => !mine.includes(l) && (l.colour === 'y' || l.colour === 'r'));
+    const rest = b.lines.filter((l) => !shown.includes(l) && !mine.includes(l));
     // An open point the worker wrote beside the table is one too.
     const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
     if (shown.length || beside.length) {
@@ -1641,7 +1660,7 @@ function startCockpit() {
       for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
       box.append(...beside);
       top.append(box);
-    } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
+    } else top.append(el('p', { class: 'meta', text: mine.length ? 'No other line needs an answer.' : 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
       const box = el('div', { class: 'lines' });
@@ -1700,7 +1719,8 @@ function startCockpit() {
         (tests ? tests.lastChild : body).append(clean(inert(n)));
       }
     }
-    return ticket;
+    if (rest0) whole.append(rest0);
+    return whole;
   }
 
   // ---------- The saved state (IndexedDB, CP1.17) ----------
