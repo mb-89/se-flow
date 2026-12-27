@@ -4400,6 +4400,76 @@ test('R5.l: two tabs, and a browser that refuses its locks or its database: the 
   }
 });
 
+// The database of the browser never answers (window.mute = 'never'), or later than the page waits for it ('late'). The limit is 200 ms here.
+const muteDb = () => {
+  const { open } = IDBFactory.prototype, { fetch } = window;
+  IDBFactory.prototype.open = function (...x) {
+    if (!window.mute) return open.apply(this, x);
+    const r = {};
+    if (window.mute === 'late') setTimeout(() => { const q = open.apply(this, x); q.onupgradeneeded = () => { r.result = q.result; r.onupgradeneeded(); }; q.onsuccess = () => { r.result = q.result; r.onsuccess(); }; }, 500);
+    return r;
+  };
+  window.fetch = async (u, o = {}) => { const r = await fetch(u, o); if (window.muteAt && o.method === 'POST' && /\/comments$/.test(u)) window.mute = window.muteAt; return r; };
+};
+for (const [how, locks] of [['with locks', ''], ['without locks', '(' + noLocks + ')();']]) {
+  for (const [when, first, then] of [['from the start', 'window.mute = "never";', null], ['once the page is open', '', () => { window.mute = 'never'; }], ['between the record and the label', '', () => { window.muteAt = 'never'; }], ['in time, but late each time', '', () => { window.mute = 'late'; }], ['until the answer has begun', '', () => { window.mute = 'never'; const { fetch } = window; window.fetch = (u, o = {}) => { if (/full/.test((o.headers || {}).Accept)) window.mute = null; return fetch(u, o); }; }]]) {
+    test('R5.l: the database of the browser does not answer, ' + when + ': one tab sends its answer, and the next one, once and soon, and goes on reading: ' + how, async (b, fake) => {
+      const { page } = await inList(b, fake, { init: { content: '(' + muteDb + ')();' + first + locks }, hash: hashOf(fake, 0) + '&db=200&poll=60000&show=60000&view=queues' }, [1, 2]);
+      if (then) await page.evaluate(then);
+      for (const n of [1, 2]) {
+        const t = Date.now();
+        await page.click(act(n, 'bless'));
+        await until(() => fake.issues.get(n).labels.join() === IS_BLESSED, 5000, n + ': the move is whole').catch((e) => { throw new Error(e.message + ': ' + fake.issues.get(n).labels.join()); });
+        assert(Date.now() - t < 3000, n + ': it took ' + (Date.now() - t));
+        await sentOnce(fake, [page], n);
+      }
+      fake.change(3, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+      await lookNow(page);
+      await until(async () => !(await items(page, 'waiting')).includes(3), 5000, 'the page still reads');
+    });
+  }
+}
+
+test('R5.l: two tabs, and the phone stops the one that sends while it asks the database: back again, it still learns that the other one has taken over', async (b, fake) => {
+  // Its question before the record is asked, and the answer to it comes a moment after the tab is back.
+  const slow = () => { const { open } = IDBFactory.prototype; IDBFactory.prototype.open = function (...x) {
+    if (!window.stopAt) return open.apply(this, x);
+    window.stopAt = false;
+    const r = {};
+    setTimeout(() => { const q = open.apply(this, x); q.onsuccess = () => { r.result = q.result; r.onsuccess(); }; }, 150);
+    setTimeout(() => { debugger; }, 0); // eslint-disable-line no-debugger
+    return r;
+  }; };
+  const { page: one, ctx } = await inList(b, fake, { init: slow, hash: CLAIMS(fake) + '&db=300' }, [1]);
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  const cdp = await ctx.newCDPSession(one);
+  await cdp.send('Debugger.enable');
+  await one.evaluate(() => { const { fetch } = window; window.fetch = async (u, o = {}) => { const r = await fetch(u, o); if (/issues\/1$/.test(u) && /full/.test(o.headers.Accept)) window.stopAt = true; return r; }; });
+  const stopped = new Promise((ok) => cdp.once('Debugger.paused', ok));
+  one.click(act(1, 'bless')).catch(() => {});
+  await stopped;
+  await lookNow(two);
+  await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 8000, 'the other tab ends it');
+  await cdp.send('Debugger.resume');
+  await cdp.send('Debugger.disable');
+  await one.waitForTimeout(800);
+  await lookNow(one);
+  await sentOnce(fake, [one, two]);
+});
+
+test('R5.l: a kept answer goes out at the next start of the page, also where the database of the browser does not answer', async (b, fake) => {
+  const { page, ctx } = await inList(b, fake, { init: { content: '(' + muteDb + ')(); window.mute = sessionStorage.getItem("mute");' }, hash: hashOf(fake, 0) + '&db=200&poll=60000&show=60000&view=queues' }, [1]);
+  await ctx.route('**/issues/1', (r) => r.abort());
+  await page.click(act(1, 'bless'));
+  await until(async () => (await page.textContent('#banner')).includes(KEPT), 5000, 'kept');
+  await ctx.unroute('**/issues/1');
+  await page.evaluate(() => sessionStorage.setItem('mute', 'never'));
+  await page.reload();
+  await sentOnce(fake, [page]);
+});
+
 test('R5.l: before a tab writes the record it looks whether the same person has given it already since: by its text and who wrote it', async (b, fake) => {
   for (const [name, by, more, want] of [['the same person', 'pat-person', '', 1], ['somebody else', 'someone', '', 2], ['other words', 'pat-person', ' And more.', 2]]) {
     fake.issues.clear(); fake.log.length = 0;

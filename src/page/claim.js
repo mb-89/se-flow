@@ -5,7 +5,7 @@
 // Without a database nobody can tell: then the read before each write still holds, and nobody waits longer than `most`.
 //
 //   makeClaim({ db, lock, most })
-//     db: stateDo of store.js; lock({ signal, steal }, f): navigator.locks.request for this one lock, or null where the browser has none
+//     db: askDb of store.js; lock({ signal, steal }, f): navigator.locks.request for this one lock, or null where the browser has none
 //     most: 90 seconds, where no test says less
 //   alone(f) -> what f answers: runs f while no other tab runs its own. For outbox.js
 //   lost()   -> whether another tab may have taken over: then this one writes nothing more, and leaves the answer to it
@@ -18,21 +18,23 @@ const MOST = 90000;
 function makeClaim({ db, lock: ask, most = MOST }) {
   const TAB = Math.random().toString(36).slice(2), beatMs = most / 6;
   // Gives this tab the claim, or a new sign of it, where may(the claim that stands) says so: in one transaction, so no other tab
-  // comes between. Whether it did; undefined where the browser has no database.
+  // comes between. Whether it did; undefined where the browser has no database, or one that does not answer: a claim that comes late is none.
   async function claim(may) {
     let got = false;
-    try { await db('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { got = may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
+    try { await db('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { got = !late() && may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
   }
   const isMine = (c) => !!c && c.tab === TAB;
-  const lost = async () => (await claim(isMine)) === false;
+  // Where the database was silent when this tab began, no claim at all does not say that another one has it: it takes the claim now.
+  let claimed = false;
+  const lost = async () => { const got = await claim((c) => isMine(c) || (!c && !claimed)); claimed = claimed || !!got; return got === false; };
   async function giveBack() {
-    try { await db('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { if (isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
+    try { await db('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { if (!late() && isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
   }
   async function alone(f) {
     let work = null, waits = true;
     const from = Date.now(), old = (at) => Math.abs(Date.now() - at) >= most;
     async function works() {
-      await claim(() => true);
+      claimed = !!(await claim(() => true));
       const beat = setInterval(() => claim(isMine), beatMs);
       try { return await f(); } finally { clearInterval(beat); await giveBack(); }
     }

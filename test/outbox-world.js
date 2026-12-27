@@ -2,23 +2,25 @@
 'use strict';
 const { createFake } = require('./page/fake-github.cjs');
 
-// The storage and the database of one browser. room: how many characters the storage has; blocked, noDb: it keeps nothing there.
+// The storage and the database of one browser. room: how many characters the storage has; blocked, noDb: it keeps nothing there. silent: its
+// database does not answer: the question counts as refused, and gets its answer when nobody waits any more.
 function browser({ room = Infinity } = {}) {
-  const b = { room, blocked: false, noDb: false, kept: new Map(), data: new Map() };
+  const b = { room, blocked: false, noDb: false, silent: false, kept: new Map(), data: new Map() };
   b.load = (k) => (b.kept.has(k) && !b.blocked ? b.kept.get(k) : null);
   b.store = (k, text) => { if (b.blocked || (text.length > b.room && text.length > (b.kept.get(k) || '').length)) return false; b.kept.set(k, text); return true; };
-  // As stateDo of src/page/store.js: one transaction at a time, and each answer comes later.
+  // As askDb of src/page/store.js: one transaction at a time, and each answer comes later.
   let last = Promise.resolve();
   b.db = (mode, act) => {
+    const late = b.silent;
     const p = last.then(async () => {
       if (b.noDb) throw new Error('no database');
       const asks = [], copy = (x) => (x === undefined ? x : structuredClone(x));
-      const r = act({ get: (k) => { const g = {}; asks.push(() => { g.result = copy(b.data.get(k)); if (g.onsuccess) g.onsuccess(); }); return g; }, put: (v, k) => { if (mode !== 'readwrite') throw new Error('read only'); b.data.set(k, copy(v)); }, delete: (k) => { b.data.delete(k); } });
+      const r = act({ get: (k) => { const g = {}; asks.push(() => { g.result = copy(b.data.get(k)); if (g.onsuccess) g.onsuccess(); }); return g; }, put: (v, k) => { if (mode !== 'readwrite') throw new Error('read only'); b.data.set(k, copy(v)); }, delete: (k) => { b.data.delete(k); } }, () => late);
       for (const f of asks) { await null; f(); }
       return r && r.result;
     });
     last = p.catch(() => {});
-    return p;
+    return late ? Promise.reject(new Error('the database of the browser does not answer')) : p;
   };
   // As navigator.locks: one holder at a time, the others in their order; a signal ends a wait, and `steal` takes the lock from its holder,
   // whose work goes on. b.close(): the tab that holds it is closed.

@@ -2,7 +2,7 @@
 // database, where a tab reads what another one has just written. It alone writes the list. It draws nothing: it tells the page.
 //
 //   makeResults({ db, inSight, hasRecord, box, page })
-//     db: stateDo of store.js; inSight() -> whether the person sees this page; hasRecord(act): of entries.js
+//     db: askDb of store.js; inSight() -> whether the person sees this page; hasRecord(act): of entries.js
 //     box: { mine, list, hear } of outbox.js
 //     page: what the page does with it:
 //       hides(k, id) -> whether the card is moved by this answer; unmove(k, id): then it goes back;
@@ -29,7 +29,7 @@ const inFront = (words, has) => (has.trim() === words || has.startsWith(words + 
 
 function makeResults({ db, inSight, hasRecord, box, page }) {
   const results = new Map();       // id -> what this tab knows
-  // The list; undefined where the browser keeps none.
+  // The list; undefined where the browser keeps none, or does not answer.
   const read = async () => { try { return (await db('readonly', (st) => st.get(LIST))) || []; } catch (e) { return undefined; } };
   // Changed in one transaction, so no other tab comes between.
   const change = async (f) => { try { await db('readwrite', (st) => { const g = st.get(LIST); g.onsuccess = () => st.put(f(g.result || []).slice(-MOST), LIST); return g; }); } catch (e) { /* no database: this tab alone knows */ } };

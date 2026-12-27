@@ -1686,7 +1686,9 @@ function startCockpit() {
   const SHAPE = 3;
   const STATE_DB = 'se-flow-state';
   const OLD_KEY = 'se-flow.cache';
-  const { stateDo } = STORE.open(STATE_DB);
+  // Only a test asks for a shorter time.
+  const DB_MS = pollFloorMs < 2000 && hash.has('db') ? Number(hash.get('db')) : STORE.MOST;
+  const { stateDo, askDb } = STORE.open(STATE_DB, DB_MS);
   const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
   // key -> the parts of its record as saved, compared by identity, and the mark of the save that wrote it. The page's own record
   // names the mark of each card: so a page sees which cards another tab has written since.
@@ -1773,7 +1775,8 @@ function startCockpit() {
     try {
       // Both in one transaction, so no save of another tab comes between.
       let cards;
-      snap = await stateDo('readonly', (st) => { cards = st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')); return st.get('snap'); });
+      // The saved copy is large, and with no network it is all that the page has: it gets more time.
+      snap = await askDb('readonly', (st) => { cards = st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')); return st.get('snap'); }, 5 * DB_MS);
       if (snap && snap.shape === SHAPE) snap.cards = cards.result;
     } catch (e) { snap = null; }
     if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
@@ -2717,7 +2720,7 @@ function startCockpit() {
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   const outbox = makeSending({
-    acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text), db: stateDo,
+    acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text), db: askDb,
     lock: navigator.locks ? (how, f) => navigator.locks.request(KEY.outbox, how, f) : null, me: () => me, now: () => Date.now(), pausedUntil: () => pausedUntil,
     // Only a test asks for a shorter time.
     claimMs: pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : undefined,

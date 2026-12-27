@@ -2,14 +2,14 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { open } = require('../src/page/store.js');
+const { open, MOST } = require('../src/page/store.js');
 
-// fails: { open } or { write }: the error of it. seen.open: how many connections are open.
+// fails: { open } or { write }: the error of it; { silent }: ms until it answers. seen.open: how many connections are open.
 function browser(fails = {}) {
   const dbs = new Map(), seen = { open: 0, made: 0 }, later = queueMicrotask;
   globalThis.indexedDB = { open(name) {
     const r = {};
-    later(() => {
+    (fails.silent ? (f) => setTimeout(f, fails.silent) : later)(() => {
       if (fails.open) { r.error = fails.open; r.onerror(); return; }
       const isNew = !dbs.has(name);
       if (isNew) dbs.set(name, new Map());
@@ -50,4 +50,46 @@ test('R5.l: a write that the browser refuses is an error, never a silent loss, a
 test('R5.l: a browser that gives no store says why', async () => {
   browser({ open: new Error('storage is blocked') });
   await assert.rejects(get(open('se-flow'), 'a'), /storage is blocked/);
+});
+
+const ms = (n) => new Promise((ok) => setTimeout(ok, n));
+const ask = (s, k, most) => s.askDb('readonly', (st) => st.get(k), most);
+// How long it takes until a question is refused, or null where it is answered.
+const refused = async (p) => { const from = Date.now(); try { await p; return null; } catch (e) { assert.match(e.message, /does not answer/); return Date.now() - from; } };
+
+test('R5.l: a question that the database leaves without an answer counts as refused after a while, three seconds for the page', async () => {
+  assert.strictEqual(MOST, 3000);
+  const fails = { silent: 1000 };
+  browser(fails);
+  const s = open('se-flow', 60), first = await refused(ask(s, 'a'));
+  assert.ok(first >= 50 && first < 400, 'after ' + first);
+  const next = await refused(ask(s, 'a'));
+  assert.ok(next !== null && next < 50, 'nobody waits for the next ones: ' + next);
+});
+
+test('R5.l: a database that answers in time again ends the silence; a question can have more time', async () => {
+  const fails = { silent: 150 };
+  browser(fails);
+  const s = open('se-flow', 60);
+  assert.strictEqual(await refused(ask(s, 'a', 1000)), null, 'the saved copy waits longer');
+  assert.ok(await refused(ask(s, 'a')) !== null);
+  fails.silent = 0;
+  await refused(ask(s, 'a'));                 // asked all the same, and answered
+  await ms(20);
+  assert.strictEqual(await refused(ask(s, 'a')), null);
+});
+
+test('R5.l: what comes too late knows that nobody waits any more', async () => {
+  browser({ silent: 100 });
+  const s = open('se-flow', 40), heard = [];
+  await refused(s.askDb('readonly', (st, late) => { heard.push(late()); return st.get('a'); }));
+  await ms(150);
+  assert.deepStrictEqual(heard, [true]);
+});
+
+test('R5.l: a tab that the browser stopped in the middle of a question gives the database its time anew', async () => {
+  browser({ silent: 90 });
+  const s = open('se-flow', 60), p = refused(ask(s, 'a'));
+  for (const end = Date.now() + 160; Date.now() < end;); // the tab stands still
+  assert.strictEqual(await p, null);
 });

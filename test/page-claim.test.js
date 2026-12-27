@@ -86,3 +86,32 @@ test('R5.l: work that fails gives the claim back, and its error', async () => {
     assert.strictEqual(await tab(b, { locks }).alone(async () => 'next'), 'next');
   }
 });
+
+test('R5.l: a database that does not answer holds nobody back, and a claim that comes late is none', async () => {
+  for (const [, locks] of HOW) {
+    const b = browser(), one = tab(b, { locks }), from = Date.now();
+    b.silent = true;
+    assert.strictEqual(await one.alone(async () => { assert.strictEqual(await one.lost(), false); return 'done'; }), 'done');
+    assert.ok(Date.now() - from < 100);
+    await ms(20);
+    assert.strictEqual(b.data.has(CLAIM), false, 'the late question writes no claim');
+    b.data.set(CLAIM, { tab: 'another', at: Date.now() });
+    await one.alone(async () => 'more').catch(() => {});
+    await ms(20);
+    assert.strictEqual(b.data.get(CLAIM).tab, 'another', 'and takes none away');
+  }
+});
+
+test('R5.l: a database that was silent when the work began, and answers again: the tab takes the claim now, and knows when it is lost', async () => {
+  const b = browser(), one = tab(b, { locks: false }), work = held();
+  b.silent = true;
+  const p = one.alone(work.f);
+  while (!work.on) await ms(5);
+  b.silent = false;
+  assert.strictEqual(await one.lost(), false, 'no claim at all is no other tab');
+  assert.strictEqual(b.data.has(CLAIM), true);
+  b.data.delete(CLAIM);
+  assert.strictEqual(await one.lost(), true, 'it had one, and it is gone');
+  work.end();
+  await p;
+});
