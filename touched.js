@@ -9,11 +9,12 @@
 //
 // The page's tests are one file with hundreds of cases (BY_CASE). There a test is one case: the file is cut into its parts, the
 // statements that start at the left edge, and a case reaches what the parts reach whose names it uses. A part that has no name belongs to
-// every case. A name in a text or a comment counts too: this errs to one case too many.
+// every case. Only what stands at the top of the file is a name of it, and names.js says where such a name is used.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { read, bound, exprEnd } = require('./names.js');
 
 const BY_CASE = ['test/page/run.cjs'];
 const BUILT = 'flow.html';
@@ -58,60 +59,54 @@ function releaseOf(root) {
 
 // ---------- what a text of code loads and names ----------
 
-// The arguments of the call whose bracket opens at `i`, one by one, as texts.
-function* argsAt(code, i) {
-  let depth = 0, from = i + 1, quote = '';
-  for (let k = i; k < code.length; k++) {
-    const c = code[k];
-    if (c === '\\') k++;
-    else if (quote) { if (c === quote) quote = ''; }
-    else if ('\'"`'.includes(c)) quote = c;
-    else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c) ? --depth === 0 : c === ',' && depth === 1) {
-      const arg = code.slice(from, k).trim();
-      if (arg) yield arg;
-      if (c !== ',') return;
-      from = k + 1;
-    }
-  }
+const readFile = (code, file) => { try { return read(code); } catch (e) { throw new Error(`tests: ${file} cannot be read as JavaScript: ${e.message}; expected a file that node can load; remedy: node --check ${file}`); } };
+// Those of `all`, which stand in the order of the text, that begin from `at` on and before `end`.
+function within(all, at, end) {
+  const first = (n) => { let lo = 0, hi = all.length; while (lo < hi) { const m = (lo + hi) >> 1; if (all[m].at < n) lo = m + 1; else hi = m; } return lo; };
+  return all.slice(first(at), first(end));
 }
-
-// The names that a text gives a meaning: name -> { times, value }. Two meanings under one name leave open which one a line means. A
-// parameter counts too.
-function namesIn(code) {
-  const all = new Map();
-  const add = (name, value) => { const n = all.get(name) || { times: 0 }; all.set(name, { times: n.times + 1, value }); };
-  const words = (t) => { for (const m of t.matchAll(/[A-Za-z_$][\w$]*/g)) add(m[0]); };
-  for (const m of code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*/g)) add(m[1], code.slice(m.index + m[0].length));
-  for (const m of code.matchAll(/\b(?:const|let|var)\s*([{[][^=]*[}\]])\s*=/g)) words(m[1]);
-  for (const m of code.matchAll(/\(([^()]*)\)\s*=>|\bfunction\b[^(]*\(([^)]*)\)|([\w$]+)\s*=>/g)) words(m[1] || m[2] || m[3] || '');
-  return all;
+const sign = (x, v) => !!x && x.t === 'p' && x.v === v;
+// The arguments of a call, from the items in its brackets: [{ list, from, to }].
+function argsOf({ kids: list }) {
+  const out = [];
+  for (let from = 0; from < list.length;) { const to = exprEnd(list, from); if (to > from) out.push({ list, from, to }); from = to + 1; }
+  return out;
 }
-
 const quoted = (s) => (/^'([^'\\]*)'$|^"([^"\\]*)"$/.exec(s) || []).slice(1).find((x) => x != null);
+const one = ({ list, from, to }) => (to - from === 1 ? list[from] : {});
+const textOf = (arg) => { const x = one(arg); return x.t === 'text' ? quoted(x.v) : undefined; };
 
-// The files that `code` loads and names, from the root; `whole`: the text of its whole file, where its constants stand.
-function refsOf(code, file, whole = code, known = namesIn(whole)) {
+// The files that a read text of code loads and names, from the root. uses: of these uses of names only.
+function refsOf(code, file, { uses, useAt, texts } = readFile(code, file), some = uses) {
   const dir = path.posix.dirname(file);
-  const loads = [...code.matchAll(/\brequire\(\s*(?:'(\.[^']*)'|"(\.[^"]*)")\s*\)/g)].map((m) => path.posix.join(dir, m[1] || m[2]));
-  // The path that an expression begins with, or null where the text does not say it. open: its end is a variable.
-  const valueOf = (x, depth = 0) => {
-    if (/^__dirname\b/.test(x)) return { at: dir };
-    if (/^path\.(?:join|resolve)\(/.test(x)) {
-      const [first = '', ...rest] = argsAt(x, x.indexOf('('));
-      const base = valueOf(first, depth);
-      if (!base || base.open) return null;
-      const parts = rest.map(quoted), n = parts.indexOf(undefined);
-      return { at: path.posix.join(base.at, ...(n < 0 ? parts : parts.slice(0, n))), open: n >= 0 };
-    }
-    const name = known.get((/^[\w$]+$/.exec(x) || [])[0]);
-    return name && name.times === 1 && name.value && depth < 9 ? valueOf(name.value, depth + 1) : null;
+  const isPath = ({ name, list, i }) => name === 'path' && sign(list[i + 1], '.') && /^(join|resolve)$/.test((list[i + 2] || {}).v) && (list[i + 3] || {}).t === '(';
+  // The path that an expression is, or null where the text does not say it. open: its end is a variable.
+  const pathAt = ({ list, i }, depth) => {
+    const [first, ...rest] = argsOf(list[i + 3]);
+    const base = first ? valueOf(first, depth) : null;
+    if (!base || base.open) return null;
+    const parts = rest.map(textOf), n = parts.indexOf(undefined);
+    return { at: path.posix.join(base.at, ...(n < 0 ? parts : parts.slice(0, n))), open: n >= 0 };
   };
-  const names = [];
-  for (const m of code.matchAll(/\bpath\.(?:join|resolve)\(/g)) {
-    const v = valueOf(code.slice(m.index));
+  const valueOf = ({ list, from, to }, depth = 0) => {
+    const use = useAt.get(list[from].at);
+    if (!use || depth > 9) return null;
+    if (isPath(use)) return to - from === 4 ? pathAt(use, depth) : null;
+    if (to - from !== 1) return null;
+    if (use.name === '__dirname') return { at: dir };
+    const b = bound(use);
+    return b && b.times === 1 && b.value ? valueOf(b.value, depth + 1) : null;
+  };
+  const loads = [], names = [];
+  for (const u of some) {
+    const next = u.list[u.i + 1];
+    if (u.name === 'require' && next && next.t === '(') {
+      const [arg] = argsOf(next), to = arg && textOf(arg);
+      if (to && to.startsWith('.')) loads.push(path.posix.join(dir, to));
+    }
+    const v = isPath(u) && pathAt(u, 0);
     if (v && !v.open) names.push(v.at);
-    else if (v) for (const q of whole.matchAll(/'([\w.][\w./-]*)'|"([\w.][\w./-]*)"/g)) names.push(path.posix.join(v.at, q[1] || q[2]));
+    else if (v) for (const q of texts.map(quoted)) if (q && /^[\w.][\w./-]*$/.test(q)) names.push(path.posix.join(v.at, q));
   }
   return { loads, names: names.filter((n) => n !== '.' && !n.startsWith('..')) };
 }
@@ -141,47 +136,67 @@ function graph(root, changed) {
   };
 }
 
-// The parts of a file: { text, names, title }. title: the pattern of the name of its case, with `.*` for what is no plain text.
-function partsOf(code) {
+// The pattern of the name of a case, from its first argument: `.*` for what is no plain text.
+function titleOf(arg) {
+  const plain = (s) => s.replace(/\\(.)/g, '$1').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const items = arg ? arg.list.slice(arg.from, arg.to) : [];
+  if (!items.length || items.some((x) => x.t === 'p' && !['+', '.', '?.'].includes(x.v))) return '.*';
+  return items.map((x) => (x.t === 'text' ? plain(x.v.slice(1, -1)) : x.t === '`' ? x.kids.map((k) => (k.t === 'text' ? plain(k.v) : '.*')).join('') : sign(x, '+') ? '' : '.*')).join('').replace(/(?:\.\*)+/g, '.*');
+}
+
+// The parts of a file, the statements that start at the left edge: { line, names, title, uses, code, refs, rest }. title: of a case. A
+// case in a loop is a part of its own, and `rest` is what of the loop stands around its cases. code: without comments and spaces.
+function partsOf(code, file) {
+  const all = readFile(code, file);
+  const starts = all.list.filter((x) => (x.at === 0 || code[x.at - 1] === '\n') && !(x.t === 'p' && x.v !== ';')).map((x) => x.at);
   const parts = [];
-  for (const line of code.split('\n')) {
-    if (parts.length && (line === '' || /^[\s})\]]/.test(line))) parts[parts.length - 1].text += `\n${line}`;
-    else if (!/^\/\//.test(line)) parts.push({ text: line });
-  }
-  for (const p of parts) {
-    const call = /(?:^|[\s{;])test\(/.exec(p.text);
-    const isCase = call && /^(test\(|for\b)/.test(p.text);
-    if (isCase) {
-      const [name = ''] = argsAt(p.text, call.index + call[0].length - 1);
-      const plain = (s) => s.replace(/\\(.)/g, '$1').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-      p.title = (name.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|[^'"`]+/g) || [])
-        .map((s) => (/^['"]/.test(s) ? plain(s.slice(1, -1)) : s[0] === '`' ? s.slice(1, -1).split(/\$\{[^}]*\}/).map(plain).join('.*') : /^[\s+]*$/.test(s) ? '' : '.*')).join('');
+  starts.forEach((at, n) => {
+    const end = n + 1 < starts.length ? starts[n + 1] : code.length;
+    const uses = within(all.uses, at, end), leaves = within(all.leaves, at, end);
+    const make = (more, inIt) => {
+      const mine = uses.filter(inIt);
+      return { names: [], line: code.slice(0, at).split('\n').length, uses: new Set(mine.filter((u) => (bound(u) || { top: true }).top).map((u) => u.name)), code: leaves.filter(inIt).map((l) => l.v).join(' '), refs: refsOf(code, file, all, mine), ...more };
+    };
+    const names = within(all.own, at, end).map((o) => o.name);
+    const calls = [];
+    if (!names.length) for (const u of uses) {
+      const call = u.name === 'test' && u.list[u.i + 1];
+      if (call && call.t === '(' && !calls.some((c) => u.at < c.end)) calls.push({ at: u.at, end: call.end, title: titleOf(argsOf(call)[0]) });
     }
-    const head = /^(?:async\s+)?(?:const|let|var|function\*?|class)\s+([^=(]*)/.exec(p.text.replace(/^const (\{[^}]*\}) =/, (m, x) => `const ${x.replace(/=/g, '')} =`));
-    p.names = isCase || !head ? [] : [...head[1].matchAll(/[\w$]+/g)].map((m) => m[0]);
-    // `const A = 1, B = 2;`: each further name of the line too.
-    if (p.names.length) for (const m of p.text.matchAll(/,\s*([\w$]+)\s*=(?![=>])/g)) p.names.push(m[1]);
-    p.uses = new Set((p.text.match(/(?<![.\w$])[A-Za-z_$][\w$]*/g) || []));
-  }
+    const rest = make({ names }, (x) => !calls.some((c) => x.at >= c.at && x.at < c.end));
+    if (!calls.length) { parts.push(rest); return; }
+    for (const c of calls) parts.push(make({ title: c.title, rest, line: code.slice(0, c.at).split('\n').length }, (x) => x.at >= c.at && x.at < c.end));
+  });
   return parts;
 }
 
-// Each case of `file`: { name, hit, built }.
+// Each case of `file`: { name, own, hits, why, built }. own: the change is in the file itself. why: each reason that the change reaches it.
 function casesOf(root, file, changed, before, reach) {
-  const code = fs.readFileSync(path.join(root, file), 'utf8');
-  const parts = partsOf(code);
-  const old = changed.includes(file) ? new Set(partsOf(before(file) || '').map((p) => p.text.trim())) : null;
+  const parts = partsOf(fs.readFileSync(path.join(root, file), 'utf8'), file);
+  const was = changed.includes(file) ? partsOf(before(file) || '', file) : null;
+  const codes = (all) => new Set(all.flatMap((p) => (p.rest ? [p.code, p.rest.code] : [p.code])));
+  const old = was && codes(was), now = was && codes(parts);
   const by = new Map();
   for (const p of parts) for (const n of p.names) by.set(n, [...(by.get(n) || []), p]);
-  const known = namesIn(code);
-  const always = parts.filter((p) => !p.title && !p.names.length);
-  const ofPart = new Map();
-  const at = (p) => { if (!ofPart.has(p)) ofPart.set(p, { ...reach(refsOf(p.text, file, code, known)), own: !!old && !old.has(p.text.trim()) }); return ofPart.get(p); };
+  const isAlways = (p) => !p.title && !p.names.length;
+  const always = parts.filter(isAlways);
+  // What the change took away: a name that a case still uses, or a part that belonged to every case.
+  const gone = new Set((was || []).flatMap((p) => p.names).filter((n) => !by.has(n)));
+  const lost = (was || []).some((p) => isAlways(p) && !now.has(p.code));
+  const memo = new Map();
+  const at = (p) => { if (!memo.has(p)) memo.set(p, { ...reach(p.refs), own: !!old && !old.has(p.code) }); return memo.get(p); };
   return parts.filter((p) => p.title).map((c) => {
-    const all = new Set([c, ...always]);
-    for (const p of all) for (const u of p.uses) for (const x of by.get(u) || []) all.add(x);
-    const got = [...all].map(at);
-    return { name: c.title, hit: got.some((g) => g.own || g.hits.length), hits: [...new Set(got.flatMap((g) => g.hits))], built: got.some((g) => g.built) };
+    const all = new Set([c, c.rest, ...always]), own = new Set(), hits = new Set();
+    for (const p of all) for (const u of p.uses) {
+      if (gone.has(u)) own.add(`it uses ${u}, which is gone`);
+      for (const x of by.get(u) || []) all.add(x);
+    }
+    if (lost && !always.some((p) => at(p).own)) own.add('a part that belonged to every case changed or is gone');
+    for (const p of all) {
+      if (at(p).own && p.code !== ';') own.add(p === c ? 'its own text changed' : p === c.rest ? 'the loop around it changed' : p.names.length ? `it uses ${p.names.join(', ')}, which changed` : `line ${p.line} belongs to every case, and changed`);
+      for (const h of at(p).hits) hits.add(h);
+    }
+    return { name: c.title, own: own.size > 0, hits: [...hits], why: [...own, ...[...hits].map((h) => `it reaches ${h}`)], built: [...all].some((p) => at(p).built) };
   });
 }
 
@@ -204,11 +219,11 @@ function select(root, { files: changed, before = () => null }, ask = []) {
   for (const file of tests) {
     if (BY_CASE.includes(file)) {
       const cases = casesOf(root, file, changed, before, reach);
-      const hit = cases.filter((c) => c.hit);
-      for (const c of hit) for (const h of [file, ...c.hits]) met.add(h);
+      const hit = cases.filter((c) => c.why.length);
+      for (const c of hit) for (const h of c.own ? [file, ...c.hits] : c.hits) met.add(h);
       if (hit.length) { if (wants(file)) run.push({ file, cases: hit.map((c) => c.name), of: cases.length }); else left.get(UNASKED).push({ file, cases: hit.map((c) => c.name), of: cases.length }); }
       for (const r of [UNTOUCHED, UNPROVEN]) {
-        const out = cases.filter((c) => !c.hit && why(c.built) === r);
+        const out = cases.filter((c) => !c.why.length && why(c.built) === r);
         if (out.length) left.get(r).push({ file, cases: out.map((c) => c.name), of: cases.length });
       }
       continue;

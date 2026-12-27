@@ -618,6 +618,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - a. run a test only where it is asked for and the change is proven to reach it. In doubt it does not run. The ask for all
   is the ask for what the change reaches. Proof is that the test file changed, that it loads the changed file, or that it
   names that file or its folder. A run of `flow.html` is no proof: every source is in it.
+  Of the page's tests each case counts by itself. It also runs where the change is in its own text, or in a helper of the
+  file that it uses. Only what stands at the top of the file is a helper. A parameter, a variable inside a function, a key, a
+  property, a text and a comment are no use of one.
 - b. run every test only in a release: on the branch `release`, or on the tag of a release. Elsewhere it refuses the ask.
 - c. name each test that did not run, with its reason, and each changed file that no test is proven to reach.
 

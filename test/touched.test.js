@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { tmp } = require('./tmp.js');
-const { refsOf, UNTOUCHED, UNPROVEN, UNASKED } = require('../touched.js');
+const { refsOf, select, UNTOUCHED, UNPROVEN, UNASKED } = require('../touched.js');
 
 const TOOL = path.join(__dirname, '..');
 const sh = (root, ...args) => { const r = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -51,8 +51,7 @@ function project(files = {}) {
   const root = tmp();
   sh(root, 'init', '-q', '-b', 'main');
   // The runner takes the folder it stands in, so the project holds a copy.
-  fs.copyFileSync(path.join(TOOL, 'run-tests.js'), path.join(root, 'run-tests.js'));
-  fs.copyFileSync(path.join(TOOL, 'touched.js'), path.join(root, 'touched.js'));
+  for (const f of ['run-tests.js', 'touched.js', 'names.js']) fs.copyFileSync(path.join(TOOL, f), path.join(root, f));
   fs.mkdirSync(path.join(root, 'test'));
   fs.copyFileSync(path.join(TOOL, 'test', 'built.js'), path.join(root, 'test', 'built.js'));
   write(root, { ...FILES, ...files });
@@ -150,6 +149,145 @@ test('R10.a, R10.c: of the page\'s tests the cases run that the change reaches; 
   assert.deepStrictEqual(changed('open(); });', 'open(); open(); });'), ['one'], 'a changed case');
   assert.deepStrictEqual(changed('n * 2', 'n + n'), ['three', 'three', 'two'], 'a changed helper: the cases that use it, and each one of a loop');
   assert.deepStrictEqual(changed("'page: '", "'the page: '"), ['one', 'three', 'three', 'two'], 'a part without a name belongs to every case');
+});
+
+// The cases that a change of the page's test file from `was` to `now` chooses, by their names.
+function casesFor(was, now) {
+  const root = tmp(), file = 'test/page/run.cjs';
+  write(root, { [file]: now });
+  return select(root, { files: [file], before: () => was }).run.flatMap((t) => t.cases);
+}
+const IN_CASE = (name, code) => `test('${name}', async (b, fake) => { ${code} });\n`;
+
+test('R10.a: a name inside a helper is no name of the file: a helper that changes runs the cases that use the helper, and no others', () => {
+  const others = IN_CASE('other', 'const f = (r) => r, g = 2; for (const k of [f]) k(g); await b.open(f);') + IN_CASE('reads', 'fake.log.filter((f) => f.g);');
+  const helpers = {
+    // The first form of a helper of a real change: it chose every case of the page's tests, 339 of them.
+    'a parameter with a default': `const slow = (fake, n, f = null) => {
+  let go;
+  const held = new Promise((r) => { go = r; }), g = (r) => r.path.endsWith('/issues/' + n);
+  fake.delayFn = (r) => (g(r) ? held : 0);
+  fake.failFn = (r) => (g(r) ? f : null);
+  return () => { fake.delayFn = null; go(); };
+};`,
+    'a parameter of a function': 'function slow(a, f = 0, ...g) { return f + a + g; }',
+    'parameters taken apart': 'const slow = ({ a, f = 0 }, [b, g = 1] = []) => a + b + f + g;',
+    'a variable of a function': 'const slow = () => { const a = 0, f = 1; let b, g = 2; return a + b + f + g; };',
+    'a loop': 'const slow = () => { for (let k = 0, f = 1, g = 2; k < f; k++) return g; };',
+    'a catch': 'const slow = () => { try { return 0; } catch ({ a, f = 1, g = 2 }) { return a + f + g; } };',
+    'a function in a function': 'const slow = () => { const a = 0, g = 1; function f() { return a; } return [f, g]; };',
+    'a text and a comment': "const slow = () => 'a, f = 0, g = 1'; // or b, f = 1, g = 2",
+    'the key of a name that is taken apart': 'const { f: slow, g: { a = 0 } } = make();',
+  };
+  for (const [what, helper] of Object.entries(helpers)) {
+    const page = (x) => `const make = () => ({});\n${x}\n\n${IN_CASE('uses it', 'slow(fake, 1);')}${others}`;
+    assert.deepStrictEqual(casesFor(page(helper), page(helper.replace(/null;|0/, '7'))), ['uses it'], what);
+  }
+});
+
+test('R10.a: a word that only looks like the name of a helper is no use of it', () => {
+  const page = (n) => `const f = () => ${n};\nconst takes = (f) => f(1);\n${IN_CASE('uses it', 'return f();')}`;
+  const others = {
+    'a parameter': '[1].map((f) => f + 1);',
+    'a parameter with a default, or taken apart': 'return ({ f = 1 }) => ([a, ...b] = [], f) => f;',
+    'a variable of the case': 'const { a: f } = b; return f;',
+    'a variable that stands further down': 'const g = () => f; const f = 1; return g;',
+    'a loop': 'for (const f of [1]) b.open(f);',
+    'a loop with no brackets': 'for (let f = 0; f < 3; f++) if (f) b.open(f); else b.shut(f);',
+    'a catch': 'try { b.open(); } catch (f) { b.shut(f); }',
+    'a function': 'function f() { return 1; } return f();',
+    'the own name of a function': 'return function f() { return f; };',
+    'a class': 'class f { g() { return f; } } return new f();',
+    'a key': 'b.open({ f: 1, g: 2 });',
+    'a method': "return { f() { return 1; }, get g() { return 2; }, async 'h'() {} };",
+    'a member of a class': 'return class { f = 1; static g() { return 2; } };',
+    'a property': 'return b.f + fake?.f;',
+    'a text': "return 'f' + \"f\" + `f ${b.f}`;",
+    'a comment': 'b.open(); /* f() */ // f()\n',
+    'a pattern': "return /[/'\"`] f/.test(b) ? 1 : 4 / 2;",
+    'a label': 'f: for (;;) { break f; }',
+    'a helper with such a parameter': 'takes(b);',
+  };
+  for (const [what, code] of Object.entries(others)) assert.deepStrictEqual(casesFor(page(1) + IN_CASE('other', code), page(2) + IN_CASE('other', code)), ['uses it'], what);
+});
+
+test('R10.a: a real use of a helper counts, however it is written', () => {
+  const uses = {
+    'in ${ } of a text': 'return `a ${b ? `${f}` : 1} b`;',
+    'as a default': 'return (a = f) => a;',
+    'as a default of what is taken apart': 'const { a = f } = b; return a;',
+    'as a short key': 'return { f };',
+    'as a key in brackets': 'return { [f]: 1 };',
+    'as the value of a key': 'return { a: f };',
+    'spread': 'return [...f];',
+    'beside an inner name': '[1].map((f) => f); return f;',
+    'before a block that has the name': '{ const f = 1; b.open(f); } return f;',
+    'after a loop that has the name': 'for (const f of [1]) b.open(f); f();',
+    'after a loop with no brackets, and no sign at its end': 'for (const f of [1]) b.open(f)\n  f();',
+    'after a division': 'return 4 / f / 2;',
+    'after a pattern': "return /'/.test(b) && f;",
+    'after a pattern that follows a block': "if (b) { b.open(); } /'/.test(b); return f;",
+    'after a pattern that follows a condition': "if (b) /'/.test(b); return f;",
+    'after a function with no sign at its end': 'const g = (f) => f\n  return f;',
+    'beside a function that has it as its own name': 'const g = function f() {}; return f;',
+    'beside a key that is taken apart': 'const { f: a } = b; return f;',
+    'as a choice': 'return b ? f : 1;',
+    'as a case': 'switch (b) { case f: return 1; default: return 2; }',
+    'as what a class stands on': 'return class extends f {};',
+    'in a method': 'return { a() { return f; } };',
+    'with a new value': 'f = 3;',
+    'through a helper': 'return over();',
+  };
+  const page = (n) => `let f = ${n}; const g = 1;\nconst over = () => f;\n${IN_CASE('other', 'return g;').replace('return g;', 'return 1;')}`;
+  for (const [what, code] of Object.entries(uses)) assert.deepStrictEqual(casesFor(page(1) + IN_CASE('uses it', code), page(2) + IN_CASE('uses it', code)), ['uses it'], what);
+  const names = {
+    'the second statement of a line': ['const a = 1; const f = 1;', 'const a = 1; const f = 2;'],
+    'a further name of a line': ['const a = 1, f = 1;', 'const a = 1, f = 2;'],
+    'a name that is taken apart': ['const { a: [f] } = { a: [1] };', 'const { a: [f] } = { a: [2] };'],
+    'a class': ['class f { a() { return 1; } }', 'class f { a() { return 2; } }'],
+    'a helper that goes on at the left edge': ['const f = [1]\n.map(() => 1);', 'const f = [1]\n.map(() => 2);'],
+    'a helper with a text over lines': ['const f = () => `\na\n`;', 'const f = () => `\nb\n`;'],
+  };
+  for (const [what, [was, now]] of Object.entries(names)) {
+    const cases = `\n${IN_CASE('uses it', 'return f;')}${IN_CASE('other', 'return b;')}`;
+    assert.deepStrictEqual(casesFor(was + cases, now + cases), ['uses it'], what);
+  }
+});
+
+test('R10.a: a change that takes something away reaches the cases that had it; a comment or a space reaches none', () => {
+  const cases = IN_CASE('uses it', 'return f();') + IN_CASE('other', 'return b;');
+  assert.deepStrictEqual(casesFor(`const f = () => 1;\n${cases}`, cases), ['uses it'], 'a helper that is gone');
+  assert.deepStrictEqual(casesFor(`setUp();\n${cases}`, cases), ['uses it', 'other'], 'a part that belonged to every case');
+  assert.deepStrictEqual(casesFor(`const f = () => 1;\n${cases}`, `// New.\nconst f = () =>  1; // The same.\n${cases.replace('b;', 'b; // Too.\n')}`), []);
+});
+
+test('R10.a: each case in a loop counts by itself, and the loop belongs to all of them', () => {
+  const page = (one, two, loop, f) => `const f = () => ${f};
+for (const how of ['up', 'down']) {
+  const to = ${loop};
+  test('one: ' + how, () => { ${one}; });
+
+  test('two: ' + how, () => { f(to); ${two}; });
+}
+if (process.env.X) { test('three', () => {}); }
+`;
+  const was = page(1, 1, 1, 1);
+  assert.deepStrictEqual(casesFor(was, page(2, 1, 1, 1)), ['one: .*']);
+  assert.deepStrictEqual(casesFor(was, page(1, 2, 1, 1)), ['two: .*']);
+  assert.deepStrictEqual(casesFor(was, page(1, 1, 2, 1)), ['one: .*', 'two: .*']);
+  assert.deepStrictEqual(casesFor(was, page(1, 1, 1, 2)), ['two: .*'], 'the second one uses the helper');
+});
+
+test('R10.a: a file is loaded and named by code, not by a text or a comment', () => {
+  // `join` and `load` stand apart, as above.
+  const refs = (code) => refsOf(code.replace(/join/g, 'path.join').replace(/load/g, `req${'uire'}`), 'test/x.test.js');
+  const none = { loads: [], names: [] };
+  assert.deepStrictEqual(refs("// load('./a.js') and join(__dirname, 'a.md')\nconst t = \"load('./b.js'); join(__dirname, 'b.md')\";"), none);
+  assert.deepStrictEqual(refs("const { a } = load('./a.js'), b = `${load('./b.js')}`;").loads, ['test/a.js', 'test/b.js']);
+  assert.deepStrictEqual(refs("const root = join(__dirname, 'in');\nconst g = (a = b(1), root) => join(root, 'x.md');"), { loads: [], names: ['test/in'] }, 'a parameter has the name');
+  assert.deepStrictEqual(refs("const root = join(__dirname, 'in');\nconst g = (root) => root;\njoin(root, 'x.md');").names, ['test/in', 'test/in/x.md'], 'a parameter elsewhere has the name');
+  assert.deepStrictEqual(refs("var root = b;\nvar root = join(__dirname, 'in');\njoin(root, 'x.md');").names, ['test/in'], 'two values');
+  assert.throws(() => refsOf('const a = (1;', 'test/x.test.js'), /test\/x\.test\.js cannot be read as JavaScript: line 1: .*; expected .*; remedy: node --check test\/x\.test\.js/);
 });
 
 test('R10.c: --list names each test and each case, and runs none', () => {
