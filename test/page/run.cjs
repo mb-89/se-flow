@@ -833,6 +833,28 @@ test('T26 the open ticket reads on a phone 412 px wide', async (b, fake) => {
   await phoneCheck(page, 'open ticket, all sections open');
 });
 
+test('R3.g: the settings say how often this page asked GitHub in the last hour, how many answers cost nothing, and what is left of the hour', async (b, fake) => {
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 360, height: 780 } });
+  await ready(page);
+  const line = async (kept) => {
+    await page.evaluate((x) => localStorage.setItem('se-flow.calls', x), JSON.stringify(kept));
+    await page.evaluate(() => { document.getElementById('menu').open = true; });
+    await page.click('#menu [data-action="settings"]');
+    const text = await page.textContent('#s-calls');
+    await page.click('#settings [data-action="close"]');
+    return text;
+  };
+  const CALLS = require('../../src/calls.js'), now = Date.now(), reset = now + 1800000;
+  const three = [{}, { conditional: true }, { conditional: true, unchanged: true }].reduce((m, c) => CALLS.add(m, c, now), []);
+  const core = { of: 'core', used: 567, left: 4433, reset }, graphql = { of: 'graphql', used: 9, left: 4991, reset };
+  assert(/^This page asked GitHub 3 times in the last hour; 1 answer cost nothing\. GitHub: 567 used, 4433 left until \d?\d:\d\d.*, for all that work with your sign-in\.$/.test(await line({ minutes: three, rates: { graphql, core } })), 'the counts, and the hour of REST');
+  eq(await line({ minutes: three, rates: { graphql } }), 'This page asked GitHub 3 times in the last hour; 1 answer cost nothing.', 'no word of REST yet');
+  eq(await line({ minutes: three, rates: { core: { ...core, reset: now - 1 } } }), 'This page asked GitHub 3 times in the last hour; 1 answer cost nothing.', 'an hour that is over says nothing');
+  eq(await line({ minutes: CALLS.add([], {}, now - 2 * CALLS.HOUR), rate: core }), 'This page counted no request to GitHub in the last hour.', 'no count, and the shape of before');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('T27 only se:wait-input and se:wait-output wait for the person, also between two label calls', async (b, fake) => {
   seedStates(fake);
   for (const [poll, fast] of [[150, false], [60000, true]]) {

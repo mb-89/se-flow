@@ -281,9 +281,9 @@ function startCockpit() {
     try {
       r = await fetch(api + path, { signal, method: o.method || 'GET', headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch (e) { throw lost(e); }
-    // The page's own count (src/calls.js), on this device: { minutes, rate }. It stands nowhere on the page.
-    const was = loadJson(KEY.calls, {});
-    store(KEY.calls, JSON.stringify({ minutes: CALLS.add(was.minutes || [], { conditional: !!o.etag, unchanged: r.status === 304 }), rate: CALLS.rateOf((h) => r.headers.get(h)) || was.rate }));
+    // The page's own count (src/calls.js), on this device: { minutes, rates: { core, graphql } }. The settings show it.
+    const was = loadJson(KEY.calls, {}), rate = CALLS.rateOf((h) => r.headers.get(h));
+    store(KEY.calls, JSON.stringify({ minutes: CALLS.add(was.minutes || [], { conditional: !!o.etag, unchanged: r.status === 304 }), rates: { ...was.rates, ...(rate && { [rate.of]: rate }) } }));
     if (r.status === 304) return { status: 304, etag: r.headers.get('ETag') || o.etag };
     if (!r.ok) {
       let msg = r.statusText;
@@ -3327,7 +3327,15 @@ function startCockpit() {
     sel.append(el('option', { value: '', text: 'The newest iteration' }), el('option', { value: 'all', text: 'All iterations' }));
     for (const n of iterations(null)) sel.append(el('option', { value: String(n), text: 'Iteration ' + n }));
     sel.value = load(KEY.iter) || '';
+    $('#s-calls').textContent = callsText();
     settings.showModal();
+  }
+  // What this page asked in the last hour, and what GitHub said last of its hour, which all that work with this sign-in share.
+  function callsText() {
+    const { minutes = [], rates: { core } = {} } = loadJson(KEY.calls, {}), { asked, unchanged } = CALLS.sum(minutes);
+    const said = asked ? `This page asked GitHub ${asked} time${asked === 1 ? '' : 's'} in the last hour${unchanged ? `; ${unchanged} answer${unchanged === 1 ? '' : 's'} cost nothing` : ''}.` : 'This page counted no request to GitHub in the last hour.';
+    const till = core && core.reset > Date.now() && new Date(core.reset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return till ? `${said} GitHub: ${core.used} used${core.left == null ? '' : `, ${core.left} left`} until ${till}, for all that work with your sign-in.` : said;
   }
   // The tokens in the settings: each by its last four characters, with the repositories it serves, and Remove.
   function drawTokens() {
