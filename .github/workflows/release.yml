@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # The Windows start and the consumers run only there; the green of check.yml says nothing.
+      - name: The full battery was green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh api "repos/${{ github.repository }}/actions/workflows/battery.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq .total_count)
+          if [ "$ok" = 0 ]; then echo "no green battery on ${{ github.sha }}; expected one; remedy: push this commit to the branch release, wait for battery.yml, and run this job again" >&2; exit 1; fi
       - name: Install Playwright for the page tests, and CUE for the contract
         run: |
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.49.1
