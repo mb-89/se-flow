@@ -56,7 +56,7 @@ function sender(e, x, typed) {
 // The rows of the session itself, in their order: { who: person | other | unknown | agent | tool | queue, text, at }. One message of the agent may stand in
 // several rows. Left out: what a subagent did, what the program wrote for itself, and the copy of another session.
 // How the result of a tool begins that the person refused with words of their own.
-const SPOKE = /the user said:/i;
+const SPOKE = /^\s*The user (?:doesn.t|does not|did not|didn.t) want\b|^\s*(?:Error: )?.{0,300}\bthe user said:/is;
 function talkOf(rows, session) {
   const out = [];
   for (const e of rows) {
@@ -68,7 +68,7 @@ function talkOf(rows, session) {
       if (m !== last) out.push(m);
       m.text = [m.text, ...content.filter((b) => b.type === 'text').map((b) => b.text)].filter(Boolean).join('\n');
       m.works = m.works || content.some((b) => b.type === 'tool_use');
-    } else if (e.type === 'user' && Array.isArray(content) && content.some((b) => b.type === 'tool_result')) out.push({ who: SPOKE.test(JSON.stringify(content.filter((b) => b.is_error))) ? 'unknown' : 'tool', text: JSON.stringify(content) });
+    } else if (e.type === 'user' && Array.isArray(content) && content.some((b) => b.type === 'tool_result')) out.push({ who: content.some((b) => SPOKE.test(textOf(b.content))) ? 'unknown' : 'tool', text: JSON.stringify(content) });
     else if (e.type === 'user' && !e.isMeta && !e.isCompactSummary) out.push({ who: sender(e, e, e.turnOrigin === 'human' && ['sdk', 'typed'].includes(e.promptSource)), text: textOf(content), at: e.timestamp });
     else if (e.type === 'attachment' && a.type === 'queued_command') out.push({ who: sender(e, a, a.commandMode === 'prompt' && a.humanTurn === true), text: textOf(a.prompt), at: e.timestamp });
     else if (e.type === 'queue-operation') out.push({ who: 'queue', op: e.operation, text: textOf(e.content) });

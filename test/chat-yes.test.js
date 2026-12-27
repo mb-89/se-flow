@@ -141,7 +141,7 @@ test('R5.ah: a word that waits in the queue takes the yes back, whatever else wa
 
 test('R5.ah: words that came with a refused call take the yes back, and a row of the queue hides no first part of a message', () => {
   const s = talk();
-  s.rows.push({ ...s.rows[1], uuid: 'x', message: { role: 'user', content: [{ type: 'tool_result', is_error: true, tool_use_id: 't', content: "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nno, stop" }] } });
+  s.rows.push({ ...s.rows[1], uuid: 'x', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nno, stop" }] } });
   refused(s, /no sure sign/);
   never(session().tool({ question: Q, marks: [MARK] }).agent('This is only a test.', { id: 'm9' }).queue('enqueue', 'x').queue('remove', 'x').agent(Q, { id: 'm9' }).person('yes 47'), 'two parts of one message');
 });
