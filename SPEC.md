@@ -219,7 +219,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   changed. The person's own answers stand among them as "Your action", and one that a session entered as "Entered by
   a session for you", each above the version that waited when it was given, by the times of the hand-ins; where no
   time tells, above the newest version it can belong to. A row opens to its date, event, author and the whole text. Each other table of a card shows one line for each row too, at every
-  width: a tap on a row opens it whole, the next one folds it, and only a row that is cut has the sign for it. What
+  width: a tap on a row opens it whole, the next one folds it, and only a row that is cut has the sign for it. On
+  a phone the folded row of a checklist shows its answer (Met) beside the ID, for a long question would hide it. What
   changed is a label of at most six words: a hand-in or a new issue whose new row has more is refused, and an old row
   stays. (UC5)
 - g. The person's answer is for the text it was given on. A line whose text has changed has no answer, in any view.

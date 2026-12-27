@@ -7260,6 +7260,37 @@ for (const [name, viewport] of [['a phone of 390 px', { width: 390, height: 844 
   });
 }
 
+test('R5.f: on a phone a folded row of a checklist shows its answer beside the ID; open, and on a wide page, each cell has its place; a mark elsewhere stops no tap', async (b, fake) => {
+  const long = 'Which of the many checks that somebody could name here would show to a person that it is done?';
+  const table = '<table><thead>' + row('th', ['ID', 'Question', 'Met', '!', 'Evidence']) + '</thead><tbody>' + row('td', ['O1', long, 'no', '', 'It is not there yet, for nobody has built it.']) + row('td', ['O2', long, '', '', 'x']) + '</tbody></table>';
+  const other = '<table><thead>' + row('th', ['ID', 'Choice', 'Why']) + '</thead><tbody>' + row('td', ['CH1', long, 'no']) + '</tbody></table>';
+  fake.add({ number: 1, title: 'CP9 Tables', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: BODY_X, body_html: H(2, 'For the person') + '<p>One.</p>' + H(2, 'Decisions') + table + other });
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: { width: 412, height: 915 }, touch: true });
+  await ready(page);
+  await openItem(page, 1);
+  await page.click('[data-section="Decisions"] > summary');
+  await page.waitForSelector('.row-sign');
+  // What stands beside the ID in the folded row, as it is drawn.
+  const beside = (id) => page.$$eval('.ticket tr', (all, x) => { const r = all.find((y) => y.cells[0].textContent.trim() === x), c = r.cells[0]; return [getComputedStyle(c, '::after').content, r.cells[2] ? getComputedStyle(r.cells[2]).display : '', r.getBoundingClientRect().height <= 40].join('|'); }, id);
+  eq(await beside('O1'), '"no"|none|true', 'the answer is there, once, in one line');
+  eq(await beside('O2'), 'none|none|true', 'an answer that is missing shows nothing');
+  eq((await beside('CH1')).split('|')[0], 'none', 'another table keeps the order of its cells');
+  // A text that is marked in another row.
+  const mark = (id) => page.$$eval('.ticket tr', (all, x) => { const r = all.find((y) => y.cells[0].textContent.trim() === x); getSelection().selectAllChildren(r.cells[1]); }, id);
+  await mark('CH1');
+  await page.$$eval('.ticket tr', (all) => all.find((y) => y.cells[0].textContent.trim() === 'O1').cells[1].click());
+  eq(await page.$eval('.ticket tr[data-open]', (r) => r.cells[0].textContent.trim() + ' ' + getComputedStyle(r.cells[0], '::after').content + ' ' + (getComputedStyle(r.cells[2]).display !== 'none')), 'O1 none true', 'it opens, and the answer stands in its cell');
+  await mark('O1');
+  await page.$$eval('.ticket tr', (all) => all.find((y) => y.cells[0].textContent.trim() === 'O1').cells[1].click());
+  eq(await page.$$eval('.ticket tr[data-open]', (all) => all.length), 1, 'a text marked in the row itself stays marked');
+  await page.evaluate(() => getSelection().removeAllRanges());
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/answer-412.png' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await drawn(page);
+  eq(await page.$$eval('.ticket tr', (all) => { const r = all.find((y) => y.cells[0].textContent.trim() === 'O2'); return getComputedStyle(r.cells[2]).display + ' ' + getComputedStyle(r.cells[0], '::after').content; }), 'table-cell none', 'a wide page has its columns');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
 test('R5.e: a table of a card that fits stays as it was, also with a path in it, and so do the names of the metadata', async (b, fake) => {
   const table = '<table><thead>' + row('th', ['File', 'Lines', 'Change']) + '</thead><tbody>' + row('td', ['src/page/cockpit.js', '120', 'Reads the list once']) + row('td', ['test/page/run.cjs', '88', 'Two tests']) + '</tbody></table>';
   fake.add({ number: 1, title: 'CP1 A table', body: '---\nestimate_min: 10\n---\nx', body_html: H(2, 'Decisions') + table, labels: ['se:package', 'se:iter-2', 'se:wait-input'] });
