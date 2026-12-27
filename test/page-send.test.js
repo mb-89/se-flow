@@ -20,12 +20,12 @@ const entries = makeEntries({ acts: [BLESS, SEND_BACK, PARK, UNPARK], load: () =
 
 async function world(t, issue = {}, ...more) {
   const g = await github(t, { number: 1, title: 'The title', labels: IN, body: 'A design.', ...issue }, ...more);
-  const w = { ...g, ...ports(['moved', 'answered', 'mayWrite', 'failed', 'say', 'save', 'drawSoon']), notes: [], stop: false };
+  const w = { ...g, ...ports(['moved', 'answered', 'mayWrite', 'failed', 'say', 'save', 'drawSoon']), notes: [], stop: false, lost: () => false, me: 'pat-person' };
   const at = () => g.fake.issues.get(1);
   w.entry = (act = 'bless', x = {}) => { const i = at(), tab = i.labels.includes('se:wait-output') ? 'output' : 'input'; return { id: 'a', at: 1, title: i.title, k: K, repo: 'acme/proj', number: 1, act, text: '', built: [], tab, sha: sha256(i.body), given: i.updated_at, ...x }; };
   // A restart: the entry goes through the storage of the browser.
   w.again = (e) => JSON.parse(JSON.stringify(e));
-  w.send = makeSend({ ...ASKS, gh: g.net.gh, paused: () => w.stop, note: (e, m) => { w.notes.push(m); Object.assign(e, m); }, entries, page: w.page });
+  w.send = makeSend({ ...ASKS, gh: g.net.gh, paused: () => w.stop, lost: async () => w.lost(), me: () => w.me, note: (e, m) => { w.notes.push(m); Object.assign(e, m); }, entries, page: w.page });
   w.did = () => w.log.splice(0);
   w.writes = () => g.net.calls.filter((c) => !c.startsWith('GET'));
   // One call of the answer is cut once.
@@ -218,4 +218,33 @@ test('R5.l: the same question asked again since is another one, also for an entr
   w.fake.change(1, (i) => { i.comments.push(w.fake.mkComment({ body: 'A word.' })); });
   assert.deepStrictEqual(await w.send(e), { ok: true });
   assert.ok(w.net.calls.some((c) => c.startsWith('GET issues/1/events')), 'a changed issue is asked for its events');
+});
+
+test('R5.l: a tab whose claim is taken writes nothing more, at each of its writes and after a fault, and says nothing: the other one ends the answer', async (t) => {
+  for (const [n, writes] of [[1, 0], [2, 0], [3, 1], [4, 2]]) {
+    const w = await world(t), e = w.entry();
+    let asked = 0;
+    w.lost = () => (asked += 1) >= n;
+    assert.deepStrictEqual(await w.send(e), { wait: true });
+    assert.deepStrictEqual([w.writes().length, w.did()], [writes, []], 'the ask ' + n);
+    assert.strictEqual(e.held, undefined, 'its row says nothing');
+  }
+  const w = await world(t);
+  w.cut(RECORD, { status: 422 });
+  let asked = 0;
+  w.lost = () => (asked += 1) > 2;
+  assert.deepStrictEqual([await w.send(w.entry()), w.did()], [{ wait: true }, []], 'a refusal that is no more its own');
+});
+
+test('R5.l: on an issue that has changed since the answer, the same record of the same person counts, also where the entry knows of no try', async (t) => {
+  const first = await world(t);
+  await first.send(first.entry());
+  const [words] = first.said();
+  for (const [name, login, body, me, want] of [['the same', 'pat-person', words, 'pat-person', 1], ['somebody else', 'someone', words, 'pat-person', 2], ['other words', 'pat-person', words + ' More.', 'pat-person', 2], ['nobody knows who asks', 'someone', words, null, 1]]) {
+    const w = await world(t), e = w.entry();
+    w.me = me;
+    w.fake.change(1, (i) => { i.comments.push(w.fake.mkComment({ body, user: { login, type: 'User' } })); });
+    assert.deepStrictEqual(await w.send(e), { ok: true });
+    assert.deepStrictEqual([w.said().length, w.labels()], [want, BLESSED], name);
+  }
 });

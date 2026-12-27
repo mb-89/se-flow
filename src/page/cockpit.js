@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (sending.js, with outbox.js, entries.js, send.js and results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (sending.js, with outbox.js, entries.js, claim.js, send.js and results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -2718,7 +2718,9 @@ function startCockpit() {
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
   const outbox = makeSending({
     acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text), db: stateDo,
-    lock: (how, f) => navigator.locks.request(KEY.outbox, how, f), within, now: () => Date.now(), pausedUntil: () => pausedUntil,
+    lock: navigator.locks ? (how, f) => navigator.locks.request(KEY.outbox, how, f) : null, me: () => me, now: () => Date.now(), pausedUntil: () => pausedUntil,
+    // Only a test asks for a shorter time.
+    claimMs: pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : undefined,
     gh, repoPath, nextLink, rateLimited, inSight: () => document.visibilityState === 'visible',
     // What the page does with an answer on its way, and with what became of it.
     page: {

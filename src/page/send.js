@@ -2,9 +2,10 @@
 // answer was given on, nothing is written, and no label is ever put back. The record goes first, then the labels, one by one, and before
 // each write the entry says what is on its way: so the next try, of any page, knows where to go on.
 //
-//   makeSend({ gh, repoPath, nextLink, rateLimited, paused, note, entries, page })
+//   makeSend({ gh, repoPath, nextLink, rateLimited, paused, lost, me, note, entries, page })
 //     gh(path, options), repoPath(repo), nextLink(link), rateLimited(error): how the page asks GitHub; an error has a status, -1: no network
-//     paused() -> whether GitHub has asked the page to wait; note(entry, more): of outbox.js; entries: planOf, waitState, hasRecord of entries.js
+//     paused() -> whether GitHub has asked the page to wait; lost(): of claim.js; me() -> who the person is on GitHub, or ''
+//     note(entry, more): of outbox.js; entries: planOf, waitState, hasRecord of entries.js
 //     page: what the page does with it:
 //       moved(k, repo, issue): the card is another one than the answer was given on; answered(k, record): its answer is written
 //       mayWrite(repo, yes): what a write told of the token; failed(error): GitHub refused, or was not there
@@ -22,14 +23,16 @@ const { canon, STATES } = require('./page-checks.js');
 // An answer that is thrown away: one sentence.
 const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
 
-function makeSend({ gh, repoPath, nextLink, rateLimited, paused, note, entries, page }) {
+const isRecord = (s) => s.path.endsWith('/comments'), sameWords = (c, words) => String(c.body).trim() === words.trim();
+
+function makeSend({ gh, repoPath, nextLink, rateLimited, paused, lost, me, note, entries, page }) {
   const { planOf, waitState, hasRecord } = entries;
-  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
-  // try: an earlier yes with the same words is another one.
-  async function isWritten(path, seen, words) {
+  // Whether a comment that `is` the record stands on the card since `seen`, GitHub's own time of the last change before the first
+  // try, or before the answer: an earlier yes with the same words is another one.
+  async function isWritten(path, seen, is) {
     for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
       const r = await gh(p, { short: true });
-      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
+      if (r.data.some((c) => c.created_at > seen && is(c))) return true;
       p = nextLink(r.link);
     }
     return false;
@@ -54,9 +57,10 @@ function makeSend({ gh, repoPath, nextLink, rateLimited, paused, note, entries, 
     if (paused()) return stays({ wait: true });
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
+      if (await lost()) return { wait: true };
       const now = read.data, nameOf = (l) => canon([l.name])[0];
       // GitHub may have taken the record, and then the card has one comment more.
-      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, e.words)) note(e, { sent: true });
+      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, (c) => sameWords(c, e.words))) note(e, { sent: true });
       const st = now.labels.map(nameOf).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
       // Where the card was put back to the person since, with the same text, that is another question. Only a card that has changed is asked.
@@ -72,17 +76,22 @@ function makeSend({ gh, repoPath, nextLink, rateLimited, paused, note, entries, 
       if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
       if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
       const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
+      // The card has changed since the person answered: another tab may have written this very record, without a word to this one.
+      const said = steps.find(isRecord);
+      if (said && !e.sent && e.given && now.updated_at !== e.given && await isWritten(path, e.given, (c) => sameWords(c, said.body.body) && (!me() || c.user.login === me()))) note(e, { sent: true });
       // The fixes for later issues go first: a refusal stops the bless with nothing written.
       if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
       for (const s of steps) {
-        const record = s.path.endsWith('/comments');
+        const record = isRecord(s);
         if (record && e.sent) continue;
+        if (await lost()) return { wait: true };
         note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
         await ACTS.perform([s], ask);
       }
       page.mayWrite(e.repo, true);
       return done();
     } catch (x) {
+      if (await lost()) return { wait: true };
       if (x.status === 403 && !rateLimited(x)) page.mayWrite(e.repo, false);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
       if (x.status === -1 || x.status === 401 || rateLimited(x)) { page.failed(x); return stays({ wait: true }); }

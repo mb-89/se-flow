@@ -19,13 +19,12 @@ const issue = (number, more) => ({ number, title: 'Issue ' + number, labels: IN,
 
 // A tab of the page: what cockpit.js does with the ports, as short as it gets. `moved`: the cards at their new place; `top`: the banner;
 // `lost`: the box "changed somewhere else"; `words`: what a card keeps.
-function tab(b, g, { within, lock = b.lock, gh = g.net.gh } = {}) {
+function tab(b, g, { claimMs, lock = b.lock, gh = g.net.gh } = {}) {
   const t = { top: { kind: '', text: '' }, moved: new Map(), lost: [], words: new Map(), stop: 0, draws: 0, lists: 0, eyes: true };
   const say = (text, kind = '') => { t.top = { kind, text }; };
   t.box = makeSending({
     ...ASKS, acts: [BLESS, SEND_BACK, PARK, UNPARK], load: () => b.load(OUTBOX), store: (text) => b.store(OUTBOX, text), db: b.db, gh,
-    lock: (o, f) => { if (!lock) throw new TypeError('no locks'); return lock(OUTBOX, o, f); },
-    within: within || (async (ms, f) => f(new AbortController().signal)), now: Date.now, pausedUntil: () => t.stop, inSight: () => t.eyes,
+    lock: lock && ((o, f) => lock(OUTBOX, o, f)), claimMs, me: () => 'pat-person', now: Date.now, pausedUntil: () => t.stop, inSight: () => t.eyes,
     page: {
       hides: (k, id) => t.moved.get(k) === id, unmove: (k, id) => { if (t.moved.get(k) === id) t.moved.delete(k); },
       unmoveAll: (keep) => { const n = t.moved.size; for (const [k, id] of [...t.moved]) if (!keep(id)) t.moved.delete(k); return t.moved.size < n; },
@@ -185,10 +184,8 @@ test('R5.l: an answer that another tab has sent, and that the storage holds all 
 
 test('R5.l: a tab that the phone has stopped holds the lock: the next one goes on after a while; so does a browser with no locks', async (t) => {
   const b = browser(), g = await github(t, issue(1), issue(2));
-  b.lock(OUTBOX, { signal: new AbortController().signal }, () => new Promise(() => {}));
-  const waits = [], soon = async (ms, f) => { waits.push(ms); const c = new AbortController(), x = setTimeout(() => c.abort(), 10); try { return await f(c.signal); } finally { clearTimeout(x); } };
-  assert.deepStrictEqual(await tab(b, g, { within: soon }).give(1), { ok: true });
-  assert.strictEqual(waits[0], 30000);
+  b.lock(OUTBOX, {}, () => new Promise(() => {})).catch(() => {}); // its lock is taken away in the end
+  assert.deepStrictEqual(await tab(b, g, { claimMs: 60 }).give(1), { ok: true });
   assert.deepStrictEqual(await tab(browser(), g, { lock: null }).give(2), { ok: true });
   assert.strictEqual(records(g, 1, 2), '1,1');
 });

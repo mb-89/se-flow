@@ -13,25 +13,27 @@ function browser({ room = Infinity } = {}) {
     const p = last.then(async () => {
       if (b.noDb) throw new Error('no database');
       const asks = [], copy = (x) => (x === undefined ? x : structuredClone(x));
-      const r = act({ get: (k) => { const g = {}; asks.push(() => { g.result = copy(b.data.get(k)); if (g.onsuccess) g.onsuccess(); }); return g; }, put: (v, k) => { if (mode !== 'readwrite') throw new Error('read only'); b.data.set(k, copy(v)); } });
+      const r = act({ get: (k) => { const g = {}; asks.push(() => { g.result = copy(b.data.get(k)); if (g.onsuccess) g.onsuccess(); }); return g; }, put: (v, k) => { if (mode !== 'readwrite') throw new Error('read only'); b.data.set(k, copy(v)); }, delete: (k) => { b.data.delete(k); } });
       for (const f of asks) { await null; f(); }
       return r && r.result;
     });
     last = p.catch(() => {});
     return p;
   };
-  // One tab at a time, as navigator.locks; with a stopped tab the wait ends by the signal.
-  let held = Promise.resolve();
-  b.lock = (name, { signal }, f) => {
-    const before = held;
-    let open;
-    held = new Promise((ok) => { open = ok; });
-    return new Promise((ok, no) => {
-      let on = false;
-      signal.addEventListener('abort', () => { if (!on) { before.then(open); no(signal.reason); } });
-      before.then(() => { if (signal.aborted) return; on = true; Promise.resolve().then(f).then(ok, no).finally(open); });
-    });
-  };
+  // As navigator.locks: one holder at a time, the others in their order; a signal ends a wait, and `steal` takes the lock from its holder,
+  // whose work goes on. b.close(): the tab that holds it is closed.
+  let holder = null;
+  const queue = [], next = () => { if (!holder && queue.length) start(queue.shift()); };
+  const over = (q) => { if (holder === q) { holder = null; next(); } };
+  function start(q) { holder = q; Promise.resolve().then(q.f).then(q.ok, q.no).finally(() => over(q)); }
+  b.lock = (name, { signal, steal }, f) => new Promise((ok, no) => {
+    const q = { f, ok, no };
+    if (steal) { if (holder) holder.no(new Error('the lock was stolen')); start(q); return; }
+    queue.push(q);
+    if (signal) signal.addEventListener('abort', () => { const i = queue.indexOf(q); if (i >= 0) { queue.splice(i, 1); no(signal.reason); } });
+    next();
+  });
+  b.close = () => { if (holder) over(holder); };
   return b;
 }
 

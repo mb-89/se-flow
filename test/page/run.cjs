@@ -4260,6 +4260,166 @@ for (const how of ['before', 'after', 'body', 'hang', 'silence']) {
   }
 }
 
+// Two tabs and one answer (SPEC R5.l). CLAIM: how long a tab that gives no sign keeps the answer that it sends, here in ms.
+const CLAIM = 900, CLAIMS = (fake) => hashOf(fake, 0) + '&claim=' + CLAIM + '&giveup=2500&poll=60000&show=60000&view=queues';
+const noLocks = () => Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined });
+const HOW = [['with locks', cutter], ['without locks, as a page from the disk', '(' + cutter + ')(); (' + noLocks + ')();']];
+const lookNow = (p) => p.evaluate(() => window.dispatchEvent(new Event('online')));
+async function claimTabs(b, fake, init, more = 1) {
+  const { page: one, ctx } = await inList(b, fake, { init: typeof init === 'string' ? { content: init } : init, hash: CLAIMS(fake) }, [1, 2]);
+  const rest = [];
+  for (let n = 0; n < more; n += 1) { const p = await ctx.newPage(); await p.goto(one.url()); await ready(p); rest.push(p); }
+  return { one, ctx, two: rest[0], three: rest[1], all: [one, ...rest] };
+}
+const recordsOn = (fake, n) => fake.issues.get(n).comments.filter((c) => /se:answer/.test(c.body)).length;
+const posts = (fake, n) => fake.log.filter((r) => r.method === 'POST' && r.path.endsWith('/issues/' + n + '/comments')).length;
+// The move is whole, with one record that was sent once, and no tab says anything of it.
+async function sentOnce(fake, tabs, n = 1) {
+  await until(() => fake.issues.get(n).labels.join() === IS_BLESSED, 8000, 'the move is whole').catch((e) => { throw new Error(e.message + ': ' + fake.issues.get(n).labels.join()); });
+  await until(async () => !(await stored(tabs[0], 'se-flow.outbox')).length, 8000, 'nothing waits any more');
+  await tabs[0].waitForTimeout(600);
+  eq(posts(fake, n) + ' ' + recordsOn(fake, n), '1 1', 'one record, sent once');
+  for (const p of tabs) { eq(await p.isVisible('#lost'), false, 'no tab says that it was not sent'); eq((await stored(p, 'se-flow.outbox')).length, 0, 'and it stays out'); }
+}
+for (const [how, init] of HOW) {
+  test('R5.l: two tabs, and the one that sends is slow, for longer than a dead tab keeps an answer: the others leave it alone: ' + how, async (b, fake) => {
+    const { one, two, three, all } = await claimTabs(b, fake, init, 2);
+    // Its read, its record and its label are slow.
+    fake.delayFn = (r) => (/\/issues\/1(\/comments|\/labels)?$/.test(r.path) ? CLAIM * 1.6 : 0);
+    await one.click(act(1, 'bless'));
+    for (const p of [two, three]) await lookNow(p);
+    await sentOnce(fake, all);
+  });
+
+  test('R5.l: two tabs, and the one that sends is closed while its record is on its way: another one ends the answer: ' + how, async (b, fake) => {
+    for (const cut of ['silence', 'hang']) {        // GitHub never got the record; GitHub has it
+      fake.issues.clear(); fake.log.length = 0;
+      const { one, two, three, ctx } = await claimTabs(b, fake, init, 2);
+      await one.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the record'], how: cut });
+      await one.click(act(1, 'bless'));
+      await until(() => one.evaluate(() => window.cutBy > 0), 5000, cut + ': on its way');
+      if (cut === 'hang') await until(() => recordsOn(fake, 1) === 1, 5000, 'GitHub has it');
+      const t = Date.now();
+      await Promise.all([one.close(), lookNow(two), lookNow(three)]);
+      await sentOnce(fake, [two, three]);
+      assert(Date.now() - t < CLAIM + 3000, cut + ': it took ' + (Date.now() - t));
+      await ctx.close();
+    }
+  });
+
+  test('R5.l: two tabs, and the one that sends is loaded again in the middle, at each of its calls: the answer goes out once: ' + how, async (b, fake) => {
+    for (const [name, c] of Object.entries(CALLS_OF_ANSWER)) {
+      fake.issues.clear(); fake.log.length = 0;
+      const { one, all, ctx } = await claimTabs(b, fake, init);
+      await one.evaluate((x) => { window.cut = x; }, { ...c, how: 'hang' });
+      await one.click(act(1, 'bless'));
+      await until(() => one.evaluate(() => window.cutBy > 0), 5000, name + ': on its way');
+      if (name === 'the record') await until(() => recordsOn(fake, 1) === 1, 5000, 'GitHub has it');
+      await one.reload();
+      await sentOnce(fake, all);
+      await ctx.close();
+    }
+  });
+
+  test('R5.l: two tabs, and the phone stops the one that sends: another one ends the answer, and the first one, back again, writes nothing more: ' + how, async (b, fake) => {
+    for (const [name, c] of Object.entries(CALLS_OF_ANSWER)) {
+      fake.issues.clear(); fake.log.length = 0;
+      const { one, two, ctx } = await claimTabs(b, fake, init);
+      // The browser stops the first tab at this call, in the middle of its work: it holds what it holds.
+      const cdp = await ctx.newCDPSession(one);
+      await cdp.send('Debugger.enable');
+      await one.evaluate((x) => { const { fetch } = window; let once = true; window.fetch = (u, o = {}) => { if (once && (o.method || 'GET') === x.method && new RegExp(x.path).test(new URL(u).pathname) && (x.method !== 'GET' || /full/.test(o.headers.Accept))) { once = false; debugger; } return fetch(u, o); }; }, c); // eslint-disable-line no-debugger
+      const stopped = new Promise((ok) => cdp.once('Debugger.paused', ok));
+      one.click(act(1, 'bless')).catch(() => {});
+      await stopped;
+      const before = posts(fake, 1);
+      await lookNow(two);
+      await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 8000, name + ': the other tab ends it');
+      await until(async () => !(await stored(two, 'se-flow.outbox')).length, 5000, name + ': it is over');
+      eq(posts(fake, 1), 1, name + ': one record, ' + before + ' of them from the first tab');
+      // The worker has the issue since.
+      fake.change(1, (i) => { i.labels = ['se:package', 'se:iter-2', 'se:build']; });
+      // The next answer does not wait for the stopped tab again.
+      await two.click(act(2, 'bless'));
+      await until(() => fake.issues.get(2).labels.join() === IS_BLESSED, CLAIM + 3000, name + ': the next answer');
+      await cdp.send('Debugger.resume');
+      await cdp.send('Debugger.disable');
+      await one.waitForTimeout(600);
+      await lookNow(one);
+      await until(async () => !(await items(one, 'waiting')).includes(1), 5000, name + ': the first tab knows it');
+      await one.waitForTimeout(300);
+      // The call at which it was stopped was asked for already: only that one may still go out.
+      eq(posts(fake, 1), name === 'the record' ? 2 : 1, name + ': the first tab writes no record of its own');
+      eq(fake.issues.get(1).labels.join(), name === 'the new label' ? 'se:package,se:iter-2,se:build,se:input-blessed' : 'se:package,se:iter-2,se:build', name + ': nor a label');
+      eq(await one.isVisible('#lost'), false, name + ': and says nothing');
+      eq((await stored(one, 'se-flow.outbox')).length, 0, name + ': nothing waits');
+      await ctx.close();
+    }
+  });
+
+  test('R5.l: two tabs, the network of the one that sends goes after the record and before the label, and it stays open: the other one ends the move: ' + how, async (b, fake) => {
+    const { one, two, all } = await claimTabs(b, fake, init);
+    await one.evaluate((x) => { window.cut = x; }, { method: '(GET|POST)', path: '/labels$', how: 'before' });
+    await one.evaluate(() => { const { fetch } = window; let off = false; window.fetch = (u, o = {}) => { off = off || (o.method === 'POST' && /labels$/.test(u)); return off && !window.back ? Promise.reject(new TypeError('Failed to fetch')) : fetch(u, o); }; });
+    await one.click(act(1, 'bless'));
+    await until(async () => recordsOn(fake, 1) === 1 && (await one.textContent('#banner')).includes('No connection'), 5000, 'half way');
+    await Promise.all([lookNow(two), lookNow(one)]);
+    await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 8000, 'the move is whole');
+    await one.evaluate(() => { window.back = true; window.cut = null; });
+    await lookNow(one);
+    await sentOnce(fake, all);
+  });
+}
+
+test('R5.l: two tabs without locks that look in the same moment: each answer goes out once, and none waits for a tab that is gone for long', async (b, fake) => {
+  const { one, two, three, all, ctx } = await claimTabs(b, fake, HOW[1][1], 2);
+  await ctx.setOffline(true);
+  await one.click(act(1, 'bless'));
+  await two.evaluate((q) => document.querySelector(q).click(), act(2, 'bless')).catch(() => {});
+  await until(async () => (await stored(one, 'se-flow.outbox')).length > 0, 5000, 'kept');
+  fake.delayMs = 40;
+  await ctx.setOffline(false);
+  await Promise.all([one, two, three].map(lookNow));
+  await sentOnce(fake, all);
+  eq(posts(fake, 2), recordsOn(fake, 2), 'none twice');
+});
+
+test('R5.l: two tabs, and a browser that refuses its locks or its database: the answer goes out, once, and soon', async (b, fake) => {
+  const noDb = () => { indexedDB.open = () => { throw new DOMException('no', 'InvalidStateError'); }; };
+  const noLock = () => { navigator.locks.request = () => Promise.reject(new DOMException('no', 'SecurityError')); };
+  for (const [name, off] of [['no lock', [noLock]], ['no database', [noDb]], ['neither', [noLock, noDb]]]) {
+    fake.issues.clear(); fake.log.length = 0;
+    const { one, two, all, ctx } = await claimTabs(b, fake, off.map((f) => '(' + f + ')();').join(' '));
+    const t = Date.now();
+    await one.click(act(1, 'bless'));
+    await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 5000, name + ': it is out');
+    assert(Date.now() - t < CLAIM + 1000, name + ': it took ' + (Date.now() - t));
+    await lookNow(two);
+    await sentOnce(fake, all);
+    await ctx.close();
+  }
+});
+
+test('R5.l: before a tab writes the record it looks whether the same person has given it already since: by its text and who wrote it', async (b, fake) => {
+  for (const [name, by, more, want] of [['the same person', 'pat-person', '', 1], ['somebody else', 'someone', '', 2], ['other words', 'pat-person', ' And more.', 2]]) {
+    fake.issues.clear(); fake.log.length = 0;
+    const { one, ctx } = await claimTabs(b, fake, cutter, 0);
+    let words = null;
+    await one.route('**/issues/1/comments', (r) => { if (r.request().method() !== 'POST') return r.continue(); words = words || r.request().postDataJSON().body; return r.abort(); });
+    await one.click(act(1, 'bless'));
+    await until(async () => words && (await one.textContent('#banner')).includes('No connection'), 5000, name + ': kept');
+    // What the first try told the outbox is lost: another tab had read the entry before.
+    const url = await inStore(one, () => localStorage.setItem('se-flow.outbox', JSON.stringify(JSON.parse(localStorage.getItem('se-flow.outbox')).map(({ words: w, had, seen, sent, held, ...e }) => e))));
+    await one.unroute('**/issues/1/comments');
+    fake.change(1, (i) => { i.comments.push(fake.mkComment({ body: words + more, user: { login: by, type: 'User' } })); });
+    await one.goto(url);
+    await until(() => fake.issues.get(1).labels.join() === IS_BLESSED, 8000, name + ': the move is whole');
+    await until(async () => !(await stored(one, 'se-flow.outbox')).length, 5000, name + ': over');
+    eq(recordsOn(fake, 1), want, name);
+    await ctx.close();
+  }
+});
+
 test('R5.l: a call that hangs holds up the answer behind it only for a moment, with no word from the browser', async (b, fake) => {
   const { page } = await inList(b, fake, { init: cutter, hash: hashOf(fake, 0) + GIVE_UP + '&poll=200&show=60000&view=queues' }, [1, 2]);
   await page.evaluate((x) => { window.cut = x; }, { ...CALLS_OF_ANSWER['the old label'], how: 'hang' });
