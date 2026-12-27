@@ -57,15 +57,16 @@ Bottom line: you get choices to make, and no results to confirm.
 **How much is there today?** Counted on 27 December with `count.cjs`, after the clean-up of that day (about 125 waited in SE that morning).
 
 - Issues that wait for you: SE 25; se-flow 2.
-- Would still come: they ask you to choose: SE 7, with 9 questions; se-flow 2, with 3 questions.
+- Would still come: SE 11 (7 designs with 9 questions, 4 results); se-flow 2, with 3 questions.
 - Would not come: SE 1; se-flow 0.
-- An agent must read it first: SE 13; se-flow 0.
+- An agent must read it first: SE 9; se-flow 0.
 - Parked: you wake them yourself: SE 4; se-flow 0.
 
-- "Would still come" is the most it can be. Some of those questions may be answered already.
-- SE: #3030 #2985 #2717 #2712 #2627 #2618 #2541 come. #2564 goes to a worker first, and asks you something too. Parked are #2512 #2503 #2490 #2475.
-- That count is older than one rule: where a session said yes to the design without your word, the result comes to you. So #2914 and #2543 come too, which makes 9 at least; #2918 and #2904 are to be looked at.
-- The 13 of SE: six designs that ask nothing (#3029 #2906 #2834 #2634 #2622 #2559). Three with the mark "with a person" and no question (#2903 #2610 #2560). Four green results whose worker did something in another way than the design (#2918 #2914 #2904 #2543).
+- Some of those questions may be answered already: then fewer come. Some that an agent reads first may come too.
+- SE, designs that ask you to choose: #3030 #2985 #2717 #2712 #2627 #2618 #2541. #2564 goes to a worker first, and asks you something too.
+- SE, results whose design a session blessed without your word: #2918 #2914 #2904 #2543. They come to you once, see "A yes that you never gave".
+- SE, an agent reads first: six designs that ask nothing (#3029 #2906 #2834 #2634 #2622 #2559), and three with the mark "with a person" and no question (#2903 #2610 #2560). By the trial below, #2622 comes to you.
+- SE, parked: #2512 #2503 #2490 #2475.
 - se-flow: #47 and #48.
 
 **What you would then no longer see.** This is the price. You would no longer see a result before it goes in when it is built as you blessed it, also where it changes a page, a command or a text. You would not see that a worker solved a conflict, chose a limit or a name, or wrote a message in other words. You would not hear of a check that is red, nor how often. After a "no" of the second agent, nobody asks you. If that agent is wrong, you notice it only in use. You could still find each of these: in the list "Went in without you", on the closed issue (what changed, who read it, why it needed no judgement), in the retro, in the release issue, which has your yes and names each change that one can see, and in Git.
@@ -128,6 +129,7 @@ On 23 December you asked whether agents could start issues that are not controve
 - The promise holds. Such a result comes to you, whatever a reader says. Only you can take the promise back.
 - The record says `by: session`. A yes with your own words about this very issue counts as yours.
 - Today the tool breaks the promise where nobody sees the change: `judge()` accepts such a result by the rule (`src/merge.js`, line 120, and a test in `test/merge.test.js`). That must change too.
+- Nothing fell through that hole so far. The integrator looked at the 27 issues of SE that were closed since 23 December. In 9 a session entered the yes to the design, each with your words, and each of these results has a yes with your words too. In se-flow the rule lets nothing through.
 
 ### The measure tried on three issues of SE
 
@@ -135,7 +137,7 @@ The integrator gave me these in short; I have not read them whole.
 
 - **#2543, completion in the editor.** Four small choices, four small departures, and a crash repaired. Nothing to judge. It comes to you once all the same, for the promise.
 - **#2914, the text that each agent reads.** Another heading and other words: nothing to judge. But DV3 adds to a rule that all your agents follow. Your design did not say it, so it comes to you, with this one point and not with all five.
-- **#2622, a project names its SE version.** It asks nothing, and names your decision DEC-4e. At first look it could start. But I read DEC-4e in SE (`ch5/i2/records.md`): a project "keeps an answers file". The design takes the answers from the documents, not from a stored file (CH1). So it leaves your decision, and comes to you with that point. The rest follows DEC-4e, but for a draft that is made where an answer is missing.
+- **#2622, a project names its SE version.** It asks nothing, and names your decision DEC-4e. At first look it could start. But I read DEC-4e in SE (`ch5/i2/records.md`): a project "keeps an answers file". The design takes the answers from the documents, not from a stored file (CH1). The issue names DEC-4e and leaves the answers file out. Its Overview says that such a file "is not needed", and never that this replaces a part of your decision. So it comes to you with that one question. The rest follows DEC-4e, but for a draft that is made where an answer is missing.
 
 What follows for the reader: a design that names your decision does not always keep it. The reader opens the decision, quotes your word, and names each thing that you would notice and that the word does not cover. One such thing is enough, and the issue comes to you with that point alone.
 
