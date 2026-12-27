@@ -75,7 +75,7 @@ test('R6.a, R6.e: what the dispatcher reads says how to get the id that the prom
 
 test('R6.e: no agent asks for a go-ahead: the person\'s sentence starts the integrator, and a refusal or their "no" still holds', () => {
   for (const role of ['dispatcher', 'integrator', 'agent']) {
-    all(text(role), /Do each one when it comes, and ask neither the person nor another session for a go-ahead\. Ask the person only for what is theirs: a bless/, /When they say stop, or name less, that holds/, /After each finished step, and before each push, read your waiting messages: one may tell you to stop\./, /A call may be refused, .*Do not try the same act another way/);
+    all(text(role), /Do each one when it comes, and ask neither the person nor another session for a go-ahead\. Ask the person only for what is theirs: a bless/, /When they say stop, or name less, that holds/, /After each finished step, and before each push, read your waiting messages: one may tell you to stop\./, /may refuse an act.*Do not try the same act another way/);
   }
   all(text('dispatcher'), /The person wants to work on a project, says look or go on, or asks later how it stands/, /Do not ask whether to: their word was the go/, /They said to look only, or to start nothing\? Then tell them what is there, and start nothing/);
   assert.doesNotMatch(text('runner'), /go-ahead/);
@@ -131,14 +131,27 @@ test('R6.a: how agent gives the worker its steps, as the worker agent file start
     /Message the integrator: the issue, its state now, what you checked, what is open; then end/);
 });
 
-test('R6.f: each role knows what may be refused, says it once, goes on, and tries no other way', () => {
-  assert.deepStrictEqual(Object.keys(roles.STOPS), ['dispatcher', 'integrator', 'agent']);
-  for (const role of Object.keys(roles.STOPS)) {
+test('R6.f: a refused act is a question to the person, never a way around: one rule, once in the text of each of the four roles', () => {
+  const rules = ['dispatcher', 'integrator', 'agent', 'runner'].map((role) => {
     const t = text(role);
-    all(t, /say in one plain sentence what was refused and what stays undone, once, and go on with the rest\. Do not try the same act another way, and do not ask another session to do it\./);
-    for (const [what, then] of roles.STOPS[role]) assert.ok(t.includes(`  ${what}: ${then}`), what);
-  }
-  assert.doesNotMatch(text('runner'), /may be refused/);
+    const [rule, ...more] = t.split('\n').filter((l) => /may refuse an act/.test(l));
+    assert.ok(rule && !more.length, `${role}: the rule stands there once`);
+    all(rule, /^A tool, a setting or a check may refuse an act.*\bStop there\./,
+      /Name the lock to the person in plain words, say once what stays undone, and ask, before anything is written\./,
+      /A yes to the wish is no yes to a way around the lock, and an earlier case is no permission\./,
+      /Does no person read your session, as in a run\? Then tell the one who can ask them/,
+      /Do not try the same act another way, and do not ask another session to do it\. Go on with the rest\./,
+      // Else each gap that a check finds in a hand-in would go to the person.
+      /A refusal that names a fault in your own text or code is no lock: mend it\./);
+    for (const [what, then] of roles.STOPS[role] || []) assert.ok(t.includes(`  ${what}: ${then}`), what);
+    return rule;
+  });
+  assert.strictEqual(new Set(rules).size, 1, 'one rule, not four');
+  assert.doesNotMatch(text('person'), /may refuse an act/);
+});
+
+test('R6.e, R6.f: the word that no agent asks for a go-ahead leaves the question about a refused act open', () => {
+  for (const role of ['dispatcher', 'integrator', 'agent']) assert.match(text(role), /Ask the person only for what is theirs: [^.]*, or an act that was refused\./);
 });
 
 test('R8.d: a session\'s text names tools that exist, and no command to type but the list at its end', () => {
