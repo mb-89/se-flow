@@ -134,9 +134,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   adds or changes counts. An invented value and code stop nothing. The title of a new issue, a find, an answer and the
   evidence of a second look are such texts too. In a comment that a command writes, a … stands in its place. (UC4)
   - What the person reads. The worker's text says how to write it, for one person on a phone who did not follow the
-    work. The Overview opens with what it is, what changes for them and what they decide; so does the Implementation. What
+    work: one screen, 80 to 120 words, questions and choices included. The Overview opens with what it is, what changes for them and what they decide; so does the Implementation. What
     only the builder needs stands apart, under `For the builder`. `check` warns the agent where the opening is not there,
-    and of a commit, a path or a long sentence in the opening, a question or a choice (the setting `voice`). A warning
+    of more than one screen, and of a commit, a path or a long sentence in it (the setting `voice`). A warning
     refuses nothing. (UC4, UC5)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a
@@ -146,7 +146,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   nothing had to change, and the card says so. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
-  question with no options is refused. A choice that the person would notice is a row of its own (`Choices`), with the
+  question with no options is refused. A choice that the person could well want otherwise is a row of its own (`Choices`), with the
   other option. Any other choice is a point under `For the builder`, where the builder and the second reader find it. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
   keeps each point, or a row of Choices or Deviations names what became of it (a choice, or a point that the
   card had before: or a point under `For the builder`); else it is refused, and the refusal

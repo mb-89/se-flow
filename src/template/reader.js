@@ -7,47 +7,47 @@
 const B = require('../body.js');
 const { opening: [IS, CHANGES, DECIDE], builder: NOTES } = require('./work-item.js');
 
+// One screen of a phone.
+const SCREEN = 120;
 const TEXT = `## What the person reads
 
-One person reads this on a phone. They did not follow the work, and they decide from these words alone: the title, the opening of the
-Overview, each question under \`### Open points\` and each row of \`### Choices\`. Write these last, and for them. All the rest is
-for agents, the tables of questions (O1, D1, M1) too: what the person must know of a row stands in the opening as well.
+**All of it fits on one screen of a phone: 80 to ${SCREEN} words, questions and choices included.** One person reads it who did not
+follow the work, and says yes or no from these words alone: the title, the opening of the Overview, each question under \`### Open points\`
+and each row of \`### Choices\`. More words only where each further question is truly theirs. Write it last, then cut it. All the rest is for
+agents, the tables of questions (O1, D1, M1) too, and may be as long as the builder needs.
 
 The Overview opens with three short paragraphs, before the line \`Outcome:\`:
 
-- \`**${IS}**\` The thing, and what it is good for, as you would tell it to somebody who never heard of it.
-- \`**${CHANGES}**\` What they will see, do or lose that is not so today, as a list. First where it does less than they
-  asked for, or something else. Then what they meet on a usual day. More than five points are a sign of rare cases: those are for the builder.
-- \`**${DECIDE}**\` What their yes does: it starts the build, puts the result in, or closes the issue. Then how many questions and choices follow, and which
-  one matters most, but not what they say: they stand right below, and nobody reads a thing twice. A question waits for its own answer; a choice is
-  accepted with the yes, or sent back on its line. None? "Nothing else to decide." Is the yes itself the only question, such as to close the issue? Then
-  it is no row.
+- \`**${IS}**\` One or two sentences: the thing, and what it is good for, as you would tell it to somebody who never heard of it.
+- \`**${CHANGES}**\` At most three points, one line each: what they will meet on a usual day that is not so today. What they
+  asked for and do not get yet is one of them: "Not yet: ...; it comes next." So is what would make them angry to learn only later: a loss, a price, a risk that stays.
+- \`**${DECIDE}**\` What their yes does in this very issue: does it start a build, and does the result come to them again? Is all of it built, and the yes puts
+  it in? Does it close the issue? Then "Nothing else to decide.", or how many questions follow below.
 
-Then:
+What gets a row of its own, for they must answer it:
 
-- Ask only what they alone can judge: what they want, what they would notice, what they pay or risk. The rest you decide. A question whose answer changes nothing yet
-  is asked later. A price is money or time, no count of tokens.
-- A question or a row is understood with nothing else open: what happens today, and what each option brings them, in their life and not in the code. Where a
-  cell must name a file ("Why not you"), the other cells say it in their words.
-- A row of \`### Choices\` stands there only where they would notice the difference, or could want the other option. Would they say
-  "What does this mean?" or "I do not care"? Then it is no row: write it as a point of the list \`### ${NOTES}\` in the same
-  chapter, with the other option and why. The builder and the second reader read it there. Two rows on one matter are one row,
-  and more than three rows are a sign that some are not theirs.
-- What they answered already is settled: do it, ask it no more, and make no row of it. A question of the issue as you got it that is settled, or was
-  never theirs to judge, goes to \`### ${NOTES}\`. You do less than they asked for, or had to guess what a short answer means? That is a
-  row: what they said, and what they get now.
-- A point that somebody else must act on (\`mechanism\`, \`access\`, \`design\`) stays an open point: the integrator finds it there.
-- You want something of them, or name a risk? Say what they do, when, and how long it takes; or what happens then, and where they see it.
-  Never ask them to remember or to watch something: that is work for an agent. A number that costs them stands there, such as how often they are asked.
-- None of this in what they read: commits, branches, files, names in the code, tests; the number of another issue without what it is; what was
-  tried, who said yes when, and how careful you were. It goes under \`### ${NOTES}\`, or away.
-- Say each fact once. Short sentences, everyday words, and no "it" where two things could be meant. A word that only this project knows
-  gets its meaning, or goes.
+- A question that only they can judge: what they want, what they pay or risk. One sentence for each cell: what happens today, what each answer brings
+  them in their life and not in the code, and your proposal. Not: a question whose answer changes nothing yet, and not the yes itself, such as whether to close the issue.
+- A choice of yours that they could well want otherwise. Few issues have one.
+- No row: what they answered already, also in a short answer that you had to read in one way (do it); what comes later (a line of "${CHANGES}"); and
+  each choice of which they would say "What does this mean?" or "I do not care". Such a choice, and a question of the old text that is settled or was
+  never theirs, is a point of the list \`### ${NOTES}\` in the same chapter, with the other option and why. The builder and the second reader read it there.
+- A point that somebody else must act on (\`mechanism\`, \`access\`, \`design\`) stays an open point: the integrator finds it there. Only the cell "Why not you" names the file.
 
-A row that failed: "Merge one fixed commit, 8430be4f: b8cdf1c99 with the two repairs for Windows". The person asked: "What does
-this mean?" It is a point under \`### ${NOTES}\`. A row from the same issue that they can judge: "For now you say yes to a release in a terminal
-that you opened yourself, and not in the chat" instead of "A yes in the chat, as you asked", because "today a version with red tests could
-get out that way".
+How it reads:
+
+- Short is not smooth. Each sentence is true as it stands: a promise with an exception names the exception ("unless SE is down"), or promises less. You read
+  their words in one way, and another way is possible? Half a line says so: "I read your answer as ...". A question that you leave for later is not
+  settled: "Not yet: ...; you are asked then."
+- One matter stands in one place. What a row says, the opening does not say.
+- Short sentences and everyday words. A word that only this project knows gets its meaning, or goes. A price is money or time; where nobody
+  knows how much, say what for: "each result costs one more agent that reads it".
+- None of this: commits, branches, files, names in the code, tests, the number of another issue without what it is; what was tried, who said yes
+  when, how careful you were; what they shall remember or watch: see that an agent or the tool does it. Can none, it is one of the three points, with what goes wrong else.
+
+A row that failed: "Merge one fixed commit, 8430be4f: b8cdf1c99 with the two repairs for Windows". The person asked: "What does this mean?" It is a
+point under \`### ${NOTES}\`. An opening that holds, of an issue on a page: "**${IS}** The list of your issues gets a search field. **${CHANGES}** You type a word
+and see only the issues that have it. Not yet: a search over several projects; it comes next. **${DECIDE}** Your yes starts the build. Nothing else to decide."
 
 In a build the Implementation opens the same way, with the result: what is there now, where it differs from what they said yes to, and what
 they decide.
@@ -101,6 +101,8 @@ function warnings(body) {
     const long = sentences(text).filter((s) => s.split(/\s+/).length > LONG);
     if (long.length) out.push(`${where} has ${long.length} sentence(s) of more than ${LONG} words, the first is "${long[0].split(/\s+/).slice(0, 8).join(' ')} ..."; remedy: split it`);
   }
+  const words = (openingOf(body).match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || []).length;
+  if (words > SCREEN) out.push(`the person reads ${words} words of it, questions and choices included; one screen of a phone holds ${SCREEN}; remedy: cut it, or take out each row that is not theirs to answer`);
   return out;
 }
 

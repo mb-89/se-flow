@@ -38,8 +38,8 @@ ${READER}## The work
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
      the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, with the
      project's own test command (in an SE project: \`se test\`), then the code, then the tests green.
-     A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose. Would the person
-     notice it? Then it is the first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Else it is a point under
+     A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose. Could the person
+     well want it otherwise? Then it is the first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Else it is a point under
      \`### ${NOTES}\`. Is it a contradiction, or a choice that is hard to turn round? Then do not settle it alone: build what stands without it, and ask it as the first open point, with your
      Proposal.
      Change only files that \`where\` names, keep the tests of the Design as they are, and change no
@@ -85,8 +85,8 @@ ${READER}## The work
 
 - A question that is the person's is a good hand-in: an open point that needs \`decision\`, with its options and, as
   its Proposal, the one you would take. The person sees it first, and one tap answers it.
-- A choice of yours that they would notice is a row of \`### Choices\`: what you chose, the other option in "Instead of", and
-  why. They can overturn it. Any other choice is a point under \`### ${NOTES}\`. In doubt it is a row, in their words.
+- A choice of yours that they could well want otherwise is a row of \`### Choices\`: what you chose, the other option in "Instead of", and
+  why. They can overturn it. Any other choice is a point under \`### ${NOTES}\`. In doubt it is half a line in the opening.
 - Never delete a point to pass a check. The push compares: a point of a refused hand-in, or of the card before, that
   is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`. A choice, and a point that the issue had
   when you got it, may go to \`### ${NOTES}\` instead, with its ID in front: \`- CH2: <what you chose>, instead of <the other option>: <why>\`.
