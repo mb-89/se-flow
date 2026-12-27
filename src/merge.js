@@ -77,9 +77,10 @@ const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.que
 const HELD = 'the base holds its work already';
 const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
+const UNREAD = 'A session let its design start, and nothing shows that you said yes to it: its comment quotes no words of yours that name this issue. Read the design with the result, then bless it or send it back';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
-//   accept  its design has the yes of the person or of the rule (`design` says whose: a session writes a yes to a design on a word of the person), each check of it is green, and nothing a person sees has changed;
+//   accept  its design has the yes of the person or of the rule (`design` says whose: 'session' is a yes that a session entered with the words of the person), each check of it is green, and nothing a person sees has changed;
 //           or it is a step of the process that says `bless: no`, and each check of it is green (`design`: 'step')
 //   same    it changes no file, and the base has its work already (`stood`: the commit, in words): it is closed, and nobody is asked
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
@@ -118,6 +119,8 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
   const whose = step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person';
+  // No setting lets in a result whose design no person has read.
+  if (whose === 'session' && !answers.heardDesign(design, card.number)) return wait(UNREAD);
   if (byRule) return wait(byRule);
   // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
   if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
@@ -142,6 +145,8 @@ function moves(card, settings) {
   if (card.state === 'done' || cut(card) || yesBefore(card, settings)) return true;
   return judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNSEEN;
 }
+// The sentence for an output that waits because no person has read its design, or ''.
+const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNREAD ? `${UNREAD}.` : '');
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
@@ -172,6 +177,50 @@ function handedHead(comments) {
   const old = before.filter((t) => t.startsWith('Handed in by the runner')).map((t) => [...t.matchAll(REPORTED)].pop()).find(Boolean);
   return old ? old[1] : '';
 }
+
+// ---------- the test of the merge (the setting merge_test) ----------
+
+// How the look says of an output that nobody has tested it; the round and `waiting` name these to the integrator.
+const UNTESTED = 'waits for its test';
+// The record of a test, at the head of its comment: what stands further down may be words of the test. Nothing in it can end the mark.
+const testMark = (r) => `<!-- flow:tested ${JSON.stringify(r).replace(/[<>]/g, (x) => `\\u00${x.charCodeAt(0).toString(16)}`)} --` + '>\n';
+// What a run of the test proves: { green, ran, passed, failed, not_run, why, none }. An exit of 0 alone proves nothing, for a command that chose no test ends
+// so too. `result`: the counts that the command wrote, as text. `none`: why it is no result, neither green nor red. `why`: the command's own words on
+// why no test uses the change; only with them nothing that ran is green.
+function proves(code, result) {
+  const none = (text, more = {}) => ({ ...more, green: null, none: text });
+  let r;
+  try { r = JSON.parse(result); } catch (e) { r = null; }
+  if (!r || typeof r !== 'object') return none('it gave no counts of its tests (FLOW_RESULT)');
+  const { ran, passed, failed, not_run } = r, n = { ran, passed, failed, not_run };
+  if (!Object.values(n).every((x) => Number.isSafeInteger(x) && x >= 0) || passed + failed !== ran) return none('its counts do not fit each other');
+  const why = typeof r.why === 'string' ? r.why.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  if (!ran && (code !== 0 || !why)) return none(code === 0 ? 'nothing ran, and it does not say why' : 'nothing ran', n);
+  return { ...n, ...(ran ? {} : { why }), green: code === 0 && !failed };
+}
+const TESTED = new RegExp('^<!-- flow:tested (\\{[^\\n]*\\}) --' + '>\\n');
+function tests(comments) {
+  return (comments || []).filter(answers.trusted).flatMap((c) => {
+    const m = TESTED.exec(String(c.body || '').replace(/\r\n/g, '\n'));
+    try { return m ? [{ ...JSON.parse(m[1]), c }] : []; } catch (e) { return []; }
+  });
+}
+// What the newest test says of a join: { green, record }, `green` null where none counts, with `why`. `tree`: the files of the join, or '' where only
+// the base is known. The join is made anew by each who makes it, with their name and the time in it, so its hash is never the same twice; the same
+// files on the same base are the same join, and what the merge puts into the base. A red one from before the newest yes counts no more: that yes asks for one more test.
+function testOf(comments, { base, tree = '', command, name = 'the base' }) {
+  const said = tests(comments).filter((r) => r.command === command && r.base === base && (!tree || r.tree === tree)).pop();
+  const yes = answers.newest(comments);
+  const at = `${name} at ${base.slice(0, 7)}`;
+  if (said && said.none) return { green: null, why: `its test with ${at} has no result: ${String(said.none).slice(0, 100)}` };
+  if (said && (said.green === true || !yes || comments.indexOf(said.c) > comments.indexOf(yes.c))) return { green: said.green === true, record: said };
+  const last = tests(comments).pop();
+  const but = said ? 'its newest test is red, and from before the newest yes' : !last ? '' : last.command !== command ? 'its newest test was of another command' : last.base !== base ? `its newest test was with ${name} at ${String(last.base).slice(0, 7)}` : 'its branch has changed since its newest test';
+  return { green: null, why: `nobody has run the test of the setting merge_test on it with ${at}${but ? ` (${but})` : ''}` };
+}
+// Whether a blessed output has yet to be tested with this base. Whether its branch has changed since, only the look of the merge sees.
+const untested = (card, settings, base) => card.kind === 'card' && card.open && card.state === 'done' && !card.blockedBy.length && !openWords(card)
+  && testOf(card.comments || [], { base, command: settings.merge_test }).green === null;
 
 // ---------- what comes after a merge that did not go ----------
 
@@ -316,4 +365,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

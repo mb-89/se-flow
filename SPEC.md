@@ -26,7 +26,7 @@ their cards.
 
 | Id | Use case | Who | Main steps |
 |---|---|---|---|
-| UC1 | Put work in | person, agent | Get the template; fill it in the page or with `new`; the tool checks it; it lands in the backlog or in a plan |
+| UC1 | Put work in | person, agent | Get the template; fill it in the page or with `new`; the tool checks it; it is ready, or in the backlog where its text says so |
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
@@ -57,10 +57,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hand-in keeps `blocked_by` as it is, for it makes no link. In a checkout of the repository `new` also refuses a file
   or a folder in `where` that is not there, with the name that comes close; one that the work makes says `(new)`.
   (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. One case needs no plan:
-  an agent writes a card for what it found, and marks it trivial by the template's rule (`design_trivial` and
-  `implementation_trivial`), with the reason in row O3. That card is ready at once. The tool refuses the mark where it
-  can see that it does not hold. The person still blesses its design, and its output where they see the change. (UC1,
+- b. A new card is ready. It goes to the backlog only where its text says so: `blocked_by` has the word `backlog`. Only
+  a person takes a card out of the backlog. A card that an agent wrote names its session in its first version. No round
+  starts the design of such a card before the person knows of it: they link it into a plan, mark it urgent, or send a
+  session to it. One case needs no word of theirs: the agent marks it trivial by the template's rule (`design_trivial`
+  and `implementation_trivial`), with the reason in row O3. The tool refuses the mark where it can see that it does not
+  hold. The person still blesses its design, and its output where they see the change. (UC1,
   UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
@@ -131,6 +133,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that an agent hands in is refused, and the refusal names the line and the kind, never the text. Only a line that it
   adds or changes counts. An invented value and code stop nothing. The title of a new issue, a find, an answer and the
   evidence of a second look are such texts too. In a comment that a command writes, a … stands in its place. (UC4)
+  - What the person reads. The worker's text says how to write it, for one person on a phone who did not follow the
+    work: one screen, 80 to 120 words, questions and choices included. The Overview opens with what it is, what changes for them and what they decide; so does the Implementation. What
+    only the builder needs stands apart, under `For the builder`. `check` warns the agent where the opening is not there,
+    of more than one screen, and of a commit, a path or a long sentence in it (the setting `voice`). A warning
+    refuses nothing. (UC4, UC5)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a
   branch through GitHub's API, so there the claim makes it with `git push`. Each text that an agent gets names the
@@ -139,16 +146,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   nothing had to change, and the card says so. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
-  question with no options is refused. A choice the worker made in place of a question is a row of its own (`Choices`),
-  with the other option. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
-  keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
+  question with no options is refused. A choice that the person could well want otherwise is a row of its own (`Choices`), with the
+  other option. Any other choice is a point under `For the builder`, where the builder and the second reader find it. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
+  keeps each point, or a row of Choices or Deviations names what became of it (a choice, or a point that the
+  card had before: or a point under `For the builder`); else it is refused, and the refusal
   names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
   answered, and for the requirements in `serves`. (UC4, UC5)
 - e. The tests fail first (`red_tests`). A design brings its new tests as code blocks, and `red <file>` runs them on
   the base before anything is built, outside the checkout, with a time limit and no token. Each must fail at its own
   check; at least one test is there, and every other end is refused by its name. A test of several parts is red where
   one part fails so and none fails otherwise. In a file that a patch changes, a test that reads the same before and
-  after does not count. The languages are Go, Node and Python. A design with no test says why in its Choices ("No new
+  after does not count. The languages are Go, Node and Python. A design with no test says why under `For the builder` or in its Choices ("No new
   test"). The hand-in of the design asks this, and the hand-in of the build asks it again for the blessed tests. One
   that was never red needs a deviation that names its file. A card that waits or is blessed already is asked nothing.
   In a run they never run in a job that may write on GitHub. (UC4, UC7)
@@ -208,9 +216,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The numbers stay on the device. A part that GitHub does not give, or that a closed page cut off, keeps its old
     numbers with their day; one line says in plain words which numbers are old, and why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what
-  changed. The person's own answers stand among them as "Your action", each above the version that waited when it was
-  given, by the times of the hand-ins; where no time tells, above the newest version it can belong to. A row opens to
-  its date, event, author and the whole text. Each other table of a card shows one line for each row too, at every
+  changed. The person's own answers stand among them as "Your action", and one that a session entered as "Entered by
+  a session for you", each above the version that waited when it was given, by the times of the hand-ins; where no
+  time tells, above the newest version it can belong to. A row opens to its date, event, author and the whole text. Each other table of a card shows one line for each row too, at every
   width: a tap on a row opens it whole, the next one folds it, and only a row that is cut has the sign for it. What
   changed is a label of at most six words: a hand-in or a new issue whose new row has more is refused, and an old row
   stays. (UC5)
@@ -229,7 +237,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - j. The open points of a card are in sight when it opens, in the order of how much they matter. Red comes first: it
   blocks the bless until the person answers. Then yellow. Inside a colour, a point that states its criticality, or its
   impact and likelihood, stands by that, the highest first; then what the person decides; then the order of the card.
-  A point written beside the table, and the open points of an older card with no table, show there too. `waiting` uses
+  A point written beside the table, and the open points of an older card with no table, show there too. A card whose
+  Overview (of a result: whose Implementation) opens for the person (R4.a) shows that opening first, then what they must
+  answer, a question with its options in sight. All the rest is folded behind one line. `waiting` uses
   the same order. It names first each deviation from what the person blessed, which the page keeps behind the count of
   its grey lines, then the questions, then each choice the worker made. (UC5)
 - k. When GitHub refuses the token, one short dialog asks for a new one, and the
@@ -270,7 +280,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   UC7)
   - The yes. An output needs the yes of the person. A session that writes it for them must quote their words and the
     number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
-    Its yes to a design lets the build start without a quote.
+    Its yes to a design lets the build start without a quote. But the result of such a design comes to the person,
+    whatever the settings say, unless a quotation in that yes names the issue.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges
@@ -292,6 +303,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     blessed output that is not merged frees no build. A blessed output with no branch keeps its yes, and `round` names
     it for the integrator. The comment of a merge names each other output that changes a file of this one too, but for
     the files of `shared_files`.
+  - The project's own test. Where the setting `merge_test` names a command, its record takes the place of
+    `runner_check`: without a green one for the join that the merge would make, nothing merges and the output stays
+    blessed. An integrator runs it (`tested`) on that join, in a clean checkout on their own machine. The record is a
+    comment on the issue, and counts only from a trusted writer, for the same files on the same base with the command
+    that the base names. An exit of 0 alone proves nothing: the command hands over how many tests ran, passed, failed
+    and did not run. With no counts, or where nothing ran and it gives no reason, there is no result: nothing merges
+    and nothing goes back. Where the base moves or somebody changes the branch by hand, it is run again. A red one sends
+    the output back like a red check, but nothing runs it once more by itself. `round` and `waiting` name the outputs
+    that wait for it. It stops a slip and not a liar: who may write on the issue can write such a record by hand.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
@@ -421,7 +441,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The second look asks four things apart: would the person notice it (in doubt, yes), does it still fit, does it
     leave a gap, and would the build be right? What would be seen goes to the person. What is wrong or weak goes to a
     worker with the remark, and the second time to the integrator. The person hears of neither.
-  - Every other new design gets the second look for fit and gaps (`design_look`). A gap goes back once; then the
+  - Every other new design gets the second look (`design_look`): first as the person, from the opening, the questions and
+    the choices alone, who must be able to say what they decide and what changes for them; then for fit and gaps. A gap goes back once; then the
     remark stands on the issue, and the person decides. They may answer before the look. A design that says `noticed:
     nothing` and still waits is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed
@@ -441,15 +462,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   names its issue. (UC5)
 - ae. A change of a requirement, a decision or a test travels to each open issue that rests on it: `changed F12 --what
   "<what it says now>"`. It rests on an ID that its `serves`, `in` or `refs` names, or its Overview or Design; F37
-  finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet), and a blessed
-  design that nobody builds yet waits for the person again (`align`). An issue in work or sent back gets a comment,
-  which its next hand-in keeps or answers (R4.d). With `--wording` only words changed: a row in Versions, and the
-  bless stands. With no option it lists the issues. The same change said again adds nothing. A result that goes back
-  names the open issues that wait for it; they keep their state. (UC5, UC6)
+  finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet). An issue in work
+  or sent back gets a comment, which its next hand-in keeps or answers (R4.d). A changed requirement does not bring a
+  blessed issue back. Its state, its text and its bless stay, and it gets the same comment. The one who builds it
+  decides, and a row of Choices says so in the result, where the person reads it. So does each one who works on an
+  issue. They ask the person only where the change takes away something that the person said yes to. With `--wording`
+  only words changed: a row in Versions, and the bless stands. With no option it lists the issues. The same change
+  said again adds nothing. A result that goes back names the open issues that wait for it; they keep their state.
+  (UC5, UC6)
 - af. The person is answered on the issue itself, for they may read no session.
   - A comment of theirs on a waiting issue, or a note with their yes, is work: the round starts a session, which
     answers with `reply`. The answer changes no design and says that Send back does. A note that asks for something
-    becomes an issue in the backlog. That issue quotes the note, and the answer names each line with its issue. A look
+    becomes an issue of its own. That issue quotes the note, and the answer names each line with its issue. A look
     for work (`waiting`) counts such a comment, but no issue that a worker gave back with a question.
   - A yes that has no effect yet says so once on its issue, and names what it waits for. A yes to work that was taken out
     of the base comes back to them.
@@ -497,12 +521,18 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     sessions hold their cards. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three
   agents the calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes
-  on with the rest. (UC6)
+  on with the rest. One rule stands in the `how` of all four, the runner's too: a refused act is a question to the
+  person, never a way around. The agent stops, names the lock in plain words, and asks before anything is written. A
+  yes to the wish is no yes to a way around the lock, and an earlier case is no permission. Where no person reads
+  along, as in a run, it tells the one who can ask them. A fault that a check finds in its own text or code is no
+  lock: it mends that. (UC6)
 - g. The integrator needs one tool, `round`, and judges nothing itself.
   - The tool ends dead claims and an answer of the person that was cut short (R5.l), starts the merge, and decides for
     each ready card: a session where it may need a person (`box_may_take`), the batch for a design that is not urgent,
     else a run or a session, whichever has fewer. It starts the runs, at most `max_workers` at once and within
     `day_budget_usd`. Where the API takes no work, sessions take the cards.
+  - With `free` it does only the steps that start no work: dead claims, a cut answer, the rule, and the merge. It
+    starts no session, run, batch, second look or test of the sign-in, and names what a full round would start now.
   - It answers with what only a session can do: the workers to start, the sessions to look at or archive, and what to
     tell the person, each once. A workflow that is red on main is one of these (told again when it was green in between).
   - Each answer says in `then` what comes next, and each call answers before a cloud session cuts it. A call that

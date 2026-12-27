@@ -1150,6 +1150,42 @@ test('R5.f: a yes to a design stands between the design and the build, though al
     '["v3 | Moved the tests.","Your action | Blessed","v2 | The Design chapter.","v1 | Initial version."]', 'newest first');
 });
 
+// What a session enters with the person's token, as records of src/template/bless.js have it.
+const entered = (tab, act, body, more = {}) => '<!-- se:answer ' + JSON.stringify({ v: 1, tab, act, by: 'session', body_sha256: sha256(body), ...more }) + ' -->\n**' + (act === 'bless' ? 'Blessed' : 'Sent back') + '** (design ' + tab + ')\n\n';
+test('R5.f: an answer that a session entered says so in the versions, and the row opens to its words; at 360 px no row runs over the edge', async (b, fake) => {
+  const words = 'Asked about this issue, they said: "in general it is okay, so please do it".';
+  fake.add({ number: 70, title: 'AB7 Versioned', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: BODY_X, body_html: VERSIONS + H(2, 'For the person') + '<ol><li>Summary line.</li></ol>',
+    comments: [{ body: entered('input', 'send-back', 'x') + 'They said "another way".' }, { body: answer('input', 'bless', 'y') + '\n\nMine.' }, { body: entered('input', 'bless', 'y') + words }] });
+  fake.issues.get(70).comments.forEach((c, n) => { c.created_at = '2026-12-0' + [2, 4, 5][n] + 'T09:00:00Z'; });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await openItem(page, 70);
+  const at = '[data-item="70"] .versions ';
+  eq(JSON.stringify(await page.$$eval(at + '.version-row', (r) => r.map((x) => [...x.children].map((c) => c.textContent).join(' | ')))),
+    '["Entered by a session for you | Blessed","Your action | Blessed","v2 | One tab now.","Entered by a session for you | Sent back","v1 | Design input written."]', 'who entered each');
+  await page.click(at + '.version-row button');
+  const more = await page.textContent(at + '.version-more:not([hidden]) dl');
+  assert(more.includes(words) && !more.includes('Your note'), 'its words, and no note of the person: ' + more);
+  const over = await page.$$eval(at + ':is(table, th, td, button)', (l) => l.filter((e) => e.checkVisibility() && (e.getBoundingClientRect().right > innerWidth || (e.tagName !== 'BUTTON' && e.scrollWidth > e.clientWidth + 1))).map((e) => e.textContent.slice(0, 40)));
+  eq(JSON.stringify(over), '[]', 'nothing over the edge');
+  if (process.env.SHOTS) await page.locator('[data-item="70"] .versions').screenshot({ path: process.env.SHOTS + '/entered.png' });
+});
+
+test('R5.f: the answer of an opened row, and the last answer on a line, say that a session entered them', async (b, fake) => {
+  const said = entered('output', 'send-back', WI_BODY, { lines: { M1: 'send-back' }, notes: { M1: 'Reach the errors.' } }) + 'They said "not like this".';
+  fake.add({ number: 5, title: 'AB5 Back', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: WI_BODY, comments: [{ body: said }] });
+  fake.add({ number: 6, title: 'AB6 Here', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY, comments: [{ body: said }] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await openItem(page, 6);
+  eq(await page.textContent('[data-item="6"] details.ln[data-line="M1"] .last-answer'), 'Entered by a session for you: Sent back — Reach the errors.', 'the line');
+  await page.click('[data-item="5"] > summary');
+  await page.waitForSelector('[data-item="5"] [data-your-answer]', { timeout: 5000 });
+  const t = await page.textContent('[data-item="5"] [data-your-answer]');
+  assert(t.startsWith('Entered by a session for you: Sent back') && t.includes('not like this'), 'the row: ' + t);
+  eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+});
+
 test('T106 se-flow #27: a version row names its author, from the column By, or Model in an older table; a table with neither still reads', async (b, fake) => {
   const withModel = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>Model</th><th>What changed</th></tr></thead><tbody>' +
     '<tr><td>v1</td><td>2026-12-01</td><td>Initial version</td><td></td><td>Design input written.</td></tr>' +
@@ -2164,6 +2200,75 @@ test('T72t a step to do shows on a phone what it asks for, and that it is for th
   eq(await page.$eval('[data-item="2"] [data-chapter="Work"]', (d) => d.open + ' ' + d.textContent.includes('Write it well.')), 'false true', 'the work of a result');
   assert((await page.textContent('[data-item="1"] .attrs')).includes('for a session or you'), 'who it is for');
   eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+// A text that opens for the person (src/template/reader.js): `lists` in place of the points of its Design.
+const OPENING = (name, body) => body.replace('## ' + name + '\n', '## ' + name + '\n\n**What it is.** The log of SE.\n\n**What changes for you.**\n\n- Each error has a number.\n- Not yet: a search; it comes next.\n\n**What you decide.** Your yes counts.\n');
+const TABLE_OF = (name, head, rows) => '### ' + name + '\n\n| ' + head.join(' | ') + ' |\n|' + head.map(() => '---').join('|') + '|\n' + rows.map((r) => '| ' + r.join(' | ') + ' |\n').join('') + '\n';
+const ONE_ASK = TABLE_OF('Open points', ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], [['OP1', 'How long do numbers stay?', 'Today nothing stays. [See both](https://example.org/both).', 'decision', '`a week` or `a year`', 'A week.', '']]);
+const ONE_CHOICE = TABLE_OF('Choices', ['ID', 'Choice', 'Instead of', 'Why'], [['CH1', 'Numbers in English', 'In your language', 'The log is English.']]);
+const DESIGN_OF = (lists) => { const cut = WI_BODY.replace('trivial? | no | ! |', 'trivial? | no | |').slice(0, WI_BODY.indexOf('## Implementation')), at = cut.indexOf('### ', cut.indexOf('## Design')); return cut.slice(0, at) + '### For the builder\n\n- One merge, instead of several.\n\n' + lists + 'Bottom line: one table of IDs.\n'; };
+const SMALL = { poll: 60000, viewport: { width: 360, height: 780 }, touch: true };
+const inSight = (page, n) => page.$eval('[data-item="' + n + '"] .work-item', (t) => t.innerText.replace(/\s+/g, ' '));
+test('R5.j: a design that opens for the person shows that first at 360 px, then its question with the options in sight; the rest is one folded line; Bless waits for the question and is then written', async (b, fake) => {
+  fake.add({ number: 1, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: OPENING('Overview', DESIGN_OF(ONE_CHOICE + ONE_ASK)) });
+  const { page, errors } = await open(b, fake, SMALL);
+  await ready(page);
+  await openItem(page, 1);
+  const seen = await inSight(page, 1);
+  assert(/^What it is\. The log of SE\. What changes for you\. .*What you decide\. Your yes counts\./.test(seen), 'the opening first: ' + seen);
+  assert(/How long do numbers stay\?.*Today nothing stays\. See both\. You can say: a week or a year Bless takes this: A week\./.test(seen), 'the question whole: ' + seen);
+  assert(seen.includes('Numbers in English') && !/One merge|green|Is it one thing|disposition|`/.test(seen), 'and nothing of the builder: ' + seen);
+  eq(await page.getAttribute('[data-item="1"] .lines a', 'href'), 'https://example.org/both', 'a picture of the options is one tap away');
+  eq(await page.$eval('[data-item="1"] .for-builder', (d) => d.open + ' ' + d.querySelectorAll('details.chapter').length), 'false 5', 'the chapters are there, folded');
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls to the side');
+  assert(await page.isDisabled(rowBless(1)), 'Bless waits for the question');
+  await page.click('[data-item="1"] .for-builder > summary');
+  assert((await inSight(page, 1)).includes('% green'), 'a tap shows the rest');
+  await page.tap(lineBtn(1, 'OP1', 'bless'));
+  await page.tap(rowBless(1));
+  const said = await until(() => (fake.issues.get(1).comments || []).find((c) => /se:answer/.test(c.body)), 5000, 'the answer');
+  const m = marker(said);
+  eq(JSON.stringify([m.act, m.tab, m.lines.OP1, m.lines.CH1]), '["bless","input","bless","bless"]', 'a bless of the design, its question and its choice');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+test('R5.j: a design with nothing to answer shows its opening alone, and Bless is ready; Send back with a word is written', async (b, fake) => {
+  for (const n of [1, 2]) fake.add({ number: n, title: 'ER1.' + n + ' Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: OPENING('Overview', DESIGN_OF('')) });
+  const { page, errors } = await open(b, fake, SMALL);
+  await ready(page);
+  await openItem(page, 1);
+  const seen = await inSight(page, 1);
+  assert(/Your yes counts\. For the builder: design, checks, versions$/.test(seen), 'the opening, then one line: ' + seen);
+  await page.tap(rowBless(1));
+  await until(() => (fake.issues.get(1).comments || []).some((c) => /"act":"bless"/.test(c.body)), 5000, 'the bless');
+  await openItem(page, 2);
+  await page.tap('[data-item="2"] > summary [data-act="comment"]');
+  await page.fill('[data-item="2"] > summary textarea, [data-item="2"] .bubble textarea', 'Shorter, please.');
+  await page.tap('[data-item="2"] > summary [data-act="send-back"]');
+  const said = await until(() => (fake.issues.get(2).comments || []).find((c) => /"act":"send-back"/.test(c.body)), 5000, 'the send-back');
+  assert(said.body.includes('Shorter, please.'), 'with its word');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+test('R5.j: a result shows how its Implementation opens and never the opening of its design; without one, and in an old issue, all looks as before', async (b, fake) => {
+  const out = ['se:package', 'se:iter-2', 'se:wait-output'];
+  fake.add({ number: 1, title: 'ER1.4 Both', labels: out, body: OPENING('Implementation', OPENING('Overview', WI_BODY).replace('The log of SE.', 'The plan of the log.')) });
+  fake.add({ number: 4, title: 'ER1.7 Points away', labels: out, body: OPENING('Implementation', OPENING('Overview', WI_BODY).replace('Your yes counts.', 'Do not press Bless.')).replace('Your yes counts.', 'Only what the Overview asks.') });
+  fake.add({ number: 2, title: 'ER1.5 The design alone', labels: out, body: OPENING('Overview', WI_BODY) });
+  fake.add({ number: 3, title: 'ER1.6 Old', labels: out, body: WI_BODY });
+  const { page, errors } = await open(b, fake, SMALL);
+  await ready(page);
+  await openItem(page, 1);
+  assert((await inSight(page, 1)).startsWith('What it is. The log of SE.'), 'the opening of the result');
+  assert(!(await inSight(page, 1)).includes('The plan of the log.'), 'and not that of its design');
+  await openItem(page, 4);
+  assert(/Do not press Bless\. .*Only what the Overview asks\./.test(await inSight(page, 4)), 'one that points to the Overview shows that too: ' + await inSight(page, 4));
+  for (const n of [2, 3]) {
+    await openItem(page, n);
+    eq(await page.$$eval('[data-item="' + n + '"] .opening, [data-item="' + n + '"] .for-builder', (x) => x.length), 0, '#' + n + ' is as before');
+    assert((await inSight(page, n)).includes('Bottom line'), '#' + n + ' opens on its Bottom line');
+  }
+  eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls to the side');
   eq(JSON.stringify(errors), '[]', 'no page errors');
 });
 

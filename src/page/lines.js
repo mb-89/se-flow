@@ -7,6 +7,7 @@
 //   linesOf(k, issue)            -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
 //   press(lines, id, act)        a press on Bless or Send back of a line; a second one takes it back
 //   write(lines, id, text), box(lines, id, on), fold(lines, id, on)   its note; its comment box, which leaves no empty note; its details
+//   unfoldOnce(k, issue, ids)   these lines stand open at first, once for each text
 //   reviewed(repo, issue)        -> the generated bottom line; isDecision(line, issue), otherOf(line): a choice of a provisional build
 //   waits(k, issue)              -> the IDs that keep Bless back; waitText(k, issue, ids) says why
 //   mute(k, issue)               -> the IDs of the decisions that only the words of the person can change, and that have none
@@ -31,7 +32,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
     if (ls.body !== issue.body) {
       const says = CHECKS.sayings(issue.body);
       for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
-      Object.assign(ls, { body: issue.body, says });
+      Object.assign(ls, { body: issue.body, says, asked: false });
     }
     return ls;
   }
@@ -46,6 +47,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
   }
   function box(ls, id, on) { if (on) { if (!(id in ls.notes)) ls.notes[id] = ''; } else if (!ls.notes[id]) delete ls.notes[id]; }
   function fold(ls, id, on) { if (on) ls.open.add(id); else ls.open.delete(id); }
+  function unfoldOnce(k, issue, ids) { const ls = linesOf(k, issue); if (!ls.asked) for (const id of ids) ls.open.add(id); ls.asked = true; }
   function reviewed(repo, issue) {
     const review = reviewOf(labelsOf(issue));
     return CHECKS.bottomLine(CHECKS.workItem(issue.body), review, review === 'implementation' ? [] : RECORDS.missing(issue, issue.body, recordsOf(repo)));
@@ -86,7 +88,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
   }
   const some = (x) => Object.keys(x).length > 0;
   return {
-    linesOf, press, write, add, says, box, fold, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
+    linesOf, press, write, add, says, box, fold, unfoldOnce, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
     given: (k) => lineState.has(k) && some(lineState.get(k).ans),
     said: (k) => { const { ans, notes } = lineState.get(k) || { ans: {}, notes: {} }; return JSON.stringify([ans, notes]); },
     notesOf: (k) => (lineState.get(k) || { notes: {} }).notes,

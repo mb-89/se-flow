@@ -18,9 +18,11 @@ const RUNNER = [
   { id: 'work_minutes', value: 300, does: "The minutes after which the tool ends the agent, so that the hand-in still has time: GitHub ends each job after 360 minutes. It is no failure of the card: a later run or a session goes on." },
   { id: 'start_check_min', value: 3, does: 'Minutes within which the integrator knows that a run works its issue, or why not (watch).' },
   { id: 'api_retry_min', value: 60, does: 'Minutes after the API took no work (api-closed) before propose lets one card through to it again, as a probe.' },
+  { id: 'merge_test', value: '', does: "The project's own test that the merge asks for, as a command: it takes the place of runner_check there. An integrator runs it in their session, on the commit that the merge would make (node flow.html tested <card>), and nothing merges without its green record. It runs in a clean checkout that is thrown away, with the environment of that session but for GitHub's tokens: a project whose tests could start paid work clears that in its command. FLOW_COMMIT is that commit and FLOW_BASE the one of the base, to choose the tests by what changed. The command writes its counts as JSON into the file FLOW_RESULT: { ran, passed, failed, not_run, why }. Green needs an exit of 0, counts that fit, no failed one and at least one that ran; where none ran, why says why no test uses the change. Without that it is no result: nothing merges, and nothing goes back. The command counts as the base branch has it. Empty: runner_check decides." },
   { id: 'merge', value: 'on', does: 'on: the tool merges each blessed output by itself, once runner_check is green on it with the newest base (flow-merge). off: somebody merges by hand.' },
   { id: 'bless_frees', value: 'on', does: 'on: where the person blesses a design that says implementation_api: true, its mark with-person was of the design, and the runner may build it. off: the build waits for a session until somebody takes the mark off.' },
   { id: 'visible', value: '', does: `What a person sees: paths separated by spaces, with * and **; ! before one names what nobody sees, and the last that fits counts. Tests are never seen, whatever a path here says: ${TESTS.join(' ')}. An output with green checks that changes none of it, and no text in the code, is accepted without a yes. Empty: every output waits for one.` },
+  { id: 'voice', value: 'on', does: 'on: check tells the agent where the text for the person is hard to read: more than one screen of a phone, no opening, a commit, a path or a long sentence in the opening, a question or a choice. It refuses nothing. off: it says nothing of it.' },
   { id: 'red_tests', value: 'off', does: 'on: a design brings its new tests as code blocks, and the tool runs them before anything is built: each must fail at its own check. off: a design needs no tests.' },
   { id: 'contracts', value: '', does: 'The files that hold the contracts of the project: a list, or a text with commas between them. A build that changes one names what it changes in D2 of its Design, or in a deviation. Empty: none.' },
   { id: 'shared_files', value: '', does: 'Files in which parts only register themselves, a list or a text with commas: two builds that both change one of them are no news. Empty: none.' },
@@ -62,7 +64,7 @@ function defaults() {
 const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
 // The settings that take one of two words, and those that take a word, or paths and groups (src/design-rule.js `narrowed`). A path has a
 // slash, a star or a dot: a bare word is a slip.
-const SWITCHES = ['merge', 'design_look', 'red_tests', 'batch', 'bless_frees'];
+const SWITCHES = ['merge', 'design_look', 'red_tests', 'batch', 'bless_frees', 'voice'];
 const NARROWED = ['by_rule', 'provisional'];
 function check(id, value, dflt) {
   if (id === 'order') {

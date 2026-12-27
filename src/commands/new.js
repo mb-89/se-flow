@@ -1,5 +1,5 @@
 // `new <kind> <file>`: puts work in (SPEC R2.a, R2.b). Checks the body against its template and refuses with every
-// gap at once. `new --attach <card> <file>` writes no card: it puts the text of a find on an open card that it fits (R2.d). A card with --plan <milestone> is planned: ready, and the milestone depends on it. Else: backlog, but for an agent's trivial find, which is ready.
+// gap at once. `new --attach <card> <file>` writes no card: it puts the text of a find on an open card that it fits (R2.d). A card is ready, or in the backlog where its blocked_by says backlog. With --plan <milestone> that milestone depends on it.
 const act = require('../node/act.js');
 const { FILE } = require('../node/cli-args.js');
 const template = require('../template/index.js');
@@ -10,7 +10,7 @@ const { repoOf, localTip } = require('../node/github-write.js');
 module.exports = {
   name: 'new',
   tool: {
-    writes: 'with attach, one comment on that card; else one new issue, the card, ready where it is marked trivial with its reason, else in the backlog or, with plan, as a blocker of that milestone; and a link to each issue that blocked_by names; a step with its result waits for the person at once, with a pull request from its branch, and one without it is ready',
+    writes: 'with attach, one comment on that card; else one new issue, the card, ready, or in the backlog where its blocked_by says backlog; with plan, a blocker of that milestone; and a link to each issue that blocked_by names; a step with its result waits for the person at once, with a pull request from its branch, and one without it is ready',
     input: {
       kind: { type: 'string', enum: template.kinds(), description: 'The template the card follows.', sample: '<kind>' }, file: FILE,
       title: { type: 'string', description: 'The issue\'s title; without it the title of the text.' }, plan: { type: 'string', description: 'The number of the milestone the card belongs to.' },

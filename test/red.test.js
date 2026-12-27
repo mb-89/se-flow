@@ -35,9 +35,10 @@ test('R4.e: the first line of a block says what it is: a new file, a patch, or t
 
 test('R4.e: a design brings a test, or a row of its Choices says why there is none', () => {
   const body = design(block('sh', 'x'));
-  assert.match(T.gaps(body, [])[0], /^the Design brings no test; expected .*; remedy: .*\| CH<n> \| No new test \|/);
+  assert.match(T.gaps(body, [])[0], /^the Design brings no test; expected .*; remedy: .*### For the builder .*- No new test: <why>/);
   assert.strictEqual(T.gaps(design(block('js test/help.js', 'x')), []).length, 1, 'a helper is no test');
   assert.deepStrictEqual(T.gaps(design('', '| CH1 | No new test: only a text changes. | a test of the words | nothing runs |'), []), []);
+  assert.deepStrictEqual(T.gaps(design('').replace(/\n+Bottom line: (?![^]*Bottom line: )/, '\n\n### For the builder\n\n- No new test: only a text changes.\n\nBottom line: '), []), [], 'the list for the builder holds it too');
   const one = design(block('js test/a.test.js', 'x'));
   assert.deepStrictEqual(T.gaps(one, undefined), [], 'nobody could run it yet');
   assert.match(T.gaps(one, null)[0], /left no answer.*remedy: /);

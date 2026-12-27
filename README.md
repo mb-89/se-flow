@@ -72,7 +72,7 @@ What waits for you stands in the page; what waits for a session, the integrator 
 says it and what to do. It starts no session and calls no model. A workflow of this repository runs it by hand and when its files change, with the version
 of Claude Code the runner installs and with the newest one.
 
-**Backlog.** Work that does not fit now goes to the backlog, and only a person puts it there, but for a new card with no plan link, which starts there. On the issue on GitHub, write the
+**Backlog.** Work that does not fit now goes to the backlog, and only where somebody says so: a new card says it in its text (`blocked_by: [backlog]`), and one that is there a person puts there. On the issue on GitHub, write the
 reason as a comment, set the label `se:backlog`, and take `se:wait-input` away where it stands. No worker starts it then. It
 comes back when you link it as a dependency of a milestone and take the label away. An agent that thinks an issue does not fit
 says so to the person, and sets no label.
@@ -121,7 +121,7 @@ Then run `node flow.html setup` again: every step should say done or check by ha
 In a cloud session the allow rules of `.claude/settings.json` do not count. Claude Code's page cloud-environments says so, and a
 trial on 22 Dec 2026 showed it: each call of a tool that acts went to the check of Auto mode. So the agents do not depend on
 the rules; they help where a session runs on a machine whose folder you trust. The deny rules count everywhere. What each
-agent does when a call is refused is in its `how`.
+agent does when a call is refused is in its `how`: it stops, names the lock to you, and asks.
 
 | Call | Who | What Claude Code's pages say |
 |---|---|---|

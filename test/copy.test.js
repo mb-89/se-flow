@@ -107,6 +107,20 @@ test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at
   assert.ok(again.counted < 5, `the comments that have not changed are asked for free: ${w.h.counted}`);
 });
 
+test('R3.a, R5.o: waiting says that a session let the design start without the person, and leaves that output to them', async () => {
+  const w = begin('depth: 2\nmerge: "on"\nvisible: "README.md"\n');
+  const bless = require('../src/template/bless.js');
+  const merge = require('../src/merge.js');
+  const said = (c, more) => [{ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: c.body, ...more }), author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-21T10:00:00Z' }];
+  const { cards } = await source.cardsFor({ repo: w.h.repo });
+  const out = cards.find((c) => c.state === 'wait-output' && merge.moves({ ...c, comments: said(c) }, { merge: 'on', visible: 'README.md' }));
+  w.h.edit(out.number, { comments: 1 });
+  w.h.comments.set(out.number, said(out, { by: 'session', text: 'They said "start what you can without me".' }));
+  const got = await w.run([...COMMANDS.waiting, '--now']);
+  assert.strictEqual(got.merge_first, undefined);
+  assert.strictEqual(got.order.find((x) => x.card.number === out.number).also[0], `${merge.UNREAD}.`);
+});
+
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
   const w = begin();
   await w.each();
@@ -550,4 +564,29 @@ test('R6.g: red runs that cannot be read stop no look and no round: a refused ri
   const { red: none, note } = await red(w.h.repo, () => 't');
   assert.strictEqual(none, null);
   assert.match(note, /^The runs on main were not read: /);
+});
+
+test('R3.a, R5.o: waiting names the blessed outputs that nobody has tested for the merge in one line, and counts them as work for an integrator', async () => {
+  const run = async (settings) => {
+    const w = begin(settings);
+    const i = [...w.h.issues.values()].find((x) => x.state === 'open' && x.labels.some((l) => l.name === 'se:wait-output'));
+    w.h.edit(i.number, { labels: i.labels.map((l) => ({ name: l.name === 'se:wait-output' ? 'se:output-blessed' : l.name })), issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0, blocking: 0, total_blocking: 0 } });
+    const there = https.fetch;
+    https.fetch = async (url, o) => (/\/git\/ref\/heads\/main$/.test(String(url)) ? new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200 }) : there(url, o));
+    return [i.number, await w.run(['waiting', '--now'])];
+  };
+  const [n, said] = await run('depth: 2\nmerge: "on"\nmerge_test: "npm run near"\n');
+  assert.match(said, new RegExp(`^Blessed, and waiting for the test that the merge asks for: (?:#\\d+, )*#${n}\\. An integrator runs it`, 'm'));
+  assert.doesNotMatch((await run('depth: 2\nmerge: "on"\n'))[1], /waiting for the test/);
+  // One that is tested is work for the merge, no more for this.
+  const card = require('../src/card.js'), plan = require('../src/plan.js'), { workOf } = require('../src/commands/pull.js'), { defaults, testMark } = { ...require('../src/settings.js'), ...require('../src/merge.js') };
+  const { issue } = require('./fixtures/acts/github.js');
+  const work = (comments, more) => {
+    const all = [card.fromIssue(issue(1, ['se:output-blessed'], { updated_at: '2026-12-20T10:00:00Z' }), { repo: 'o/r', comments, blockedBy: [] })];
+    const api = async (method, p) => (/git\/ref/.test(p) ? { object: { sha: 'b'.repeat(40) } } : { workflow_runs: [{ id: 1, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() }] });
+    const values = { ...defaults(), ...more };
+    return workOf({ plan: plan.build(all), api }, values, values);
+  };
+  const green = { id: 9, user: { login: 'person' }, author_association: 'OWNER', body: testMark({ base: 'b'.repeat(40), tree: 't', command: 'x', green: true }) };
+  assert.deepStrictEqual([Object.values(await work([], { merge_test: 'x' })), Object.values(await work([green], { merge_test: 'x' })), Object.values(await work([], {}))], [[1], [], []]);
 });

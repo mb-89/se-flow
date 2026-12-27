@@ -23,6 +23,7 @@ const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
+const READER = require('../template/reader.js');
 const { statistics } = require('./statistics.js');
 const { roadMap } = require('./road.js');
 const { planDone } = require('./plan-done.js');
@@ -397,6 +398,9 @@ function startCockpit() {
   // newest first. An answer with no note has none.
   // A yes to a provisional output is one act, though it counts for the design too.
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool' && !(r.design && r.tab === 'input'));
+  // Who gave such an answer: a session writes with the token of the person, and its record says so.
+  const ENTERED = 'Entered by a session for you';
+  const whose = (a, own) => (a.by === 'session' ? ENTERED : own);
   function repliesIn(comments) {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -1061,7 +1065,7 @@ function startCockpit() {
         now.says = says;
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
           a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
@@ -1385,16 +1389,16 @@ function startCockpit() {
     }
     const mine = personAnswers(comments).filter(saidOf);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
     for (const r of rows.reverse()) {
-      const more = el('dl', {}, ...[['Date', r.date], ['Event', r.event], ['By', r.by], [r.kind === 'person' ? 'Your note' : 'What changed', r.what]]
+      const more = el('dl', {}, ...[['Date', r.date], ['Event', r.event], ['By', r.by], [r.note || 'What changed', r.what]]
         .filter(([, v]) => v).flatMap(([name, v]) => [el('dt', { text: name }), el('dd', { text: v })]));
       const all = el('tr', { class: 'version-more' }, el('td', { colspan: '2' }, more));
       const b = el('button', { type: 'button', 'aria-expanded': 'false', text: r.kind === 'person' ? r.event : firstWords(r.what) || r.event });
-      const row = el('tr', { class: 'version-row', 'data-kind': r.kind }, el('th', { scope: 'row', text: r.kind === 'person' ? 'Your action' : r.v }), el('td', {}, b));
+      const row = el('tr', { class: 'version-row', 'data-kind': r.kind }, el('th', { scope: 'row', text: r.who || r.v }), el('td', {}, b));
       all.hidden = true;
       row.addEventListener('click', () => { all.hidden = !all.hidden; b.setAttribute('aria-expanded', String(!all.hidden)); });
       body.append(row, all);
@@ -1479,7 +1483,10 @@ function startCockpit() {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
     return [el('p', { class: 'parts-head', text: head.replace(/^\S+ /, '') }), el('ul', { class: 'parts record' }, ...rest.map((x) => el('li', { text: x.replace(/^- /, '') })))];
   }
-  function lineDetail(l, repo) {
+  // The text of a cell with its links, such as to a picture of the options.
+  const linked = (text) => String(text || '').replace(/`/g, '').split(/(\[[^\]]+\]\(https:\/\/[^\s)]+\))/).map((x) => { const m = /^\[(.+)\]\((https:.+)\)$/.exec(x); return m ? el('a', { href: m[2], target: '_blank', rel: 'noopener noreferrer', text: m[1] }) : x; });
+  // `plain`: in a text that opens for the person, a question says only what they need to answer it.
+  function lineDetail(l, repo, plain) {
     const box = el('div', { class: 'detail' });
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
@@ -1492,6 +1499,9 @@ function startCockpit() {
         for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), el('p', { text: p.text }), el('p', { text: p.whyNot || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+      } else if (l.shape === 'open points' && plain && l.needs === 'decision') {
+        if (l.problem) box.append(el('p', {}, ...linked(l.problem)));
+        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), el('p', {}, ...linked(text)));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
         if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
@@ -1512,7 +1522,7 @@ function startCockpit() {
     }
     return box;
   }
-  function lineRow(k, d, l, last, issue) {
+  function lineRow(k, d, l, last, issue, plain) {
     const st = review.linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
@@ -1557,17 +1567,30 @@ function startCockpit() {
       if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); showBubble(false); $('[data-act="comment"]', acts).focus(); }
     });
     const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, acts, bubble);
-    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: 'Your last answer: ' + lineSaid(last.act) + (last.note ? ' — ' + last.note : '') }), acts);
+    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: whose(last, 'Your last answer') + ': ' + lineSaid(last.act) + (last.note ? ' — ' + last.note : '') }), acts);
     sm.addEventListener('click', (e) => {
       if (e.target === sm && !bubble.contains(document.activeElement)) return;
       e.preventDefault();
       if (e.target.closest('.fold-btn')) ln.open = !ln.open;
     });
     ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); review.fold(st, l.id, ln.open); });
-    const det = lineDetail(l, d.dataset.repo);
+    const det = lineDetail(l, d.dataset.repo, plain);
     det.id = 'ln-' + id;
     ln.append(sm, det);
     return ln;
+  }
+  // How the chapter in question opens for the person (src/template/reader.js): the Overview of a design, the Implementation of a result. What
+  // stands before its line Outcome, its table or a heading; nothing where it does not open so.
+  function openingOf(all, issue, name) {
+    const text = READER.openOf(issue.body, name);
+    if (!text.includes('**' + READER.IS + '**')) return [];
+    if (issue.body_html == null) return [el('pre', { text })];
+    const sec = all.find((x) => x.level === 2 && x.title === name.toLowerCase()), out = [];
+    for (const n of (sec && sec.nodes) || []) {
+      if (headingOf(n) || (n.nodeType === 1 && (n.tagName === 'TABLE' || n.querySelector('table'))) || /^(outcome|bottom line):/i.test((n.textContent || '').trim())) break;
+      out.push(n);
+    }
+    return out.map((n) => clean(inert(n.cloneNode(true))));
   }
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
@@ -1578,7 +1601,15 @@ function startCockpit() {
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     // The list brings the text as it is written, and GitHub draws it only for the card itself: then a chapter shows it as written.
     const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
-    const ticket = el('div', { class: 'ticket work-item' });
+    const whole = el('div', { class: 'ticket work-item' });
+    // Where the text opens for the person (src/template/reader.js), only that, the questions and the choices stand open; all the rest waits behind one line.
+    // A result that only points to its Overview shows that first: a warning there must stand beside Bless.
+    const chapters = kind === 'design' ? ['Overview'] : READER.pointsAway(READER.openOf(issue.body, 'Implementation')) ? ['Overview', 'Implementation'] : ['Implementation'];
+    const opening = w.template.opening ? chapters.flatMap((name) => openingOf(all, issue, name)) : [];
+    const folded = opening.length ? el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' })) : null;
+    const ticket = folded || whole;
+    if (folded) whole.append(el('section', { class: 'opening', 'data-section': 'Opening' }, ...opening));
+    const asked = (l) => folded && l.kind === 'point' && (l.shape === 'choices' || l.colour === 'r' || (l.shape === 'open points' && l.needs === 'decision'));
     const vAt = all.findIndex((x) => x.level === 2 && x.title === 'versions');
     if (vAt >= 0) ticket.append(versionsEl(all[vAt], comments));
     const base = 'wi-' + d.dataset.key.replace(/[^\w-]/g, '_') + '-';
@@ -1602,16 +1633,22 @@ function startCockpit() {
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
-    const shown = b.lines.filter((l) => l.colour === 'y' || l.colour === 'r');
-    const rest = b.lines.filter((l) => !shown.includes(l));
+    const mine = b.lines.filter((l) => asked(l) || (folded && l.colour === 'r'));
+    const shown = b.lines.filter((l) => !mine.includes(l) && (l.colour === 'y' || l.colour === 'r'));
+    const rest = b.lines.filter((l) => !shown.includes(l) && !mine.includes(l));
     // An open point the worker wrote beside the table is one too.
     const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
+    if (folded && mine.length + beside.length) {
+      // A question stands open once, for its options are part of what they read.
+      review.unfoldOnce(k, issue, mine.filter(SEChecks.isQuestion).map((l) => l.id));
+      whole.append(el('div', { class: 'lines' }, ...mine.map((l) => lineRow(k, d, l, last[l.id], issue, true)), ...beside.splice(0)));
+    }
     if (shown.length || beside.length) {
       const box = el('div', { class: 'lines' });
       for (const l of shown) box.append(lineRow(k, d, l, last[l.id], issue));
       box.append(...beside);
       top.append(box);
-    } else top.append(el('p', { class: 'meta', text: 'No line needs an answer.' }));
+    } else top.append(el('p', { class: 'meta', text: mine.length ? 'No other line needs an answer.' : 'No line needs an answer.' }));
     if (rest.length) {
       const words = [...new Set(rest.map((l) => COLOUR_WORD[l.colour]))].sort().reverse().join(' and ');
       const box = el('div', { class: 'lines' });
@@ -1670,7 +1707,8 @@ function startCockpit() {
         (tests ? tests.lastChild : body).append(clean(inert(n)));
       }
     }
-    return ticket;
+    if (folded) whole.append(folded);
+    return whole;
   }
 
   // ---------- The saved state (IndexedDB, CP1.17) ----------

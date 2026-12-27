@@ -58,8 +58,34 @@ test('R5.o: a yes that a session wrote starts a design; on an output it counts o
   assert.strictEqual(answers.heard(say('', 'input'), 7), true, 'a design');
   assert.strictEqual(answers.heard(answers.newest([yes('output', PLAIN, 1)]), 7), true, 'the person themselves');
   assert.throws(() => bless.record({ tab: 'output', act: 'bless', by: 'session', number: 7, body: PLAIN, text: 'Looks fine.' }), /holds no word of the person about it; expected what they said, in quotation marks, and #7; remedy: ask the person/);
-  const j = merge.judge(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1, { by: 'session' })]), { files: inside, visible: LOOK, branch: true });
-  assert.deepStrictEqual([j.to, j.design], ['accept', 'session'], 'the rule decides, and the record does not call it the person\'s');
+});
+
+test('R5.o: a result whose design a session started without the person comes to them, whatever the settings say', () => {
+  const { stands } = require('../src/stands.js');
+  const of = (text, more = {}) => c('se:wait-output', PLAIN, [yes('input', PLAIN, 1, { by: 'session', text, ...more })]);
+  const look = (text, o) => merge.judge(of(text), { files: inside, visible: LOOK, branch: true, ...o });
+  // The words of real records: a general sentence that names no issue, and an answer about this one.
+  const general = 'Started without the owner reading this design. On 23 December they said in the chat: "Are there any issues that are non-controversial that you can just start without me? Like screen them." The owner sees the result before it is taken.';
+  const older = 'Given by the owner in the chat on 22 December, entered for them by session_a. Asked "Do you bless these five designs?" (2558, 7), they said: "Bless all five"';
+  const theirs = 'Given by the owner in the chat on 22 December, entered for them by session_a. Asked "Do you bless the design of #7?", they said "yes, go on with it".';
+  assert.deepStrictEqual([look(theirs).to, look(theirs).design], ['accept', 'session'], 'their words about this issue count, and the record still says who entered them');
+  for (const [text, why] of [[general, 'no issue is named'], ['', 'no text'], [`${general} This is #7.`, 'the session names the issue, and the words of the person do not'], [theirs.replace('#7', '#77'), 'another issue'], [older, 'an older record that names no #7: in doubt it is the person\'s']]) {
+    assert.deepStrictEqual([look(text).to, look(text).why], ['wait', merge.UNREAD], why);
+    // Nothing to read is no reason either: a commit that has the work closes no such issue.
+    assert.strictEqual(look(text, { files: [], stood: 'commit abc' }).to, 'wait', why);
+  }
+  assert.match(merge.UNREAD, /^A session let its design start, and nothing shows that you said yes to it/);
+  assert.strictEqual(merge.moves(of(general), S52), false, 'no look of the merge starts for it');
+  assert.strictEqual(stands(of(general), S52), `${merge.UNREAD}.`, 'the round tells the person');
+  assert.strictEqual(stands(of(theirs), S52), '');
+  // A worker makes a red check green first, and the person's own yes, or that of the rule, stands as before.
+  const red = PLAIN.replace('| yes | | Met:', '| partly | | Met:');
+  assert.match(why(c('se:wait-output', red, [yes('input', red, 1, { by: 'session', text: general })])), /^back: M1/);
+  assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1, { by: 'session', text: general }), yes('input', PLAIN, 2)])), /^accept/);
+  assert.match(why(c('se:wait-output', PLAIN, [yes('input', PLAIN, 1, { by: 'tool' })])), /^accept/);
+  // One yes to a provisional output is for its design too, with the same words.
+  const both = (text) => merge.judge(c('se:wait-output', PLAIN, [{ ...OWNER, ...at(1), body: bless.record({ tab: 'output', act: 'bless', by: 'session', both: true, body: PLAIN, text }) }]), { files: inside, visible: LOOK, branch: true });
+  assert.deepStrictEqual([both(theirs).to, both(general).why], ['accept', merge.UNREAD]);
 });
 
 test('R5.o: a check that is not green, and a branch that is not there, go back to a worker once, and then to the person', () => {

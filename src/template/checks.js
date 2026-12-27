@@ -110,7 +110,7 @@ function workItem(body) {
     if (level === 2) {
       const def = T.chapters.find((c) => B.same(c.name, name));
       if (!def) { if (!T.other.some((o) => B.same(o, name))) w.extra.push(name); ch = null; continue; }
-      ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [] };
+      ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [], builder: '' };
       w.chapters[def.name] = ch;
       w.order.push(def.name);
       sub = null;
@@ -159,6 +159,7 @@ function workItem(body) {
       const oc = /^Outcome:\s*(.*)$/.exec(line.trim());
       if (oc && ch.outcome == null) ch.outcome = oc[1];
       ch.text.push(line);
+      if (norm(sub) === norm(TEMPLATE.builder)) ch.builder += `${line}\n`;
     }
   }
   return w;
@@ -436,7 +437,7 @@ const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] =
 function lineAnswers(comments) {
   const out = {};
   for (const a of ANSWERS.records(comments).reverse()) {
-    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: a.c.created_at || '' };
+    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', by: a.by || '', at: a.c.created_at || '' };
   }
   return out;
 }
