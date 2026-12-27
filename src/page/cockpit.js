@@ -1067,7 +1067,6 @@ function startCockpit() {
     try {
       const comments = await commentsOf(i);
       const a = personAnswers(comments).pop(), after = a ? repliesIn(comments) : [];
-      const yes = i.state === 'open' && MERGE.standingYes({ ...cardOf(i), comments }), stands = !!yes && yes.c.id === a.c.id;
       const show = (html) => {
         const says = JSON.stringify([a && [a.act, a.c.created_at, a.text], after.map((c) => c.body), html]);
         if (!here() || says === now.says) return;
@@ -1075,8 +1074,8 @@ function startCockpit() {
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands ? TAKE.button(i._repo, i.number) : [])) : '',
-        (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
+        (after.length && repliesEl(i._key)) || '', ...TAKE.inRow(i, comments), html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
@@ -2109,7 +2108,9 @@ function startCockpit() {
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || MERGE.judging(old.values) !== MERGE.judging(now.values || old.values)) renderSoon();
+    const turned = chatYes(repo) !== ((old.values || {}).chat_yes === 'on');
+    $('#menu [data-action="take-back"]').hidden = !repos().some(chatYes);
+    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || turned || MERGE.judging(old.values) !== MERGE.judging(now.values || old.values)) renderSoon();
     if (now.records !== old.records) drawRecords(repo);
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
@@ -2813,8 +2814,9 @@ function startCockpit() {
   $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
-  // The way back of a yes (src/page/take-back.js).
-  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos, cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open'),
+  // The way back of a yes (src/page/take-back.js). The row opens a design again in every project; the window is there where the setting chat_yes is on.
+  const chatYes = (repo) => ((traces.get(repo) || {}).values || {}).chat_yes === 'on';
+  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos: () => repos().filter(chatYes), cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open' && chatYes(i._repo)),
     waits: (k) => !!outbox.find(k), wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); review.forget(k); merge(repo, [issue]); render(); saveSoon(); } });
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.

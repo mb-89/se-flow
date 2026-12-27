@@ -182,7 +182,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   files". (UC4, UC5)
 - g. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the
   bless until the issue goes back to its design. A hand-in that changes them is refused, and the gate undoes an edit
-  from outside and says so. Rows of Versions, the Implementation and the Field report are free. The person's text of a
+  from outside and says so. Its way out is an act of the person alone, on the page: `take back`. It ends the yes, of the
+  person or of the rule, of an issue that is blessed, in work, or sent back from its result. The design waits for them
+  again, and no rule passes it. The branch and the text stay, the claim ends, and a hand-in is refused with the way to
+  keep the work. Rows of Versions, the Implementation and the Field report are free. The person's text of a
   bless with changes stands in the first commit of the build; the design itself stays, and the Implementation says
   where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
   longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)
@@ -543,23 +546,25 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     that Claude Code keeps of this session must show that they typed it. A tap, a paste, another session, a program, a
     timer and a message with no sure sign never count. Whatever the person sends after the yes takes it back, also
     where it still waits in the queue.
-  - The issue must be as it was in the question: its text, its commit and its newest comment. The tool knows its own
+  - The issue must be as it was in the question: its title, its text, its commit and its newest comment. The tool knows its own
     question by a mark in the record. One refusal stops all the issues of the call, and nothing is written. The same
     call again writes nothing twice.
   - What a question cannot say in full goes to the page: provisional work, a row that is not met, an open point that
     waits for somebody else, a question with neither a proposal nor an answer of the person, a comment that takes the
-    place of the text.
+    place of the text, a question of the tool with more than one line, words that are struck out.
   - The record holds the question and the yes in quotation marks, the session and the time (`chat`). The labels move
     as after a tap, and every later check stays. The chat takes no "no".
-  - Take back. A yes of the person ends before the merge by one tap on the page, or by a typed word like "take back
-    #12" with no condition in it. A design waits again, and a worker that builds it cannot hand in. A result waits
-    again. Where the result of a taken-back design waits already, the next yes is for both. A yes of the rule is not
-    theirs to take back.
+  - Take back. `take back` (R4.g) opens a design again in every project. Where the setting is on, it also ends the yes to
+    a result before the merge, and the person may type it: the whole message is a word like "take back #12". It ends no
+    yes that is newer than the word. A result waits again. Where the result of a taken-back design waits already, the
+    next yes is for both. A window on the page lists each yes that stands. A move that broke off after its word goes on
+    with the same call, or the next tap.
   - After the merge, on the page alone: the first tap shows what goes out and what was built on it, the second one
     writes an urgent issue that takes the work out, with the yes. What was built on it goes out too, or a worker
     repairs it, as they choose.
-  - It is a rule and no wall: every session writes with the token of the person, and could change its own record.
-    (UC5, UC6)
+  - It is a rule and no wall: every session writes with the token of the person, and could change its own record. An
+    agent may also send words of its own before the question, such as "this is only a test": the fixed words of the
+    question alone stand against that. A mark `parked` that comes after the question does not stop a yes. (UC5, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker

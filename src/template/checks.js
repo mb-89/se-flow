@@ -436,8 +436,7 @@ const asksPerson = (body, review) => /\|[\W_]*decision[\W_]*\|/i.test(body || ''
 const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] === 'send-back' || (l.colour === 'r' && (answers || {})[l.id] !== 'bless')).map((l) => l.id);
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
 function lineAnswers(comments) {
-  const out = {};
-  const gone = {};
+  const out = {}, gone = {};
   for (const a of ANSWERS.records(comments).reverse()) {
     // A yes that was taken back takes its lines along.
     if (a.act === 'take-back') { gone[a.tab] = true; continue; }
