@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js, entries.js, results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (outbox.js, entries.js, send.js, results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -14,10 +14,8 @@ const { PARK, UNPARK } = require('./act-park.js');
 const { makeAnswer, noSummary } = require('./answer.js');
 const { makeEntries } = require('./entries.js');
 const { makeResults } = require('./results.js');
+const { makeSend, CHANGED } = require('./send.js');
 const { guardTaps } = require('./aim.js');
-const ACTS = require('../acts.js');
-const FORWARD = require('../forward.js');
-const TRAVEL = require('../travel.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -32,10 +30,9 @@ const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
-const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
-const { forHuman, reviewOf, setsOf } = require('../card.js');
+const { forHuman, reviewOf } = require('../card.js');
 const { firstOf } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
@@ -2738,24 +2735,28 @@ function startCockpit() {
     let on = false;
     try { return await within(30000, (signal) => navigator.locks.request(KEY.outbox, { signal }, () => { on = true; return f(); })); } catch (e) { if (on) throw e; return f(); }
   }
-  // What became of the answers, for every tab: results.js. Here stands what the page does with it.
+  // What the page does with an answer on its way (send.js), and with what became of it (results.js).
+  const onPage = {
+    hides: (k, id) => (overrides.get(k) || {}).id === id,
+    unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
+    unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
+    moved(k, repo, issue) { overrides.delete(k); merge(repo, [issue]); },
+    answered(k, record) { if (record) review.forget(k); opened.delete(k); },
+    words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
+    lost: (r) => sayLost(r), sayAtTop, mayWrite, failed: handleError, save: saveSoon,
+    said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
+    draw: () => render(), drawSoon: () => renderSoon(),
+  };
+  // One answer goes to GitHub: send.js.
+  const sendAnswer = makeSend({ gh, repoPath, nextLink, rateLimited, paused: () => Date.now() < pausedUntil, note: (e, more) => outbox.note(e, more), entries: { planOf, waitState, hasRecord }, page: onPage });
+  // What became of the answers, for every tab: results.js.
   const { tell: tellAll, hear: hearOthers, over: whatOf, isOut } = makeResults({
     db: stateDo, inSight: () => document.visibilityState === 'visible', hasRecord,
     box: { mine: (id) => outbox.mine(id), list: () => outbox.list(), hear: (id, r) => outbox.hear(id, r) },
-    page: {
-      hides: (k, id) => (overrides.get(k) || {}).id === id,
-      unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
-      unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
-      answered(k, record) { if (record) review.forget(k); opened.delete(k); },
-      lost: (r) => sayLost(r),
-      words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
-      sayAtTop, draw: () => render(), drawSoon: () => renderSoon(),
-      said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
-    },
+    page: onPage,
   });
   window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
-  // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
-  const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
+  // An answer that is thrown away (CHANGED): it stands in the card; where the card is gone, at the top of the page.
   function sayLost(e) {
     $('#lost').hidden = false;
     $('#lost > ul').append(el('li', {}, el('b', { text: e.title }), ' ' + CHANGED));
@@ -2763,89 +2764,6 @@ function startCockpit() {
   $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
-  // One answer. Right before it writes, it reads the card: with another state or text than the answer was given on, nothing
-  // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left. `given`: GitHub's
-  // own time of the last change of the card that the person answered.
-  async function sendAnswer(e) {
-    const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
-    // It stays, and its card says so.
-    const stays = (r) => { if (!e.held) { outbox.note(e, { held: true }); renderSoon(); } return r; };
-    if (Date.now() < pausedUntil) return stays({ wait: true });
-    const back = (note, more) => Object.assign({ ok: false, note }, more);
-    try {
-      const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
-      const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
-      // GitHub may have taken the record, and then the card has one comment more.
-      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
-      const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
-      const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
-      // Where the card was put back to the person since, with the same text, that is another question. Only a card that has changed is asked.
-      const over = here && e.act !== 'unpark' && now.updated_at !== e.given && await askedAgain(path, e);
-      if (!here || over || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
-        overrides.delete(k);
-        merge(e.repo, [now]);
-        if (e.sent) return done();
-        return back(here ? CHANGED : '', { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
-      }
-      const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
-      const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body, short: true })).data;
-      const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
-      if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
-      if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
-      const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
-      // The fixes for later issues go first: a refusal stops the bless with nothing written.
-      if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
-      for (const s of steps) {
-        const record = s.path.endsWith('/comments');
-        if (record && e.sent) continue;
-        outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
-        await ACTS.perform([s], ask);
-      }
-      mayWrite(e.repo, true);
-      return done();
-    } catch (x) {
-      if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
-      // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
-      if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return stays({ wait: true }); }
-      if (e.sent && hasRecord(e.act)) {
-        setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
-        return stays({ later: true });
-      }
-      // A fault of GitHub: the next try looks first whether the record stands already.
-      if (x.status >= 500) {
-        outbox.note(e, { late: true });
-        setBanner(e.title + ': GitHub answered ' + x.status + ', so your answer is kept, and goes out by itself.', 'late');
-        return stays({ later: true });
-      }
-      handleError(x);
-      return back('Not written: ' + x.message + '.');
-    }
-    function done() {
-      if (hasRecord(e.act)) review.forget(k);
-      opened.delete(k);
-      saveSoon();
-      return { ok: true };
-    }
-  }
-  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
-  // try: an earlier yes with the same words is another one.
-  async function isWritten(path, seen, words) {
-    for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
-      const r = await gh(p, { short: true });
-      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
-      p = nextLink(r.link);
-    }
-    return false;
-  }
-  // Whether the label by which the card waits was set once more since the person answered. An answer that an earlier page kept has
-  // no such time: the time before its first try stands for it. With none at all it counts as asked again where the label was
-  // set more than once, and the person answers once more.
-  async function askedAgain(path, e) {
-    let events = [];
-    for (let p = path + '/events?per_page=100'; p;) { const r = await gh(p, { short: true }); events = events.concat(r.data); p = nextLink(r.link); }
-    const sets = setsOf(events, waitState(e)), at = e.given || e.seen;
-    return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
-  }
   function enqueue(x, title) {
     const e = entries.make(x, title, Date.now());
     move(e);
