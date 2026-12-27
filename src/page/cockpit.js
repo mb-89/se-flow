@@ -1206,8 +1206,10 @@ function startCockpit() {
       if (!st.read || pages.some((x, n) => x !== st.pages[n])) renderSoon();
     })().catch((e) => { if (rateLimited(e)) handleError(e); }); // no network: the next look tells
   }
-  // How the project's check stands on the main branch, for a point that is reached.
-  function checkOf(repo, file) {
+  // How the project's check stands on the main branch, for a point that is reached. Where the merge asks for the project's own test (merge_test),
+  // GitHub tests nothing, and its green would prove nothing.
+  function checkOf(repo, { merge_test: own, runner_check: file }) {
+    if (own || !file) return 'no test on GitHub';
     const { unread, stands } = runsOf(repo);
     return !stands || unread ? 'not read' : stands[file] || 'not run';
   }
@@ -1234,7 +1236,7 @@ function startCockpit() {
       try {
         const plan = planFor(allCards(), repo.toLowerCase());
         result = STREAMS.project({ plan, file, workers: values.max_workers, finished: STREAMS.finished(done.pages.flatMap((p) => p.issues), now), deadline: values.deadline, now });
-        points = STREAMS.pointsOf({ file, result, cards: [...plan.cards.values()].filter((c) => c.repo === plan.home), check: checkOf(repo, values.runner_check) });
+        points = STREAMS.pointsOf({ file, result, cards: [...plan.cards.values()].filter((c) => c.repo === plan.home), check: checkOf(repo, values) });
       } catch (e) { result = null; ctx.note = e.message; }
     }
     return streamMap({ result, points, ctx });
