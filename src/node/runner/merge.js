@@ -301,6 +301,7 @@ async function one(ctx, n, blocked = false) {
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   // A yes of the tool that goes on with one of the person is theirs, and Git names them.
   const said = answers.behind(card.comments, yes);
+  if (answers.groundless(card.comments, yes, n)) return waits('Bless its output if it is good: a comment says that the tool said yes to it, and the tool did not write it.');
   if (provisional.unblessed(card, said)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
   if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
   if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');

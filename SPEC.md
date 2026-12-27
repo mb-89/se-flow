@@ -291,6 +291,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     that from the difference, not the worker. The record names the files, choices, deviations and open points. A step
     with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
     step waits for the person.
+  - The tool's own yes to a result counts only where the bot of GitHub wrote it, for the rule runs in a workflow. In a
+    session the tool may only say that an earlier yes stands (`stands`), and that one must count by itself. Any other
+    comment that says it is the tool's lets nothing in: the result waits for the person.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the

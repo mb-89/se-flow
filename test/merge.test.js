@@ -388,3 +388,22 @@ test('R5.o, R5.a: the words of a yes that a session wrote without the words of t
   const stood = (n) => ({ ...BOT, ...at(n), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: PLAIN, stands: 6 }) });
   assert.strictEqual(merge.tries([yes('output', PLAIN, 3), failed(PLAIN, 4), head('b'.repeat(40), 5), { ...yes('output', PLAIN, 6), body: bless.record({ tab: 'output', act: 'bless-with-changes', body: PLAIN, text: 'x' }) }, stood(7)]), 0);
 });
+
+test('R5.o: a yes to a result that says it is the tool\'s counts only from the bot of GitHub, or where it names a yes that counts by itself', () => {
+  const { yesOf } = require('../src/node/covered.js');
+  const app = { performed_via_github_app: { slug: 'claude' } };
+  const handed = { ...OWNER, ...at(1), body: `Handed in (wait-output).${merge.headMark('a'.repeat(40))}` };
+  const say = (n, more, who = OWNER) => ({ ...who, ...at(n), body: bless.record({ tab: 'output', act: 'bless', body: PLAIN, ...more }) });
+  const id = say(3, {}).id, asTool = (n, more, who = { ...OWNER, ...app }) => say(n, { by: 'tool', ...more }, who);
+  const go = (...said) => { const x = c('se:output-blessed', PLAIN, [yes('input', PLAIN, 0), handed, ...said]); return [yesOf(x).head ? 'in' : yesOf(x).why, !!merge.lastYes(x)]; };
+  const NO = ['a comment says that the tool said yes, and the tool did not write it', false];
+  assert.deepStrictEqual(go(asTool(3)), NO, 'a session writes as the tool');
+  assert.deepStrictEqual(go(asTool(3, {}, BOT)), ['in', true], 'the rule, from a workflow');
+  assert.deepStrictEqual(go(say(3), asTool(4, { stands: id }))[0], 'in', 'the integrator settles the words of a press');
+  assert.deepStrictEqual(go(say(3, { by: 'session', text: `They said "yes, do it" to #${c('ready', PLAIN).number}.` }), asTool(4, { stands: id }))[0], 'in', 'and those of a yes with their words');
+  assert.deepStrictEqual(go(asTool(3, {}, BOT), asTool(4, { stands: id }))[0], 'in', 'and it goes on with the rule');
+  assert.deepStrictEqual(go(asTool(3), asTool(4, { stands: id }))[0], NO[0], 'one false yes behind another');
+  assert.deepStrictEqual(go(asTool(4, { stands: id }))[0], NO[0], 'it names none that is there');
+  assert.deepStrictEqual(go(asTool(4, { stands: say(4, {}).id }))[0], NO[0], 'it names itself');
+  assert.deepStrictEqual(go(say(3, { act: 'send-back', text: 'No.' }), asTool(4, { stands: id }))[0], NO[0], 'it names a no');
+});
