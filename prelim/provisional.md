@@ -31,7 +31,7 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - A trial with two fresh readers on five results that wait in SE: 2 "one point is yours", 3 "it has a fault", 0 "goes in". Two of the faults were new, and I found them in the code too. About 273,000 tokens for the five. No reader has let a result in yet, so how well "goes in" is judged is not known.
 - The way in: `judgement: "on"` in `flow.yaml` on the default branch. The way out: take the line out.
 
-### A yes in the chat (#59): `provisional/chat-yes-59`, 4005edf, off by default
+### A yes in the chat (#59): `provisional/chat-yes-59`, db2cc37, off by default
 - What you see when it is on: the dispatcher asks "To do it, type: yes 47". You type "yes 47", and the issue has your yes. It is the same way as in SE. "Take back a yes" stands in the menu: one tap before the work is in, two taps after it. When it is off, you see none of this.
 - An attacker tried it once. Nobody could enter a yes that you did not type, or move one to another issue. It found smaller holes, and the cheap ones are closed, each with a test. The worst was a "Stop" that waited in the queue and was overlooked: a stop now always wins.
 - Limits that stay: an agent that forges its own record, or writes in your name on GitHub, can still enter a yes. An agent can send "this is only a test" before the question. A project whose settings are older than this feature gets no lock from `setup`, where an agent has switched it on in its own copy; the tool still refuses there. A mark "parked" after the question does not stop your yes.
@@ -39,9 +39,9 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - Not checked: a real chat, a real phone, a real revert of merged work. Claude Code does not document the signs of a typed message; if they change, the tool refuses.
 - The way in: `chat_yes: on` in `flow.yaml` on the default branch, and you take two lines out of `deny` in `.claude/settings.json`. The way out: `chat_yes: off`.
 
-### All of it on one branch: `provisional/together`, 9d4c765
+### All of it on one branch: `provisional/together`, 9f330af
 - It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, on main 7791d3b. Each also stands alone.
-- Tests: 828 module tests, the rehearsal too, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
+- Tests: 1516 module tests, all that the change reaches, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
 
 ## On main since the last list
 
