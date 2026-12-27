@@ -92,7 +92,8 @@ link at the bottom of its README, so every repository gets the same schema witho
 
 ## Versions
 
-- se-flow has one version, `package.json`'s, shown by `help` and the page. A release tags it `vX.Y.Z`.
+- se-flow has one version, `package.json`'s, shown by `help` and the page. A release goes to the branch `release` first, where
+  every test runs (SPEC R10.b), and then tags it `vX.Y.Z`.
 - A card carries the template version it was written with (as today: CP1.17). The page judges each card by the
   checks of its own version, so a new release never makes an old card fail.
 - Major: something a user of the contract relies on is removed or changed. Minor: something is added. Patch:

@@ -7,6 +7,11 @@ on:
 # It runs the code of a branch, so its token only reads (SPEC R7.h).
 permissions:
   contents: read
+# Only the tests that the change reaches run here (SPEC R10.a, run-tests.js), so a green check says nothing of the others: the log names
+# them. The change of a push to main is what the push brought; of anything else, what differs from main. A job that asks for it
+# needs the whole history.
+env:
+  FLOW_TESTS_BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
 jobs:
   # The page's browser tests need Playwright's Chromium. It is installed for CI only, outside the repository: se-flow itself
   # has no dependencies.
@@ -17,6 +22,8 @@ jobs:
       NODE_PATH: ${{ github.workspace }}/../pw/node_modules
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -46,11 +53,13 @@ jobs:
         env:
           # Without Playwright the page tests fail here instead of skipping.
           FLOW_PAGE_TESTS: required
-  # Every other test: without Playwright, npm test skips those of the page.
+  # The other tests: without Playwright, npm test skips those of the page.
   tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -77,6 +86,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: my tools/se-flow
+          fetch-depth: 0
       - name: "cmd: the first start builds, the second one installs nothing, a wrong word gives its exit code"
         shell: cmd
         working-directory: my tools\se-flow
@@ -103,7 +113,7 @@ jobs:
         shell: bash
         working-directory: my tools/se-flow
         run: |
-          node --test test/build.test.js
+          node run-tests.js test/build.test.js
           for change in 1 2 3 4 5; do
             echo "// $change" >>src/main.js
             starts=

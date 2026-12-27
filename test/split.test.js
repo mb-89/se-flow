@@ -374,11 +374,13 @@ test('R7.h: the check of this repository reads only', () => {
   assert.match(text, /^permissions:\n {2}contents: read$/m);
 });
 
-test('R8.a: the check runs every test in two jobs and the start on Windows, and the job a rule asks for is green only when all are', () => {
+test('R8.a, R10.a: the check runs the tests in two jobs and the start on Windows, and the job a rule asks for is green only when all are', () => {
   const at = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
   const [, page, rest, windows, all] = at('check.yml').split(/^ {2}(?:page|tests|windows|check):$/m);
   assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
   assert.match(rest, /run: npm test$/m);
+  for (const job of [page, rest, windows]) assert.match(job, /fetch-depth: 0/, 'the change is known only with the history');
+  assert.match(at('release.yml'), /branches: \[release\]\n {4}tags: \['v\*\.\*\.\*'\]$[\s\S]*run: npm test -- --every$/m);
   assert.match(windows, /runs-on: windows-latest$[\s\S]*\\RUNME\.cmd help/m);
   assert.match(all, /needs: \[page, tests, windows\]\n {4}if: always\(\)/);
   assert.match(all, /"\$PAGE \$TESTS \$WINDOWS" = "success success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result[\s\S]*needs\.windows\.result/);

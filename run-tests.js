@@ -1,10 +1,14 @@
-// `npm test`: every test, with a temp folder of its own for the whole run. A test or a command that leaves a folder there fails
-// the run, and the folder goes in any case. What a killed run left goes at the next run.
+// `npm test`: the tests that the change reaches (touched.js; SPEC R10), with a temp folder of its own for the whole run. A test or a
+// command that leaves a folder there fails the run, and the folder goes in any case. What a killed run left goes at the next run.
+//   node run-tests.js [file or folder ...]   of these only; the change is what differs from the merge base with main, or with FLOW_TESTS_BASE
+//   node run-tests.js --list [...]           names each test and each case, and runs none
+//   node run-tests.js --every                every test: only in a release
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { changeOf, releaseOf, select } = require('./touched.js');
 
 const NAME = 'flow-tests-';
 // What is left in the run's folder. The caches of node, npm and the browser are not ours.
@@ -36,8 +40,45 @@ async function run(args, { base = os.tmpdir(), stdio = 'inherit', env = process.
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
+// The lines that say what runs, what does not, and why. all: with the name of each case of the page's tests.
+function report({ run: chosen, left, loose }, { files }, ask, all) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const names = (tests) => (all
+    ? tests.flatMap((t) => (t.cases ? t.cases.map((c) => `  ${t.file}: ${c.replace(/\\(.)/g, '$1')}`) : [`  ${t.file}`])).join('\n')
+    : `  ${tests.map((t) => (t.cases ? `${t.file} (${t.cases.length} of ${t.of} cases)` : t.file)).join(', ')}`);
+  const total = new Set([...chosen, ...left.flatMap((l) => l.tests)].map((t) => t.file)).size;
+  const out = [`${chosen.length} of ${total} test files run (asked: ${ask.join(', ') || 'all'}; ${count(files.length, 'changed file')})`];
+  if (chosen.length) out.push(names(chosen));
+  for (const l of left) out.push(`${l.tests.length} not run: ${l.reason}`, names(l.tests));
+  if (loose.length) out.push(`${count(loose.length, 'changed file')} that no test is proven to reach: ${loose.join(', ')}`);
+  if (left.length || loose.length) out.push('Every test runs in a release only.');
+  return out.join('\n');
+}
+
+async function main(args) {
+  const root = __dirname;
+  const flags = args.filter((a) => a.startsWith('-')), ask = args.filter((a) => !a.startsWith('-'));
+  const strange = flags.find((f) => !['--list', '--every'].includes(f));
+  if (strange) throw new Error(`tests: ${strange} is no option; expected --list, --every or the names of tests; remedy: leave it out`);
+  if (flags.includes('--every')) {
+    const release = releaseOf(root);
+    if (!release) throw new Error('tests: every test was asked for outside a release; expected the branch `release`, or a checkout of the tag vX.Y.Z of a release; remedy: node run-tests.js runs the tests that your change reaches. A release starts only when the person asks');
+    console.log(`Every test runs, for the release ${release}.`);
+    return run([]);
+  }
+  const change = changeOf(root, process.env.FLOW_TESTS_BASE);
+  const chosen = select(root, change, ask);
+  console.log(report(chosen, change, ask, flags.includes('--list')));
+  if (flags.includes('--list')) return 0;
+  // A choice of cases is a filter for a whole start, so each file with one starts alone. With no file at all node would run every test.
+  const starts = [chosen.run.filter((t) => !t.cases).map((t) => t.file), ...chosen.run.filter((t) => t.cases).map((t) => [...t.cases.map((c) => `--test-name-pattern=${c}$`), t.file])].filter((s) => s.length);
+  let code = 0;
+  for (const s of starts) code = (await run(s)) || code;
+  return code;
+}
+
 module.exports = { run };
 if (require.main === module) {
   require('./test/built.js'); // stops the run when flow.html is not built
-  run(process.argv.slice(2)).then((c) => { process.exitCode = c; });
+  main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { console.error(e.message); process.exitCode = 1; });
 }
