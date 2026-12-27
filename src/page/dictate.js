@@ -50,6 +50,9 @@
     return t === 'text' || t === 'search';
   }
 
+  // A page whose fields change what they are for says where the words belong: SEDictate.home = function (field), asked when the
+  // person starts to speak -> null, or { key, here(): whether the field still takes them, late(words): takes them when it does not }.
+  var runs = []; // each dictation that has not ended: { st, rec, home, heard: the words that are not final yet, over }
   var active = null; // the one field that listens: the browser gives one microphone
 
   function attach(f) {
@@ -135,37 +138,72 @@
     rec.continuous = true;
     rec.interimResults = true;
     var refused = false;
+    var run = { st: st, rec: rec, home: window.SEDictate.home ? window.SEDictate.home(st.f) : null, heard: '', over: null };
     rec.onresult = function (e) {
       var interim = '';
       for (var k = e.resultIndex; k < e.results.length; k++) {
         var r = e.results[k];
-        if (r.isFinal) insert(st.f, r[0].transcript.trim());
+        if (r.isFinal) put(run, r[0].transcript.trim());
         else interim += r[0].transcript;
       }
-      show(st, 'Listening:', false, interim.trim());
+      run.heard = interim.trim();
+      if (st.rec === rec) show(st, 'Listening:', false, run.heard);
     };
     rec.onerror = function (e) {
+      if (st.rec !== rec) return;
       var err = e && e.error;
       if (err === 'not-allowed' || err === 'service-not-allowed' || err === 'network' || err === 'audio-capture' ||
         err === 'language-not-supported') { refused = true; hint(st); }
       else if (err === 'no-speech') { refused = true; show(st, 'Nothing heard.', false); }
     };
     rec.onend = function () {
-      if (st.rec !== rec) return;
-      st.rec = null;
-      if (active === st) active = null;
-      st.btn.setAttribute('aria-pressed', 'false');
-      st.btn.setAttribute('aria-label', 'Dictate');
-      if (!refused) show(st, '', false);
+      release(run, refused);
     };
     st.rec = rec;
+    runs.push(run);
     active = st;
     st.btn.setAttribute('aria-pressed', 'true');
     st.btn.setAttribute('aria-label', 'Stop dictation');
     if (document.activeElement !== st.f) st.f.focus();
     show(st, 'Listening:', false, '');
     st.pop.hidden = false;
-    try { rec.start(); } catch (e) { st.rec = null; active = null; st.btn.setAttribute('aria-pressed', 'false'); hint(st); }
+    try { rec.start(); } catch (e) { release(run); hint(st); }
+  }
+
+  // release: this dictation is over, or nobody waits for it any more. A word that still comes goes where it belongs.
+  function release(run, keepHint) {
+    var st = run.st;
+    if (runs.indexOf(run) >= 0) runs.splice(runs.indexOf(run), 1);
+    if (st.rec === run.rec) {
+      st.rec = null;
+      if (active === st) active = null;
+      st.btn.setAttribute('aria-pressed', 'false');
+      st.btn.setAttribute('aria-label', 'Dictate');
+      if (!keepHint) show(st, '', false);
+    }
+    if (run.over) run.over();
+  }
+
+  function put(run, words) {
+    if (!words) return;
+    if (run.home && !run.home.here()) run.home.late(words); else insert(run.st.f, words);
+  }
+
+  var runsOf = function (key) { return runs.filter(function (r) { return r.home && r.home.key === key; }); };
+  function halt(key) { runsOf(key).forEach(function (r) { stop(r.st); }); }
+
+  // settle stops what still listens for `key` and waits for its last words, at most `ms`: a browser may never say that it has ended.
+  // It gives null where nothing runs, else a promise of the words that were heard and did not come, or ''.
+  function settle(key, ms) {
+    var mine = runsOf(key);
+    if (!mine.length) return null;
+    return Promise.all(mine.map(function (r) {
+      return new Promise(function (ok) {
+        var t = setTimeout(function () { release(r); }, ms);
+        r.over = function () { clearTimeout(t); ok(r.heard); };
+        stop(r.st);
+      });
+    })).then(function (l) { return l.filter(Boolean).join(' '); });
   }
 
   function stop(st) {
@@ -213,7 +251,7 @@
     }).observe(document.documentElement, { childList: true, subtree: true });
   }
 
-  window.SEDictate = { hintFor: hintFor, attach: attach };
+  window.SEDictate = { hintFor: hintFor, attach: attach, home: null, halt: halt, settle: settle };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();

@@ -91,6 +91,20 @@ test('R5.g: a comment box that closes empty leaves no note, and one with words k
   assert.deepStrictEqual([...st.open], []);
 });
 
+test('R5.l: words that come late go to the end of the note of their line, and to no line that says something else by now', () => {
+  const w = world();
+  assert.deepStrictEqual([w.says(K, 'M1'), w.add(K, 'M1', null, 'late')], [null, null], 'an issue that nobody read');
+  w.linesOf(K, RESULT);
+  const was = w.says(K, 'M1');
+  assert.strictEqual(typeof was, 'string');
+  assert.strictEqual(w.add(K, 'M1', was, 'one'), 'one');
+  assert.strictEqual(w.add(K, 'M1', was, 'and two'), 'one and two');
+  assert.deepStrictEqual(w.linesOf(K, RESULT).notes, { M1: 'one and two' });
+  w.linesOf(K, issueOf(BODY.replace('both need a broken store.', 'none is left.'), LABEL['wait-output']));
+  assert.strictEqual(w.add(K, 'M1', was, 'late'), null, 'the line has changed');
+  assert.deepStrictEqual(w.kept(), [], 'and the note for its old text is gone');
+});
+
 test('R5.l: the answers to the lines survive a restart with the text they are for, and are gone once they are written', () => {
   const w = world();
   w.linesOf('acme/proj#2', RESULT);

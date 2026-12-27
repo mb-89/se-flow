@@ -7457,6 +7457,204 @@ test('R5.l: the person types on while the issue is read, and then looks at somet
   eq(await page.inputValue('[data-item="3"] .answer-text') + writes(fake).length, 'In the row0', 'the row has its words');
 });
 
+// ---------- Spoken words that come after the tap (SPEC R5.l) ----------
+// The speech service says that it has ended only when the test does (window.__end), or never.
+async function listening(page, ctx) {
+  await ctx.addInitScript(fakeSpeech);
+  await ctx.addInitScript(() => { window.SpeechRecognition.prototype.stop = () => { window.__stops = (window.__stops || 0) + 1; }; });
+  await page.reload();
+  await ready(page);
+}
+const speakIn = async (page, field) => { await page.$eval(field, (f) => f.parentElement.querySelector(':scope > .dictate').click()); await until(() => page.evaluate(() => !!window.__sr), 2000, 'it listens'); };
+const sayNow = (page, words, final = true) => page.evaluate(([w, f]) => window.__say(w, f), [words, final]);
+const CAME = (label) => 'Nothing was sent: your last words came after the tap. Read them, then press ' + label + ' again.';
+const NOT_YET = (words, label) => 'Nothing was sent: your last spoken words have not come yet: “' + words + '”. Wait for them or type them, then press ' + label + ' again.';
+const LATE = (title, words) => title + ' Your last spoken words came late, and were not sent: “' + words + '”. They are kept in the comment of this issue on MVP.';
+const waitsForWords = (page, msg) => until(async () => (await page.textContent(msg)) === 'Waiting for your last spoken words…', 1500, 'the tap waits');
+
+for (const [a, label, to] of TWO_ACTS) {
+  test('R5.l: words spoken in a row that come after the tap stand in its box, and the next tap sends them: ' + label, async (b, fake) => {
+    const { page, ctx, errors } = await inTable(b, fake);
+    await listening(page, ctx);
+    const text = '[data-item="1"] .answer-text', msg = '[data-item="1"] .msg';
+    await page.click(act(1, 'comment'));
+    await speakIn(page, text);
+    // With no word in the box yet, Send back asks for no reason: it is on its way.
+    await page.click(act(1, a));
+    await waitsForWords(page, msg);
+    await page.click(act(1, a));
+    await sayNow(page, 'Rename the button');
+    await page.evaluate(() => window.__end());
+    await until(async () => (await page.textContent(msg)) === CAME(label), 1500, 'the row says so');
+    eq((await page.inputValue(text)) + ' ' + (await page.isVisible(text)) + ' ' + writes(fake).length, 'Rename the button true 0', 'the words are on the screen, and nothing was sent');
+    await page.click(act(1, a));
+    await until(() => fake.issues.get(1).labels.includes(to), 5000, 'the next tap sends it');
+    assert(recordOf(fake, 1).includes('Rename the button'), 'with the words');
+    eq(fake.issues.get(1).comments.length + JSON.stringify(errors), '1[]', 'once, and no page errors');
+  });
+}
+
+test('R5.l: a note spoken on a line that comes after the tap stands in the note, also where the line was drawn anew meanwhile', async (b, fake) => {
+  const { page, ctx } = await inTable(b, fake);
+  await listening(page, ctx);
+  await openItem(page, 2);
+  await comment(page, 2, 'All of it.');
+  await page.click(lineBtn(2, 'M1', 'comment'));
+  const note = '[data-item="2"] details.ln[data-line="M1"] .answer-text';
+  await page.fill(note, 'One');
+  await speakIn(page, note);
+  await page.click(act(2, 'send-back'));
+  await waitsForWords(page, '[data-item="2"] .msg');
+  await page.evaluate(() => { const p = document.querySelector('[data-item="2"] .panel .ln[data-line="M1"] .answer-text'); const c = p.cloneNode(); c.value = p.value; p.replaceWith(c); });
+  await sayNow(page, 'and two');
+  await page.evaluate(() => window.__end());
+  await until(async () => (await page.textContent('[data-item="2"] .msg')) === CAME('Send back'), 1500, 'the row says so');
+  eq((await page.inputValue(note)) + ' ' + writes(fake).length + ' ' + await page.isVisible('#lost'), 'One and two 0 false', 'the note has them');
+  await page.click(act(2, 'send-back'));
+  await until(() => fake.issues.get(2).labels.includes('se:sent-back'), 5000, 'sent back');
+  eq(marker(fake.issues.get(2).comments[0]).notes.M1, 'One and two', 'the whole note');
+});
+
+test('R5.l, R5.g: words spoken on MVP that come after the tap stay with their issue; the next one is not touched', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, INPUT_BODY));
+  const { page, ctx } = await inSwipe(b, fake);
+  await listening(page, ctx);
+  await until(async () => !(await greyed(page, BLESS)), 5000, 'the text');
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'First half');
+  await speakIn(page, '#sw-text');
+  await page.click(BLESS);
+  await waitsForWords(page, '#sw-msg');
+  await sayNow(page, 'second half');
+  await page.evaluate(() => window.__end());
+  await until(async () => (await page.textContent('#sw-msg')) === CAME('Bless'), 1500, 'it says so');
+  eq((await swCard(page)) + await page.inputValue('#sw-text') + writes(fake).length, '1First half second half0', 'the issue has them');
+  await page.click(BLESS);
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 5000, 'blessed');
+  assert(recordOf(fake, 1).includes('First half second half'), 'all words');
+  await until(async () => (await swCard(page)) === 2, 5000, 'the next one');
+  eq(await page.inputValue('#sw-text'), '', 'its box is empty');
+});
+
+test('R5.l, R5.g: a speech service that never ends holds Bless up for a moment only; a word after that is kept with its issue and shown, on MVP, in a row and on a line', async (b, fake) => {
+  for (const x of [1, 3, 4, 5]) fake.add(card(x, INPUT_BODY));
+  fake.add({ number: 2, title: 'ER1.4 Error IDs', labels: ['se:package', 'se:iter-2', 'se:wait-output', 'se:parked'], body: WI_BODY });
+  const { page, ctx, errors } = await open(b, fake, { poll: 60000, view: 'mvp' });
+  await listening(page, ctx);
+  await until(async () => !(await greyed(page, BLESS)), 5000, 'the text');
+  const n = await swCard(page), title = fake.issues.get(n).title;
+  const lost = () => page.$$eval('#lost li', (l) => l.map((x) => x.textContent));
+  await page.click('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'First half');
+  await speakIn(page, '#sw-text');
+  await page.click(BLESS);
+  await until(() => fake.issues.get(n).comments.length, 5000, 'it goes out after the limit');
+  const next = await swCard(page);
+  assert(next !== n, 'the next one is on the screen');
+  await sayNow(page, 'second half');
+  eq(JSON.stringify(await lost()), JSON.stringify([LATE(title, 'second half')]), 'the top of the page has the words');
+  eq((await page.inputValue('#sw-text')) + await page.isVisible('#sw-text'), 'false', 'the box of the next one is as it was');
+  assert(!recordOf(fake, n).includes('second half'), 'they were not sent');
+  assert(JSON.parse(await typedOf(page)).notes.some(([k, t]) => k === 'acme/proj#' + n && t === 'second half'), 'kept with their issue');
+  // The same from the list.
+  await page.click('#tabs [data-tab="queues"]');
+  await page.evaluate(() => { window.__sr = null; });
+  const row = [1, 3, 4, 5].find((x) => x !== n && x !== next);
+  await comment(page, row, 'In the row');
+  await speakIn(page, '[data-item="' + row + '"] .answer-text');
+  await page.click(act(row, 'bless'));
+  await until(() => fake.issues.get(row).comments.length, 5000, 'the row goes out');
+  await sayNow(page, 'too late');
+  eq((await lost())[1], LATE(fake.issues.get(row).title, 'too late'), 'the row');
+  await page.evaluate(() => { window.__sr = null; });
+  await openItem(page, 2);
+  await comment(page, 2, 'Why.');
+  await page.click(lineBtn(2, 'M1', 'comment'));
+  await speakIn(page, '[data-item="2"] details.ln[data-line="M1"] .answer-text');
+  await page.click(act(2, 'send-back'));
+  await until(() => fake.issues.get(2).labels.includes('se:sent-back'), 5000, 'the issue goes out');
+  await sayNow(page, 'on the line');
+  eq((await lost())[2], LATE(fake.issues.get(2).title, 'on the line'), 'the line');
+  assert((await typedOf(page)).includes('M1: on the line'), 'kept, with the name of its line');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l: words that were heard and never came: the first tap sends nothing and names them, the next one goes out at once', async (b, fake) => {
+  const { page, ctx } = await inTable(b, fake);
+  await listening(page, ctx);
+  const text = '[data-item="1"] .answer-text', msg = '[data-item="1"] .msg';
+  await comment(page, 1, 'Good, but');
+  await speakIn(page, text);
+  await sayNow(page, 'rename it', false);
+  await page.click(act(1, 'bless'));
+  await until(async () => (await page.textContent(msg)) === NOT_YET('rename it', 'Bless'), 4000, 'the row names them');
+  eq(writes(fake).length, 0, 'nothing was sent');
+  // They come after all: into the box, which still stands there.
+  await sayNow(page, 'rename it');
+  eq(await page.inputValue(text), 'Good, but rename it', 'in the box');
+  await page.click(act(1, 'bless'));
+  await until(() => fake.issues.get(1).labels.includes('se:input-blessed'), 1500, 'no second wait');
+  assert(recordOf(fake, 1).includes('Good, but rename it'), 'all words');
+});
+
+test('R5.l: an error of the speech service, or no network, while the person dictates does not hold Bless up', async (b, fake) => {
+  const { page, ctx, errors } = await inTable(b, fake);
+  await listening(page, ctx);
+  for (const [n, error] of [[1, 'network'], [3, 'audio-capture'], [4, 'aborted'], [5, 'no-speech']]) {
+    await page.evaluate(() => { window.__sr = null; });
+    await openItem(page, n);
+    await comment(page, n, 'Fine.');
+    await speakIn(page, '[data-item="' + n + '"] .answer-text');
+    if (n === 1) await ctx.setOffline(true);
+    await page.click(act(n, 'bless'));
+    await waitsForWords(page, '[data-item="' + n + '"] .msg');
+    await page.evaluate((e) => window.__fail(e), error);
+    if (n === 1) {
+      await until(async () => (await stored(page, 'se-flow.outbox')).length === 1, 1500, 'the answer waits for the network');
+      await ctx.setOffline(false);
+    }
+    await until(() => fake.issues.get(n).labels.includes('se:input-blessed'), 8000, 'blessed after ' + error);
+    assert(recordOf(fake, n).includes('Fine.'), 'with its words');
+  }
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l, R5.g: the person speaks on MVP and goes to another issue, or parks this one: the last words stay with the first; a refused answer comes back with them', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, INPUT_BODY));
+  const { page, ctx } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true, view: null });
+  await listening(page, ctx);
+  await until(async () => (await swCard(page)) === 1 && !(await greyed(page, BLESS)), 5000, 'the first');
+  const to = async (n) => { await page.tap('#tabs [data-tab="plan"]'); if (!(await page.isVisible('.rd-sheet'))) await page.tap('[data-set="you"]'); const it = '.rd-sheet [data-road-item="acme/proj#' + n + '"] '; if (!(await page.isVisible(it + '.rd-answer'))) await page.tap(it + '.rd-row'); await page.tap(it + '.rd-answer', { timeout: 5000 }); };
+  const speak = async () => { await page.evaluate(() => { window.__sr = null; }); if (!(await page.isVisible('#sw-text'))) await page.tap('#sw-acts [data-act="comment"]'); await speakIn(page, '#sw-text'); };
+  await speak();
+  await to(2);
+  await sayNow(page, 'for the first');
+  await page.evaluate(() => window.__end());
+  eq((await swCard(page)) + await page.inputValue('#sw-text'), '2', 'the second has no word of it');
+  await to(1);
+  eq((await swCard(page)) + await page.inputValue('#sw-text') + await page.isVisible('#sw-text'), '1for the firsttrue', 'the first has them');
+  await speak();
+  await page.tap('#sw-acts [data-act="park"]');
+  await until(async () => (await swCard(page)) !== 1, 5000, 'parked');
+  await sayNow(page, 'and more');
+  await page.evaluate(() => window.__end());
+  eq(await page.inputValue('#sw-text'), '', 'the next one has none');
+  await to(1);
+  eq(await page.inputValue('#sw-text'), 'for the first and more', 'the parked one has all');
+  // A word comes after the limit, and GitHub refuses the answer.
+  await until(async () => !(await greyed(page, BLESS)), 5000, 'its text');
+  await speak();
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'nope' } } : null);
+  const go = fake.hold();
+  await page.tap(BLESS);
+  await until(async () => (await swCard(page)) !== 1, 5000, 'the next one, after the limit');
+  await sayNow(page, 'at last');
+  go();
+  await until(async () => /Not written: nope/.test(await page.textContent('#banner')), 5000, 'refused');
+  await to(1);
+  eq(await page.inputValue('#sw-text'), 'for the first and more at last', 'the words of the answer, and the late ones');
+});
+
 test('R5.s, R5.i: the rank that goes by a milestone comes from the saved copy too, with no network; a quiet poll asks for no milestone', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add({ number: n, title: 'AA' + n, body: INPUT_BODY });
   fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [3] });

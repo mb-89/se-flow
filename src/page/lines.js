@@ -11,6 +11,8 @@
 //   waits(k, issue)              -> the IDs that keep Bless back; waitText(k, issue, ids) says why
 //   mute(k, issue)               -> the IDs of the decisions that only the words of the person can change, and that have none
 //   lineOpts(k, issue, act)      -> { waits } | { waits: [], lines, notes }, for the record of an answer
+//   add(k, id, says, words)      -> its note with more words at the end, or null where the line has another text than `says` by now
+//   says(k, id)                  -> the text of a line that was read, or null
 //   given(k), forget(k)          whether a line has an answer; the answer is written
 //   said(k)                      -> the answers and the notes as they stand, as one text to compare; it changes nothing
 //   kept(), take(list)           what a restart needs
@@ -34,6 +36,13 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
   }
   function press(ls, id, act) { if (ls.ans[id] === act) delete ls.ans[id]; else ls.ans[id] = act; }
   function write(ls, id, text) { ls.notes[id] = text; }
+  const says = (k, id) => ((lineState.get(k) || { says: {} }).says[id] ?? null);
+  function add(k, id, was, words) {
+    if (was == null || says(k, id) !== was) return null;
+    const { notes } = lineState.get(k);
+    notes[id] = [notes[id], words].filter((x) => x && x.trim()).join(' ');
+    return notes[id];
+  }
   function box(ls, id, on) { if (on) { if (!(id in ls.notes)) ls.notes[id] = ''; } else if (!ls.notes[id]) delete ls.notes[id]; }
   function fold(ls, id, on) { if (on) ls.open.add(id); else ls.open.delete(id); }
   function reviewed(repo, issue) {
@@ -76,7 +85,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
   }
   const some = (x) => Object.keys(x).length > 0;
   return {
-    linesOf, press, write, box, fold, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
+    linesOf, press, write, add, says, box, fold, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
     given: (k) => lineState.has(k) && some(lineState.get(k).ans),
     said: (k) => { const l = lineState.get(k); return l ? JSON.stringify([l.ans, l.notes]) : ''; },
     forget: (k) => { lineState.delete(k); },
