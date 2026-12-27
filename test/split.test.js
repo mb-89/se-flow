@@ -386,8 +386,9 @@ test('R8.a: the battery runs every test in two jobs and the start on Windows, on
   const [, page, rest, windows, all] = at('battery.yml').split(/^ {2}(?:page|tests|windows|battery):$/m);
   assert.match(at('battery.yml'), /^on:\n {2}push:\n {4}branches: \[release\]\npermissions:/m);
   assert.match(at('release.yml'), /workflows\/battery\.yml\/runs\?head_sha=\$\{\{ github\.sha \}\}&status=success/);
-  assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
-  assert.match(rest, /run: npm test$/m);
+  assert.match(page, /run-tests\.js --every test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
+  assert.match(rest, /run: npm test -- --every$/m);
+  assert.match(at('release.yml'), /^ {2}push:\n {4}tags: \['v\*\.\*\.\*'\]$[\s\S]*run: npm test -- --every$/m);
   assert.match(windows, /runs-on: windows-latest$[\s\S]*\\RUNME\.cmd help/m);
   assert.match(all, /needs: \[page, tests, windows\]\n {4}if: always\(\)/);
   assert.match(all, /"\$PAGE \$TESTS \$WINDOWS" = "success success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result[\s\S]*needs\.windows\.result/);

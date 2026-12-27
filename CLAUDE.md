@@ -6,9 +6,11 @@ hosting, the versions and the contracts.
 
 ## Build and test
 
-- `npm test` builds `flow.html` and runs every test. Node 22, no dependencies. GitHub runs no test: `check.yml` is
-  always green. Run the tests that your change touches before each push. `battery.yml` runs all of them, for a release only.
-  A test takes its folders from `test/tmp.js`: one that is left behind fails the run.
+- `npm test` builds `flow.html` and runs the tests that your change is proven to reach (SPEC R10), no others; the log names each
+  one that did not run, and why. Node 22, no dependencies. GitHub runs no test: `check.yml` is
+  always green, so run them before each push. `battery.yml` runs all of them, for a release only.
+  `npm test -- test/x.test.js` asks for one. Every test runs only in a release, which only the person asks for. Do not go
+  round it with `node --test` or `node test/page/run.cjs`. A test takes its folders from `test/tmp.js`: one that is left behind fails the run.
 - `node build.js` makes `flow.html` from `src/` and `flow.json`. Nobody edits `flow.html` by hand, and it is not
   committed: a release attaches it.
 - `node flow.html <command>` runs a command; open `flow.html` in a browser for the page.
