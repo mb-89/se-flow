@@ -1,5 +1,5 @@
-// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues
-//, and the merge. They are thin and stable (the person, 21 Dec: an
+// The workflows `setup` writes into a project (SPEC R7, R9.a, R9.d): the runner, the sweep, the events of the issues,
+// the merge and the cleanup of branches. They are thin and stable (the person, 21 Dec: an
 // update of se-flow needs no change in the repositories): each takes flow.html from se-flow and hands its
 // event to `node flow.html run --job <name>` (src/node/runner/event.js), where every rule, step and setting lives.
 // What a file must fix up front lists all the tool wants now: the triggers, the inputs of a run by hand, the
@@ -356,4 +356,50 @@ ${TOKEN}${VARS}        run: node "$FLOW" run --job merge
 `;
 }
 
-module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, merge, DEV_URL, FLOW };
+// Deletes branches, which a cloud session may not (SPEC R4.b). The names in its input reach the tool in the event's file, and stand in no
+// step: a branch may be called like a command of the shell.
+function branches() {
+  return `${HEAD('The cleanup of branches of se-flow (SPEC R4.b): each one that goes and holds work of its own stays as a tag archive/<branch>.')}
+# The command \`node flow.html branches\` starts it, or a person.
+name: ${WORKFLOWS.branches.name}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: "The branches, with spaces between them, each alone or as <branch>:<commit>; empty: each one whose work is in the base branch"
+        required: false
+        type: string
+      delete:
+        description: "Delete them. Without it the run only says what would go, and why"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  branches:
+    # contents: the tags and the deletions. issues and pull-requests: which branches are in use.
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+    concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
+      group: ${WORKFLOWS.branches.name}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FLOW: ${FLOW}
+      FLOW_PROJECT: tree
+    steps:
+${TREE}${FETCH}      - name: Branches
+        env:
+${TOKEN}${VARS}        run: node "$FLOW" run --job branches
+`;
+}
+
+module.exports = { FILE, WORKFLOWS, RETIRED, RUNNER_STEPS, runner, sweep, gate, merge, branches, DEV_URL, FLOW };

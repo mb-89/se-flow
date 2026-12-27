@@ -32,6 +32,7 @@ module.exports = [
   require('./gate.js'),
   require('./run.js'),
   require('./sweep.js'),
+  require('./branches.js'),
   require('./setup.js'),
   require('./platform.js'),
   require('./manifest.js'),

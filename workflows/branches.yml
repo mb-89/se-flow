@@ -1,0 +1,58 @@
+# The cleanup of branches of se-flow (SPEC R4.b): each one that goes and holds work of its own stays as a tag archive/<branch>.
+# Written by `node flow.html setup`, the same for every project. It stays as it is: every rule, step and setting lives
+# in the tool of se-flow, which the job takes when it starts (node flow.html help; node flow.html settings).
+# The command `node flow.html branches` starts it, or a person.
+name: flow-branches
+
+on:
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: "The branches, with spaces between them, each alone or as <branch>:<commit>; empty: each one whose work is in the base branch"
+        required: false
+        type: string
+      delete:
+        description: "Delete them. Without it the run only says what would go, and why"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  branches:
+    # contents: the tags and the deletions. issues and pull-requests: which branches are in use.
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+    concurrency:
+      # Up to 100 wait. Without this line GitHub keeps one, and drops it when the next one comes.
+      group: flow-branches
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FLOW: .flow-tool/flow.html
+      FLOW_PROJECT: tree
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: tree
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Take flow.html from se-flow
+        run: |
+          mkdir -p "$(dirname "$FLOW")"
+          curl -fsSL --proto '=https' --retry 3 --max-time 120 -o "$FLOW" https://mb-89.github.io/se-flow/dev/ && grep -q 'id="flow-manifest"' "$FLOW" || { echo "::error::https://mb-89.github.io/se-flow/dev/ gave no flow.html; expected the tool of se-flow; remedy: run the job again, and open that address where it stays so"; exit 1; }
+          node "$FLOW" help > /dev/null
+      - name: Branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARS: ${{ toJSON(vars) }}
+        run: node "$FLOW" run --job branches

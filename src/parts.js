@@ -12,6 +12,7 @@ const WORKFLOWS = {
   sweep: { file: 'flow-sweep.yml', name: 'flow-sweep' },
   gate: { file: 'flow-gate.yml', name: 'flow-gate' },
   merge: { file: 'flow-merge.yml', name: 'flow-merge' },
+  branches: { file: 'flow-branches.yml', name: 'flow-branches' },
 };
 
 // The labels of the flow, from flow.json: each state's labels, each mark's label, and the card, milestone,

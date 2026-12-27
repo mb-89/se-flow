@@ -85,7 +85,7 @@ nothing until you add `--write`.
 1. **Take the tool:** `curl -fsSL -o flow.html https://mb-89.github.io/se-flow/dev/` in a folder outside the project, and run its
    `setup` in the project.
 2. **The workflows and the labels:** `GH_TOKEN=<token> node flow.html setup --write`. It writes
-   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml` and `flow-merge.yml` and the files of the sessions,
+   `.github/workflows/flow-runner.yml`, `flow-sweep.yml`, `flow-gate.yml`, `flow-merge.yml` and `flow-branches.yml` and the files of the sessions,
    and makes the labels. Commit these files. The tool itself stays out of the project: each session pulls it into `~/.cache/se-flow/flow.html` when it starts, and each job takes
    it when it begins, so a new version comes in by itself. Does the project hold `.flow/flow.html` from before? `setup` says that it can go. If it names old workflows (`card-runner.yml`, ...), remove them in the same pull request.
 3. **Where a value goes:** choices about how the project works go in the project's section, `se.yaml` under
@@ -133,6 +133,7 @@ agent does when a call is refused is in its `how`.
 | Push a work branch (`git push`) | worker | Allowed by default for the repository you work in; the check still looks at what goes out |
 | Open a pull request | worker | The tool `push` opens it |
 | Merge a pull request | nobody's session | The workflow `flow-merge` does it on GitHub |
+| Delete a branch | nobody's session | `branches` shows what may go; with `--delete` the workflow `flow-branches` does it on GitHub |
 
 What no file of the project can take away, and what you do about it:
 
