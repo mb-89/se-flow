@@ -74,7 +74,7 @@ function rules(t) {
 }
 
 // What stands behind each part of the opening (reader.js says how to write it).
-const OPEN = ['the thing, for somebody who never heard of it', 'what they will see, do or lose that is not so today', 'what their yes does, and how many questions and choices follow below, or: Nothing else to decide.'];
+const OPEN = ['the thing, for somebody who never heard of it', 'at most three points, one line each, that are not so today', 'what their yes does. Nothing else to decide.'];
 // The body to fill. Each answer cell holds what its evidence must say, in angle brackets.
 function skeleton(kind) {
   const t = get(kind);
