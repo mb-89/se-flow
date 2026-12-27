@@ -9161,6 +9161,30 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
   }
 });
 
+test('R4.g, R5.a: the opened row of a blessed design, and of a result that was sent back, opens the design again with one tap', async (b, fake) => {
+  const said = (tab, act) => ({ body: require('../../src/template/bless.js').record({ tab, act, body: WI_BODY, text: act === 'send-back' ? 'The design is wrong.' : '' }) });
+  const state = (l) => ({ labels: ['se:package', 'se:iter-2', l], body: WI_BODY });
+  fake.add({ number: 5, title: 'AB5 Blessed', ...state('se:input-blessed'), comments: [said('input', 'bless')] });
+  fake.add({ number: 6, title: 'AB6 Sent back', ...state('se:sent-back'), comments: [said('input', 'bless'), said('output', 'send-back')] });
+  fake.add({ number: 7, title: 'AB7 Design sent back', ...state('se:sent-back'), comments: [said('input', 'send-back')] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  const unfold = async (n) => { await page.click(`[data-item="${n}"] > summary`); await page.waitForSelector(`[data-item="${n}"] .panel[data-loaded="1"]`, { timeout: 5000 }); };
+  await unfold(7);
+  eq((await page.$$('[data-item="7"] [data-take-back]')).length, 0, 'its design is open already');
+  for (const n of [5, 6]) {
+    await unfold(n);
+    const at = `[data-item="${n}"] [data-take-back]`;
+    eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/open-${n}.png` });
+    await page.click(at + ' button');
+    await until(async () => (await items(page, 'waiting')).includes(n), 5000, 'its row waits for the person');
+    const comments = fake.issues.get(n).comments, word = marker(comments[comments.length - 1]);
+    assert(word.act === 'take-back' && word.tab === 'input' && !word.by, JSON.stringify(word));
+    eq(fake.issues.get(n).body, WI_BODY, 'its text stays');
+  }
+});
+
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
 // One browser serves them all, one after the other; each test gets a fresh fake GitHub.
 const nodeTest = require('node:test');

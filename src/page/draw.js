@@ -219,7 +219,7 @@ function* layouts(spec, measure, dagre) {
     const covered = [...tree.nodes, ...tree.edges].reduce((sum, b) => sum + b.w * b.h, 0);
     if (covered >= MIN_COVER * tree.w * tree.h) yield { by: 'tree', ...tree };
   }
-  for (const scale of [1.6, 1.25, 1, 0.85, 0.7, 0.55, 0.45]) {
+  for (const scale of [1.6, 1.25, 1, 0.85, 0.7, 0.55, 0.45, 0.38]) {
     for (const shape of [{ side: 3, share: true }, { side: 2, share: true }, { side: 1, share: true }, { side: 1, share: false }]) {
       yield { by: 'column', ...byColumn(sized(spec, scale, measure), shape) };
     }

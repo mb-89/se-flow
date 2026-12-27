@@ -264,6 +264,21 @@
       "reserved": true
     },
     {
+      "from": [
+        "input-blessed",
+        "build",
+        "sent-back"
+      ],
+      "to": "wait-input",
+      "act": "take back",
+      "by": [
+        "person"
+      ],
+      "reserved": true,
+      "guard": "its design has a yes",
+      "new": true
+    },
+    {
       "from": "wait-input",
       "to": "input-blessed",
       "act": "pass",

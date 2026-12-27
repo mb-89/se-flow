@@ -172,7 +172,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   files". (UC4, UC5)
 - g. A blessed design stays as the person blessed it (SE's F56.b): its front matter, Overview and Design, from the
   bless until the issue goes back to its design. A hand-in that changes them is refused, and the gate undoes an edit
-  from outside and says so. Rows of Versions, the Implementation and the Field report are free. The person's text of a
+  from outside and says so. Its way out is an act of the person alone, on the page: `take back`. It ends the yes, of the
+  person or of the rule, of an issue that is blessed, in work, or sent back from its result. The design waits for them
+  again, and no rule passes it. The branch and the text stay, the claim ends, and a hand-in is refused with the way to
+  keep the work. Rows of Versions, the Implementation and the Field report are free. The person's text of a
   bless with changes stands in the first commit of the build; the design itself stays, and the Implementation says
   where the build follows that text. A change that somebody makes in a text while a worker works on the issue is no
   longer lost unseen: the gate keeps its lines in a comment, and the hand-in names each one that it lacks. (UC4, UC5)

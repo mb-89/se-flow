@@ -3,7 +3,7 @@
 // (blessed_part, blessed_as_it_stands). Shared: plain JS, no node built-ins, so the page writes the same record.
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
-//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
+//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'take-back'|'drop', body_sha256, part_sha256?,
 //     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
 //     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
 //     conflicts with the base; stands?: of a yes by the tool: the id
@@ -39,7 +39,7 @@ function blessedPart(body, tab) {
   return (front ? [front] : []).concat(out).join('\n\n');
 }
 
-const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
+const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped', 'take-back': 'Yes taken back' };
 const PART = { input: 'design input', output: 'design output', both: 'design, its decisions and the output' };
 
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
@@ -98,6 +98,11 @@ function heldBy(comments, state) {
   return input && (HELD.includes(state) || (state === 'sent-back' && last.tab === 'output')) ? input : null;
 }
 
+// The yes that keeps the design as it is, of the person or of the rule, or null: what "take back" ends.
+const heldYes = (comments, state) => { const r = heldBy(comments, state); return r && /^bless/.test(r.act) ? r : null; };
+// Whether the newest answer took that yes back.
+const takenBack = (comments) => (answers.newest(comments) || {}).act === 'take-back';
+
 // Whether the text from `before` to `after` changes what the person said yes to, while that yes holds: null, or the refusal. A yes that
 // did not fit the text before freezes nothing, and neither does one that names no hash.
 function frozenChange(before, after, comments, state) {
@@ -105,7 +110,7 @@ function frozenChange(before, after, comments, state) {
   if (!yes || !(yes.part_sha256 || yes.body_sha256) || !standsFor(before, yes) || standsFor(after, yes)) return null;
   // An old yes names the whole text alone: then its part is compared.
   if (!yes.part_sha256 && blessedPart(before, 'input') === blessedPart(after, 'input')) return null;
-  return 'the front matter, the Overview or the Design is not as the person blessed it; expected the blessed text until the issue goes back to its design (input.frozen); remedy: keep that text, and write what differs as a row of Deviations in the Implementation; where the design itself is wrong, the person sends it back';
+  return 'the front matter, the Overview or the Design is not as the person blessed it; expected the blessed text until the issue goes back to its design (input.frozen); remedy: keep that text, and write what differs as a row of Deviations in the Implementation; where the design itself is wrong, the person opens the issue in the List of the page and taps "Take back the yes"';
 }
 
-module.exports = { TAB, blessedPart, rowsOf, record, fits, standsFor, frozenChange };
+module.exports = { TAB, blessedPart, rowsOf, record, fits, standsFor, heldYes, takenBack, frozenChange };

@@ -364,6 +364,8 @@ const ACTS = {
   },
 
   push(card, o) {
+    // A build ahead of the yes (SPEC R5.y) needs none.
+    if (o.role !== 'tool' && ['wait-input', 'build'].includes(card.state) && !(card.marks || {}).provisional && bless.takenBack(o.comments)) throw refuse(`the person took their yes to the design back, so #${card.number} waits for them`, 'a design with a yes', `commit your work, keep it with git push origin HEAD:${branchOf(card)}, and end: the next build goes on from there`);
     const t = transition(card.state, o.read ? 'read in' : 'push', o.role);
     // The row of an update names who made it (src/template/versions.js), as the claim does.
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, o.owner || o.role);
@@ -424,6 +426,16 @@ const ACTS = {
       throw refuse('a send back needs a reason', 'the text that says what to redo, or a line sent back', 'give the reason as text');
     }
     return answer(card, 'send-back', 'send back', o);
+  },
+
+  // The yes to the design ends, of the person or of the rule: the design is open again, and waits for their yes. The branch and the text stay.
+  'take back'(card, o) {
+    const t = transition(card.state, 'take back', o.role);
+    // The word first: from it on nothing holds the text, and no hand-in counts. A move that broke off after it lacks its labels alone.
+    const said = bless.takenBack(o.comments);
+    if (!said && !bless.heldYes(o.comments, card.state)) throw refuse(`no yes to its design stands on #${card.number}`, 'a design with a yes', `node flow.html moves ${card.number} says where it stands`);
+    const text = `The design is open again, and waits for you again: change its text, then bless it or send it back. ${card.state === 'build' ? 'Whoever builds it now stops: their hand-in is refused. ' : ''}What is built already stays on its branch, and the next build goes on from there.`;
+    return { from: card.state, to: t.to, act: 'take-back', steps: [...(said ? [] : [comment(card.number, bless.record({ tab: 'input', act: 'take-back', body: card.body, text }))]), ...relabel(card.number, [labelOf(t.to)], [...stateLabels(card), ...claimLabels(card)])] };
   },
 
   park(card, o) { return mark(card, 'parked', o); },

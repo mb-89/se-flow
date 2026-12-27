@@ -130,7 +130,7 @@ function byRule(card, ctx) {
   const read = documents(where, ctx.visible, ctx.hasCode || (() => false));
   if (read.length) return wait(`a person reads what it changes: ${read.join(', ')}`);
   if (!card.comments) return { to: 'look', why: 'its comments are not read', says: true };
-  if (answers.records(card.comments).some((r) => !r.bad && !r.integrator && r.by !== 'tool' && r.act === 'send-back')) return wait('the person sent it back before');
+  if (answers.records(card.comments).some((r) => !r.bad && !r.integrator && r.by !== 'tool' && answers.isNo(r))) return wait('the person sent it back before, or took their yes back');
   if (merge.waitsFor(card.comments)) return wait('the tool asked the person about it');
   const look = lookAt(card);
   if (!look) return { to: 'look', why: 'no second agent has looked at it', says: true };

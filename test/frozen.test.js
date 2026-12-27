@@ -57,7 +57,7 @@ const edit = (state, from, to, notes) => {
 test('R4.g: the gate undoes an edit of the blessed part from outside, and leaves any other one', async () => {
   const [undo, says, ...more] = await edit('input-blessed', BODY, OTHER, [YES]);
   assert.deepStrictEqual([undo, more], [{ method: 'PATCH', path: 'issues/7', body: { body: BODY } }, []]);
-  assert.match(says.body.body, /^The edit is undone: .*input\.frozen.*the person sends it back/);
+  assert.match(says.body.body, /^The edit is undone: .*input\.frozen.*Take back the yes/);
   assert.deepStrictEqual(await edit('input-blessed', BODY, row(BODY), [YES]), []);
   assert.deepStrictEqual(await edit('wait-input', BODY, OTHER, []), []);
   // The body before did not fit the yes either: it is no better.
@@ -92,4 +92,43 @@ test('R4.g: the changes of a bless stand in the first commit of the build, and t
   assert.ok(message.includes(bless.blessedPart(BODY, 'input')));
   assert.match(message, /\n\nBlessed with these changes:\n\nName the door module, too\.\n$/);
   assert.ok(!steps.some((s) => s.method === 'PATCH' && s.path === 'issues/7'));
+});
+
+test('R4.g, R5.a: the person opens a blessed design again, not begun, in work, or after they sent its result back; then an edit of theirs stays', async () => {
+  const claimed = { body: 'Claimed by a worker session (build).\n\n<!-- flow:claim {"owner":"session:w"} -->', ...by('me') };
+  const no = answer('output', 'send-back', BODY, 'The design is wrong.');
+  const tool = { body: bless.record({ tab: 'input', act: 'bless', body: BODY, by: 'tool' }), ...by('github-actions[bot]') };
+  for (const [state, notes, labels = []] of [['input-blessed', [YES]], ['input-blessed', [tool]], ['build', [YES, claimed], ['se:claimed']], ['sent-back', [YES, no]]]) {
+    assert.ok((await edit(state, BODY, OTHER, notes)).some((s) => s.method === 'PATCH'), `${state}: before it the edit is undone`);
+    const card = { ...acts.cardOf(issue(7, [L(state), ...labels], { body: BODY })), comments: notes };
+    const { to, steps } = acts.steps(card, 'take back', { role: 'person', comments: notes });
+    assert.strictEqual(to, 'wait-input');
+    assert.deepStrictEqual(steps.map((s) => s.method), ['POST', 'POST', ...steps.slice(2).map(() => 'DELETE')], 'its text and its branch stay');
+    const said = [...notes, { body: steps[0].body.body, ...by('me') }];
+    assert.match(steps[0].body.body, /\*\*Yes taken back\*\* \(design input\)[^]*waits for you again/);
+    assert.deepStrictEqual(await edit('wait-input', BODY, OTHER, said), [], 'now it stays');
+    const open = { ...acts.cardOf(issue(7, [L('wait-input')], { body: OTHER })), comments: said };
+    // The worker hears it, and keeps what it built.
+    assert.throws(() => acts.steps(open, 'push', { role: 'agent', owner: 'session:w', body: BODY, comments: said }), /took their yes to the design back.*git push/);
+    // No rule says yes in its place, and the next yes starts the build with the new text.
+    const again = acts.steps(open, 'bless', { role: 'person' });
+    assert.strictEqual(again.to, 'input-blessed');
+    const yes = [...said, { body: again.steps[0].body.body, ...by('me') }];
+    assert.strictEqual(acts.steps(acts.cardOf(issue(7, [L('input-blessed')], { body: OTHER })), 'pull', { role: 'agent', comments: yes }).to, 'build');
+  }
+});
+
+test('R5.a: only the person takes a yes back, and only one that stands; a move that was cut short goes on, and writes no second word', () => {
+  const card = (labels, comments) => ({ ...acts.cardOf(issue(7, labels, { body: BODY })), comments });
+  const back = (c, role = 'person') => acts.steps(c, 'take back', { role, comments: c.comments });
+  for (const role of ['agent', 'tool', 'integrator', 'dispatcher']) assert.throws(() => back(card([L('build')], [YES]), role), /not of/, role);
+  assert.throws(() => back(card([L('build')], [])), /no yes to its design/);
+  for (const s of ['wait-input', 'wait-output', 'done', 'ready']) assert.throws(() => back(card([L(s)], [YES])), /no move "take back"/, s);
+  const word = { body: back(card([L('build')], [YES])).steps[0].body.body, ...by('me') };
+  for (const labels of [[L('build'), L('wait-input')], [L('build')]]) {
+    const cut = back(card(labels, [YES, word]));
+    assert.deepStrictEqual([cut.to, cut.steps.map((s) => s.method)], ['wait-input', ['POST', 'DELETE']]);
+    assert.ok(cut.steps[0].path.endsWith('/labels'));
+  }
+  assert.throws(() => acts.steps(card([L('build')], [YES, word]), 'push', { role: 'agent', owner: 's', body: BODY, comments: [YES, word] }), /took their yes/);
 });

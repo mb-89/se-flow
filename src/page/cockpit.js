@@ -26,6 +26,7 @@ const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
+const { takeBack } = require('./take-back.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
@@ -1063,7 +1064,7 @@ function startCockpit() {
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
           a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
-        (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
+        (after.length && repliesEl(i._key)) || '', ...TAKE.inRow(i, comments), html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
@@ -2457,7 +2458,7 @@ function startCockpit() {
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
-  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
+  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', 'take-back': 'Yes taken back' },
                   output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
   // The person's answers per line, for the record of an answer. A work item: Bless only when no line waits; the answer
   // names each line (D2, D3). waits: the lines that keep a bless back.
@@ -3107,6 +3108,8 @@ function startCockpit() {
     const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
     return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
+  const TAKE = takeBack({ el, gh, repoPath, nextLink, cardOf, waits: (k) => !!outbox.find(k),
+    wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); lineState.delete(k); merge(repo, [issue]); render(); saveSoon(); } });
   function enqueue(x, title) {
     const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
     move(e);
