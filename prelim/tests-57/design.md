@@ -124,7 +124,7 @@ its own.
 
 | From outside | How it comes in | In the test |
 | --- | --- | --- |
-| The DOM | An element to draw in, and `el` | A decision needs none. A drawing runs in Chromium with this module alone (OP5) |
+| The DOM | An element to draw in, and `el` | A decision needs none. A drawing runs in Chromium with this module alone (OP8) |
 | GitHub | `gh(path, options)` | The fake GitHub that the page cases use, or a function |
 | The store | `read` and `write` | An object |
 | The clock | `now` | A number |
@@ -194,7 +194,7 @@ Where it does not hold:
 - The order of the cards, `src/engine.js` and the labels are libraries: MVP, the list and the Plan must agree.
 - The runner does not know an interface. A change inside a library reaches each test that loads it. Only passing it as an argument avoids that.
 - The head that floats, what lies over what, and the order of the start concern all parts at once.
-- A list of the parts is one more file that everybody touches, by one line (OP6).
+- A list of the parts is one more file that everybody touches, by one line (OP9).
 
 #### What stays for the whole page
 
@@ -215,7 +215,7 @@ cases (opens with no network); R5.x Answer opens MVP; R5.t whatever moves the pa
 
 - A change of `cockpit.js`, of the look, or of a page file with no test of its own runs three page cases: T1, T64 and T92. They do not show that a button works. The log names the file, and the
   cases that did not run.
-- Each cut changes `cockpit.js`. Its new test shows that the module works. Nothing shows before a release that the page still uses it rightly (OP7).
+- Each cut changes `cockpit.js`. Its new test shows that the module works. Nothing shows before a release that the page still uses it rightly (OP10).
 - A break of the Bless button goes unseen into main until part 1 is done. After it, a break of the rule is seen, and a button that is not wired is not.
 
 ### Open points
@@ -226,9 +226,9 @@ cases (opens with no network); R5.x Answer opens MVP; R5.t whatever moves the pa
 | OP2 | What is the release branch: `the branch release, then the tag` \| `the tag only` | se-flow has no release branch. With the tag only, the first red test shows after the tag is out | person | It changes how you release | `the branch release, then the tag`: you push main to `release`, every test runs, then you tag that commit. It is built so; the tag runs them again | |
 | OP3 | What a green check on main may start: `as today` \| `only after a release` | Rules that merge by a green check, and the page's dev address, read the same check. It now says less | person | It decides what goes into main without you | `as today`, for the dev address is for trying out. Think again if a red release comes from a merge by rule | |
 | OP4 | The core modules still run nearly everything: `leave it` \| `split the rehearsal` | A file that a test loads counts as reached, also when the test uses no line of it | person | It is more work than this issue | `split the rehearsal`, as an issue of its own: half of the time is in that one file | |
-| OP5 | How a drawing is tested alone: `Chromium with this module only` \| `a small DOM made for the tests` \| `only the decisions` | node has no DOM, and se-flow takes no dependency | person | It sets how fast and how true these tests are | `Chromium with this module only`. The test loads the module with `require()` too, so the reach is proven. How long it takes is not measured | |
-| OP6 | How the parts are collected: `a list with one line each` \| `the build collects a folder` | A list is a file that everybody touches | person | It is your rule for the structure | `a list with one line each`, as `src/commands/index.js` does today. It is plain, and node and the browser read the same | |
-| OP7 | What guards a cut until the release: `all page cases before the merge of each cut` \| `only the new test` | A cut touches `cockpit.js`, and the rule runs 3 page cases for it | person | Only you ask for a full run, about 8 minutes each | `all page cases before the merge of each cut`. It is an exception to your rule, for these issues only | |
+| OP8 | How a drawing is tested alone: `Chromium with this module only` \| `a small DOM made for the tests` \| `only the decisions` | node has no DOM, and se-flow takes no dependency | person | It sets how fast and how true these tests are | `Chromium with this module only`. The test loads the module with `require()` too, so the reach is proven. How long it takes is not measured | |
+| OP9 | How the parts are collected: `a list with one line each` \| `the build collects a folder` | A list is a file that everybody touches | person | It is your rule for the structure | `a list with one line each`, as `src/commands/index.js` does today. It is plain, and node and the browser read the same | |
+| OP10 | What guards a cut until the release: `all page cases before the merge of each cut` \| `only the new test` | A cut touches `cockpit.js`, and the rule runs 3 page cases for it | person | Only you ask for a full run, about 8 minutes each | `all page cases before the merge of each cut`. It is an exception to your rule, for these issues only | |
 
 Bottom line: the runner keeps your rule. A change of the page is hardly tested before a release, and stays so until its part is a module with its own test. Bless is
 the first, in three issues.
