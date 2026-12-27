@@ -14,6 +14,7 @@
 //   add(k, id, says, words)      -> its note with more words at the end, or null where the line has another text than `says` by now
 //   says(k, id)                  -> the text of a line that was read, or null
 //   given(k), forget(k)          whether a line has an answer; the answer is written
+//   notesOf(k)                   -> {ID: text}, the notes as they stand
 //   said(k)                      -> the answers and the notes as they stand, as one text to compare; it changes nothing
 //   kept(), take(list)           what a restart needs
 'use strict';
@@ -88,6 +89,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
     linesOf, press, write, add, says, box, fold, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
     given: (k) => lineState.has(k) && some(lineState.get(k).ans),
     said: (k) => { const { ans, notes } = lineState.get(k) || { ans: {}, notes: {} }; return JSON.stringify([ans, notes]); },
+    notesOf: (k) => (lineState.get(k) || { notes: {} }).notes,
     forget: (k) => { lineState.delete(k); },
     kept: () => [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]),
     take: (list) => { for (const [k, l] of list) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l)); },

@@ -2,27 +2,28 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeResults } = require('../src/page/results.js');
+const { makeResults, inFront } = require('../src/page/results.js');
+const { CHANGED } = require('../src/page/send.js');
 const { browser, ports } = require('./outbox-world.js');
 
-const PORTS = ['hides', 'unmove', 'unmoveAll', 'answered', 'lost', 'words', 'sayAtTop', 'said', 'say', 'draw', 'drawSoon'];
+const PORTS = ['hides', 'unmove', 'unmoveAll', 'answered', 'lost', 'noted', 'words', 'sayAtTop', 'said', 'say', 'draw', 'drawSoon'];
 const K = 'acme/proj#1', ENTRY = { id: 'a', k: K, title: 'The title', act: 'bless', text: 'My words.' }, NO = { ok: false, note: 'Not written: no.' };
 // A tab. given: the ids of its own answers; list: what waits in the outbox; hides: the ids by which its cards are moved.
-function tab(b, { given = [], list = [], hides = [], says = { kind: '', text: '' }, eyes = true } = {}) {
-  const t = { eyes, heard: [], ...ports(PORTS, { hides: (k, id) => hides.includes(id), said: () => says, unmoveAll: (keep) => hides.some((id) => !keep(id)) }) };
+function tab(b, { given = [], list = [], hides = [], says = { kind: '', text: '' }, noted = {}, eyes = true } = {}) {
+  const t = { eyes, heard: [], ...ports(PORTS, { hides: (k, id) => hides.includes(id), said: () => says, noted: () => noted, unmoveAll: (keep) => hides.some((id) => !keep(id)) }) };
   t.results = makeResults({ db: b.db, inSight: () => t.eyes, hasRecord: (act) => act !== 'later', page: t.page, box: { mine: (id) => given.includes(id), list: () => list, hear: (id, r) => { t.heard.push([id, r]); } } });
-  t.did = () => t.log.splice(0).filter(([n]) => !['hides', 'said', 'unmoveAll'].includes(n));
+  t.did = () => t.log.splice(0).filter(([n]) => !['hides', 'said', 'unmoveAll', 'noted'].includes(n));
   return t;
 }
 const kept = (b) => b.data.get('answers');
-const RECORD = { id: 'a', k: K, title: 'The title', act: 'bless', text: 'My words.', ok: true, gone: false, note: '', seen: true };
+const RECORD = { id: 'a', k: K, title: 'The title', act: 'bless', text: 'My words.', notes: {}, ok: true, gone: false, note: '', seen: true };
 
 test('R5.l: an answer that is out is written down for the other tabs, and the page draws nothing for it', async () => {
   const b = browser(), t = tab(b, { given: ['a'] });
   assert.strictEqual(t.results.isOut('a'), false);
   await t.results.tell(ENTRY, { ok: true });
   assert.deepStrictEqual(kept(b), [RECORD]);
-  assert.deepStrictEqual(Object.keys(kept(b)[0]), ['id', 'k', 'title', 'act', 'text', 'ok', 'gone', 'note', 'seen'], 'as an earlier page reads it');
+  assert.deepStrictEqual(Object.keys(kept(b)[0]), ['id', 'k', 'title', 'act', 'text', 'notes', 'ok', 'gone', 'note', 'seen'], 'as an earlier page reads it');
   assert.deepStrictEqual(t.did(), []);
   assert.strictEqual(t.results.isOut('a'), true);
 });
@@ -35,10 +36,29 @@ test('R5.l: a refused answer comes back in the tab that gave it, with no word at
   assert.strictEqual(t.results.isOut('a'), false);
 });
 
+const KEPT = ' Your words are kept in the comment of this issue on MVP.';
+test('R5.l: the notes of a refused answer on single lines come back with its words, but not those that the page has on the lines', async () => {
+  const t = tab(browser(), { noted: { M1: 'Reach it. ', F6: 'Another note.' } }), notes = { OP1: 'Keep the data.', M1: 'Reach it.', F6: 'Why?' };
+  await t.results.tell({ ...ENTRY, text: 'Not yet.', notes }, NO);
+  assert.deepStrictEqual(t.did()[1], ['words', K, 'Not yet. OP1: Keep the data. F6: Why?', NO.note]);
+  await t.results.tell({ ...ENTRY, id: 'b', text: '', notes: { OP1: 'Keep the data.' } }, { ok: false, note: CHANGED });
+  assert.deepStrictEqual(t.did().slice(1, 3), [['words', K, 'OP1: Keep the data.', CHANGED], ['sayAtTop', 'The title', CHANGED]], 'that sentence stands alone');
+  const other = tab(browser(), { given: ['a'] });
+  await other.results.tell({ ...ENTRY, notes }, NO);
+  assert.ok(!other.did().some(([n]) => n === 'words'), 'the page that gave the answer has them in their place');
+});
+
+test('R5.l: the words go before what the person has typed there meanwhile, and stand there once', () => {
+  assert.strictEqual(inFront('The scope is wrong.', ''), 'The scope is wrong.');
+  assert.strictEqual(inFront('The scope is wrong.', 'And the name.'), 'The scope is wrong. ');
+  assert.strictEqual(inFront('The scope is wrong.', 'The scope'), 'The scope is wrong. ', 'words that begin alike');
+  for (const has of ['The scope is wrong.', ' The scope is wrong. ', 'The scope is wrong. And the name.']) assert.strictEqual(inFront('The scope is wrong.', has), '', has);
+});
+
 test('R5.l: a refused answer of a page that is gone says so at the top, and its words go to the issue; without words none do', async () => {
   const t = tab(browser());
   await t.results.tell(ENTRY, NO);
-  assert.deepStrictEqual(t.did(), [['unmove', K, 'a'], ['words', K, 'My words.'], ['sayAtTop', 'The title', NO.note], ['draw']]);
+  assert.deepStrictEqual(t.did(), [['unmove', K, 'a'], ['words', K, 'My words.', NO.note], ['sayAtTop', 'The title', NO.note + KEPT], ['draw']]);
   await t.results.tell({ ...ENTRY, id: 'b', text: undefined }, NO);
   assert.deepStrictEqual(t.did(), [['unmove', K, 'b'], ['sayAtTop', 'The title', NO.note], ['draw']]);
 });

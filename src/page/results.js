@@ -8,17 +8,24 @@
 //       hides(k, id) -> whether the card is moved by this answer; unmove(k, id): then it goes back;
 //       unmoveAll(keep) -> whether a card went back: each whose answer `keep(id)` does not know
 //       answered(k, record): the answer to this card is written; what was read and said for it is over
-//       lost(r): its title in the box "changed somewhere else"; words(k, text): the card keeps them; sayAtTop(title, note)
+//       lost(r): its title in the box "changed somewhere else"; sayAtTop(title, note)
+//       noted(k) -> {ID: text}, the notes that this page has on its lines; words(k, words, note): the comment of the card on MVP takes
+//       them, and they are saved before it returns; note: why they are back
 //       said() -> { kind, text }, say(text): the banner; draw(), drawSoon()
 //   tell(entry, result)  this tab has sent an answer, and it is over: { ok, gone, note }
 //   hear() -> whether the browser could tell. What other tabs have sent
 //   over(id) -> what became of an answer: a result; null: nothing yet; undefined: nobody can tell. For outbox.js
 //   isOut(id) -> whether it is written
+//   inFront(words, has) -> what goes before the words `has` of a comment, or '' where they stand there already
 //
-// A result: { id, k, title, act, text, ok, gone, note, seen: whether a page in sight has said it }. An earlier page reads it too.
+// A result: { id, k, title, act, text, notes, ok, gone, note, seen: whether a page in sight has said it }. An earlier page reads it too.
 'use strict';
+const { CHANGED } = require('./send.js');
 
 const LIST = 'answers', MOST = 200;
+
+// The page that has read them from the store has them already.
+const inFront = (words, has) => (has.trim() === words || has.startsWith(words + ' ') ? '' : words + (has.trim() ? ' ' : ''));
 
 function makeResults({ db, inSight, hasRecord, box, page }) {
   const results = new Map();       // id -> what this tab knows
@@ -29,20 +36,26 @@ function makeResults({ db, inSight, hasRecord, box, page }) {
   const fromOther = (r) => Object.assign({ other: true }, r);
   const isOut = (id) => (results.get(id) || {}).ok === true;
 
+  // The words of an answer, and its notes that this page has not on the lines themselves.
+  function wordsOf({ k, text, notes = {} }) {
+    const had = page.noted(k);
+    return [text, ...Object.keys(notes).filter((id) => (had[id] || '').trim() !== notes[id]).map((id) => id + ': ' + notes[id])].filter(Boolean).join(' ');
+  }
   // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
-  // answer, at the top, and the card keeps the words.
+  // answer, at the top, and the comment of the card on MVP keeps the words.
   function comeBack(r) {
     const mine = box.mine(r.id);
     page.unmove(r.k, r.id);
     if (r.gone) page.lost(r);
     else if (!mine) {
-      if (r.text) page.words(r.k, r.text);
-      page.sayAtTop(r.title, r.note);
+      const words = wordsOf(r);
+      if (words) page.words(r.k, words, r.note);
+      page.sayAtTop(r.title, r.note + (words && r.note !== CHANGED ? ' Your words are kept in the comment of this issue on MVP.' : ''));
     }
     page.draw();
   }
   async function tell(e, r) {
-    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSight() };
+    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', notes: e.notes || {}, ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSight() };
     results.set(x.id, x);
     if (!x.ok) comeBack(x);
     else {
@@ -75,4 +88,4 @@ function makeResults({ db, inSight, hasRecord, box, page }) {
   return { tell, hear, over, isOut };
 }
 
-module.exports = { makeResults };
+module.exports = { makeResults, inFront };

@@ -14,6 +14,7 @@ const { PARK, UNPARK } = require('./act-park.js');
 const { makeAnswer, noSummary } = require('./answer.js');
 const { makeSending, KEPT } = require('./sending.js');
 const { CHANGED } = require('./send.js');
+const { inFront } = require('./results.js');
 const { guardTaps } = require('./aim.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
@@ -2727,13 +2728,23 @@ function startCockpit() {
       unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
       moved(k, repo, issue) { overrides.delete(k); merge(repo, [issue]); },
       answered(k, record) { if (record) review.forget(k); opened.delete(k); },
-      words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
+      noted: review.notesOf, words: keepWords,
       lost: sayLost, sayAtTop, mayWrite, failed: handleError, save: saveSoon,
       said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
       draw: render, drawSoon: renderSoon,
     },
   });
   const { add: enqueue, hear: hearOthers, isOut } = outbox;
+  // The words of an answer that this page was not given stand before what the person has typed on MVP: in the box where the issue is on
+  // screen, else beside it. They are saved before the answer leaves the outbox.
+  function keepWords(k, words, note) {
+    const box = swTop === k, has = box ? swEl.text.value : swTexts.get(k) || '', front = inFront(words, has);
+    // The cursor stays where the person types.
+    if (front && box) swEl.text.setRangeText(front, 0, 0, 'preserve');
+    else if (front) swTexts.set(k, plus(words, has));
+    if (box) { swComment(true); swEl.msg.textContent = note; } else swNotes.set(k, note);
+    keepTyped();
+  }
   window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
   // An answer that is thrown away (CHANGED): it stands in the card; where the card is gone, at the top of the page.
   function sayLost(e) {
@@ -2756,9 +2767,13 @@ function startCockpit() {
   for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
   review.take(typed.lines);
+  // The issues whose comment this tab has had: the words that another tab keeps for one more stay in the store.
+  const hadWords = new Set(swTexts.keys());
   function keepTyped() {
     const lines = review.kept();
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
+    for (const [k] of notes) hadWords.add(k);
+    notes.push(...(loadJson(KEY.typed, {}).notes || []).filter(([k]) => !hadWords.has(k.toLowerCase())));
     const rows = [...rowTexts].map(([k, x]) => [k, ...x]);
     for (const [k, d] of itemEls) { const text = $('.answer-text', d).value; if (text.trim()) rows.push([k, text, !$('.bubble', d).hidden]); }
     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);

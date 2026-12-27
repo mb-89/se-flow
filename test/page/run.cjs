@@ -3980,6 +3980,90 @@ test('R5.l: a refusal that no eye has seen is said when the page opens', async (
   }
 });
 
+// Tabs of one browser on MVP; the first one has sent issue 1 back with words and no network, and is closed. `meanwhile` acts in the second one first.
+async function refusedOnMvp(b, fake, words, meanwhile) {
+  const { page: one, ctx } = await inSwipe(b, fake);
+  const [three, two] = [await ctx.newPage(), await ctx.newPage()];
+  for (const p of [three, two]) { await p.goto(one.url()); await ready(p); }
+  await until(async () => (await swCard(two)) === 1 && !(await greyed(two, BLESS)), 5000, 'the second tab has the issue on MVP');
+  await one.route('**/repos/**', (r) => r.abort());
+  await one.click('#sw-acts [data-act="comment"]');
+  await one.fill(swText, words);
+  await one.click('#sw-acts [data-act="send-back"]');
+  await until(async () => (await stored(one, 'se-flow.outbox')).length === 1, 5000, 'it waits');
+  await one.close();
+  fake.failFn = (r) => (r.method === 'POST' && r.path.endsWith('/comments') ? { status: 422, body: { message: 'No comment today' } } : null);
+  if (meanwhile) await meanwhile(two);
+  await two.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => !(await stored(two, 'se-flow.outbox')).length, 5000, 'refused');
+  return { two, three, ctx };
+}
+const typeOnMvp = async (p, text) => { await p.click('#sw-acts [data-act="comment"]'); await p.fill(swText, text); };
+for (const [how, mine, want] of [['nothing typed there', '', 'The scope is wrong.'], ['other words typed there', 'And so is the name.', 'The scope is wrong. And so is the name.'], ['words typed there that begin alike', 'The scope', 'The scope is wrong. The scope']]) {
+  test('R5.l: two tabs, the one that gave the answer is closed, and GitHub refuses it while the other has the issue on MVP: the words of both stand in its box, also after a reload: ' + how, async (b, fake) => {
+    for (const n of [1, 2]) fake.add(card(n));
+    const { two, ctx } = await refusedOnMvp(b, fake, 'The scope is wrong.', mine && ((p) => typeOnMvp(p, mine)));
+    eq(await swCard(two) + ' ' + await two.inputValue(swText), '1 ' + want, 'the words of both');
+    eq(await two.isVisible(swText), true, 'in sight');
+    eq(await two.textContent('#sw-msg'), 'Not written: No comment today.', 'the reason stands with them');
+    assert((await two.textContent('#banner')).includes('Your words are kept in the comment of this issue on MVP.'), 'the top says where they are: ' + await two.textContent('#banner'));
+    // The phone may stop the page at any moment: they are kept already.
+    eq(JSON.stringify((await two.evaluate(() => JSON.parse(localStorage.getItem('se-flow.typed')))).notes), JSON.stringify([['acme/proj#1', want]]), 'kept at once');
+    await two.reload();
+    await ready(two);
+    await until(async () => (await swCard(two)) === 1, 5000, 'the issue again');
+    eq(await two.inputValue(swText), want, 'after a reload, once');
+    fake.failFn = null;
+    await two.click('#sw-acts [data-act="send-back"]');
+    await until(() => fake.issues.get(1).labels.includes('se:sent-back'), 5000, 'the next tap sends them');
+    assert(fake.issues.get(1).comments[0].body.includes(want), 'all of them: ' + fake.issues.get(1).comments[0].body);
+    await ctx.close();
+  });
+}
+
+test('R5.l: two tabs, a refused answer comes back to an issue that the other tab has parked with words of its own: both are kept beside it', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n));
+  const { two } = await refusedOnMvp(b, fake, 'The scope is wrong.', async (p) => { await typeOnMvp(p, 'And so is the name.'); await p.click('#sw-acts [data-act="park"]'); await until(async () => (await swCard(p)) === 2, 5000, 'the next one'); });
+  await until(() => fake.issues.get(1).labels.includes('se:parked'), 5000, 'parked');
+  eq(await two.inputValue(swText), '', 'the one on screen has none of it');
+  await two.click('#sw-acts [data-act="park"]');
+  await until(async () => (await swCard(two)) === 1, 5000, 'the first again');
+  eq(await two.inputValue(swText) + ' ' + await two.textContent('#sw-msg'), 'The scope is wrong. And so is the name. Not written: No comment today.', 'the words of both, and why');
+});
+
+test('R5.l: three tabs, a refused answer whose words one of them holds: the others, which have none, do not take them away when the browser closes', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n));
+  const { two, three, ctx } = await refusedOnMvp(b, fake, 'The scope is wrong.');
+  const url = two.url();
+  await two.close({ runBeforeUnload: true });
+  await until(() => two.isClosed(), 5000, 'closed');
+  await three.goto('about:blank');
+  const again = await ctx.newPage();
+  await again.goto(url);
+  await ready(again);
+  await until(async () => (await swCard(again)) === 1, 5000, 'the issue');
+  eq(await again.inputValue(swText), 'The scope is wrong.', 'the words, once');
+});
+
+test('R5.l: two tabs, a refused answer with a note on a line: the note comes back too, in the tab that did not give the answer', async (b, fake) => {
+  const { page: one, ctx } = await inList(b, fake, {}, [3]);
+  const two = await ctx.newPage();
+  await two.goto(one.url());
+  await ready(two);
+  await one.route('**/repos/**', (r) => r.abort());
+  await one.click(lineBtn(3, 'OP1', 'send-back'));
+  if (!(await one.isVisible('[data-item="3"] .ln[data-line="OP1"] .answer-text'))) await one.click(lineBtn(3, 'OP1', 'comment'));
+  await one.fill('[data-item="3"] .ln[data-line="OP1"] .answer-text', 'Keep the data.');
+  await comment(one, 3, 'Not yet.');
+  await one.click(act(3, 'send-back'));
+  await until(async () => (await stored(one, 'se-flow.outbox')).length === 1, 5000, 'it waits');
+  await one.close();
+  fake.failFn = (r) => (r.method === 'POST' ? { status: 422, body: { message: 'No comment today' } } : null);
+  await two.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => !(await stored(two, 'se-flow.outbox')).length, 5000, 'it is over');
+  eq((await two.evaluate(() => JSON.parse(localStorage.getItem('se-flow.typed')))).notes.map((x) => x.join(' ')).join(), 'acme/proj#3 Not yet. OP1: Keep the data.', 'all words');
+});
+
 test('R5.l: a browser with no room left loses no answer: it goes out from memory, and one sentence says that the page must stay open', async (b, fake) => {
   const { page } = await inList(b, fake, { poll: 60000 }, [1, 2]);
   await page.evaluate(() => {

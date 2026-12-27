@@ -31,7 +31,7 @@ function tab(b, g, { within, lock = b.lock, gh = g.net.gh } = {}) {
       unmoveAll: (keep) => { const n = t.moved.size; for (const [k, id] of [...t.moved]) if (!keep(id)) t.moved.delete(k); return t.moved.size < n; },
       moved: (k) => t.moved.delete(k), move: (e) => t.moved.set(e.k, e.id), answered: () => {}, mayWrite: () => {}, save: () => {},
       failed: (e) => { if (ASKS.rateLimited(e)) t.stop = Date.now() + 60000; say('failed ' + e.status, 'error'); },
-      lost: (r) => t.lost.push(r.title), sayAtTop: (title, note) => say(title + ': ' + note, 'error'), words: (k, text) => t.words.set(k, text),
+      lost: (r) => t.lost.push(r.title), sayAtTop: (title, note) => say(title + ': ' + note, 'error'), noted: () => ({}), words: (k, text) => t.words.set(k, text),
       said: () => t.top, say, draw: () => { t.draws += 1; }, drawSoon: () => { t.draws += 1; }, changed: () => { t.lists += 1; },
     },
   });
@@ -163,7 +163,7 @@ test('R5.l: an answer that another tab sends and GitHub refuses comes back where
   const two = tab(b, g);
   g.net.cut = only(1, 'POST', { status: 422, message: 'no comment' });
   await two.box.pump();
-  assert.deepStrictEqual([two.top.text, two.words.get('acme/proj#1'), two.moved.size], ['Issue 1: Not written: no comment.', 'Too long.', 0]);
+  assert.deepStrictEqual([two.top.text, two.words.get('acme/proj#1'), two.moved.size], ['Issue 1: Not written: no comment. Your words are kept in the comment of this issue on MVP.', 'Too long.', 0]);
   await one.box.hear();
   const r = await p;
   assert.deepStrictEqual([r.ok, r.other, r.note, one.moved.size, one.words.size], [false, true, 'Not written: no comment.', 0, 0]);
