@@ -6,21 +6,20 @@ This is a draft for the person. Nothing here is blessed. The build on this branc
 
 | ID | Question | Met | ! | Evidence |
 | --- | --- | --- | --- | --- |
-| D1 | Are all interfaces named? | yes | | `npm test [-- <file or folder>]`, `node run-tests.js --list`, `node run-tests.js --every`, `node run-tests.js --tie <text>`, the variables `FLOW_TESTS_BASE` and `FLOW_TESTS_TIES`. Inside: `select` of `touched.js`, `changesOf` of `reached.js`, `outlines` and `pair` of `outline.js`, `openTies` of `ties.js` |
+| D1 | Are all interfaces named? | yes | | `npm test [-- <file or folder>]`, `node run-tests.js --list`, `node run-tests.js --every`, the variable `FLOW_TESTS_BASE`. Inside: `changeOf`, `releaseOf` and `select` of `touched.js` |
 | D2 | Does it change a contract? | yes | | no: `contract/flow.cue` stays as it is |
-| D3 | Which traps could sink the implementation? | partly | ! | Met: a deleted source, a push to main, a shallow clone, a start of node with no file (it would run every test). Missing: a fresh machine has no ties, so a change of the page runs hardly any page case there (OP1) |
+| D3 | Which traps could sink the implementation? | partly | ! | Met: a deleted source, a push to main, a shallow clone, a start of node with no file (it would run every test). Missing: a change of the page goes nearly untested into main (OP1) |
 | D4 | Will the implementation be trivial? | no | | all sources end in one file |
 | D5 | Can the implementation run in an API session? | yes | | nothing |
-| D7 | Does the module state only things about itself? | yes | | it reads the ties from the tests; only the name of the page's test file and those of the files of the look stand in it |
+| D7 | Does the module state only things about itself? | yes | | it reads what a test reaches from the test itself; only the name of the page's test file stands in it |
 
 ### What it does
 
-A test runs only where you ask for it and the change is proven to reach it. Proof is one of four:
+A test runs only where you ask for it and the change is proven to reach it. Proof is one of three:
 
 1. The test file changed.
 2. It loads the changed file with `require('./x')`, over any number of files.
 3. It names the changed file, or its folder: `path.join(__dirname, 'fixtures', 'x.md')`.
-4. It is a case of the page's tests, and Chromium saw it run a function or a rule of the look that changed. That is a tie, see below.
 
 The change is what differs from the merge base with main, also what is not committed. Each test that did not run
 stands in the log with its reason. Each changed file that no test is proven to reach stands there too.
@@ -34,64 +33,8 @@ that it uses. So a change of one case runs that case and not 8 minutes of others
 test says which source it uses. Most of the 40 are also tied to the sources that they load themselves; the rest of what they check
 is not tied. `smoke.test.js` and `by-hand.test.js` load no source but `flow.json`, so nearly no change runs them.
 
-The page cases are the exception: for them Chromium says it.
-
-### The ties of the page cases (OP1)
-
-You said no to the small fixed set. It is gone: the list `test/page/set.json`, its rule in the spec, and its tests. In its place:
-
-- **What is written down.** Each green run of a page case writes down each function, file and rule of the look that ran in it. That takes about
-  0.03 s a case. A red run writes nothing, for it ran only a part.
-- **What a change is.** The runner cuts each changed source into its functions, values and rules, and compares them with main. It finds a function
-  again by its name and its text, not by its place in `flow.html`. A comment or a line break is no change.
-
-| What changed | What runs | Why that is proven |
-| --- | --- | --- |
-| A function, or a rule of the look | The cases that ran it | Chromium saw it |
-| A new name for a function | The cases that ran the old one | It is the same function by its text |
-| A deleted function | The cases that ran it, and those that ran a function which still uses its name | Chromium saw it |
-| A function moved to another file | The cases that ran it in the old file | There it is gone |
-| A new function | The cases that ran a function which uses its name | Only this way can the page get to it |
-| A value like `const MAX = 5`, or a value of the look like `--edge` | The cases that ran a function, or used a rule, that uses its name, also in another file | They read it |
-| Code outside any function, `flow.json`, the markup of `index.html` | Every case that loaded the file: nearly all | It runs, or is read, each time the page opens |
-| A text for agents in `index.html` | None | No browser runs it |
-
-- **A new or changed case** runs by the first proof, and gets its ties then.
-- **A case with no ties yet** does not run by them. The log counts such cases and says why. `node run-tests.js --tie <text>` runs those that you name.
-- **A changed function that no case with ties runs** selects nothing. The log names it as untested.
-
-### Tried
-
-12 of the 364 page cases have ties: those of the old set. All numbers here are of these 12. Each break was made in a copy of the project.
-
-| Break | Cases with ties that ran | Of these red |
-| --- | --- | --- |
-| Bless writes a send back | 2 of 12 | 2 |
-| Send back writes a bless | 3 of 12 | 3 |
-| The outbox sends nothing | 5 of 12 | 4 |
-| `removeRepo`, which none of the 12 runs | 0 of 12, named as untested | |
-| `render`, which runs at the opening | 11 of 12 | not run |
-| Code outside any function in `src/answers.js`, a shared module | 11 of 12 | not run |
-| The rule for all buttons, or the colour `--hover` | 11 of 12 | not run |
-| The markup of `index.html`, or `flow.json` | 12 of 12 | not run |
-
-The three breaks also ran T1, T64 and T92, which read the files of the page by name.
-
-**What it costs.** Much of the page runs at every opening. Of 485 functions of `cockpit.js` that ran, 176 ran in 11 or 12 of the cases. Of 547 in the
-shared modules, 189 did. A change of one of them runs nearly every page case, which takes about 8 minutes once all have ties. That is the
-usual change: of the last 22 commits, 13 touch `src/page/`, and 12 of these reach 10 or more of the 12 cases. Some of the 13 carry the same change.
-The look tells the cases apart better: of the 490 rules that were used, 44 were used in 11 or 12 cases, and 282 in one or two. 236 more rules were used in none.
-
-**What stays unproven:**
-
-- That a case ran a function is no proof that it sees it break. The look shows this best: the cases run, and hardly any of them looks at a colour or a place.
-- A new rule of the look: nobody has seen it used. None runs, and the log names it.
-- A name that stands only in a text, like `var(--edge)` in a script, is not followed. Nor is a function that is reached by a name made at run time.
-- What ran before the page loaded itself anew is lost, and so is a page that the page opened. Then a case has too few ties.
-- `build.js` and `package.json` also make `flow.html`. They have no ties.
-- A case ties what it ran on its last green run. Where a later change leads it through another function, that is seen at its next run only.
-- The other 352 page cases have no ties yet. How well they tell a change apart is not measured.
-- The parser is the one inside node 22, which node does not promise to keep. Without it the runner refuses, and says so.
+**A change in `src/page/` runs 3 of the page cases** (T1, T64, T92): the page opens from disk and asks no other host, its words, its size. They do not
+show that a button works. What is to change that is the design of the modules, below.
 
 **A change in `src/node/` or a shared module is the other way round.** It reaches most tests, since each test loads the whole
 chain. `rehearsal.test.js` alone takes 426 of the 852 seconds of all other tests, and 49 of the 182 sources reach it.
@@ -124,8 +67,6 @@ The times are the sums over the tests, from GitHub's check of 552c821 on 27 Dece
 | d9bdeed | 1 | 0 | 1 of 88 | 1 of 364 | 1 |
 | 61ee398 | 0 | 0 | 0 of 88 | 0 of 364 | 0 |
 
-The table is without the ties. With all ties, most of the 10 commits with a file in `src/page/` would also run nearly all page cases, 474 s.
-
 - 8 of 20 need 12 s or less. They change the page, a test or a text, or nothing.
 - 11 of 20 need more than 800 s, for they change a core module. There the wait stays at about 7 to 9 minutes.
 - Over all 20: 11820 s in place of about 26500 s.
@@ -134,33 +75,160 @@ The table is without the ties. With all ties, most of the 10 commits with a file
 
 | ID | Choice | Instead of | Why |
 | --- | --- | --- | --- |
-| C1 | The ties are read from the tests at each run | a list of ties by hand | A list grows old, and nobody sees it |
+| C1 | What a test reaches is read from the test at each run | a list by hand | A list grows old, and nobody sees it |
 | C2 | A run of `flow.html` alone is no proof | it reaches every source | That would run the battery at each change |
 | C3 | The page's tests are tied by case | by file | By file, one changed helper module runs all 364 |
-| C5 | The page's ties are by function | by file | By file each case is tied to 78 files, so each change would run all |
 | C4 | The start on Windows and the examples of the contract always run | they follow the rule too | They are no test files, and take 31 s and 2 s |
+
+### The modules of the page (OP1): a provisional design, nothing of it is built
+
+**The goal.** Each part of the page is a module with a test of its own. The test loads the module, not the built `flow.html`. Then `require()` proves the
+reach, as it does for any other source. A change of the Bless code runs the tests of Bless, and no list and no recording is needed.
+
+**Where we are.** The page has 27 script files. 8 have a test that loads them: `chart`, `done`, `links`, `order`, `outbox`, `query`, `repo-setup`
+and `trace`. `cockpit.js` has none, and 3297 lines. All but the first 48 are one closure: 425 functions, values and listeners that see each other.
+
+**Learned from a trial that is taken out again.** For 12 page cases Chromium wrote down which functions they ran. A break of Bless reached 2 of them, of
+Send back 3, of the outbox 5, and each break turned at least one red. But most changes of the page reach nearly every case: of the last 22 commits 13 touch
+`src/page/`, and 12 of these reached 10 or more of the 12 cases. So such ties cannot take the place of the cut below.
+
+#### The parts, and their order
+
+The cases are counted from their text: 333 texts, which give 369 cases today, for some stand in a loop (364 in the older count above). "Move" means: what the case checks
+can be checked on the module alone. **How sure:** I sorted by the name and the calls of each case, and read 8 of them whole. Take each number as right to about a third.
+
+| # | Part | Cut out of | Lines today | Cases that move | What stands in the way |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Bless, with the lines of a review | `cockpit.js` | 180 | 10 | The rule when Bless waits stands twice, for the list and for MVP |
+| 2 | Send back, then Park | `cockpit.js` | in 1 | 2 | Shares its way with Bless. Most of its cases check the comment box too |
+| 3 | The outbox and the sending | `cockpit.js`; `outbox.js` stays | 170 | 51 | It tells the page of a result in 5 ways: the banner, the row, MVP, the box "changed somewhere else", a new draw |
+| 4 | Parts that are modules already: statistics, list, road, trace, flow page, dictation, taps | nothing | 0 | 75 | Only their tests are missing. `dictate.js` and `table.js` need the browser as soon as they load |
+| 5 | Which state a card has, and the order | `cockpit.js` | 145 | 25 | `overrides` and `proof`: seven and eight places write them |
+| 6 | The text of a card: ticket, sections, versions, review | `cockpit.js` | 410 | 22 | The cleaning of foreign HTML needs a real browser |
+| 7 | Asking GitHub: tokens, limits; then the reading and the polls | `cockpit.js` | 130 and 330 | 28 | The reading touches 57 names outside it, and writes 16 of them |
+| 8 | The rows of the list | `cockpit.js` | 350 | 11 | Focus and typed text must stay over a new draw |
+| 9 | MVP | `cockpit.js` | 200 | 14 | 13 loose variables hold what is on the screen |
+| 10 | The facts of the Plan | `cockpit.js` | 180 | 16 | They need the order (5) |
+| 11 | Repositories, setup, settings, first use | `cockpit.js` | 340 | 16 | Many small listeners |
+| 12 | The saved copy | `cockpit.js` | 175 | 11 | It fills the variables of nearly every other part. So it comes last |
+
+Together 281 of 369 cases move, 255 of the 333 texts. 78 texts stay for now: 16 of them for good, see below. The other 62 check two parts at once. The issue
+that cuts the second of the two parts splits them.
+
+Part 4 needs no cut and gives the most. It can go beside the first three.
+
+#### How a module gets what it needs
+
+It gets it as an argument, as `makeOutbox({ read, write, now, send, ... })`, `statistics({ $, el, gh, ... })` and `roadMap({ el, facts, ... })` do today. A test gives
+its own.
+
+| From outside | How it comes in | In the test |
+| --- | --- | --- |
+| The DOM | An element to draw in, and `el` | A decision needs none. A drawing runs in Chromium with this module alone (OP5) |
+| GitHub | `gh(path, options)` | The fake GitHub that the page cases use, or a function |
+| The store | `read` and `write` | An object |
+| The clock | `now` | A number |
+| The state of the page | A question, like `card(key)`; and a call for "something changed" | A function |
+
+**So a change stays small.** Only what a module loads itself counts as reached. What it gets as an argument does not. So the test of MVP does not run when the inside of Bless
+changes. The price: that both fit together is then checked by the whole page alone.
+
+#### Bless, checked against the code
+
+All lines are of `src/page/cockpit.js`.
+
+| Today | Lines | Reads from outside | Writes outside | Goes to |
+| --- | --- | --- | --- | --- |
+| `lineState`, `linesOf` | 1470-1483 | nothing | nothing | `lines.js`, which owns `lineState` |
+| `reviewed`, `wiLines` | 1485-1489 | `labelsOf`, `recordsOf`, `repoOfKey` | nothing | `lines.js`. It gets the labels and the records as arguments |
+| `isDecision`, `otherOf` | 1491-1492 | `isProvisional` | nothing | `lines.js` |
+| `waitText`, `wiBlockers` | 1494-1502 | the four above | nothing | `lines.js` |
+| `lineOpts` | 2397-2410 | the same | nothing | `lines.js` |
+| `UNSEEN`, and the rule when Bless waits | 2272, in `drawActs` 2273-2319, in `swActs` 2626-2634, in `swAct` 2693-2697 | `opened`, `swNow`, the row's `data-loaded` | the button, its title, a message | `acts/bless.js`: one answer, "it waits, and why". The two places that draw ask it |
+| `answer`: what the person gave becomes an answer | 2413-2466 | `reading`, `me` by `writeBlock`, `swNow`, `drawn`, `opened`, `issues`, `ensureRead`, `tabOf`, `extractSummary`, the text field | `opened`, `reading`, a message, the comment box | `acts/answer.js`, shared with Send back: it gives a refusal, a question, or the entry for the outbox |
+| `answer`: what the screen does then | 2467-2494 | `itemEls`, `waitingRows`, `swTop`, `builtOn`, `inSight` | the fold, the scroll, the focus, `opened`, MVP by `swGo` | It stays, and goes with the rows (8) and MVP (9) |
+| `AFTER`, `waitLabel`, `planOf` | 112-113, 2725-2736 | the labels | nothing | each act its own line of it |
+| `move`, `ownProof` | 2737-2742 | `me` | `overrides`, `proof` | It stays until 5 |
+
+What one act is stands in eight places today: `AFTER` (112), `LINE_ACT` (1473), the buttons (2298), `HUMAN` (2393), the arrow keys (2721), `planOf` (2731), `NO_RECORD`
+(2744) and the names that the outbox takes (2749). Afterwards `acts/bless.js` says it once: its name, its words, its key, when it waits, what it writes.
+
+Three issues for this part: the lines; then the acts Bless, Send back and Park with what they say of themselves; then `answer`. The trial shows that this code runs where it should: of the 12 cases, T80, T82, T88 and
+"no network" ran `answer` and `lineOpts`, and no other did.
+
+#### How cockpit.js is cut
+
+It shares 71 variables that its functions set or change. The most used, and who owns each afterwards:
+
+| Variable | Used by | Written by | Owner afterwards |
+| --- | --- | --- | --- |
+| `issues` | 43 | 7 | the cards (5) |
+| `opened`, the text that the person reads | 19 | 10 | the text of a card (6) |
+| `overrides`, `proof` | 12, 11 | 7, 8 | the cards (5) |
+| `outbox`, `results` | 13, 4 | 1, 2 | the sending (3) |
+| `itemEls` | 12 | 3 | the rows (8) |
+| `swTop` and 12 more of MVP | 12 | 1 | MVP (9) |
+| `lineState` | 6 | 4 | the lines (1) |
+| `pausedUntil`, the tokens, `me` | 8, 9 | 1, 5 | asking GitHub (7) |
+| `ccache`, `notes`, `deps`, `outs`, `far`, `miles`, `traces` | 4 to 10 | 1 to 5 | the reading (7) |
+
+- **An owner alone writes.** The others ask it, or tell it what happened: `cards.answered(key, entry)`, not `overrides.set(...)`.
+- **One cut is one owner.** First the new module takes the variable and its functions. `cockpit.js` keeps calling them by their old names. Then the next issue follows. So the page stays as
+  it is for the person after each step.
+- **At the end** `cockpit.js` makes the modules, gives each what it needs, and starts them. The order of the start stays there.
+
+#### Few things that everybody touches
+
+The rule: a module brings what it defines, and it gets collected. A library is the exception, and matters to its users only when its interface changes.
+
+| What | Today | Afterwards |
+| --- | --- | --- |
+| The acts | eight places | each act brings its own, and a list collects them |
+| The tabs | `showView`, `openView` and `START_VIEW` name each | each view brings its name, its element and `show` |
+| The saved copy | `restore` and "Clear cache" fill or empty the variables of others | each owner brings `save` and `take` |
+| What was typed and not sent | `keepTyped` reads the rows, MVP and the lines | each brings its own |
+| The layout | about 560 lines of style in `index.html` | each module brings its style beside its script, and the build collects it |
+
+Where it does not hold:
+
+- The order of the cards, `src/engine.js` and the labels are libraries: MVP, the list and the Plan must agree.
+- The runner does not know an interface. A change inside a library reaches each test that loads it. Only passing it as an argument avoids that.
+- The head that floats, what lies over what, and the order of the start concern all parts at once.
+- A list of the parts is one more file that everybody touches, by one line (OP6).
+
+#### What stays for the whole page
+
+These 16 texts, 20 cases, run on the built file in a real browser. The release runs them, as it runs every test:
+
+T1 (opens from disk, asks no other host); R9.a (alone in an empty folder); T92 (the size); T79 (opens on MVP at every size); T80 (Bless on MVP and in a row write
+the same); T36 (a reload draws the saved state); R5.l no network (Bless and Send back survive a restart and go out once); R5.l in a tunnel; R5.n, three
+cases (opens with no network); R5.x Answer opens MVP; R5.t whatever moves the page; R5.d the page says issue; "no view needs a sideways scroll"; R5.d each tab can be read in light and dark.
+
+**The look** (`look.css`, `tokens.css`, `index.html`):
+
+- A module test in Chromium can load the look too. Then it can prove for its part: the contrast of the words, the size of the buttons, no sideways scroll. It names the files of the look, so a change
+  of the look runs each such test. That is proven, but it is many tests.
+- Only the whole page shows that the parts fit beside and over each other.
+- That it looks good, no test says. A person looks.
+
+#### What is untested until the last cut
+
+- A change of `cockpit.js`, of the look, or of a page file with no test of its own runs three page cases: T1, T64 and T92. They do not show that a button works. The log names the file, and the
+  cases that did not run.
+- Each cut changes `cockpit.js`. Its new test shows that the module works. Nothing shows before a release that the page still uses it rightly (OP7).
+- A break of the Bless button goes unseen into main until part 1 is done. After it, a break of the rule is seen, and a button that is not wired is not.
 
 ### Open points
 
 | ID | Point | Problem | Needs | Why not you | Proposal | Disposition |
 | --- | --- | --- | --- | --- | --- | --- |
-| OP1 | How a fresh machine gets the ties: `each machine makes its own` \| `a release carries them` \| `the setup of the cloud machines makes them` | You said no to the fixed set, so a page case runs by its ties. You also said that test recordings are no source and are not kept (q47). A fresh machine has no ties, and then a change of the page runs hardly any page case | person | It is your rule about recordings | `a release carries them`, if a tie is no recording to you. Else `each machine makes its own`. Built now: the ties stay on the machine, in `.git/flow-ties` | |
-| OP5 | The first ties need every page case to run once, about 8 minutes: `once now` \| `case by case` | That is a full run of the page tests, which only you ask for. This change also touches the start of each page case, so `npm test` on this branch runs them all | person | Only you ask for a full run | `once now`: the change needs that run anyway | |
-| OP6 | A usual change of the page runs nearly all page cases: `leave it` \| `run cases side by side` \| `less work at the opening` | The functions that changed do run in nearly every case | person | It is more work than this issue | `run cases side by side`, as an issue of its own. How much faster that is, is not measured | |
+| OP1 | How a change of the page gets tested before a release: `modules with a test each` \| `the rule as it is` | You said no to a fixed set and to kept recordings. By the plain rule 3 page cases run | person | It is many issues of work | `modules with a test each`, in the order above: Bless, Send back and the outbox first | |
 | OP2 | What is the release branch: `the branch release, then the tag` \| `the tag only` | se-flow has no release branch. With the tag only, the first red test shows after the tag is out | person | It changes how you release | `the branch release, then the tag`: you push main to `release`, every test runs, then you tag that commit. It is built so; the tag runs them again | |
 | OP3 | What a green check on main may start: `as today` \| `only after a release` | Rules that merge by a green check, and the page's dev address, read the same check. It now says less | person | It decides what goes into main without you | `as today`, for the dev address is for trying out. Think again if a red release comes from a merge by rule | |
 | OP4 | The core modules still run nearly everything: `leave it` \| `split the rehearsal` | A file that a test loads counts as reached, also when the test uses no line of it | person | It is more work than this issue | `split the rehearsal`, as an issue of its own: half of the time is in that one file | |
+| OP5 | How a drawing is tested alone: `Chromium with this module only` \| `a small DOM made for the tests` \| `only the decisions` | node has no DOM, and se-flow takes no dependency | person | It sets how fast and how true these tests are | `Chromium with this module only`. The test loads the module with `require()` too, so the reach is proven. How long it takes is not measured | |
+| OP6 | How the parts are collected: `a list with one line each` \| `the build collects a folder` | A list is a file that everybody touches | person | It is your rule for the structure | `a list with one line each`, as `src/commands/index.js` does today. It is plain, and node and the browser read the same | |
+| OP7 | What guards a cut until the release: `all page cases before the merge of each cut` \| `only the new test` | A cut touches `cockpit.js`, and the rule runs 3 page cases for it | person | Only you ask for a full run, about 8 minutes each | `all page cases before the merge of each cut`. It is an exception to your rule, for these issues only | |
 
-**OP1, the options.**
-
-| Option | Cost | Risk |
-| --- | --- | --- |
-| `each machine makes its own` | About 8 minutes for each new clone. A cloud machine pays it each time | Nobody waits for it, and the page is then untested there. It keeps q47 to the letter |
-| `a release carries them` | One download, by estimate under 1 MB, beside `flow.html`. No extra run: a release runs every case | They are as old as the release. There is no release yet. It is "no source", but it is kept |
-| `the setup of the cloud machines makes them` | About 8 minutes at each new setup | It is set outside the repository and helps the cloud machines only. Not checked: whether a setup may take that long |
-
-Two more ways fit less: a file of a GitHub run (GitHub runs no test today, and deletes the file after 90 days at most), and a branch of its own in Git (that keeps them in
-the project, against q47).
-
-Bottom line: on a machine that has the ties, a change of the Bless code now runs the cases that ran it, and leaves out the cases that did not. Without them the page
-is as untested as by the plain rule, and the log says so.
+Bottom line: the runner keeps your rule. A change of the page is hardly tested before a release, and stays so until its part is a module with its own test. Bless is
+the first, in three issues.
