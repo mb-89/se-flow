@@ -2394,10 +2394,8 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     // MVP has one box for all its issues: once another one is on screen, the words of this one are kept beside it.
     const away = () => !!ui && swTop !== k, words = () => (away() ? swTexts.get(k) || '' : ta.value);
-    const given = () => JSON.stringify([words(), review.said(k)]);
-    const box = !ui && ta.closest('.bubble'), shut = box && box.hidden;
-    let was = given();
-    const wentOn = () => given() !== was || (shut && !box.hidden);
+    const sofar = () => gave.at(k, words(), !!ui || !ta.closest('.bubble').hidden);
+    let before = sofar();
     const tell = (note) => {
       const { title } = issues.get(k) || (opened.get(k) || { issue: {} }).issue;
       if (away()) { ui.back(k, title, note); return; }
@@ -2415,7 +2413,7 @@ function startCockpit() {
       const missing = await spoken;
       reading.delete(k);
       if (msg.textContent.startsWith('Waiting for your last')) msg.textContent = '';
-      if (missing || wentOn()) { tell('Nothing was sent: your last ' + (missing ? 'spoken words have not come yet: “' + missing + '”. Wait for them or type them' : 'words came after the tap. Read them') + ', then press ' + act.name + ' again.'); return; }
+      if (missing || gave.wentOn(act, before, sofar())) { tell('Nothing was sent: your last ' + (missing ? 'spoken words have not come yet: “' + missing + '”. Wait for them or type them' : 'words came after the tap. Read them') + ', then press ' + act.name + ' again.'); return; }
     }
     const text = words().trim();
     if (shown) opened.set(k, shown);
@@ -2430,15 +2428,14 @@ function startCockpit() {
       return;
     }
     // A note for a text that the line has no more is gone by now: that is no word of the person.
-    was = given();
+    before = sofar();
     let o;
     reading.add(k);
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
-    // The person went on with the answer while the issue was read, or opened the box for a word: nobody knows whether they are done.
-    // Nothing goes out, the words stay where they are, and the next tap sends all of them.
-    if (wentOn()) {
-      tell('Nothing was sent: you went on with your answer while the issue was read. Press ' + act.name + ' again when it is done.');
+    const more = gave.wentOn(act, before, sofar());
+    if (more) {
+      tell(more.refusal);
       return;
     }
     const { entry, waits, refusal } = gave.entry(act, k, o, text);

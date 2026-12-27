@@ -57,6 +57,29 @@ test('R5.ad: a line "forward to" with no issue or no fix is refused before anyth
   assert.strictEqual(w.asks(SEND_BACK, K, PLAIN, 'forward to nobody', true), null);
 });
 
+test('R5.l: an answer goes out as it was given at the tap, or not at all: with more words, another note or line, or a box opened for a word', () => {
+  const w = world(), note = (text) => w.review.write(w.review.linesOf(K, RESULT), 'M1', text);
+  const no = (label) => ({ refusal: 'Nothing was sent: you went on with your answer while the issue was read. Press ' + label + ' again when it is done.' });
+  const empty = w.at(K, '', false);
+  assert.strictEqual(w.wentOn(BLESS, empty, w.at(K, '', false)), null, 'nothing more');
+  assert.deepStrictEqual(w.wentOn(BLESS, empty, w.at(K, 'Ren', true)), no('Bless'), 'half a word');
+  assert.deepStrictEqual(w.wentOn(BLESS, empty, w.at(K, '', true)), no('Bless'), 'the box is open, its first letter is still to come');
+  const typed = w.at(K, 'Rename', true);
+  assert.deepStrictEqual(w.wentOn(SEND_BACK, typed, w.at(K, 'Rename it', true)), no('Send back'), 'more words');
+  assert.deepStrictEqual(w.wentOn(SEND_BACK, typed, w.at(K, 'Rename ', true)), no('Send back'), 'a blank: a word is to come');
+  assert.deepStrictEqual(w.wentOn(SEND_BACK, typed, w.at(K, '', true)), no('Send back'), 'taken back');
+  assert.strictEqual(w.wentOn(SEND_BACK, typed, w.at(K, 'Rename', false)), null, 'a box that closes adds nothing');
+  note('Half');
+  const noted = w.at(K, 'Rename', true);
+  assert.deepStrictEqual(w.wentOn(BLESS, typed, noted), no('Bless'), 'a note on a line');
+  note('Half a note');
+  assert.deepStrictEqual(w.wentOn(BLESS, noted, w.at(K, 'Rename', true)), no('Bless'), 'more of it');
+  const all = w.at(K, 'Rename', true);
+  assert.strictEqual(w.wentOn(BLESS, all, w.at(K, 'Rename', true)), null);
+  w.say(RESULT, 'OP3', 'send-back');
+  assert.deepStrictEqual(w.wentOn(BLESS, all, w.at(K, 'Rename', true)), no('Bless'), 'a line');
+});
+
 test('R5.g: Bless is refused while a line waits, and names the lines; Send back is not', () => {
   const w = world();
   assert.deepStrictEqual(w.entry(BLESS, K, read(RESULT), ''), { waits: ['OP3', 'F6'], refusal: 'Waits for OP3, F6: bless or send back each line first.' });
