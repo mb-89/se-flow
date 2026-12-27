@@ -38,6 +38,12 @@ test('R4.a: a commit, a path and a long sentence are named in the opening, a que
   assert.deepStrictEqual(reader.warnings(design(`### ${builder}\n\n- Merge 8430be4f into src/log/id.go. ${long}\n`)), []);
 });
 
+test('R4.a: a result whose opening only points to the Overview is told so; one that says it itself is not', () => {
+  const result = (decide) => `${design('')}\n## Implementation\n\n${GOOD.replace(/(\*\*What you decide\.\*\*).*$/, `$1 ${decide}`)}\n`;
+  for (const t of ['Only the yes above.', 'As in the Overview.', 'Only what the opening of the issue says.']) assert.match(reader.warnings(result(t)).join('\n'), /^the opening of Implementation sends the person to another place/, t);
+  assert.deepStrictEqual(reader.warnings(result('Your yes puts it in. Nothing else to decide.')), []);
+});
+
 test('R4.a: the warnings refuse nothing: the checks of a hand-in do not have them, and the setting voice switches them off', () => {
   const card = { ...acts.cardOf(issue(12, [acts.labelOf('design')], { body: design('') })) };
   const bad = design(`${CHS}| CH1 | Merge 8430be4f | The tip | It is fixed. |\n`);

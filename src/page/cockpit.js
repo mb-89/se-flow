@@ -1630,7 +1630,9 @@ function startCockpit() {
     const written = (name) => { const c = issue.body_html == null && chapterOf(issue.body, name); return c && el('pre', { text: c.inner.replace(/<!--[^]*?-{2}>/g, '').trim() }); };
     const whole = el('div', { class: 'ticket work-item' });
     // Where the text opens for the person (src/template/reader.js), only that, the questions and the choices stand open; all the rest waits behind one line.
-    const opening = w.template.opening ? openingOf(all, issue, review === 'design' ? 'Overview' : 'Implementation') : [];
+    // A result that only points to its Overview shows that first: a warning there must stand beside Bless.
+    const chapters = review === 'design' ? ['Overview'] : READER.pointsAway(READER.openOf(issue.body, 'Implementation')) ? ['Overview', 'Implementation'] : ['Implementation'];
+    const opening = w.template.opening ? chapters.flatMap((name) => openingOf(all, issue, name)) : [];
     const folded = opening.length ? el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' })) : null;
     const ticket = folded || whole;
     if (folded) whole.append(el('section', { class: 'opening', 'data-section': 'Opening' }, ...opening));

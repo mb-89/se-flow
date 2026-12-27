@@ -51,7 +51,7 @@ point under \`### ${NOTES}\`. An opening that holds, of an issue on a page: "**$
 and see only the issues that have it. Not yet: a search over several projects; it comes next. **${DECIDE}** Your yes starts the build. Nothing else to decide."
 
 In a build the Implementation opens the same way, with the result: what is there now, where it differs from what they said yes to, and what
-they decide.
+their yes does. It says all of it itself: the page shows this opening and folds the Overview, so "as in the Overview" shows them nothing.
 
 `;
 
@@ -76,6 +76,9 @@ function rowsOf(body) {
     .map((p) => [`${p.shape === 'choices' ? 'choice' : 'question'} ${p.id}`, (p.shape === 'choices' ? [p.text, p.instead, p.why] : [p.text, p.problem, p.whyNot, p.proposal]).filter(Boolean)]);
 }
 
+// Whether the opening of a result sends the person to another place for what they decide: the page folds that place.
+const pointsAway = (text) => /\b(?:overview|above|opening)\b/i.test(text.split(`**${DECIDE}**`)[1] || '');
+
 const openingOf = (body) => [openOf(body, 'Overview'), ...rowsOf(body).map(([name, cells]) => `${name}: ${cells.join(' | ')}`)].filter(Boolean).join('\n\n');
 
 const HASH = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
@@ -95,6 +98,7 @@ function warnings(body) {
     const none = [IS, CHANGES, DECIDE].filter((x) => !text.includes(`**${x}**`));
     if (none.length) out.push(`${where} lacks ${none.map((x) => `"**${x}**"`).join(', ')}: the person reads these first`);
   }
+  if (parts[1] && pointsAway(parts[1][1][0])) out.push(`${parts[1][0]} sends the person to another place for what they decide, and the page folds that place; remedy: say it there itself`);
   for (const [where, cells] of [...parts, ...rowsOf(body)]) {
     const text = plain(cells.join('\n\n'));
     const found = [[HASH, 'a commit'], [PATH, 'a path or a branch']].map(([re, is]) => [re.exec(text), is]).filter(([m]) => m).map(([m, is]) => `${is} (${m[0].replace(/`/g, '')})`);
@@ -107,4 +111,4 @@ function warnings(body) {
   return out;
 }
 
-module.exports = { IS, TEXT, openOf, openingOf, warnings };
+module.exports = { IS, TEXT, openOf, pointsAway, openingOf, warnings };

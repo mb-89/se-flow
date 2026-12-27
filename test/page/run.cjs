@@ -2253,6 +2253,7 @@ test('R5.j: a design with nothing to answer shows its opening alone, and Bless i
 test('R5.j: a result shows how its Implementation opens and never the opening of its design; without one, and in an old issue, all looks as before', async (b, fake) => {
   const out = ['se:package', 'se:iter-2', 'se:wait-output'];
   fake.add({ number: 1, title: 'ER1.4 Both', labels: out, body: OPENING('Implementation', OPENING('Overview', WI_BODY).replace('The log of SE.', 'The plan of the log.')) });
+  fake.add({ number: 4, title: 'ER1.7 Points away', labels: out, body: OPENING('Implementation', OPENING('Overview', WI_BODY).replace('Your yes counts.', 'Do not press Bless.')).replace('Your yes counts.', 'Only what the Overview asks.') });
   fake.add({ number: 2, title: 'ER1.5 The design alone', labels: out, body: OPENING('Overview', WI_BODY) });
   fake.add({ number: 3, title: 'ER1.6 Old', labels: out, body: WI_BODY });
   const { page, errors } = await open(b, fake, SMALL);
@@ -2260,6 +2261,8 @@ test('R5.j: a result shows how its Implementation opens and never the opening of
   await openItem(page, 1);
   assert((await inSight(page, 1)).startsWith('What it is. The log of SE.'), 'the opening of the result');
   assert(!(await inSight(page, 1)).includes('The plan of the log.'), 'and not that of its design');
+  await openItem(page, 4);
+  assert(/Do not press Bless\. .*Only what the Overview asks\./.test(await inSight(page, 4)), 'one that points to the Overview shows that too: ' + await inSight(page, 4));
   for (const n of [2, 3]) {
     await openItem(page, n);
     eq(await page.$$eval('[data-item="' + n + '"] .opening, [data-item="' + n + '"] .for-builder', (x) => x.length), 0, '#' + n + ' is as before');
