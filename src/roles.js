@@ -175,7 +175,8 @@ function proceduresOf(role) {
 }
 
 // A text with the project's own base branch, where it speaks of one: a repository need have no branch main.
-const withBase = (text, values) => text.replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
+// A text for a worker, with what the project's settings say of it.
+const withBase = (text, values) => text.replace(/setting `red_tests` is on/, (m) => `${m} (here it is ${values.red_tests})`).replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
 
 // A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
 function how(role, values, repo = '<owner>/<name>') {

@@ -29,7 +29,7 @@ ${READER}## The work
      an open point that needs \`decision\`, with your Proposal.
      Say in the front matter what a person would notice of the result: \`noticed: nothing\`, or what (\`noticed: the button reads
      "Send"\`). "nothing" lets the design start with no bless, once a second agent has looked and found nothing either, and it
-     serves a requirement that exists. Say it only where it is so: in doubt, name what they may notice.
+     serves a requirement that exists. Say it only where it is so: in doubt, name what they may notice. Does the yes close the issue? Then \`noticed: this issue is closed\`.
      Where the project's setting \`red_tests\` is on, bring the new tests as code, last, under \`### Tests\`. The first line of a
      block says what it is: \`js test/x.test.js\` is a new file at that path, \`diff\` a patch as \`git apply\` takes it, and any
      other block is only shown. Each test must fail at its own check before anything is built. So a test that calls something new
@@ -61,6 +61,7 @@ ${READER}## The work
    A check of the Implementation that is not \`yes\` and cannot be made so now ends its Evidence with
    \`${IN_WAY} <why it cannot be done now>.\` The person then reads it at once; without it the card comes back to a worker.
    A row that is for one kind only stands only on a card of that kind: ${ONLY}. Any other card leaves the row out.
+   A list with no row may stand as an empty table, or go.
    An ID is its letters and a number, counted from 1: ${IDS}.
    The Field report gets a part \`### Run\` at the hand-in: the tool writes there where the time went, in shares. Do not write that
    part. In F1 and F5 say what was lost and why, and no minutes: the push refuses a measured time there.
@@ -69,7 +70,7 @@ ${READER}## The work
    ones, with commas. Replace one only where the build also changes its text in the file of the records.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed, in at most ${WORDS} words. Write
-   no model name anywhere on the card: a session may not. Leave the older rows as they are.
+   no model name anywhere on the card: a session may not. Leave the older rows as they are, also where they break this rule.
 6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse. A line that starts with
    "warning" refuses nothing: it says where the person would stumble. Mend it.
    Always with the card for a rework: without it the check cannot see an old point that you dropped without an answer.

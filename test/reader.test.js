@@ -76,3 +76,12 @@ test('R4.a, R5.aa: the worker, the format and the second reader have the one tex
   assert.doesNotMatch(reads, /8430be4f|Outcome|O1/);
   assert.strictEqual(C.workItem(body).chapters.Design.points.length, 1);
 });
+
+test('R5.d: the shares of the bar never go below nothing, however they round', () => {
+  const line = (id, met) => `| ${id} | Q | ${met} | | x |`;
+  for (const [yes, partly] of [[1, 7], [3, 5], [7, 1], [1, 199]]) {
+    const rows = [...Array(yes).fill('yes'), ...Array(partly).fill('partly')].map((m, i) => line(`O${i + 1}`, m)).join('\n');
+    const { shares } = C.bottomLine(C.workItem(`---\ntemplate: work-item\n---\n# A\n\n## Overview\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n${rows}\n`), 'design');
+    assert.ok(shares.r >= 0 && shares.g + shares.y + shares.r === 100, JSON.stringify(shares));
+  }
+});
