@@ -47,8 +47,9 @@ module.exports = {
     const { request } = client({ repo: a.repo });
     const base = project.load().values.runner_base;
     const card = acts.cardOf(await request('GET', `issues/${n}`));
-    const yes = answers.newest(await act.comments(request, n));
+    const notes = await act.comments(request, n), yes = answers.newest(notes);
     if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || !answers.heard(yes, n) || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
+    if (merge.needsOwn(card, answers.behind(notes, yes))) throw refuse(`#${n} has no yes of the person themselves: ${merge.OWN}`, 'their press of Bless on the page', 'tell them that it waits for it');
     const words = yes.act === 'bless-with-changes' ? merge.wordsOf(yes).slice(0, 300) : '';
     const became = String(a.changes || '').trim();
     if (words && !became) throw refuse(`the person blessed #${n} with these words: "${words}"`, 'what became of them', `node flow.html close ${n} --commit ${a.commit} --files "${files.join(' ')}" --changes "<what was done, or that they ask for no change>"; something is left to do? then leave it open: the merge gives it to a worker`);

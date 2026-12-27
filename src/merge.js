@@ -150,6 +150,11 @@ const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(c
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
+// Whether a yes to a step of the process is not enough, for a session wrote it down (SPEC R5.o): a step takes only the person's own. `yes`: the answer that lets it in, the one
+// behind a yes of the tool that goes on with it. Every other issue takes a session's yes with their words.
+const needsOwn = (card, yes) => steps.isStep(card.body) && !steps.needsNoBless(card.body) && answers.giver(yes) === 'session';
+const OWN = 'a session wrote this yes, and a step of the process takes only your own';
+
 // ---------- the commit ----------
 
 const MARK = 'flow:head';
@@ -365,4 +370,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { needsOwn, OWN, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

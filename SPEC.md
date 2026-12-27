@@ -285,6 +285,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
     Its yes to a design lets the build start without a quote. But the result of such a design comes to the person,
     whatever the settings say, unless a quotation in that yes names the issue.
+  - A step of the process takes only the person's own yes. One that a session wrote down, with their words too, merges
+    and closes no step: the step waits for their press on the page. A session is known by its record, and where that
+    does not say so, by GitHub's note that an app wrote the comment. A step with `bless: no` needs no yes. For every
+    other issue nothing of this holds.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges
@@ -398,7 +402,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     changed since. (UC2, UC5)
 
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and
-  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Step: <step>` with the evidence that
+  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Blessed-By: person`, or `session` where
+  a session wrote the yes down (o), and `SE-Step: <step>` with the evidence that
   was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest checkpoint of the step on the branch. So SE reads
   the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines. A squash drops the commits of
   the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output`

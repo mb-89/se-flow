@@ -15,6 +15,7 @@
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
 //   newer(comments)    the newest comment since the hand-in that says that it takes the place of the text of the issue, or null: no yes covers it
 //   heard(r, number)   whether a yes to an output is the person's: their own, or one that a session entered with their words about this issue
+//   giver(r)           who wrote an answer down: 'tool', 'session' or 'person'
 //   heardDesign(r, number)  the same of a yes to a design, where a quotation itself must name the issue
 //   isNo(r)            whether an answer is a no: a send back, or a yes that was taken back
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
@@ -73,9 +74,13 @@ const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bles
 // Sessions started designs on a general word of the person, and such a comment may name its own issue: so here the quotation has to name it.
 const heardDesign = (r, number) => r.by !== 'session' || quotes({ text: (String(r.words || r.text || '').match(/"[^"\n]*"/g) || []).join(' ') }, number);
 
+// A session says so in its record. One that leaves that out is seen where GitHub says that an app wrote the comment for the account: a tap on the page has a token of the
+// person and no app. A program with such a token of its own looks like the person, and nothing here tells them apart.
+const giver = (r) => (r.by === 'tool' ? 'tool' : r.by === 'session' || (r.c && (r.c.performed_via_github_app || (r.c.user || {}).type === 'Bot')) ? 'session' : 'person');
+
 // The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
 const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
 const isNo = (r) => r.act === 'send-back' || r.act === 'take-back';
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, isNo, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, giver, isNo, wordsOf };

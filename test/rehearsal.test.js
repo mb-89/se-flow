@@ -287,6 +287,29 @@ test('R5.o, R2.e: a step that says bless: no goes in when its check is green, wi
   } finally { await w.close(); }
 });
 
+test('R5.o, R5.w: a step is not merged by a yes that a session wrote, with their words or without its own mark; it waits, and their press merges it', async () => {
+  const text = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n\nBottom line: the list is sorted.\n';
+  const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);
+  try {
+    sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+    const head = add(w, 'work/5.2', 'sorted.md');
+    w.pulls.push('work/5.2');
+    w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    const last = () => w.issues[1].notes.findLast((c) => /se:answer/.test(c.body));
+    for (const make of [(c) => { c.body = `${c.body.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #1 is good".`; }, (c) => { c.performed_via_github_app = { slug: 'claude' }; }]) {
+      await w.answer(1, 'bless');
+      make(last());
+      await w.look();
+      assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'sorted.md'], w.git)], [OUTPUT, ''], w.lines.join('\n'));
+      assert.match(w.issues[1].notes.at(-1).body, /Waits for you: Press Bless yourself if it is good: a session wrote this yes, and a step of the process takes only your own\./);
+    }
+    await w.answer(1, 'bless');
+    await w.look();
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /SE-Issue: \S+#1\nSE-Blessed: person \S+Z\nSE-Blessed-By: person\nSE-Step: 5\.2/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: a branch that got commits after the hand-in is not what the person blessed: it waits, says so, and the next yes is for the new commit', async () => {
   const w = await built();
   try {

@@ -93,18 +93,37 @@ test('R5.w: Git reads who blessed a merged card and when, and which step it was;
   const git = (message) => spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
   const yes = { act: 'bless', tab: 'output', c: { user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z' } };
   const said = (o) => git(`Merge work/gate-5: x\n\nThe output of the card 70, blessed by the person.\n\n${trailers({ body: BODY, id: 'gate-5', seen: true, yes, issue: 'o/r#70', ...o })}`);
-  assert.deepStrictEqual(said({}), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5']);
+  assert.deepStrictEqual(said({}), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Blessed-By: person', 'SE-Step: gate-5']);
   assert.deepStrictEqual(said({ body: '---\nid: A1\nstep: gate-5\n---\n# A1 One\n' }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z']);
+  // A step says whose word it was; every other issue has the lines that it had, whoever wrote its yes.
+  const whose = (o) => said({ yes: { ...yes, ...o } }).filter((l) => l.startsWith('SE-Blessed-By')).join();
+  const app = { c: { ...yes.c, performed_via_github_app: { slug: 'claude' } } };
+  assert.deepStrictEqual([whose({}), whose({ by: 'session' }), whose(app), whose({ c: { ...yes.c, user: { login: 'x[bot]', type: 'Bot' } } })], ['SE-Blessed-By: person', ...Array(3).fill('SE-Blessed-By: session')]);
+  assert.deepStrictEqual(said({ body: '---\nid: A1\nstep: gate-5\n---\n# A1 One\n', yes: { ...yes, by: 'session' } }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z']);
   assert.deepStrictEqual(said({ yes: { ...yes, by: 'tool' } }), []);
   // The newest checkpoint of each step that names its output; a bless that somebody wrote on the branch is not taken over.
   const mark = (step, hash, more = '') => `SE-Step: ${step}\nSE-Version: 9\nSE-Inputs: i${hash}\n${more}SE-Output: o${hash}\n`;
   const steps = checkpoints([mark('gate-5', 4), `SE-Blessed: eve now\n${mark('5.2', 3, 'SE-Review: the change\n')}`, 'Co-authored-by: Ann <a@x>', mark('gate-5', 2), 'SE-Step: 5.0\nSE-Inputs: i0', mark('5.1', 1), ''].join('\x1e'));
-  const blessed = ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4'];
+  const blessed = ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Blessed-By: person', 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4'];
   const others = ['SE-Step: 5.1', 'SE-Inputs: i1', 'SE-Output: o1', 'SE-Step: 5.2', 'SE-Inputs: i3', 'SE-Output: o3', 'SE-Review: the change'];
   assert.deepStrictEqual(said({ steps }), blessed);
   assert.deepStrictEqual(said({ steps, squash: true }), [...others, ...blessed]);
   assert.deepStrictEqual(said({ steps, squash: true, yes: { ...yes, by: 'tool' } }), [...others, 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4']);
   assert.deepStrictEqual(said({ body: BODY.replace('step: gate-5', 'step: gate-5 and more') }).length, 2);
+});
+
+test('R5.o, R2.e: a step takes only the own yes of the person; every other issue, and a step that needs no yes, go on as before', () => {
+  const { yesOf } = require('../src/node/covered.js');
+  const say = (more, by) => ({ id: 2, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z', body: bless.record({ tab: 'output', act: 'bless', body: BODY, by, text: 'They said "yes, #70 is good".' }), ...more });
+  const handed = { id: 1, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T20:00:00Z', body: `Handed in (wait-output).${merge.headMark(TIP)}` };
+  const step = (yes, body = BODY) => ({ ...acts.cardOf(issue(70, [L('done')], { body })), comments: [handed, yes] });
+  const app = { performed_via_github_app: { slug: 'claude' } };
+  assert.strictEqual(yesOf(step(say({}))).head, TIP);
+  for (const yes of [say({}, 'session'), say(app)]) assert.match(yesOf(step(yes)).why, /takes only your own/);
+  const goesOn = { ...say({}, 'tool'), id: 3, body: bless.record({ tab: 'output', act: 'bless', body: BODY, by: 'tool', stands: 2 }) };
+  assert.match(yesOf({ ...step(say({}, 'session')), comments: [handed, say({}, 'session'), goesOn] }).why, /takes only your own/, 'the tool goes on with the yes of a session');
+  const needs = (body, yes) => merge.needsOwn({ body }, answers.newest([yes]));
+  assert.deepStrictEqual([needs(BODY, say(app)), needs(BODY.replace('step: gate-5', 'step: gate-5\nbless: no'), say(app)), needs('---\ntemplate: work-item\nstep: gate-5\n---\n# X', say({}, 'session'))], [true, false, false]);
 });
 
 // ---------- a step before its result ----------

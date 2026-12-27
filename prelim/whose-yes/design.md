@@ -1,0 +1,74 @@
+---
+template: work-item
+template_version: 2
+kind: change
+element: Tool
+serves: [R5.o, R5.w]
+blocked_by:
+where: [src/answers.js, src/merge.js, src/node/runner/merge.js, src/node/covered.js, src/commands/close.js, src/release-note.js, SPEC.md, test/step.test.js, test/rehearsal.test.js]
+refs: ["mb-89/SE#2516, its open point OP5"]
+corrects:
+inherited:
+guidance: [work agent]
+design_api: true
+design_trivial: false
+implementation_api: true
+implementation_trivial: false
+noticed: a step of the process goes in only by your own press of Bless
+design_model:
+implementation_model:
+estimate_min: 60
+---
+# A step of the process takes only your own yes
+
+## Versions
+
+| Version | Date | Event | By | What changed |
+| --- | --- | --- | --- | --- |
+| v2 | 2026-12-27 | Design |  | The smallest form, built provisionally |
+| v1 | 2026-12-27 | Card |  | SE asked for it |
+
+## Overview
+
+**What it is.** Some issues are steps of the process, such as the end of a chapter. Such a step then counts only by your own press of Bless.
+
+**What changes for you.**
+
+- An agent writes down your yes from a chat on such a step? It does not count. The step waits, and says that you have to press Bless.
+- For every other issue your yes from a chat counts as before.
+- A risk stays: an agent on your own computer that uses your GitHub token looks like you.
+
+**What you decide.** It is built and tested. Your yes puts it in. Nothing else to decide.
+
+Outcome: a step of the process is merged only by the person's own yes, and Git says whose yes it was.
+
+| ID | Question | Met | ! | Evidence |
+| --- | --- | --- | --- | --- |
+| O1 | Is it one thing? | yes |  | A step knows whose yes it got. |
+| O2 | Which checks show it is done? | yes |  | R5.o: a rehearsal with real Git merges a step by a press, and not by the yes of a session. R5.w: the message of the merge says whose yes it was, for a step alone. |
+| O3 | Do the run flags follow the criteria? | yes |  | It needs nothing from the person. It adds a line that SE reads, so it is not trivial. |
+
+Bottom line: one question about a yes, asked in one place, for steps alone.
+
+## Design
+
+`giver` in `src/answers.js` says who wrote an answer down: the tool, a session or the person. `needsOwn` in `src/merge.js` asks it for a step, unless the step says `bless: no`. The merge, the look at the other issues of a group, and `close` ask `needsOwn`. The message of the merge gets the line `SE-Blessed-By: person` or `SE-Blessed-By: session`, right behind `SE-Blessed`, for a step alone.
+
+| ID | Question | Met | ! | Evidence |
+| --- | --- | --- | --- | --- |
+| D1 | Are all interfaces named? | yes |  | The line `SE-Blessed-By`, which SE reads from Git. |
+| D2 | Does it change a contract? | no |  | The contract does not name the lines of a merge. |
+| D3 | Which traps could sink the implementation? | yes |  | Each trap stands under "For the builder". |
+| D4 | Will the implementation be trivial? | no |  | SE reads the new line. |
+| D5 | Can the implementation run in an API session? | yes |  | It needs no workflow file and no access. |
+| D7 | Does the module state only things about itself? | yes |  | What a step is comes from `src/steps.js`. |
+
+### For the builder
+
+- A session that leaves its mark `by: session` out looked like the person. GitHub names the app that wrote a comment for an account (`performed_via_github_app`). All 250 answers in SE were read on 27 December: 130 have neither mark, 96 have both, and 14 have GitHub's mark alone. The other 10 are the tool's.
+- The page writes with a token of the person, which is no app. Somebody who signs in to the page with the token of an app could not bless a step. No such case is known.
+- A yes of the tool that goes on with an earlier one counts as the earlier one: a session's stays a session's.
+- SE asked for the line behind every `SE-Blessed`. It stands for a step alone, so the messages of all other issues stay as they are.
+- In a group, the message takes the newest answer of the other issues, not the one behind it. Where that is a yes of the tool that goes on, their lines `SE-Blessed` are missing, as before this change. A step there would not pass in SE, though the person blessed it. That is on the safe side, and a repair would change the messages of other issues too.
+
+Bottom line: a step asks whose yes it was, and nothing else changes.
